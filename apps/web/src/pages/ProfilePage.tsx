@@ -1,16 +1,67 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import PageTitle from '../components/ui/PageTitle';
+import { fetchMemberProfile, saveMemberProfile } from '../features/profile/api/profileApi';
+
+const memberIdKey = 'overdrive:member-id';
+const localNameKey = 'overdrive:demo-name';
+
+function getMemberId() {
+  const existing = localStorage.getItem(memberIdKey);
+  if (existing) return existing;
+  const id = globalThis.crypto?.randomUUID?.() ?? `member-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  localStorage.setItem(memberIdKey, id);
+  return id;
+}
 
 export default function ProfilePage() {
-  const [name, setName] = useState(() => localStorage.getItem('overdrive:demo-name') ?? '示範使用者');
-  const [saved, setSaved] = useState(false);
+  const [memberId] = useState(getMemberId);
+  const [name, setName] = useState(() => localStorage.getItem(localNameKey) ?? '示範使用者');
+  const [status, setStatus] = useState('');
+  const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    void fetchMemberProfile(memberId)
+      .then(profile => {
+        if (!active || !profile) return;
+        setName(profile.displayName);
+        localStorage.setItem(localNameKey, profile.displayName);
+      })
+      .catch(() => {
+        if (active) setStatus('目前無法連線至會員資料 API，將保留本機資料。');
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => { active = false; };
+  }, [memberId]);
+
+  async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const displayName = name.trim();
+    if (!displayName) {
+      setStatus('顯示名稱不可為空白。');
+      return;
+    }
+    localStorage.setItem(localNameKey, displayName);
+    setName(displayName);
+    try {
+      await saveMemberProfile({ id: memberId, displayName });
+      setStatus('會員資料已寫入 MySQL。');
+    } catch {
+      setStatus('API 暫時無法連線，已保留在目前瀏覽器。');
+    }
+  }
+
   return <div className="page-container">
-    <PageTitle title="個人檔案" subtitle="顯示與編輯基本資料（登入與帳號 API 尚未接入）。" />
-    <form className="panel form-panel" onSubmit={e => { e.preventDefault(); localStorage.setItem('overdrive:demo-name', name); setSaved(true); }}>
-      <label htmlFor="display-name">顯示名稱</label><input id="display-name" value={name} onChange={e => { setName(e.target.value); setSaved(false); }} maxLength={40} />
-      <button type="submit" className="primary-button">儲存示範資料</button>
-      {saved && <p role="status">已儲存在目前瀏覽器。</p>}
-      <p className="notice">目前不是正式帳號資料，請勿輸入敏感資訊。</p>
+    <PageTitle title="個人檔案" subtitle="測試會員資料透過 API 寫入 MySQL。" />
+    <form className="panel form-panel" onSubmit={handleSubmit}>
+      <label htmlFor="display-name">顯示名稱</label>
+      <input id="display-name" value={name} onChange={e => { setName(e.target.value); setStatus(''); }} maxLength={40} disabled={loading} />
+      <button type="submit" className="primary-button" disabled={loading}>儲存會員資料</button>
+      {status && <p role="status">{status}</p>}
+      <p className="notice">目前為測試會員資料；未包含密碼、登入驗證或敏感資訊。</p>
+      <small>測試識別碼：{memberId}</small>
     </form>
   </div>;
 }

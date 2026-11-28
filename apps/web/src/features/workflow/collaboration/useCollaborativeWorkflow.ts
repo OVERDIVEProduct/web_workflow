@@ -56,6 +56,7 @@ export function useCollaborativeWorkflow(
   workflowId: string,
   initial: Graph,
   onRemoteGraph: (graph: Graph) => void,
+  enabled = true,
 ) {
   const sessionRef = useRef<Session | null>(null);
   const initialRef = useRef(initial);
@@ -68,6 +69,12 @@ export function useCollaborativeWorkflow(
   const [, forceRefresh] = useState(0);
 
   useEffect(() => {
+    if (!enabled) {
+      sessionRef.current = null;
+      setReady(false);
+      setConnected(false);
+      return;
+    }
     const doc = new Y.Doc();
     const nodes = doc.getMap<NodeEntry>('nodes');
     const edges = doc.getMap<string>('edges');
@@ -176,6 +183,9 @@ export function useCollaborativeWorkflow(
       updatePresence();
     };
     provider.on('sync', onSync);
+    // y-websocket 可能在 listener 綁定前就完成同步；補檢查目前狀態，避免
+    // WebSocket 已連線且 awareness 顯示在線，但編輯器永遠停留在未就緒。
+    if (provider.synced) onSync(true);
 
     return () => {
       sessionRef.current = null;
@@ -188,7 +198,7 @@ export function useCollaborativeWorkflow(
       doc.off('update', onDocUpdate);
       doc.destroy();
     };
-  }, [workflowId]);
+  }, [enabled, workflowId]);
 
   const publish = useCallback((next: Graph) => {
     const session = sessionRef.current;

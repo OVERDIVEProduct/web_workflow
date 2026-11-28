@@ -1,5 +1,6 @@
 import {
   useCallback,
+  useEffect,
   useMemo,
   useRef,
   useState,
@@ -37,6 +38,7 @@ import type {
   WorkflowNodeKind,
   WorkflowDocument,
 } from "../types/workflow";
+import { fetchWorkflowDocument, saveWorkflowDocument } from "../api/workflowApi";
 
 const nodeTypes: NodeTypes = {
   manualTrigger: WorkflowNodeCard,
@@ -106,7 +108,31 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   const { workflowHeader } = useOutletContext<{ workflowHeader: HTMLDivElement | null }>();
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
   const [panelOpen, setPanelOpen] = useState(true);
-  const saved = useMemo(() => loadDocument(workflowId), [workflowId]);
+  const localSaved = useMemo(() => loadDocument(workflowId), [workflowId]);
+  const [remoteSaved, setRemoteSaved] = useState<WorkflowDocument | null>(null);
+  const [persistenceReady, setPersistenceReady] = useState(false);
+  useEffect(() => {
+    setRemoteSaved(null);
+    setPersistenceReady(false);
+  }, [workflowId]);
+  useEffect(() => {
+    let active = true;
+    void fetchWorkflowDocument(workflowId)
+      .then((document) => {
+        if (!active) return;
+        setRemoteSaved(document ?? null);
+      })
+      .catch(() => {
+        // API is optional during local development; use localStorage fallback.
+      })
+      .finally(() => {
+        if (active) setPersistenceReady(true);
+      });
+    return () => {
+      active = false;
+    };
+  }, [workflowId]);
+  const saved = remoteSaved ?? localSaved;
   const [nodes, setNodes] = useNodesState<WorkflowNode>(
     saved?.nodes ?? initialNodes,
   );
@@ -147,6 +173,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
     workflowId,
     saved ?? { nodes: initialNodes, edges: initialEdges },
     applyRemote,
+    persistenceReady,
   );
   const { publish, stopCapture, undo, redo, ready } = collab;
   const clipboard = useRef<Graph | null>(null);
@@ -293,15 +320,17 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   );
 
   const save = useCallback(() => {
-    localStorage.setItem(
-      `overdrive:workflow:${workflowId}`,
-      JSON.stringify({
-        id: workflowId,
-        nodes: nodesRef.current,
-        edges: edgesRef.current,
-      }),
-    );
-    setLastSaved(new Date().toLocaleTimeString());
+    const document: WorkflowDocument = {
+      id: workflowId,
+      nodes: nodesRef.current,
+      edges: edgesRef.current,
+    };
+    localStorage.setItem(`overdrive:workflow:${workflowId}`, JSON.stringify(document));
+    void saveWorkflowDocument(document)
+      .catch(() => {
+        // Keep localStorage as a fallback when the API is not exposed yet.
+      })
+      .finally(() => setLastSaved(new Date().toLocaleTimeString()));
   }, [workflowId]);
 
   const selectAll = useCallback(() => {

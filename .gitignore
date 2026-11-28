@@ -5,6 +5,8 @@ coverage/
 .env
 .env.*
 !.env.example
+.tmp/
+apps/web/.env.local
 *.log
 *.tsbuildinfo
 .vscode/
