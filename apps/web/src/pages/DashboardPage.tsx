@@ -1,15 +1,23 @@
-import { Link } from 'react-router';
+import { Link, useOutletContext } from 'react-router';
 import { ROUTES } from '../app/routes';
 import PageTitle from '../components/ui/PageTitle';
+import BoardCards from '../components/ui/BoardCards';
+import type { WorkspaceContext } from '../components/layout/AppLayout';
 
 export default function DashboardPage() {
+  const { boards, openCreate } = useOutletContext<WorkspaceContext>();
+  const name = localStorage.getItem('overdrive:demo-name') ?? '示範使用者';
   return <div className="page-container">
-    <PageTitle title="工作空間總覽" subtitle="從這裡進入你的自動化流程管理空間。" />
+    <PageTitle title={`${name}，歡迎回來！`} subtitle="工作區總覽"
+      actions={<button type="button" className="primary-button" onClick={openCreate}>建立新白板</button>} />
     <div className="stat-grid">
-      <div className="panel"><small>工作流程</small><strong>1</strong><p>示範工作流程</p></div>
-      <div className="panel"><small>線上協作者</small><strong>—</strong><p>多人同步待接入</p></div>
-      <div className="panel"><small>執行次數</small><strong>—</strong><p>執行引擎待接入</p></div>
+      <div className="panel"><small>我的工作區</small><strong>個人工作區</strong></div>
+      <div className="panel"><small>白板數量</small><strong>{boards.length}</strong></div>
+      <div className="panel"><small>團隊數量</small><strong>—</strong><small>尚未串接</small></div>
     </div>
-    <div className="panel"><h2>快速開始</h2><p>前往工作流程列表，開啟示範編輯器。</p><Link className="button-link" to={ROUTES.workflows}>查看工作流程</Link></div>
+    <section aria-labelledby="recent-boards">
+      <div className="section-heading"><h2 id="recent-boards">最近的白板</h2><Link to={ROUTES.workflows}>查看全部</Link></div>
+      <BoardCards boards={[...boards].sort((a, b) => b.createdAt - a.createdAt).slice(0, 4)} />
+    </section>
   </div>;
 }

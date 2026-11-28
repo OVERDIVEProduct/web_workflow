@@ -104,6 +104,9 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
+const demoGraph = { nodes: initialNodes, edges: initialEdges };
+const emptyGraph: Graph = { nodes: [], edges: [] };
+
 export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   const { workflowHeader } = useOutletContext<{ workflowHeader: HTMLDivElement | null }>();
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
@@ -133,11 +136,12 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
     };
   }, [workflowId]);
   const saved = remoteSaved ?? localSaved;
+  const defaultGraph = workflowId.startsWith("board-") ? emptyGraph : demoGraph;
   const [nodes, setNodes] = useNodesState<WorkflowNode>(
-    saved?.nodes ?? initialNodes,
+    saved?.nodes ?? defaultGraph.nodes,
   );
   const [edges, setEdges] = useEdgesState<WorkflowEdge>(
-    saved?.edges ?? initialEdges,
+    saved?.edges ?? defaultGraph.edges,
   );
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
@@ -171,7 +175,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
 
   const collab = useCollaborativeWorkflow(
     workflowId,
-    saved ?? { nodes: initialNodes, edges: initialEdges },
+    saved ?? defaultGraph,
     applyRemote,
     persistenceReady,
   );
@@ -504,7 +508,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
           selectionOnDrag={toolMode === "select"}
           fitView
         >
-          <Background gap={18} size={1} color="#d8dfec" />
+          <Background gap={18} size={1} color="#dbdbe0" />
           <Controls className="editor-canvas-controls" />
           <MiniMap zoomable pannable className="editor-canvas-minimap" />
         </ReactFlow>

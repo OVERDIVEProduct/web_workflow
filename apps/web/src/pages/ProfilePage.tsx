@@ -54,14 +54,17 @@ export default function ProfilePage() {
   }
 
   return <div className="page-container">
-    <PageTitle title="個人檔案" subtitle="測試會員資料透過 API 寫入 MySQL。" />
-    <form className="panel form-panel" onSubmit={handleSubmit}>
-      <label htmlFor="display-name">顯示名稱</label>
-      <input id="display-name" value={name} onChange={e => { setName(e.target.value); setStatus(''); }} maxLength={40} disabled={loading} />
-      <button type="submit" className="primary-button" disabled={loading}>儲存會員資料</button>
-      {status && <p role="status">{status}</p>}
-      <p className="notice">目前為測試會員資料；未包含密碼、登入驗證或敏感資訊。</p>
-      <small>測試識別碼：{memberId}</small>
-    </form>
+    <PageTitle title="使用者帳號資訊" subtitle="管理你的個人資料。" />
+    <div className="panel profile-layout">
+      <div className="profile-avatar"><img src="/images/navigation/user.svg" width={48} height={48} alt="預設頭像" /></div>
+      <form className="form-panel" onSubmit={handleSubmit}>
+        <label htmlFor="display-name">顯示名稱</label>
+        <input className="field-control" id="display-name" required value={name} onChange={e => { setName(e.target.value); setStatus(''); }} maxLength={40} disabled={loading} />
+        <button type="submit" className="primary-button" disabled={loading}>儲存</button>
+        {status && <p role="status">{status}</p>}
+        <p className="notice">Email、密碼及頭像設定尚未開放。</p>
+        <small>測試識別碼：{memberId}</small>
+      </form>
+    </div>
   </div>;
 }
