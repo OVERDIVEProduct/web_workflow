@@ -237,6 +237,7 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
     "states": {
       "default": {"background": "surface", "border": "surface-subtle", "text": "text-placeholder"},
       "hover": {"background": "surface", "border": "input-border-hover", "text": "text-placeholder"},
+      "error": {"background": "surface", "border": "#E05454", "text": "text-placeholder"},
       "focus": {"background": "surface", "border": "accent", "text": "text-primary"},
       "filled": {"background": "surface", "border": "surface-subtle", "text": "text-primary"},
       "readonly": {"background": "surface", "border": "text-primary", "text": "text-primary"},
@@ -284,20 +285,42 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 展開側欄 200px 與獨立導覽按鈕 206px 的寬度存在差異。不要直接嵌入造成溢位；依專案現有容器配置處理，若需變更核定尺寸則提出具體差異。頂部寬度及面板高度是稿面參考值，響應式斷點與收合條件未核定。
 
+### 8.1 畫布、樣式側欄與控制項
+
+`Right Side Style` 的 Tool 變體依序為 `Sticky Note`、`Text`、`Shape`、`Arrow`、`Color`，各為 320 × 660 px。畫布 `board` 的各狀態參考尺寸為 1205 × 660 px。
+
+| 畫布狀態 | 右側欄 |
+|---|---|
+| `default` | 隱藏 |
+| `ride-style`、`ride-sticky-note`、`ride-shape` | 依序顯示文字、便利貼、形狀側欄 |
+| `ride-color-text`、`ride-color-sticky-note`、`ride-color-shape` | 顯示顏色面板，保留文字、便利貼或形狀來源，供返回對應側欄 |
+
+| 控制項 | 排列與尺寸 |
+|---|---|
+| 色票 | 10 個 32 × 32 px 正方形，每排 5 個。關閉「顯示色票」布林屬性時隱藏整組。圖示庫的 `color-chip` 為 16 × 16 px。 |
+| 透明度 | 獨立一行，從左至右為標籤、164 px 寬的滑桿、64 px 寬的百分比欄位。 |
+| 文字排版 | 獨立一行，按鈕各為 40 × 34 px，依序為靠左、置中、靠右、左右對齊（末行靠左）。 |
+
+| 色票 | 第 1 個 | 第 2 個 | 第 3 個 | 第 4 個 | 第 5 個 |
+|---|---|---|---|---|---|
+| 上排 | `#FFFFFF` | `#E6E6E6` | `#FFAFA3` | `#FFD3A8` | `#FFE299` |
+| 下排 | `#B3EFBD` | `#B3F4EF` | `#A8DAFF` | `#D3BDFF` | `#FFA8DB` |
+
 ## 9 節點卡片資料
 
 ```json
 {
   "nodeCard": {
-    "referenceSizePx": [278, 149], "radiusPx": 8,
+    "sourceComponent": "n8n-card",
+    "referenceSizePx": [278, 109], "radiusPx": 8,
+    "panelInstanceWidthPx": 280,
+    "panelHeightByDescriptionLinesPx": {"1": 90, "2": 109},
     "paddingPx": [14, 16, 14, 16], "gapPx": 16,
     "background": "surface", "borderWidthPx": 1,
     "shadow": null,
-    "structure": ["category-and-add-action", "title", "description"],
-    "categoryTypography": "node-category",
+    "structure": [["icon", "title", "add-action"], ["description"]],
     "titleTypography": "node-card-title",
     "descriptionTypography": "node-card-description",
-    "categoryExamples": ["TRIGGER", "ACTION", "FILTER"],
     "variants": {
       "default": {"borderColor": "surface-subtle", "sourceVariant": "cursor"},
       "emphasized-unresolved": {"borderColor": "accent", "sourceVariant": "n8n-card3"}
@@ -317,6 +340,14 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 ```
 
 不得順便改為固定兩行截斷、增加高度或變更字重。若 12px 帶來實際排版問題，先檢查既有尺寸、字體載入及內容規則，再回報具體差異。工具面板內的卡片同樣採用此說明文字規格。
+
+「可用工具」的八張卡片共用此元件，加號位於首列右側。手動觸發、HTTP 與條件判斷的說明各占兩行，其餘五張各占一行。
+
+### 9.1 畫布上的工作流程節點
+
+八種節點為 `HTTP`、`Trigger`、`Sorft`（排序）、`Limit`（限制）、`If`（條件判斷）、`Filter`、`Set Data`、`Output`。每種都有 `enable`、`activate`、`error`、`success` 四態。排序、限制、條件判斷的圖示隨狀態使用與標題相同的顏色。
+
+一般連接點使用 `port`。IF 的 True 與 False 輸出分別使用 `ture-port` 與 `false-port`（沿用 Figma 命名）。三種元件各有 `cursor`、`hover`、`active` 三態，節點預設使用 `cursor`。
 
 ## 10 便條紙資料
 
@@ -344,6 +375,7 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 |---|---|
 | 一般圖示 | 24 × 24 參考框；圓弧線條風格 |
 | 導覽圖示 | 20 × 20 |
+| 連結狀態 | `link / State` 的 `Default`、`break` 皆為 24 × 24 px。`break` 使用 `link-break` 圖示與 `gray02`。 |
 | 工具列圖示 | 24 × 24 |
 | 連線選項 | 23 × 19；線型 3 種；起點與終點箭頭各 6 種 |
 | 圖形選項 | 20 × 20；共 20 種 |
@@ -361,7 +393,7 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 | active | 各元件有對應外觀 | 暫時按下或持續選取 |
 | 工具列尺寸 | 外框 42／44px；可見背景 44px | 全部統一後的核定尺寸 |
 | 導覽尺寸 | 按鈕 206px；側欄 200px | 全站最終容器配置 |
-| 表單 | 已有六種輸入外觀 | Label、Error、必填、密碼切換完整外觀 |
+| 表單 | 一般與密碼輸入框各有七種外觀，包含 Error | 欄位標籤、錯誤驗證訊息、必填標記、密碼切換完整外觀 |
 | 按鈕 | 主要與次要各三種外觀 | Focus、Disabled、Loading |
 | 響應式 | 只有所選桌面元件參考 | 手機／平板斷點、面板遮罩與開合方式 |
 | 長文字 | 有示範內容 | 截斷、增高、捲動與字數上限 |
@@ -383,7 +415,11 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 - [ ] 節點卡片說明 computed font-size 為 **12px**，line-height 為 **19.5px**，letter-spacing 為 0。
 - [ ] 說明字級變更沒有連帶修改字重、卡片高度或長文字規則。
 - [ ] 按鈕使用正確可見圓角；次要按鈕邊框為 3px。
-- [ ] 輸入框六種狀態的顏色及邊框符合資料；Read-only 與 Disabled 語意有別。
+- [ ] `input` 與 `input-icon` 各有七種狀態。Error 為白底、1px 紅框 `#E05454`，提示文字為 `#BCBCC9`。Read-only 與 Disabled 語意有別。
+- [ ] 「可用工具」卡片寬 280px，說明一行與兩行時的高度分別為 90px 與 109px。
+- [ ] 核對右側樣式欄五個工具變體與畫布七個狀態，從顏色面板返回時顯示原工具側欄。
+- [ ] 色票依第 8.1 節排列，關閉時整組隱藏。透明度與文字排版各自獨立一行。
+- [ ] 工作流程節點、IF 分支連接點及連結圖示使用對應的變體與顏色。
 - [ ] 節點卡片預設及黃色邊框變體符合資料，未擅自決定黃色變體的業務語意。
 - [ ] 便條紙背景、文字、圓角、折角及兩種陰影符合資料。
 - [ ] 沒有輸出 Figma 紫色元件集外框，也沒有把展示區底色直接設為網站背景。
