@@ -14,6 +14,8 @@
     "check": "npm run typecheck --workspace web",
     "dev:collab": "npm run dev --workspace collaboration",
     "dev:api": "npm run dev --workspace api",
-    "start:api": "npm run start --workspace api"
+    "start:api": "npm run start --workspace api",
+    "dev:execution": "npm run dev:execution --workspace api",
+    "test:engine": "node --test apps/worker/test/*.test.js"
   }
 }

@@ -107,3 +107,35 @@
   .editor-invite-notice, .editor-session-popover { max-width: calc(100vw - 92px); }
   .editor-session-popover { right: auto; left: -58px; }
 }
+
+.workflow-editor-layout { position: relative; }
+.editor-canvas-error {
+  position: absolute;
+  z-index: 7;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 8px 12px;
+  border: 1px solid var(--accent-hover);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 12px;
+}
+.workflow-header-actions { gap: clamp(6px, 1.5vw, 24px); }
+.editor-run-history, .editor-run-cancel {
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--surface-active);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+.editor-run-cancel { color: #a33434; }
+.editor-run-button { white-space: nowrap; }
+
+@media (max-width: 740px) {
+  .app-shell-editor .topbar { height: auto; min-height: 60px; flex-wrap: wrap; padding-block: 8px; }
+  .workflow-header-actions { flex-wrap: wrap; }
+  .editor-run-button { font-size: 14px; }
+}

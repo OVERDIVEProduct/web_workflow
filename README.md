@@ -516,3 +516,19 @@ git push -u origin feature/your-feature-name
 ---
 
 **版本備註**：本 README 依 `OVERDIVEProduct/web_workflow` 現有程式與 V0.4 協作說明更新。專案持續開發，後續功能完成時應同步修訂本文件。
+
+## 節點設定與工作流程執行
+
+本機編輯器可雙擊一般節點開啟設定，也可透過 Execute Workflow 執行整份流程，
+或在節點設定中執行到指定節點。除了前端與協作服務，另開終端機執行：
+
+```powershell
+npm run dev:execution
+```
+
+執行 API 預設監聽 `127.0.0.1:3001`，本機 Vite 會代理 `/api/runs` 和 `/api/steps`。
+MySQL 資料 API 繼續使用 `npm run dev:api`（預設 `8787`）。
+Cloudflare 分享連結仍支援協作及資料儲存，節點測試和工作流程執行使用本機網址。
+執行紀錄保存在執行 API 程序的記憶體中。
+
+使用 `npm run test:engine` 執行引擎測試。
