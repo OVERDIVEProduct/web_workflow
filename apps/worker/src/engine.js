@@ -118,7 +118,7 @@ async function callHttp(config, item, runId, signal, httpFetch, reportHttp) {
     throw Error("HTTP node requires HTTPS URL without embedded credentials");
   const allow = (
     process.env.HTTP_ALLOWED_HOSTS ||
-    "jsonplaceholder.typicode.com,httpbin.org,tcgbusfs.blob.core.windows.net"
+    "jsonplaceholder.typicode.com,httpbin.org,tcgbusfs.blob.core.windows.net,fakerapi.it"
   )
     .split(",")
     .map((s) => s.trim().toLowerCase());
