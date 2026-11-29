@@ -2,8 +2,9 @@
   position: fixed;
   inset: 0;
   z-index: 1300;
-  background: #e9eef6;
-  color: #202c40;
+  color-scheme: light;
+  background: var(--surface);
+  color: var(--text-primary);
   font-family: inherit;
 }
 .nce-shell {
@@ -11,6 +12,8 @@
   display: flex;
   flex-direction: column;
   min-width: 0;
+  min-height: 0;
+  background: var(--surface);
 }
 .nce-top {
   display: flex;
@@ -80,6 +83,8 @@
 }
 .nce-column-head {
   display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
   justify-content: space-between;
   align-items: center;
   padding: 17px 19px;
@@ -320,20 +325,24 @@
 .nce-message {
   display: flex;
   align-items: flex-start;
-  gap: 13px;
-  padding: 18px;
-  border: 1px solid #e4eaf4;
-  border-radius: 9px;
-  background: #f9fbfe;
-  color: #406aab;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--surface-active);
+  border-radius: 8px;
+  background: var(--surface-subtle);
+  color: var(--text-primary);
+}
+.nce-message > svg {
+  flex-shrink: 0;
 }
 .nce-message strong {
-  font-size: 13px;
-  color: #273c5c;
+  font-size: 14px;
+  color: inherit;
 }
 .nce-message p {
   font-size: 12px;
-  margin: 7px 0 0;
+  margin: 4px 0 0;
+  line-height: 1.6;
 }
 .nce-output-tabs {
   display: flex;
@@ -347,7 +356,7 @@
   color: #356ac0;
   font-weight: 700;
 }
-.nce-output pre {
+.nce-output pre:not(.ns-json) {
   overflow: auto;
   flex: 1;
   min-height: 0;
@@ -466,6 +475,9 @@
 }
 .ns-viewer {
   min-height: 0;
+  min-width: 0;
+  background: var(--surface);
+  color: var(--text-primary);
   display: flex;
   flex: 1;
   flex-direction: column;
@@ -473,6 +485,8 @@
 }
 .ns-viewtabs {
   display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
   gap: 4px;
   align-items: center;
   padding: 12px;
@@ -499,11 +513,18 @@
   color: #64748b;
   font-size: 11px;
 }
-.ns-json {
+.ns-json,
+.ns-table-scroll,
+.ns-schema {
+  min-height: 0;
+  min-width: 0;
   overflow: auto;
+  scrollbar-color: var(--input-border-hover) var(--surface-subtle);
+}
+.ns-json {
+  margin: 0;
   padding: 14px;
-  font-size: 11px;
-  line-height: 1.7;
+  font: 12px/1.65 Consolas, monospace;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
   flex: 1;
@@ -545,6 +566,9 @@
 }
 .ns-pagination {
   display: flex;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+  border-top: 1px solid var(--surface-active);
   align-items: center;
   justify-content: center;
   gap: 8px;
@@ -552,14 +576,23 @@
   font-size: 11px;
 }
 .ns-pagination button {
-  padding: 5px;
-  cursor: pointer;
+  padding: 5px 8px;
+  border: 1px solid var(--surface-active);
+  border-radius: 6px;
+}
+.ns-pagination button:disabled {
+  opacity: .55;
 }
 .ns-limit,
 .ns-source {
   padding: 8px 14px;
   font-size: 11px;
-  color: #64748b;
+  color: var(--text-primary);
+}
+.ns-limit {
+  display: block;
+  flex-shrink: 0;
+  line-height: 1.5;
 }
 .ns-mock {
   margin: 15px;
@@ -758,8 +791,8 @@
 .ns-table-scroll,
 .ns-schema {
   border-color: #e8e8e9;
-  background: #f5f5f5;
-  color: #444445;
+  background: var(--surface-subtle);
+  color: var(--text-primary);
 }
 .ns-pagination button {
   background: #fff;

@@ -1,3 +1,4 @@
+import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
@@ -851,7 +852,7 @@ export default function NodeConfigEditor({
     setError("");
     setSelectedRun("");
     try {
-      const res = await fetch(`${apiBase}/steps`, {
+      const res = await fetchExecution(apiBase, "/steps", {
         method: "POST",
         headers: { "content-type": "application/json" },
         body: JSON.stringify({
@@ -860,7 +861,7 @@ export default function NodeConfigEditor({
         }),
         signal: controller.signal,
       });
-      const data = await res.json();
+      const data = await readExecutionJson(res);
       if (!res.ok) throw Error(data.error || "單節點執行失敗");
       setStepRuns((old) => [...old, data as StepEntry]);
       setSelectedRun(data.id);

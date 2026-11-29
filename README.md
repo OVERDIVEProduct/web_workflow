@@ -94,36 +94,7 @@ npm ci
 
 本專案的 API 使用 Node.js `mysql2` 套件連接組員自己電腦上的 MySQL Server。MySQL Workbench 只用來執行 SQL 與查詢資料，不是程式的連線套件。
 
-請先確認 MySQL Server 已啟動，並在 Workbench 以具有建立資料庫權限的帳號執行：
-
-```sql
-CREATE DATABASE IF NOT EXISTS overdrive
-  CHARACTER SET utf8mb4
-  COLLATE utf8mb4_unicode_ci;
-
-USE overdrive;
-
-CREATE TABLE IF NOT EXISTS workflows (
-  id VARCHAR(128) NOT NULL,
-  name VARCHAR(255) NOT NULL DEFAULT '未命名工作流程',
-  graph_json JSON NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id)
-);
-
-CREATE TABLE IF NOT EXISTS members (
-  id VARCHAR(128) NOT NULL,
-  display_name VARCHAR(40) NOT NULL,
-  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
-    ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id)
-);
-```
-
-會員資料表腳本也位於 [`docs/MYSQL_MEMBER_PROFILE.sql`](docs/MYSQL_MEMBER_PROFILE.sql)；Workflow 資料表 SQL 則列在本節上方，兩者都應在 `overdrive` 資料庫中建立。
+啟動 MySQL Server 後，以具有建立資料庫權限的帳號執行 [mysql/init.sql](mysql/init.sql)，建立 `overdrive` 資料庫及 `workflows`、`members` 資料表。所有專案 SQL 檔案（初始化、遷移與測試）統一存放在 `mysql/`。
 
 建立 API 專用帳號時，請使用組員自行設定的密碼；不要把真正密碼寫入 Git：
 
@@ -158,7 +129,7 @@ FLUSH PRIVILEGES;
 API 必須先啟動，因為 Cloudflare 測試腳本會先檢查 `127.0.0.1:8787` 是否可用。請在第一個終端機執行：
 
 ```powershell
-cd $HOME\Desktop\web_workflow
+# 從 VS Code 開啟 web_workflow 資料夾，再使用其內建終端機。
 
 $securePassword = Read-Host "MySQL password" -AsSecureString
 $credential = New-Object System.Net.NetworkCredential("", $securePassword)
@@ -188,7 +159,7 @@ API listening at http://127.0.0.1:8787
 ### 終端機 B：啟動協作伺服器
 
 ```powershell
-cd $HOME\Desktop\web_workflow
+# 從 VS Code 開啟 web_workflow 資料夾，再使用其內建終端機。
 npm run dev:collab
 ```
 
@@ -203,7 +174,7 @@ running at 'localhost' on port 1234
 ### 終端機 C：啟動 React 前端
 
 ```powershell
-cd $HOME\Desktop\web_workflow
+# 從 VS Code 開啟 web_workflow 資料夾，再使用其內建終端機。
 npm run dev
 ```
 
@@ -458,7 +429,7 @@ apps/
 - `apps/collaboration/package.json`：WebSocket Server 套件和啟動指令。
 - `apps/api/src/server.js`：MySQL health check、Workflow API 與測試會員 API。
 - `apps/web/src/features/profile/api/profileApi.ts`：前端會員資料 API 呼叫。
-- `docs/MYSQL_MEMBER_PROFILE.sql`：測試會員資料表建立腳本。
+- `mysql/init.sql`：本機資料庫及會員、白板資料表初始化腳本。
 - `scripts/start-quick-tunnel.ps1`：Windows 上啟動 WebSocket、API 與前端 Quick Tunnel。
 - `docs/ROUTING.md`：新增頁面、導覽列與 URL 的詳細說明。
 - `docs/COLLABORATION_V0.4.md`：協作資料模型、同步規則與限制。
@@ -528,7 +499,7 @@ npm run dev:execution
 
 執行 API 預設監聽 `127.0.0.1:3001`，本機 Vite 會代理 `/api/runs` 和 `/api/steps`。
 MySQL 資料 API 繼續使用 `npm run dev:api`（預設 `8787`）。
-Cloudflare 分享連結仍支援協作及資料儲存，節點測試和工作流程執行使用本機網址。
+Cloudflare 分享連結支援協作、資料儲存、節點測試及流程執行。公開 HTTP Request 限定臺北 YouBike 即時資料的 GET，其他 HTTP 設定請用本機網址測試。公開流程上限為 12 個節點與 24 條連線。
 執行紀錄保存在執行 API 程序的記憶體中。
 
 使用 `npm run test:engine` 執行引擎測試。

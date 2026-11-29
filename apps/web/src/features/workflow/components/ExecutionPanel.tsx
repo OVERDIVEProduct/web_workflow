@@ -41,7 +41,7 @@ export default function ExecutionPanel({
     <div className="execution-panel">
       <header>
         <strong>Workflow Execution</strong>
-        <span>{run?.status || "啟動中"}</span>
+        <span>{error ? "執行失敗" : run?.status || "啟動中"}</span>
         <button onClick={onCancel} disabled={!run || run.status !== "running"}>
           Stop
         </button>

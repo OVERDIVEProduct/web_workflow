@@ -198,7 +198,29 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .profile-avatar { width: 96px; height: 96px; display: grid; place-items: center; margin: 0 auto; border-radius: 50%; background: var(--surface-subtle); }
 .workflow-page { height: 100%; display: flex; flex-direction: column; min-height: 0; }
 .editor-wrap { flex: 1; min-height: 0; background: var(--surface); }
-.workflow-node { background: var(--surface); width: 210px; border: 1px solid var(--surface-subtle); border-radius: 8px; padding: 14px 16px; }
+.editor-wrap .react-flow {
+  --xy-edge-stroke-width: 2px;
+  --xy-connectionline-stroke-width: 2px;
+}
+.editor-wrap .react-flow__handle {
+  width: 12px;
+  height: 12px;
+}
+/* React Flow also applies its built-in card styles to the custom Output node. */
+.react-flow .react-flow__node-output:has(> .workflow-node) {
+  width: auto;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
+  text-align: start;
+}
+.react-flow .react-flow__node-output:focus-visible > .workflow-node {
+  outline: 2px solid var(--version-text);
+  outline-offset: 2px;
+}
+.workflow-node { background: var(--surface); color: var(--text-primary); width: 210px; border: 1px solid var(--surface-subtle); border-radius: 8px; padding: 14px 16px; }
 .workflow-node.selected { outline: 2px solid var(--version-text); }
 .workflow-node-label { font: 400 18px/24px var(--font-inter); }
 .workflow-node-caption { margin-top: 16px; font: 200 12px/19.5px var(--font-inter); letter-spacing: 0; overflow-wrap: anywhere; }
@@ -228,7 +250,7 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 }
 .sticky-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sticky-note-input { width: 100%; min-height: 125px; resize: vertical; border: 0; background: transparent; color: inherit; }
-.sticky-note .react-flow__handle { width: 10px; height: 10px; background: var(--note-text); border: 2px solid var(--surface); }
+.editor-wrap .sticky-note .react-flow__handle { width: 20px; height: 20px; background: var(--note-text); border: 2px solid var(--surface); }
 
 @media (max-width: 850px) {
   .page-container { padding: 24px; }

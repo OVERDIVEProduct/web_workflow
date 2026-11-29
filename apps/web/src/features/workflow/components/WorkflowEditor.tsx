@@ -1,3 +1,4 @@
+import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import {
   useCallback,
   useEffect,
@@ -335,7 +336,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
           edges: edgesRef.current,
         };
         const submit = async (confirmWrites: boolean) => {
-          const response = await fetch(`${API_BASE}/runs`, {
+          const response = await fetchExecution(API_BASE, "/runs", {
             method: "POST",
             headers: { "content-type": "application/json" },
             body: JSON.stringify({
@@ -346,7 +347,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
               confirmWrites,
             }),
           });
-          return { response, data: await response.json() };
+          return { response, data: await readExecutionJson(response) };
         };
         let result = await submit(false);
         if (
@@ -379,7 +380,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   const cancelWorkflow = useCallback(async () => {
     if (!activeRunId) return;
     try {
-      const response = await fetch(`${API_BASE}/runs/${activeRunId}/cancel`, {
+      const response = await fetchExecution(API_BASE, `/runs/${activeRunId}/cancel`, {
         method: "POST",
         headers: { "x-execution-session": executionSession },
       });
@@ -394,7 +395,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
     let timer: ReturnType<typeof setTimeout>;
     const poll = async () => {
       try {
-        const res = await fetch(`${API_BASE}/runs/${activeRunId}`, {
+        const res = await fetchExecution(API_BASE, `/runs/${activeRunId}`, {
           signal: controller.signal,
           headers: { "x-execution-session": executionSession },
         });
@@ -404,7 +405,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
           return;
         }
         if (!res.ok) throw Error("無法取得後端執行狀態");
-        const data = (await res.json()) as WorkflowRun;
+        const data = (await readExecutionJson(res)) as WorkflowRun;
         if (controller.signal.aborted) return;
         setRun(data);
         setRunError("");
