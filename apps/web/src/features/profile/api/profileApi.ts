@@ -1,11 +1,11 @@
+import { apiBaseUrl } from "./apiBase";
+
 export type MemberProfile = {
   id: string;
   displayName: string;
   createdAt?: string;
   updatedAt?: string;
 };
-
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || 'http://127.0.0.1:8787').replace(/\/$/, '');
 
 export async function fetchMemberProfile(id: string): Promise<MemberProfile | null> {
   const response = await fetch(`${apiBaseUrl}/api/members/${encodeURIComponent(id)}`);

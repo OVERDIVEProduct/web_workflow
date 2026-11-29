@@ -812,13 +812,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 <EditorHeaderActions
                   connected={collab.connected}
                   ready={ready}
-                  onlineCount={collab.onlineCount}
-                  canUndo={collab.canUndo}
-                  canRedo={collab.canRedo}
-                  onUndo={undo}
-                  onRedo={redo}
-                  onSave={save}
-                  lastSaved={lastSaved}
+                  collaborators={collab.collaborators}
                 />
                 {executing ? (
                   <button
@@ -934,7 +928,8 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
               />
             )}
             <span className="editor-keyboard-hint" role="status">
-              {editorFocused ? "快捷鍵已啟用" : "點擊畫布以啟用快捷鍵"} · Delete 刪除 · Ctrl+C/V 複製貼上 · Ctrl+S 備份
+              {editorFocused ? "快捷鍵已啟用" : "點擊畫布以啟用快捷鍵"} · Delete 刪除 · Ctrl+C/V 複製貼上 · Ctrl+Z/Y 復原／重做 · Ctrl+S 備份
+              {lastSaved && ` · 本機備份 ${lastSaved}`}
             </span>
             <EditorToolbar
               mode={toolMode}

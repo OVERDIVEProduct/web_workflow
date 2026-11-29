@@ -5,4 +5,6 @@ export const ROUTES = {
   workflow: (id: string) => `/workflows/${encodeURIComponent(id)}`,
   settings: "/settings",
   profile: "/profile",
+  register: "/register",
+  login: "/login",
 } as const;

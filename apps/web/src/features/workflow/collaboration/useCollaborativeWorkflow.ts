@@ -1,3 +1,4 @@
+import { accountNameKey } from "../../profile/api/registrationApi";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
@@ -90,6 +91,8 @@ function readGraph(session: Session): Graph {
   return { nodes, edges };
 }
 
+export type Collaborator = { clientId: number; name: string; isSelf: boolean };
+
 export function useCollaborativeWorkflow(
   workflowId: string,
   initial: Graph,
@@ -103,14 +106,14 @@ export function useCollaborativeWorkflow(
   initialRef.current = initial;
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
-  const [onlineCount, setOnlineCount] = useState(1);
-  const [, forceRefresh] = useState(0);
+  const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
 
   useEffect(() => {
     if (!enabled) {
       sessionRef.current = null;
       setReady(false);
       setConnected(false);
+      setCollaborators([]);
       return;
     }
     const doc = new Y.Doc();
@@ -153,13 +156,30 @@ export function useCollaborativeWorkflow(
     sessionRef.current = session;
     setReady(false);
     setConnected(false);
+    setCollaborators([]);
 
-    const updatePresence = () =>
-      setOnlineCount(provider.awareness.getStates().size);
-    provider.awareness.setLocalStateField("user", {
-      name: `訪客-${String(doc.clientID).slice(-4)}`,
-    });
+    const guestName = (clientId: number) => `訪客-${String(clientId).slice(-4)}`;
+    const updatePresence = () => {
+      const participants = Array.from(provider.awareness.getStates(), ([clientId, state]) => ({
+        clientId,
+        name: (typeof state.user?.name === "string" ? state.user.name.trim().slice(0, 40) : "") || guestName(clientId),
+        isSelf: clientId === doc.clientID,
+      }));
+      participants.sort((a, b) => Number(b.isSelf) - Number(a.isSelf) || a.clientId - b.clientId);
+      setCollaborators(participants);
+    };
+    const publishDisplayName = () => {
+      provider.awareness.setLocalStateField("user", {
+        name: localStorage.getItem(accountNameKey)?.trim() || guestName(doc.clientID),
+      });
+    };
+    const onAccountChange = (event: StorageEvent) => {
+      if (event.key === accountNameKey || event.key === null) publishDisplayName();
+    };
+    publishDisplayName();
+    window.addEventListener("storage", onAccountChange);
     provider.awareness.on("change", updatePresence);
+    updatePresence();
     provider.on("status", ({ status }: { status: string }) => {
       console.log("[Yjs] WebSocket 狀態:", status);
       setConnected(status === "connected");
@@ -189,7 +209,6 @@ export function useCollaborativeWorkflow(
         callbackRef.current(graph);
       }
 
-      forceRefresh((v) => v + 1);
     };
 
     doc.on("afterTransaction", onTransaction);
@@ -238,6 +257,7 @@ export function useCollaborativeWorkflow(
 
     return () => {
       sessionRef.current = null;
+      window.removeEventListener("storage", onAccountChange);
       provider.awareness.off("change", updatePresence);
       provider.off("sync", onSync);
       doc.off("afterTransaction", onTransaction);
@@ -306,12 +326,10 @@ export function useCollaborativeWorkflow(
   return {
     ready,
     connected,
-    onlineCount,
+    collaborators,
     publish,
     stopCapture,
     undo,
     redo,
-    canUndo: Boolean(sessionRef.current?.undoManager.undoStack.length),
-    canRedo: Boolean(sessionRef.current?.undoManager.redoStack.length),
   };
 }

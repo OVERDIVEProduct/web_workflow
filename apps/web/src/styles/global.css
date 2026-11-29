@@ -335,3 +335,59 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   padding: 10px;
   font-size: 11px;
 }
+
+.registration-page {
+  min-height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--surface);
+}
+.registration-bar {
+  min-height: 60px;
+  display: flex;
+  align-items: center;
+  padding: 0 clamp(16px, 5vw, 48px);
+  border-bottom: 1px solid var(--surface-active);
+}
+.registration-bar .brand { padding: 0; }
+.registration-main {
+  display: grid;
+  flex: 1;
+  place-items: center;
+  padding: 32px 16px;
+  background:
+    radial-gradient(ellipse at center, rgb(245 245 245 / .3), var(--surface-subtle)),
+    radial-gradient(circle, var(--input-border-hover) 1px, transparent 1px) 0 0 / 18px 18px;
+}
+.registration-card {
+  width: min(100%, 432px);
+  padding: clamp(20px, 5vw, 48px);
+  border: 1px solid var(--surface-active);
+  border-radius: 8px;
+  background: #f3f5f7;
+}
+.registration-card h1, .registration-card > p { text-align: center; }
+.registration-card > .button-link { display: flex; }
+.registration-form { display: grid; gap: 8px; margin-top: 24px; }
+.registration-form label { font-size: 13px; font-weight: 700; }
+.registration-form > label:not(:first-child) { margin-top: 7px; }
+.registration-form .primary-button { margin-top: 12px; }
+.registration-password { position: relative; }
+.registration-password input { padding-right: 45px; }
+.registration-password button { position: absolute; top: 3px; right: 4px; }
+.registration-error { margin: 0; color: #9b2335; font-size: 13px; }
+.registration-alternatives { display: grid; gap: 10px; margin-top: 18px; text-align: center; font-size: 12px; }
+.registration-alternatives > span { display: flex; gap: 8px; align-items: center; }
+.registration-alternatives > span::before, .registration-alternatives > span::after {
+  content: '';
+  flex: 1;
+  border-top: 1px solid var(--input-border-hover);
+}
+.registration-alternatives > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.registration-alternatives button {
+  min-height: 36px;
+  border: 1px solid var(--input-border-hover);
+  border-radius: 8px;
+  color: var(--text-primary);
+  background: var(--surface-active);
+}

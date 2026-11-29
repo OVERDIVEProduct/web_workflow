@@ -1,3 +1,4 @@
+import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
 import { useState } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
 
@@ -215,24 +216,14 @@ export function EditorToolbar({
 export function EditorHeaderActions({
   connected,
   ready,
-  onlineCount,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-  onSave,
-  lastSaved,
+  collaborators,
 }: {
   connected: boolean;
   ready: boolean;
-  onlineCount: number;
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-  onSave: () => void;
-  lastSaved: string;
+  collaborators: Collaborator[];
 }) {
+  const online = connected && ready ? collaborators : [];
+  const onlineCount = online.length;
   const [inviteMessage, setInviteMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
   async function invite() {
@@ -249,14 +240,14 @@ export function EditorHeaderActions({
     <>
       <details className="editor-session-menu">
         <summary
-          aria-label="協作狀態與備份"
-          title={`目前 ${onlineCount} 人在線；查看協作狀態與備份`}
+          aria-label="在線協作者"
+          title={`目前 ${onlineCount} 人在線；查看在線協作者`}
         >
           <span className="editor-avatars">
-            {Array.from({ length: Math.min(onlineCount, 3) }, (_, index) => (
+            {online.slice(0, 3).map(({ clientId }, index) => (
               <span
                 className={`editor-avatar editor-avatar-${index}`}
-                key={index}
+                key={clientId}
               >
                 <img
                   src={`${assets}/participant.svg`}
@@ -266,6 +257,9 @@ export function EditorHeaderActions({
                 />
               </span>
             ))}
+            {onlineCount === 0 && (
+              <span className="editor-avatar"><img src={`${assets}/participant.svg`} width={24} height={24} alt="" /></span>
+            )}
             {onlineCount > 3 && (
               <span className="editor-avatar editor-avatar-more">
                 +{onlineCount - 3}
@@ -281,16 +275,17 @@ export function EditorHeaderActions({
                 ? `已連線 · ${onlineCount} 人在線`
                 : "已斷線，等待重新連線"}
           </p>
-          <button type="button" disabled={!ready || !canUndo} onClick={onUndo}>
-            復原 <kbd>Ctrl+Z</kbd>
-          </button>
-          <button type="button" disabled={!ready || !canRedo} onClick={onRedo}>
-            重做 <kbd>Ctrl+Y</kbd>
-          </button>
-          <button type="button" disabled={!ready} onClick={onSave}>
-            備份至本機 <kbd>Ctrl+S</kbd>
-          </button>
-          {lastSaved && <small>本機備份 {lastSaved}</small>}
+          {onlineCount > 0 && (
+            <ul className="editor-collaborator-list" aria-label="在線使用者">
+              {online.map(({ clientId, name, isSelf }) => (
+                <li key={clientId}>
+                  <img src={`${assets}/participant.svg`} width={20} height={20} alt="" />
+                  <span>{name}</span>
+                  {isSelf && <small>你</small>}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </details>
       <button type="button" className="editor-invite" onClick={invite}>

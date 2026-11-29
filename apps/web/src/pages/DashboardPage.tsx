@@ -2,13 +2,14 @@ import { Link, useOutletContext } from 'react-router';
 import { ROUTES } from '../app/routes';
 import PageTitle from '../components/ui/PageTitle';
 import BoardCards from '../components/ui/BoardCards';
+import { accountNameKey } from '../features/profile/api/registrationApi';
 import type { WorkspaceContext } from '../components/layout/AppLayout';
 
 export default function DashboardPage() {
   const { boards, openCreate } = useOutletContext<WorkspaceContext>();
-  const name = localStorage.getItem('overdrive:demo-name') ?? '示範使用者';
+  const name = localStorage.getItem(accountNameKey)?.trim();
   return <div className="page-container">
-    <PageTitle title={`${name}，歡迎回來！`} subtitle="工作區總覽"
+    <PageTitle title={name ? `${name}，歡迎回來！` : '歡迎回來！'} subtitle="工作區總覽"
       actions={<button type="button" className="primary-button" onClick={openCreate}>建立新白板</button>} />
     <div className="stat-grid">
       <div className="panel"><small>我的工作區</small><strong>個人工作區</strong></div>

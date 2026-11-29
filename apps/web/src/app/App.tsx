@@ -6,11 +6,14 @@ import WorkflowsPage from "../pages/WorkflowsPage";
 import WorkflowPage from "../pages/WorkflowPage";
 import SettingsPage from "../pages/SettingsPage";
 import ProfilePage from "../pages/ProfilePage";
+import RegisterPage from "../pages/RegisterPage";
 import NotFoundPage from "../pages/NotFoundPage";
 
 export default function App() {
   return (
     <Routes>
+      <Route path={ROUTES.register} element={<RegisterPage key="register" />} />
+      <Route path={ROUTES.login} element={<RegisterPage key="login" signIn />} />
       <Route element={<AppLayout />}>
         <Route path="/" element={<Navigate to={ROUTES.dashboard} replace />} />
         <Route path={ROUTES.dashboard} element={<DashboardPage />} />
