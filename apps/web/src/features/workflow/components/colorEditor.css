@@ -1,0 +1,25 @@
+.color-editor { display: grid; gap: 9px; font-size: 12px; }
+.color-editor h2 { display: flex; align-items: center; gap: 8px; }
+.color-editor button { display: grid; place-items: center; padding: 0; }
+.color-editor h2 button { width: 24px; min-height: 24px; border: 0; }
+.color-picker-area { display: grid; gap: 6px; padding-inline: 4px; }
+.color-hue { appearance: none; width: 100%; height: 14px; margin: 3px 0; border-radius: 4px; background: linear-gradient(90deg,red,yellow,lime,cyan,blue,magenta,red); }
+.color-hue::-webkit-slider-thumb { appearance: none; width: 12px; height: 12px; border-radius: 50%; background: transparent; border: 2px solid white; box-shadow: 0 0 2px #444; }
+.color-plane { position: relative; height: 116px; border-radius: 6px; background-image: linear-gradient(transparent,black), linear-gradient(90deg,white,transparent); touch-action: none; cursor: crosshair; }
+.color-plane i { position: absolute; transform: translate(-50%,-50%); width: 12px; height: 12px; border: 2px solid white; border-radius: 50%; box-shadow: 0 0 2px #444; pointer-events: none; }
+.color-keyboard-range:not(:focus-visible) { position: absolute; clip-path: inset(50%); width: 1px; height: 1px; }
+.color-keyboard-range:focus-visible { position: absolute; bottom: 0; width: 100%; }
+.color-code-row, .color-opacity { display: flex; align-items: center; gap: 8px; }
+.color-code-row button { width: 34px; height: 34px; }
+.color-editor .color-code-row label, .color-editor .color-opacity label { display: flex; align-items: center; gap: 8px; height: 34px; border: 1px solid var(--surface-subtle); border-radius: 7px; padding-inline: 10px; }
+.color-code-row label { flex: 1; min-width: 0; }
+.color-code-row i { flex: none; width: 16px; height: 16px; border: 1px solid var(--surface-subtle); border-radius: 4px; }
+.annotation-panel .color-editor label input:not([type=range]) { border: 0; min-height: 0; width: 100%; min-width: 0; font: inherit; }
+.color-opacity input[type=range] { width: 0; flex: 1; margin: 0; }
+.color-editor .color-opacity label { width: 64px; gap: 1px; }
+.color-opacity input[type=number] { appearance: textfield; text-align: right; }
+.color-opacity input::-webkit-inner-spin-button { appearance: none; }
+.color-history { display: flex; gap: 8px; }
+.color-presets { display: grid; grid-template-columns: repeat(5,32px); justify-content: space-between; gap: 10px 0; margin-top: 15px; }
+.color-editor :is(.color-history,.color-presets) button { width: 24px; height: 24px; min-height: 0; border-radius: 4px; }
+.color-editor .color-presets button { width: 32px; height: 32px; }

@@ -24,8 +24,8 @@ const tools: {
   {
     type: "if",
     tag: "FILTER",
-    name: "過濾篩選資料",
-    summary: "設定篩選條件，只保留符合條件的資料，交給後續節點處理。",
+    name: "條件判斷",
+    summary: "依條件將資料分別送往 True 或 False 分支。",
   },
   {
     type: "set",
@@ -42,13 +42,13 @@ const tools: {
   {
     type: "sort",
     tag: "ACTION",
-    name: "Sort",
+    name: "排序",
     summary: "依欄位排序輸入資料。",
   },
   {
     type: "limit",
     tag: "ACTION",
-    name: "Limit",
+    name: "限制",
     summary: "限制傳遞至後續節點的資料筆數。",
   },
   {
@@ -68,7 +68,7 @@ export function EditorToolPanel({
 }) {
   const [query, setQuery] = useState("");
   const matches = tools.filter((tool) =>
-    `${tool.name} ${tool.summary} ${tool.tag}`
+    `${tool.name} ${tool.type} ${tool.summary} ${tool.tag}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -104,7 +104,8 @@ export function EditorToolPanel({
             aria-label={`新增${tool.name}`}
           >
             <span className="editor-tool-card-top">
-              <span className="editor-tool-tag">{tool.tag}</span>
+              <img src={`${assets}/node-${tool.type}.svg`} width={24} height={24} alt="" />
+              <span className="editor-tool-card-name">{tool.name}</span>
               <img
                 src={`${assets}/add.svg`}
                 width={18.5}
@@ -112,7 +113,6 @@ export function EditorToolPanel({
                 alt=""
               />
             </span>
-            <span className="editor-tool-card-name">{tool.name}</span>
             <span className="editor-tool-card-summary">{tool.summary}</span>
           </button>
         ))}
@@ -127,16 +127,16 @@ export function EditorToolPanel({
 export function EditorToolbar({
   mode,
   onMode,
-  ready,
-  onAdd,
+  activeAnnotation,
+  onAnnotation,
   panelOpen,
   onTogglePanel,
 }: {
   mode: "select" | "pan";
   onMode: (mode: "select" | "pan") => void;
-  ready: boolean;
-  onAdd: (type: WorkflowNodeKind) => void;
+  activeAnnotation?: "sticky" | "text" | "shape";
   panelOpen: boolean;
+  onAnnotation: (kind: "sticky" | "text" | "shape") => void;
   onTogglePanel: () => void;
 }) {
   return (
@@ -145,7 +145,7 @@ export function EditorToolbar({
         type="button"
         title="選取"
         aria-label="選取"
-        aria-pressed={mode === "select"}
+        aria-pressed={!activeAnnotation && mode === "select"}
         onClick={() => onMode("select")}
       >
         <img src={`${assets}/select.svg`} width={24} height={24} alt="" />
@@ -154,7 +154,7 @@ export function EditorToolbar({
         type="button"
         title="移動畫布"
         aria-label="移動畫布"
-        aria-pressed={mode === "pan"}
+        aria-pressed={!activeAnnotation && mode === "pan"}
         onClick={() => onMode("pan")}
       >
         <img src={`${assets}/pan.svg`} width={24} height={24} alt="" />
@@ -164,8 +164,8 @@ export function EditorToolbar({
         type="button"
         title="新增便條紙"
         aria-label="新增便條紙"
-        disabled={!ready}
-        onClick={() => onAdd("stickyNote")}
+        aria-pressed={activeAnnotation === "sticky"}
+        onClick={() => onAnnotation("sticky")}
       >
         <img src={`${assets}/sticky.svg`} width={24} height={24} alt="" />
       </button>
@@ -173,9 +173,11 @@ export function EditorToolbar({
         <button
           key={icon}
           type="button"
-          disabled
-          title={`${["文字", "圖形", "留言"][index]}（尚未開放）`}
-          aria-label={`${["文字", "圖形", "留言"][index]}（尚未開放）`}
+          disabled={icon === "comment"}
+          aria-pressed={icon === "comment" ? undefined : activeAnnotation === icon}
+          title={["文字", "圖形", "留言（尚未開放）"][index]}
+          aria-label={["文字", "圖形", "留言（尚未開放）"][index]}
+          onClick={() => { if (icon !== "comment") onAnnotation(icon); }}
         >
           <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>

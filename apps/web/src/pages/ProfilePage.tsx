@@ -7,7 +7,7 @@ export default function ProfilePage() {
   const account = getRegisteredAccountDetails();
 
   return <div className="page-container">
-    <PageTitle title="使用者帳號資訊" subtitle="查看你的註冊帳號資料。"
+    <PageTitle title="使用者帳號資訊"
       actions={<div className="board-filters">
         <Link className="button-link" to={ROUTES.login}>{account?.email ? '切換帳號' : '驗證註冊帳號'}</Link>
         {!account && <Link to={ROUTES.register}>註冊帳號</Link>}

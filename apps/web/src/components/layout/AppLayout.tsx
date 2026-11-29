@@ -56,7 +56,7 @@ export default function AppLayout() {
                 <span>{label}</span>
               </NavLink>
               {to === ROUTES.workflows && <button type="button" className="nav-item nav-create" onClick={openCreate} aria-label="建立白板" title="建立白板">
-                <img src="/images/editor/add.svg" width={20} height={20} alt="" /><span>建立白板</span>
+                <img src={`${iconRoot}/board-add.svg`} width={20} height={20} alt="" /><span>建立白板</span>
               </button>}
             </div>
           ))}
@@ -70,7 +70,6 @@ export default function AppLayout() {
               <input className="field-control" type="search" aria-label="關鍵字搜尋白板" placeholder="關鍵字搜尋白板" value={query} onChange={event => setQuery(event.target.value)} />
               <button type="submit" className="icon-control" aria-label="搜尋"><img src="/images/editor/search.svg" width={18} height={18} alt="" /></button>
             </form>
-            <span className="topbar-tag">開發版本</span>
             <NavLink to={ROUTES.profile} className="topbar-account icon-control" aria-label="帳號資訊" title="帳號資訊"><img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" /></NavLink>
           </>}
         </header>

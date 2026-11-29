@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useStickyNoteActions } from "./StickyNoteActions";
 import type { WorkflowNode } from "../types/workflow";
+import type { AnnotationStyle } from "../components/AnnotationPanel";
+import { shapes } from "../components/shapeOptions";
 
 export default function StickyNoteNode({
   id,
@@ -9,9 +11,14 @@ export default function StickyNoteNode({
   selected,
 }: NodeProps<WorkflowNode>) {
   const { commitText } = useStickyNoteActions();
+  const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
+  const shape = kind === "shape" && appearance.shapeIndex !== undefined ? shapes[appearance.shapeIndex] : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(data.label);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const displayText = data.label || "雙擊輸入內容...";
+  const content = appearance.bullets
+    ? <ul>{displayText.split("\n").map((line, i) => <li key={i}>{line}</li>)}</ul> : displayText;
 
   useEffect(() => {
     if (!editing) setDraft(data.label);
@@ -29,7 +36,11 @@ export default function StickyNoteNode({
 
   return (
     <div
-      className={`sticky-note ${selected ? "selected" : ""}`}
+      className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}`}
+      style={{ color: appearance.color, backgroundColor: shape ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
+        fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, textAlign: appearance.textAlign,
+        fontWeight: appearance.bold ? 700 : undefined, textDecoration: appearance.strike ? "line-through" : undefined,
+        borderRadius: appearance.borderRadius, borderWidth: shape ? 0 : appearance.borderWidth, borderColor: appearance.borderColor }}
       onDoubleClick={(event) => {
         event.stopPropagation();
         setDraft(data.label);
@@ -37,6 +48,9 @@ export default function StickyNoteNode({
       }}
       title={editing ? "Ctrl+Enter 完成編輯" : "雙擊編輯便條紙"}
     >
+      {shape && <svg className="annotation-geometry" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+        <path d={shape[1]} fill={appearance.backgroundColor ?? "#FFFFFF"} stroke={appearance.borderColor ?? "#444445"} strokeWidth={appearance.borderWidth ?? 1} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
+      </svg>}
       <Handle type="target" position={Position.Left} id="in" />
       {editing ? (
         <textarea
@@ -62,7 +76,8 @@ export default function StickyNoteNode({
         />
       ) : (
         <div className="sticky-note-text">
-          {data.label || "雙擊輸入內容..."}
+          {appearance.link && /^https?:\/\//i.test(appearance.link)
+            ? <a href={appearance.link} target="_blank" rel="noopener noreferrer">{content}</a> : content}
         </div>
       )}
       <Handle type="source" position={Position.Right} id="out" />

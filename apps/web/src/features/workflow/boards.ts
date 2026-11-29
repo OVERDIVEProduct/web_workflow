@@ -4,13 +4,14 @@ export type Board = {
   id: string;
   name: string;
   owner: 'demo' | 'self';
+  ownerName?: string;
   createdAt: number;
   width?: number;
   height?: number;
   pixelRatio?: number;
 };
 
-const demoBoard: Board = { id: 'demo', name: '示範工作流程', owner: 'demo', createdAt: 0 };
+const demoBoard: Board = { id: 'demo', name: '示範工作流程', owner: 'demo', ownerName: 'Connor', createdAt: 0 };
 
 export function getBoards(): Board[] {
   try {
