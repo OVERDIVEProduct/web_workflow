@@ -5,6 +5,14 @@
 .app-shell-editor .nav-item.active { background: var(--surface-active); }
 .app-shell-editor .nav-item:hover { background: #f5f5f5; }
 .app-shell-editor .topbar-title { color: #444445; }
+.editor-open-nav { width: 24px; height: 24px; flex: 0 0 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.editor-open-nav img { display: block; }
+.editor-open-nav:hover { background: var(--surface-subtle); }
+.editor-open-nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app-shell-editor.sidebar-expanded .sidebar { width: 200px; }
+.app-shell-editor.sidebar-expanded .brand { justify-content: flex-start; }
+.app-shell-editor.sidebar-expanded .brand > span:last-child,
+.app-shell-editor.sidebar-expanded .nav-item > span { display: inline; }
 .app-shell-editor .page-content { overflow: hidden; }
 .workflow-header-actions { display: flex; align-items: center; gap: 24px; position: relative; }
 .workflow-editor-layout { display: flex; flex: 1; min-height: 0; min-width: 0; }
@@ -16,6 +24,59 @@
   color: #444445; font-family: 'Noto Sans TC', Inter, 'Segoe UI', Arial, sans-serif;
 }
 .editor-tool-heading { width: 280px; }
+.annotation-panel { align-items: stretch; gap: 12px; padding: 20px; overflow-y: auto; }
+.annotation-drawer { width: 320px; flex: none; overflow: hidden; animation: drawer-open 300ms ease-out both; }
+.annotation-drawer > .annotation-panel { height: 100%; }
+.annotation-drawer.closing { animation: drawer-close 300ms ease-in both; }
+@keyframes drawer-open { from { width: 0; } to { width: min(320px, 100%); } }
+@keyframes drawer-close { from { width: min(320px, 100%); } to { width: 0; } }
+@media (max-width: 740px) {
+  .annotation-drawer { position: absolute; inset: 0 0 95px auto; z-index: 6; }
+  .annotation-drawer > .annotation-panel { position: static; width: 320px; max-width: calc(100vw - 76px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .annotation-drawer, .annotation-drawer.closing { animation-duration: 1ms; }
+}
+.annotation-panel h2 { margin: 0; padding-block: 6px; font-size: 14px; letter-spacing: .12em; }
+.annotation-panel label, .annotation-color-row, .annotation-align { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.annotation-panel button, .annotation-panel select, .annotation-panel input:not([type=range]) { min-height: 34px; border: 1px solid var(--surface-active); border-radius: 6px; background-color: white; color: inherit; }
+.annotation-panel input[type=number] { width: 64px; }
+.annotation-panel input[type=range] { flex: 1; min-width: 0; accent-color: var(--text-primary); }
+.annotation-color-row button { display: inline-flex; align-items: center; gap: 8px; }
+.annotation-color-row i { width: 16px; height: 16px; border: 1px solid var(--surface-active); }
+.annotation-palette { display: grid; grid-template-columns: repeat(5, 32px); justify-content: space-between; gap: 10px; }
+.annotation-palette button { width: 32px; height: 32px; min-height: 0; border-radius: 0; }
+.annotation-panel button[aria-pressed=true] { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.annotation-align button { width: 40px; }
+.shape-color-chips { display: flex; align-items: center; gap: 8px; padding-inline: 8px; }
+.shape-color-chips button { width: 24px; min-height: 24px; padding: 0; display: grid; place-items: center; }
+.shape-color-chips button:last-child { margin-left: auto; }
+.shape-options { display: grid; grid-template-columns: repeat(5, 36px); justify-content: space-between; row-gap: 6px; padding-inline: 8px; }
+.shape-options button { display: grid; place-items: center; height: 36px; padding: 0; border: 0; border-radius: 8px; }
+.annotation-panel .shape-options button[aria-pressed=true] { background: #f5df73; outline: 0; }
+.shape-stroke-controls { display: grid; grid-template-columns: 100px minmax(0,1fr); gap: 20px; font-size: 12px; color: var(--text-placeholder); }
+.shape-stroke-controls > label, .shape-stroke-controls > div { display: flex; flex-direction: column; align-items: stretch; gap: 5px; }
+.shape-stroke-controls label span { height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 9px; border: 1px solid var(--surface-subtle); border-radius: 7px; }
+.shape-stroke-controls label input[type=number] { width: 36px; min-height: 0; padding: 0; border: 0; color: var(--text-primary); }
+.shape-stroke-controls .shape-color-chips { height: 53px; padding: 0 8px 0 0; }
+.shape-divider { width: 100%; border: 0; border-top: 1px solid var(--surface-active); }
+.annotation-text-controls { display: grid; gap: 9px; padding-bottom: 12px; border-bottom: 1px solid #edf0f3; }
+.annotation-text-controls h2 { padding: 0; font-weight: 500; }
+.annotation-font-row { display: grid; grid-template-columns: minmax(0,1fr) 86px; gap: 8px; }
+.annotation-font-row select { appearance: none; padding: 0 28px 0 9px; background: white url('/images/editor/text-font-menu.svg') right 9px center / 14px no-repeat; }
+.annotation-font-row label { height: 34px; padding: 0 9px; border: 1px solid var(--surface-subtle); border-radius: 7px; color: var(--text-placeholder); }
+.annotation-font-row label input[type=number] { width: 40px; min-height: 0; border: 0; color: var(--text-primary); }
+.annotation-text-controls .annotation-align { justify-content: space-between; }
+.annotation-text-controls .annotation-align button { display: grid; place-items: center; border-radius: 7px; }
+.sticky-note-text ul { margin: 0; padding-inline-start: 1.3em; }
+.sticky-note-text a { color: inherit; }
+.annotation-shape { position: relative; isolation: isolate; }
+.annotation-geometry { position: absolute; inset: 0; width: 100%; height: 100%; z-index: -1; pointer-events: none; overflow: visible; }
+.sticky-note.annotation-text { background: transparent; color: var(--text-primary); }
+.sticky-note.annotation-shape { background: white; color: var(--text-primary); border: 1px solid; border-radius: 0; }
+.sticky-note:is(.annotation-text, .annotation-shape):hover::after,
+.react-flow__node.dragging .sticky-note:is(.annotation-text, .annotation-shape)::after { content: none; }
+.sticky-note-input { font: inherit; text-align: inherit; }
 .editor-tool-heading h2 { margin: 0 0 8px; font-size: 16px; font-weight: 400; line-height: 27px; letter-spacing: 1.92px; }
 .editor-tool-heading p { margin: 0; font-size: 12px; font-weight: 400; line-height: 18px; color: #444445; }
 .editor-tool-divider { height: 1px; width: 100%; flex-shrink: 0; background: #e8e8e9; }
@@ -29,16 +90,16 @@
 .editor-tool-search img { display: block; flex-shrink: 0; }
 .editor-tool-list { width: 100%; padding: 0 20px; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; scrollbar-width: thin; scrollbar-color: #e8e8e9 #edf0f3; }
 .editor-tool-card {
-  display: flex; flex-direction: column; align-items: stretch; gap: 16px; width: 100%; min-height: 149px;
+  display: flex; flex-direction: column; align-items: stretch; gap: 16px; width: 100%;
   flex-shrink: 0; padding: 14px 16px; border: 1px solid #f5f5f5; border-radius: 8px;
   background: #fff; color: #444445; text-align: left; font-weight: 400;
 }
-.editor-tool-card-featured { border-color: #ede186; }
+.editor-tool-card:hover:not(:disabled) { border-color: var(--accent); }
 .editor-tool-card:focus-visible, .editor-dock button:focus-visible, .editor-invite:focus-visible,
 .editor-session-menu summary:focus-visible { outline: 2px solid #ede186; outline-offset: 2px; }
 .editor-tool-card:disabled { cursor: not-allowed; }
-.editor-tool-card-top { display: flex; align-items: center; justify-content: space-between; }
-.editor-tool-tag { width: 74px; height: 24px; display: grid; place-items: center; border-radius: 6px; background: #f5f5f5; font-family: Inter, Arial, sans-serif; font-size: 12px; line-height: 15px; }
+.editor-tool-card-top { display: flex; align-items: center; gap: 8px; }
+.editor-tool-card-top img:last-child { margin-inline-start: auto; }
 .editor-tool-card-top img { display: block; flex-shrink: 0; }
 .editor-tool-card-name { font-size: 18px; line-height: 24px; }
 .editor-tool-card-summary { font-size: 12px; font-family: var(--font-inter); font-weight: 200; line-height: 19.5px; letter-spacing: 0; }
@@ -78,10 +139,11 @@
 .editor-session-menu summary::-webkit-details-marker { display: none; }
 .editor-session-popover { position: absolute; z-index: 30; right: 0; top: 44px; width: 260px; padding: 16px; background: white; border: 1px solid #e8e8e9; border-radius: 10px; box-shadow: 0 4px 16px #20223514; }
 .editor-session-popover p { margin: 0 0 12px; font-size: 12px; color: #444445; }
-.editor-session-popover button { display: flex; align-items: center; justify-content: space-between; width: 100%; padding: 8px; border: 0; background: transparent; color: #444445; font-size: 12px; border-radius: 4px; }
-.editor-session-popover button:hover:not(:disabled) { background: #f5f5f5; }
-.editor-session-popover button:disabled { opacity: .4; cursor: not-allowed; }
-.editor-session-popover kbd, .editor-session-popover small { font-size: 10px; color: #88909b; }
+.editor-collaborator-list { margin: 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
+.editor-collaborator-list li { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; }
+.editor-collaborator-list img { flex-shrink: 0; }
+.editor-collaborator-list li span { min-width: 0; overflow-wrap: anywhere; }
+.editor-collaborator-list small { margin-left: auto; color: #686868; white-space: nowrap; }
 .editor-invite { width: 118px; height: 37px; padding: 0; border: 3px solid #ede186; border-radius: 8px; background: var(--surface); color: var(--accent); font: 500 18px var(--font-inter); letter-spacing: .12em; white-space: nowrap; }
 .editor-invite:hover { background: var(--secondary-hover-bg); color: var(--secondary-interaction-text); }
 .editor-invite:active { background: var(--secondary-pressed-bg); color: var(--secondary-interaction-text); }
@@ -132,10 +194,9 @@
   color: var(--text-primary);
 }
 .editor-run-cancel { color: #a33434; }
-.editor-run-button { white-space: nowrap; }
+.app-shell-editor .editor-run-button { width: 187px; height: 37px; flex: 0 0 187px; padding: 0 16px; border-radius: 8px; font: 500 18px/22px var(--font-inter); letter-spacing: 0; white-space: nowrap; }
 
 @media (max-width: 740px) {
   .app-shell-editor .topbar { height: auto; min-height: 60px; flex-wrap: wrap; padding-block: 8px; }
   .workflow-header-actions { flex-wrap: wrap; }
-  .editor-run-button { font-size: 14px; }
 }

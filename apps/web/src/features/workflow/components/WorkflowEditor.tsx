@@ -24,8 +24,12 @@ import {
   type ReactFlowInstance,
 } from "@xyflow/react";
 import WorkflowNodeCard, {
-  StaleExecutionNodes,
+  NodeExecutionStates,
+  type NodeExecutionState,
 } from "../nodes/WorkflowNodeCard";
+import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./AnnotationPanel";
+import ArrowPanel from "./ArrowPanel";
+import ArrowEdge from "./ArrowEdge";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
 import { changedExecutionNodes } from "../../../../../../packages/shared/src/executionGraph.js";
@@ -51,6 +55,7 @@ import type {
 } from "../types/workflow";
 import { fetchWorkflowDocument, saveWorkflowDocument } from "../api/workflowApi";
 
+const edgeTypes = { overdrive: ArrowEdge };
 const nodeTypes: NodeTypes = {
   manualTrigger: WorkflowNodeCard,
   httpRequest: WorkflowNodeCard,
@@ -131,6 +136,12 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   }>();
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
   const [panelOpen, setPanelOpen] = useState(true);
+  const [annotationId, setAnnotationId] = useState<string | null>(null);
+  const [edgePanelId, setEdgePanelId] = useState<string | null>(null);
+  const [draftKind, setDraftKind] = useState<AnnotationKind>();
+  const [draftStyles, setDraftStyles] = useState<Partial<Record<AnnotationKind, AnnotationStyle>>>({});
+  const [panelVersion, setPanelVersion] = useState(0);
+  const [closingStyle, setClosingStyle] = useState<AnnotationStyle>();
   const localSaved = useMemo(() => loadDocument(workflowId), [workflowId]);
   const [remoteSaved, setRemoteSaved] = useState<WorkflowDocument | null>(null);
   const [persistenceReady, setPersistenceReady] = useState(false);
@@ -232,19 +243,17 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
         : new Set<string>(),
     [run?.snapshot, nodes, edges],
   );
-  const staleCanvasIds = useMemo(() => {
-    const seen = new Set<string>();
-    const stale = new Set<string>();
+  const canvasStates = useMemo(() => {
+    const states = new Map<string, NodeExecutionState>();
     for (const entry of [run, ...previousRuns.slice().reverse()]) {
       if (!entry?.snapshot) continue;
       const changed = changedExecutionNodes(entry.snapshot, { nodes, edges });
-      for (const item of entry.nodeRuns) {
-        if (seen.has(item.nodeId)) continue;
-        seen.add(item.nodeId);
-        if (changed.has(item.nodeId)) stale.add(item.nodeId);
+      for (const item of entry.nodeRuns.slice().reverse()) {
+        if (states.has(item.nodeId)) continue;
+        states.set(item.nodeId, { status: item.status, stale: changed.has(item.nodeId) });
       }
     }
-    return stale;
+    return states;
   }, [run, previousRuns, nodes, edges]);
   const editingNode = nodes.find((node) => node.id === editingNodeId);
   const isEditingRunTarget = Boolean(
@@ -534,7 +543,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   );
 
   const addNode = useCallback(
-    (type: WorkflowNodeKind) => {
+    (type: WorkflowNodeKind, annotationKind: AnnotationKind = "sticky", at?: { x: number; y: number }) => {
       const canvas = editorRef.current;
       const flow = flowRef.current;
       if (!ready || !canvas || !flow) return;
@@ -560,8 +569,8 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
         x: bounds.right,
         y: bounds.bottom,
       });
-      const width = type === "stickyNote" ? 230 : 210;
-      const height = type === "stickyNote" ? 180 : 74;
+      const width = type === "stickyNote" ? 160 : 132;
+      const height = type === "stickyNote" ? 160 : 112;
       const middle = { x: center.x - width / 2, y: center.y - height / 2 };
       const offsets = [
         [0, 0],
@@ -590,19 +599,21 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
           .length
           ? { x: middle.x + 18, y: middle.y + 18 }
           : middle);
+      const newId = `${type}-${crypto.randomUUID()}`;
       const next: WorkflowNode[] = [
         ...current.map((node) =>
           node.selected ? { ...node, selected: false } : node,
         ),
         {
-          id: `${type}-${crypto.randomUUID()}`,
+          id: newId,
           type,
-          position,
+          position: at ?? position,
           selected: true,
           data: {
+            ...(type === "stickyNote" ? { config: { ...draftStyles[annotationKind], kind: annotationKind } } : {}),
             label:
               type === "stickyNote"
-                ? "雙擊編輯便條紙"
+                ? { sticky: "雙擊編輯便條紙", text: "輸入文字", shape: "形狀" }[annotationKind]
                 : type === "httpRequest"
                   ? "請在後續設定欄位"
                   : "新節點",
@@ -615,9 +626,44 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
           edge.selected ? { ...edge, selected: false } : edge,
         ),
       });
+      if (type === "stickyNote") {
+        setDraftKind(undefined);
+        setEdgePanelId(null);
+        setAnnotationId(newId);
+        setPanelOpen(false);
+      }
     },
-    [ready, doAction],
+    [ready, doAction, draftStyles],
   );
+
+  const annotation = nodes.find(node => node.id === annotationId && node.type === "stickyNote");
+  const styledEdge = edges.find(edge => edge.id === edgePanelId);
+  const activeStyle: AnnotationStyle | undefined = draftKind
+    ? { ...draftStyles[draftKind], kind: draftKind } : annotation ? annotation.data.config ?? { kind: "sticky" } : undefined;
+  function chooseAnnotation(kind: AnnotationKind) {
+    setClosingStyle(undefined);
+    setPanelVersion(v => v + 1);
+    setAnnotationId(null);
+    setEdgePanelId(null);
+    setPanelOpen(false);
+    setToolMode("select");
+    setDraftKind(kind);
+  }
+  function changeEdge(change: Partial<WorkflowEdge>) {
+    if (!ready || !styledEdge) return;
+    doAction({ nodes: nodesRef.current, edges: edgesRef.current.map(edge =>
+      edge.id === styledEdge.id ? { ...edge, ...change } : edge) });
+  }
+  function changeAnnotation(change: AnnotationStyle) {
+    if (draftKind) {
+      setDraftStyles(styles => ({ ...styles, [draftKind]: { ...styles[draftKind], ...change } }));
+      return;
+    }
+    if (!ready || !annotation) return;
+    const next = nodesRef.current.map(node => node.id === annotation.id
+      ? { ...node, data: { ...node.data, config: { ...node.data.config, ...change } } } : node);
+    doAction({ nodes: next, edges: edgesRef.current });
+  }
 
   const commitStickyNote = useCallback(
     (id: string, text: string) => {
@@ -646,6 +692,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
       edges: edgesRef.current,
     };
     localStorage.setItem(`overdrive:workflow:${workflowId}`, JSON.stringify(document));
+    localStorage.setItem(`overdrive:board-updated:${workflowId}`, String(Date.now()));
     void saveWorkflowDocument(document)
       .catch(() => {
         // Keep localStorage as a fallback when the API is not exposed yet.
@@ -803,7 +850,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   );
 
   return (
-    <StaleExecutionNodes.Provider value={staleCanvasIds}>
+    <NodeExecutionStates.Provider value={canvasStates}>
       <StickyNoteActionsProvider actions={stickyActions}>
         <div className="workflow-editor-layout">
           {workflowHeader &&
@@ -812,13 +859,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 <EditorHeaderActions
                   connected={collab.connected}
                   ready={ready}
-                  onlineCount={collab.onlineCount}
-                  canUndo={collab.canUndo}
-                  canRedo={collab.canRedo}
-                  onUndo={undo}
-                  onRedo={redo}
-                  onSave={save}
-                  lastSaved={lastSaved}
+                  collaborators={collab.collaborators}
                 />
                 {executing ? (
                   <button
@@ -866,12 +907,25 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
               onInit={(instance) => {
                 flowRef.current = instance;
               }}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              onPaneClick={event => {
+                if (draftKind && flowRef.current) addNode("stickyNote", draftKind,
+                  flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
+              }}
+              onNodeClick={(_, node) => {
+                setClosingStyle(undefined);
+                setDraftKind(undefined);
+                setEdgePanelId(null);
+                setAnnotationId(node.type === "stickyNote" ? node.id : null);
+                if (node.type === "stickyNote") setPanelOpen(false);
+              }}
+              onEdgeClick={(_, edge) => { setClosingStyle(undefined); setDraftKind(undefined); setEdgePanelId(edge.id); setAnnotationId(null); setPanelOpen(false); }}
               onNodeDoubleClick={(_, node) => {
                 if (node.type !== "stickyNote") setEditingNodeId(node.id);
               }}
@@ -934,15 +988,16 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
               />
             )}
             <span className="editor-keyboard-hint" role="status">
-              {editorFocused ? "快捷鍵已啟用" : "點擊畫布以啟用快捷鍵"} · Delete 刪除 · Ctrl+C/V 複製貼上 · Ctrl+S 備份
+              {editorFocused ? "快捷鍵已啟用" : "點擊畫布以啟用快捷鍵"} · Delete 刪除 · Ctrl+C/V 複製貼上 · Ctrl+Z/Y 復原／重做 · Ctrl+S 備份
+              {lastSaved && ` · 本機備份 ${lastSaved}`}
             </span>
             <EditorToolbar
               mode={toolMode}
-              onMode={setToolMode}
-              ready={ready}
-              onAdd={addNode}
+              onMode={mode => { if (activeStyle) setClosingStyle(activeStyle); setDraftKind(undefined); setToolMode(mode); setPanelOpen(false); setAnnotationId(null); setEdgePanelId(null); }}
+              activeAnnotation={activeStyle && (activeStyle.kind ?? "sticky")}
+              onAnnotation={chooseAnnotation}
               panelOpen={panelOpen}
-              onTogglePanel={() => setPanelOpen((open) => !open)}
+              onTogglePanel={() => { setClosingStyle(undefined); setDraftKind(undefined); setAnnotationId(null); setEdgePanelId(null); setPanelOpen(open => !open); }}
             />
           </div>
           {canvasError && (
@@ -951,8 +1006,13 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
             </div>
           )}
           {panelOpen && <EditorToolPanel ready={ready} onAdd={addNode} />}
+          {(activeStyle || closingStyle) && !panelOpen && <div className={`annotation-drawer${activeStyle ? "" : " closing"}`}
+            inert={!activeStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !activeStyle) setClosingStyle(undefined); }}>
+            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(activeStyle ?? closingStyle)!} onChange={changeAnnotation} />
+          </div>}
+          {styledEdge && !panelOpen && <ArrowPanel key={styledEdge.id} edge={styledEdge} onChange={changeEdge} />}
         </div>
       </StickyNoteActionsProvider>
-    </StaleExecutionNodes.Provider>
+    </NodeExecutionStates.Provider>
   );
 }

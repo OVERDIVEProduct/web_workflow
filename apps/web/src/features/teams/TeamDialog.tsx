@@ -1,0 +1,81 @@
+import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+
+export default function TeamDialog({ title, action, onClose, onSubmit, children, disabled = false, danger = false }: {
+  title: string;
+  action: string;
+  onClose: () => void;
+  onSubmit: (form: FormData) => void;
+  children: ReactNode;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const [error, setError] = useState('');
+  useEffect(() => { ref.current?.showModal(); }, []);
+
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    try {
+      onSubmit(new FormData(event.currentTarget));
+      onClose();
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '無法儲存，請再試一次。');
+    }
+  }
+
+  return <dialog ref={ref} className="board-dialog" aria-labelledby="team-dialog-title" onCancel={onClose}>
+    <div className="section-heading">
+      <h2 id="team-dialog-title">{title}</h2>
+      <button type="button" className="icon-control" onClick={onClose} aria-label="關閉">×</button>
+    </div>
+    <form className="board-form team-form" onSubmit={submit}>
+      {children}
+      {error && <p role="alert">{error}</p>}
+      <div className="team-dialog-actions">
+        <button type="button" className="team-secondary" onClick={onClose}>取消</button>
+        <button type="submit" className={danger ? 'team-danger' : 'primary-button'} disabled={disabled}>{action}</button>
+      </div>
+    </form>
+  </dialog>;
+}
+
+export function MemberQueue({ emails, setEmails }: { emails: string[]; setEmails: (emails: string[]) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [error, setError] = useState('');
+
+  function enqueue() {
+    const field = input.current;
+    if (!field) return;
+    const email = field.value.trim().toLowerCase();
+    if (!email || !field.checkValidity()) {
+      setError('請輸入有效的 Email。');
+      return;
+    }
+    if (emails.includes(email)) {
+      setError('此 Email 已在待新增清單中。');
+      return;
+    }
+    setEmails([...emails, email]);
+    field.value = '';
+    setError('');
+    field.focus();
+  }
+
+  return <div className="team-member-queue">
+    <label htmlFor="queue-email">新增成員 Email</label>
+    <div className="team-toolbar">
+      <input ref={input} className="field-control" id="queue-email" type="email" placeholder="name@example.com"
+        maxLength={254} onChange={() => setError('')} onKeyDown={event => {
+          if (event.key === 'Enter') { event.preventDefault(); enqueue(); }
+        }} />
+      <button type="button" className="team-secondary" onClick={enqueue}>加入清單</button>
+    </div>
+    {error && <p role="alert">{error}</p>}
+    <h3>已新增成員</h3>
+    {emails.length ? <ul>{emails.map(email => <li key={email}>
+      <span>{email}</span><small>檢視者</small>
+      <button type="button" className="icon-control" aria-label={`移除 ${email}`}
+        onClick={() => setEmails(emails.filter(item => item !== email))}>×</button>
+    </li>)}</ul> : <p className="notice">尚未加入成員。</p>}
+  </div>;
+}

@@ -1,3 +1,4 @@
+import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
 import { useState } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
 
@@ -23,8 +24,8 @@ const tools: {
   {
     type: "if",
     tag: "FILTER",
-    name: "過濾篩選資料",
-    summary: "設定篩選條件，只保留符合條件的資料，交給後續節點處理。",
+    name: "條件判斷",
+    summary: "依條件將資料分別送往 True 或 False 分支。",
   },
   {
     type: "set",
@@ -41,13 +42,13 @@ const tools: {
   {
     type: "sort",
     tag: "ACTION",
-    name: "Sort",
+    name: "排序",
     summary: "依欄位排序輸入資料。",
   },
   {
     type: "limit",
     tag: "ACTION",
-    name: "Limit",
+    name: "限制",
     summary: "限制傳遞至後續節點的資料筆數。",
   },
   {
@@ -67,7 +68,7 @@ export function EditorToolPanel({
 }) {
   const [query, setQuery] = useState("");
   const matches = tools.filter((tool) =>
-    `${tool.name} ${tool.summary} ${tool.tag}`
+    `${tool.name} ${tool.type} ${tool.summary} ${tool.tag}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -97,13 +98,14 @@ export function EditorToolPanel({
           <button
             key={tool.type}
             type="button"
-            className={`editor-tool-card${tool.type === "manualTrigger" ? " editor-tool-card-featured" : ""}`}
+            className="editor-tool-card"
             disabled={!ready}
             onClick={() => onAdd(tool.type)}
             aria-label={`新增${tool.name}`}
           >
             <span className="editor-tool-card-top">
-              <span className="editor-tool-tag">{tool.tag}</span>
+              <img src={`${assets}/node-${tool.type}.svg`} width={24} height={24} alt="" />
+              <span className="editor-tool-card-name">{tool.name}</span>
               <img
                 src={`${assets}/add.svg`}
                 width={18.5}
@@ -111,7 +113,6 @@ export function EditorToolPanel({
                 alt=""
               />
             </span>
-            <span className="editor-tool-card-name">{tool.name}</span>
             <span className="editor-tool-card-summary">{tool.summary}</span>
           </button>
         ))}
@@ -126,16 +127,16 @@ export function EditorToolPanel({
 export function EditorToolbar({
   mode,
   onMode,
-  ready,
-  onAdd,
+  activeAnnotation,
+  onAnnotation,
   panelOpen,
   onTogglePanel,
 }: {
   mode: "select" | "pan";
   onMode: (mode: "select" | "pan") => void;
-  ready: boolean;
-  onAdd: (type: WorkflowNodeKind) => void;
+  activeAnnotation?: "sticky" | "text" | "shape";
   panelOpen: boolean;
+  onAnnotation: (kind: "sticky" | "text" | "shape") => void;
   onTogglePanel: () => void;
 }) {
   return (
@@ -144,7 +145,7 @@ export function EditorToolbar({
         type="button"
         title="選取"
         aria-label="選取"
-        aria-pressed={mode === "select"}
+        aria-pressed={!activeAnnotation && mode === "select"}
         onClick={() => onMode("select")}
       >
         <img src={`${assets}/select.svg`} width={24} height={24} alt="" />
@@ -153,7 +154,7 @@ export function EditorToolbar({
         type="button"
         title="移動畫布"
         aria-label="移動畫布"
-        aria-pressed={mode === "pan"}
+        aria-pressed={!activeAnnotation && mode === "pan"}
         onClick={() => onMode("pan")}
       >
         <img src={`${assets}/pan.svg`} width={24} height={24} alt="" />
@@ -163,8 +164,8 @@ export function EditorToolbar({
         type="button"
         title="新增便條紙"
         aria-label="新增便條紙"
-        disabled={!ready}
-        onClick={() => onAdd("stickyNote")}
+        aria-pressed={activeAnnotation === "sticky"}
+        onClick={() => onAnnotation("sticky")}
       >
         <img src={`${assets}/sticky.svg`} width={24} height={24} alt="" />
       </button>
@@ -172,9 +173,11 @@ export function EditorToolbar({
         <button
           key={icon}
           type="button"
-          disabled
-          title={`${["文字", "圖形", "留言"][index]}（尚未開放）`}
-          aria-label={`${["文字", "圖形", "留言"][index]}（尚未開放）`}
+          disabled={icon === "comment"}
+          aria-pressed={icon === "comment" ? undefined : activeAnnotation === icon}
+          title={["文字", "圖形", "留言（尚未開放）"][index]}
+          aria-label={["文字", "圖形", "留言（尚未開放）"][index]}
+          onClick={() => { if (icon !== "comment") onAnnotation(icon); }}
         >
           <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
@@ -215,24 +218,14 @@ export function EditorToolbar({
 export function EditorHeaderActions({
   connected,
   ready,
-  onlineCount,
-  canUndo,
-  canRedo,
-  onUndo,
-  onRedo,
-  onSave,
-  lastSaved,
+  collaborators,
 }: {
   connected: boolean;
   ready: boolean;
-  onlineCount: number;
-  canUndo: boolean;
-  canRedo: boolean;
-  onUndo: () => void;
-  onRedo: () => void;
-  onSave: () => void;
-  lastSaved: string;
+  collaborators: Collaborator[];
 }) {
+  const online = connected && ready ? collaborators : [];
+  const onlineCount = online.length;
   const [inviteMessage, setInviteMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
   async function invite() {
@@ -249,14 +242,14 @@ export function EditorHeaderActions({
     <>
       <details className="editor-session-menu">
         <summary
-          aria-label="協作狀態與備份"
-          title={`目前 ${onlineCount} 人在線；查看協作狀態與備份`}
+          aria-label="在線協作者"
+          title={`目前 ${onlineCount} 人在線；查看在線協作者`}
         >
           <span className="editor-avatars">
-            {Array.from({ length: Math.min(onlineCount, 3) }, (_, index) => (
+            {online.slice(0, 3).map(({ clientId }, index) => (
               <span
                 className={`editor-avatar editor-avatar-${index}`}
-                key={index}
+                key={clientId}
               >
                 <img
                   src={`${assets}/participant.svg`}
@@ -266,6 +259,9 @@ export function EditorHeaderActions({
                 />
               </span>
             ))}
+            {onlineCount === 0 && (
+              <span className="editor-avatar"><img src={`${assets}/participant.svg`} width={24} height={24} alt="" /></span>
+            )}
             {onlineCount > 3 && (
               <span className="editor-avatar editor-avatar-more">
                 +{onlineCount - 3}
@@ -281,16 +277,17 @@ export function EditorHeaderActions({
                 ? `已連線 · ${onlineCount} 人在線`
                 : "已斷線，等待重新連線"}
           </p>
-          <button type="button" disabled={!ready || !canUndo} onClick={onUndo}>
-            復原 <kbd>Ctrl+Z</kbd>
-          </button>
-          <button type="button" disabled={!ready || !canRedo} onClick={onRedo}>
-            重做 <kbd>Ctrl+Y</kbd>
-          </button>
-          <button type="button" disabled={!ready} onClick={onSave}>
-            備份至本機 <kbd>Ctrl+S</kbd>
-          </button>
-          {lastSaved && <small>本機備份 {lastSaved}</small>}
+          {onlineCount > 0 && (
+            <ul className="editor-collaborator-list" aria-label="在線使用者">
+              {online.map(({ clientId, name, isSelf }) => (
+                <li key={clientId}>
+                  <img src={`${assets}/participant.svg`} width={20} height={20} alt="" />
+                  <span>{name}</span>
+                  {isSelf && <small>你</small>}
+                </li>
+              ))}
+            </ul>
+          )}
         </div>
       </details>
       <button type="button" className="editor-invite" onClick={invite}>

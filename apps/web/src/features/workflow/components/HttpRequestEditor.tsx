@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import Checkbox from "../../../components/ui/Checkbox";
 import {
   AlertTriangle,
   Braces,
@@ -150,9 +151,8 @@ function Fields({
       </div>
       {values.map((r) => (
         <div className="kv-row" key={r.id}>
-          <input
+          <Checkbox
             aria-label="啟用"
-            type="checkbox"
             checked={r.enabled}
             onChange={(e) => update(r.id, { enabled: e.target.checked })}
           />
@@ -638,17 +638,16 @@ export default function HttpRequestEditor({
                     values={config.headers}
                     onChange={(headers) => update({ headers })}
                   />
-                  <div className="toggle-line">
-                    <label>Send Body</label>
-                    <input
-                      type="checkbox"
+                  <label className="toggle-line">
+                    <span>Send Body</span>
+                    <Checkbox
                       checked={config.bodyEnabled}
                       disabled={["GET", "HEAD"].includes(config.method)}
                       onChange={(e) =>
                         update({ bodyEnabled: e.target.checked })
                       }
                     />
-                  </div>
+                  </label>
                   {config.bodyEnabled && (
                     <textarea
                       className="body-editor"
@@ -760,8 +759,7 @@ export default function HttpRequestEditor({
                           本機資料篩選（不重新呼叫 API）
                         </div>
                         <label>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={districtOnly}
                             onChange={(e) => {
                               setDistrictOnly(e.target.checked);
@@ -771,8 +769,7 @@ export default function HttpRequestEditor({
                           行政區：{valueText(context.district ?? "大安區")}
                         </label>
                         <label>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={bikesOnly}
                             onChange={(e) => {
                               setBikesOnly(e.target.checked);
@@ -782,8 +779,7 @@ export default function HttpRequestEditor({
                           可借至少 {valueText(context.minBikes ?? 1)} 台
                         </label>
                         <label>
-                          <input
-                            type="checkbox"
+                          <Checkbox
                             checked={keywordOnly}
                             onChange={(e) => {
                               setKeywordOnly(e.target.checked);

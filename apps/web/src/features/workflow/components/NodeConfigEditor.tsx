@@ -1,13 +1,11 @@
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import { useEffect, useRef, useState } from "react";
 import {
-  ArrowLeft,
   Braces,
   Check,
   CircleHelp,
   Plus,
   Trash2,
-  Play,
   Square,
 } from "lucide-react";
 import HttpRequestEditor, {
@@ -15,6 +13,7 @@ import HttpRequestEditor, {
   type Config as HttpConfig,
 } from "./HttpRequestEditor";
 import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
+import Checkbox from "../../../components/ui/Checkbox";
 import type { WorkflowNode } from "../types/workflow";
 import { isInitialItems } from "../../../../../../packages/shared/src/workflowData.js";
 import { useNodeConfigAutoSave } from "./useNodeConfigAutoSave";
@@ -374,8 +373,7 @@ function SetFields({
         <Plus size={15} /> 新增欄位
       </button>
       <label className="nce-check">
-        <input
-          type="checkbox"
+        <Checkbox
           checked={config.keepOtherFields !== false}
           onChange={(e) => onChange({ keepOtherFields: e.target.checked })}
         />{" "}
@@ -890,7 +888,8 @@ export default function NodeConfigEditor({
             disabled={running || executionBusy}
             onClick={saveClose}
           >
-            <ArrowLeft size={17} /> 返回畫布
+            <img src="/images/editor/node-settings-back.svg" width={24} height={24} alt="" />
+            <span>返回畫布</span>
           </button>
           <div className="nce-title">
             <strong>{title}</strong>
@@ -898,6 +897,7 @@ export default function NodeConfigEditor({
               {node.data.label} · {node.id.slice(0, 10)}
             </span>
           </div>
+          <div className="nce-top-actions">
           <span className="ns-status" aria-live="polite">
             {running || executionBusy
               ? "執行中…"
@@ -925,9 +925,10 @@ export default function NodeConfigEditor({
                   : executeToHere())
               }
             >
-              <Play size={15} /> 測試到此節點
+              測試到此節點
             </button>
           )}
+          </div>
         </header>
         <div
           className={
@@ -1007,8 +1008,7 @@ export default function NodeConfigEditor({
                 />
               )}
               <label className="ns-mock-toggle">
-                <input
-                  type="checkbox"
+                <Checkbox
                   checked={mockMode}
                   onChange={(e) => setMockMode(e.target.checked)}
                 />{" "}

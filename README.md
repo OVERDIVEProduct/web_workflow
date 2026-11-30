@@ -499,7 +499,24 @@ npm run dev:execution
 
 執行 API 預設監聽 `127.0.0.1:3001`，本機 Vite 會代理 `/api/runs` 和 `/api/steps`。
 MySQL 資料 API 繼續使用 `npm run dev:api`（預設 `8787`）。
-Cloudflare 分享連結支援協作、資料儲存、節點測試及流程執行。公開 HTTP Request 限定臺北 YouBike 即時資料的 GET，其他 HTTP 設定請用本機網址測試。公開流程上限為 12 個節點與 24 條連線。
+Cloudflare 分享連結支援協作、資料儲存、節點測試及流程執行。公開 HTTP Request 支援臺北 YouBike 即時資料與 FakerAPI 單筆測試卡片資料的指定 GET 網址，其他 HTTP 設定請用本機網址測試。公開流程上限為 12 個節點與 24 條連線。
 執行紀錄保存在執行 API 程序的記憶體中。
 
 使用 `npm run test:engine` 執行引擎測試。
+
+
+## 註冊帳號
+
+先完成 `overdrive` 資料庫初始化，再以具有建立資料表權限的帳號執行
+[建立註冊帳號資料表.sql](mysql/建立註冊帳號資料表.sql)。
+啟動資料 API（`npm run dev:api`）及前端後，在 `/register` 建立帳號。
+
+驗證時可執行下列查詢，檢查 Email 和暱稱：
+
+```sql
+SELECT id, email, display_name, created_at
+FROM overdrive.user_accounts
+ORDER BY created_at DESC;
+```
+
+帳號登入、Email 驗證及第三方 OAuth 尚未接入。

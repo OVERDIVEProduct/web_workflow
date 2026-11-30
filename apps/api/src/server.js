@@ -1,6 +1,7 @@
 import http from 'node:http';
 import { URL } from 'node:url';
 import mysql from 'mysql2/promise';
+import { registerAccount, verifyAccount } from './registerAccount.js';
 
 const port = Number(process.env.PORT ?? 8787);
 const corsOrigin = process.env.API_CORS_ORIGIN ?? '*';
@@ -19,17 +20,18 @@ function sendJson(res, status, body) {
   res.writeHead(status, {
     'Access-Control-Allow-Origin': corsOrigin,
     'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET, PUT, OPTIONS',
+    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
     'Content-Type': 'application/json; charset=utf-8',
+    'Cache-Control': 'no-store',
   });
   res.end(JSON.stringify(body));
 }
 
-async function readJson(req) {
+async function readJson(req, limit = 2_000_000) {
   let body = '';
   for await (const chunk of req) {
     body += chunk;
-    if (body.length > 2_000_000) throw new Error('Request body is too large');
+    if (body.length > limit) throw new Error('Request body is too large');
   }
   return JSON.parse(body || '{}');
 }
@@ -52,6 +54,18 @@ const server = http.createServer(async (req, res) => {
     if (req.method === 'GET' && url.pathname === '/healthz') {
       await pool.query('SELECT 1');
       return sendJson(res, 200, { ok: true, database: 'up' });
+    }
+
+    if (req.method === 'POST' && ['/api/register', '/api/account/verify'].includes(url.pathname)) {
+      let body;
+      try {
+        body = await readJson(req, 4096);
+      } catch {
+        return sendJson(res, 400, { error: '註冊資料格式無效或超過大小上限。' });
+      }
+      const action = url.pathname === '/api/register' ? registerAccount : verifyAccount;
+      const result = await action(pool, body);
+      return sendJson(res, result.status, result.body);
     }
 
     const memberMatch = url.pathname.match(/^\/api\/members\/([^/]+)$/);

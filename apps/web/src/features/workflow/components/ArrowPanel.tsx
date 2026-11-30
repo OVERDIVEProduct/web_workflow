@@ -1,0 +1,63 @@
+import { useState } from "react";
+import { MarkerType } from "@xyflow/react";
+import type { WorkflowEdge } from "../types/workflow";
+import ColorEditor from "./ColorEditor";
+import "./arrowPanel.css";
+
+export const arrowNames = ["無", "開放箭頭", "反向三角形", "三角形", "圓形", "菱形"] as const;
+const colors = ["#FFFFFF", "#444445", "#F5DF73", "#F3A8AC", "#AADBC8", "#97E1EE", "#B2C8F6"];
+export function arrowValue(edge: WorkflowEdge, side: "start" | "end"): number {
+  const value = edge.data?.[side === "start" ? "arrowStart" : "arrowEnd"];
+  if (typeof value === "number" && Number.isInteger(value) && value >= 0 && value < arrowNames.length) return value;
+  const marker = side === "start" ? edge.markerStart : edge.markerEnd;
+  return typeof marker === "object" ? marker.type === MarkerType.ArrowClosed ? 3 : 1 : 0;
+}
+
+export default function ArrowPanel({ edge, onChange }: { edge: WorkflowEdge; onChange: (change: Partial<WorkflowEdge>) => void }) {
+  const [editingColor, setEditingColor] = useState(false);
+  const linked = edge.data?.arrowLinked === true;
+  const color = String(edge.style?.stroke ?? "#444445");
+  const start = arrowValue(edge, "start"), end = arrowValue(edge, "end");
+  const path = edge.type === "overdrive" ? edge.data?.arrowPath ?? 0 : edge.type === "straight" ? 2 : edge.type === "smoothstep" || edge.type === "step" ? 0 : 1;
+  function selectArrow(side: "start" | "end", value: number) {
+    onChange({ type: "overdrive", markerStart: undefined, markerEnd: undefined,
+      data: { ...edge.data, arrowPath: path, arrowStart: side === "start" || linked ? value : start,
+        arrowEnd: side === "end" || linked ? value : end } });
+  }
+  return <aside className="editor-tool-panel annotation-panel arrow-panel" aria-label="箭頭樣式">
+    {editingColor ? <ColorEditor color={color} opacity={Math.round(Number(edge.style?.opacity ?? 1) * 100)} palette={colors}
+      onBack={() => setEditingColor(false)} onColor={stroke => onChange({style: {...edge.style, stroke}})}
+      onOpacity={opacity => onChange({style: {...edge.style, opacity: opacity / 100}})} /> : <>
+      <h2>箭頭樣式</h2>
+      <input className="arrow-text" aria-label="箭頭文字" placeholder="輸入文字" value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
+      <section className="arrow-lines" aria-label="線條樣式">
+        <h3>線條樣式</h3>
+        <div className="arrow-colors" role="group" aria-label="線條顏色">
+          {colors.map(stroke => <button type="button" key={stroke} aria-label={`線條顏色 ${stroke}`} aria-pressed={color.toUpperCase() === stroke}
+            style={{backgroundColor: stroke}} onClick={() => onChange({style: {...edge.style, stroke}})} />)}
+          <button type="button" aria-label="編輯線條顏色" onClick={() => setEditingColor(true)}><img src="/images/navigation/board-add.svg" width="24" height="24" alt="" /></button>
+        </div>
+        <div className="arrow-paths" role="group" aria-label="連線路徑">
+          {(["折線", "曲線", "直線"] as const).map((label, index) => <button type="button" key={label} title={label} aria-label={label}
+            aria-pressed={path === index}
+            onClick={() => onChange({type: "overdrive", data: {...edge.data, arrowPath: index}})}><img src={`/images/editor/arrow-line-${index}.svg`} width="23" height="19" alt="" /></button>)}
+        </div>
+      </section>
+      <section className="arrow-heads" aria-label="箭頭端點樣式">
+        <div className="arrow-head-heading"><h3>箭頭樣式</h3>
+          <img src={`/images/editor/arrow-start-${start}.svg`} width="23" height="19" alt={`起點：${arrowNames[start]}`} />
+          <button type="button" title={linked ? "取消起終點連動" : "連動起終點箭頭"} aria-label="連動起終點箭頭" aria-pressed={linked}
+            onClick={() => onChange({type: "overdrive", markerStart: undefined, markerEnd: undefined,
+              data: {...edge.data, arrowPath: path, arrowLinked: !linked, arrowStart: start, arrowEnd: linked ? end : start}})}>
+            <img src={linked ? "/images/editor/text-link.svg" : "/images/editor/arrow-unlink-0.svg"} width="15" height="15" alt="" /></button>
+          <img src={`/images/editor/arrow-end-${end}.svg`} width="23" height="19" alt={`終點：${arrowNames[end]}`} />
+        </div>
+        {(["start", "end"] as const).map(side => <div className="arrow-options" key={side} role="group" aria-label={side === "start" ? "起點箭頭" : "終點箭頭"}>
+          {arrowNames.map((label, index) => <button type="button" key={label} title={label} aria-label={`${side === "start" ? "起點" : "終點"}：${label}`}
+            aria-pressed={(side === "start" ? start : end) === index} onClick={() => selectArrow(side, index)}>
+            <img src={`/images/editor/arrow-${side}-${index}.svg`} width="23" height="19" alt="" /></button>)}
+        </div>)}
+      </section>
+    </>}
+  </aside>;
+}

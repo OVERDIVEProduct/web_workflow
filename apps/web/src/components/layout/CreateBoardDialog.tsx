@@ -21,6 +21,7 @@ export default function CreateBoardDialog({ onClose, onCreate }: { onClose: () =
       id: `board-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
       name,
       owner: 'self',
+      ownerName: localStorage.getItem(accountNameKey)?.trim() || '我',
       createdAt: Date.now(),
       width: Number(data.get('width')) || undefined,
       height: Number(data.get('height')) || undefined,
@@ -62,3 +63,4 @@ export default function CreateBoardDialog({ onClose, onCreate }: { onClose: () =
     </form>
   </dialog>;
 }
+import { accountNameKey } from '../../features/profile/api/registrationApi';
