@@ -8,7 +8,8 @@ import {
   matchPath,
 } from "react-router";
 import { ROUTES } from "../../app/routes";
-import { getBoards, type Board } from "../../features/workflow/boards";
+import { boardsChanged, getBoards, type Board } from "../../features/workflow/boards";
+import { FloatingMenuProvider } from "../ui/FloatingMenu";
 import CreateBoardDialog from "./CreateBoardDialog";
 import "./boardTopbar.css";
 
@@ -67,7 +68,18 @@ export default function AppLayout() {
     setCreating(true);
   }
 
+  useEffect(() => {
+    const refresh = () => setBoards(getBoards());
+    window.addEventListener(boardsChanged, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(boardsChanged, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+
   return (
+    <FloatingMenuProvider>
     <div className={`app-shell${isEditor ? ` app-shell-editor${sidebarExpanded ? " sidebar-expanded" : ""}` : ""}`}>
       <aside className="sidebar" id="app-sidebar">
         <NavLink
@@ -227,5 +239,6 @@ export default function AppLayout() {
         />
       )}
     </div>
+    </FloatingMenuProvider>
   );
 }

@@ -1,15 +1,20 @@
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { ROUTES } from '../../app/routes';
-import type { Board } from '../../features/workflow/boards';
+import { deleteBoard, type Board } from '../../features/workflow/boards';
+import FloatingMenu from './FloatingMenu';
+import TeamDialog from '../../features/teams/TeamDialog';
 
 function BoardCard({ board, list }: { board: Board; list: boolean }) {
   const favoriteKey = `overdrive:favorite:${board.id}`;
   const [favorite, setFavorite] = useState(() => localStorage.getItem(favoriteKey) === '1');
+  const [deleting, setDeleting] = useState(false);
+  const navigate = useNavigate();
+  const [error, setError] = useState('');
   const path = ROUTES.workflow(board.id);
   const saved = Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
   const date = saved ? new Date(saved).toLocaleDateString('zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
-  return <article className="board-card">
+  return <><article className="board-card">
     <div className="board-preview" aria-hidden="true">
       <img src="/images/navigation/board-preview.svg" width={list ? 60 : 112} height={list ? 39 : 72} alt="" />
     </div>
@@ -22,15 +27,25 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
       <span className="board-visibility">{board.owner === 'demo' ? '公開' : '未設定'}</span>
     </div>
     <div className="board-actions">
-      <button type="button" aria-label={`收藏「${board.name}」`} aria-pressed={favorite} onClick={() => {
-        localStorage.setItem(favoriteKey, favorite ? '0' : '1');
-        setFavorite(!favorite);
-      }}><img width={34} height={34} src="/images/navigation/board-favorite.svg" alt="" /></button>
-      <details><summary aria-label={`「${board.name}」的更多選項`}><img width={24} height={24} src="/images/navigation/board-more.svg" alt="" /></summary>
-        <Link to={path}>開啟白板</Link>
-      </details>
+      <button type="button" aria-label={`${favorite ? '取消收藏' : '收藏'}「${board.name}」`} aria-pressed={favorite} onClick={() => {
+        try {
+          localStorage.setItem(favoriteKey, favorite ? '0' : '1');
+          setFavorite(!favorite);
+          setError('');
+        } catch { setError('無法儲存收藏狀態，請再試一次。'); }
+      }}><img width={34} height={34} src={`/images/navigation/board-favorite${favorite ? '-active' : ''}.svg`} alt="" /></button>
+      <FloatingMenu label={`「${board.name}」的更多選項`} items={[
+        { label: '編輯白板', icon: 'edit', onSelect: () => navigate(path) },
+        { label: '刪除白板', icon: 'trash', onSelect: () => setDeleting(true) },
+      ]} />
     </div>
-  </article>;
+    {error && <p className="notice" role="alert">{error}</p>}
+  </article>
+  {deleting && <TeamDialog title="刪除白板" action="確認刪除" danger
+    onClose={() => setDeleting(false)} onSubmit={() => deleteBoard(board.id)}>
+    <p>確定要刪除「{board.name}」？此白板將從目前瀏覽器的清單移除。</p>
+  </TeamDialog>}
+  </>;
 }
 
 export default function BoardCards({ boards, list = false }: { boards: Board[]; list?: boolean }) {

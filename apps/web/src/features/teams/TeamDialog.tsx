@@ -65,12 +65,13 @@ export function MemberQueue({ emails, setEmails }: { emails: string[]; setEmails
     <label htmlFor="queue-email">新增成員 Email</label>
     <div className="team-toolbar">
       <input ref={input} className="field-control" id="queue-email" type="email" placeholder="name@example.com"
+        aria-invalid={error ? true : undefined} aria-describedby={error ? 'queue-email-error' : undefined}
         maxLength={254} onChange={() => setError('')} onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); enqueue(); }
         }} />
       <button type="button" className="team-secondary" onClick={enqueue}>加入清單</button>
     </div>
-    {error && <p role="alert">{error}</p>}
+    {error && <p id="queue-email-error" role="alert">{error}</p>}
     <h3>已新增成員</h3>
     {emails.length ? <ul>{emails.map(email => <li key={email}>
       <span>{email}</span><small>檢視者</small>
