@@ -1,20 +1,45 @@
-import { NavLink, Outlet, useLocation } from 'react-router';
-import { useState } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
+import { NavLink, Outlet, useLocation, useNavigate, matchPath } from 'react-router';
 import { ROUTES } from '../../app/routes';
+import { getBoards, type Board } from '../../features/workflow/boards';
+import CreateBoardDialog from './CreateBoardDialog';
 
 const iconRoot = '/images/navigation';
 const nav = [
-  { to: ROUTES.dashboard, label: '首頁', icon: 'home' },
-  { to: ROUTES.workflows, label: '工作區', icon: 'grid' },
+  { to: ROUTES.dashboard, label: '總覽', icon: 'home' },
+  { to: ROUTES.workflows, label: '白板清單', icon: 'grid' },
   { to: ROUTES.settings, label: '設定', icon: 'settings' },
-  { to: ROUTES.profile, label: '個人檔案', icon: 'user' },
+  { to: ROUTES.profile, label: '帳號資訊', icon: 'user' },
 ];
 
+export type WorkspaceContext = {
+  workflowHeader: HTMLDivElement | null;
+  boards: Board[];
+  openCreate: () => void;
+};
+
 export default function AppLayout() {
-  const { pathname } = useLocation();
-  const isEditor = /^\/workflows\/[^/]+\/?$/.test(pathname);
+  const { pathname, search } = useLocation();
+  const editorRoute = matchPath("/workflows/:id", pathname);
+  const navigate = useNavigate();
+  const isEditor = Boolean(editorRoute);
   const [workflowHeader, setWorkflowHeader] = useState<HTMLDivElement | null>(null);
+  const [boards, setBoards] = useState(getBoards);
+  const [creating, setCreating] = useState(false);
+  const [query, setQuery] = useState('');
   const title = nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.label ?? '找不到頁面';
+
+  useEffect(() => {
+    setQuery(pathname === ROUTES.workflows ? new URLSearchParams(search).get('q') ?? '' : '');
+  }, [pathname, search]);
+
+  function searchBoards(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const term = query.trim();
+    navigate({ pathname: ROUTES.workflows, search: term ? new URLSearchParams({ q: term }).toString() : '' });
+  }
+
+  function openCreate() { setCreating(true); }
 
   return (
     <div className={`app-shell${isEditor ? ' app-shell-editor' : ''}`}>
@@ -24,21 +49,38 @@ export default function AppLayout() {
           <span>LooGoo</span>
         </NavLink>
         <nav className="nav-list" aria-label="主要導覽">
-          {nav.map(({ to, label, icon }) => (
-            <NavLink key={to} to={to} aria-label={label} title={label} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
-              <img src={`${iconRoot}/${icon}.svg`} width={20} height={20} alt="" />
-              <span>{label}</span>
-            </NavLink>
+          {nav.map(({ to, label, icon }, index) => (
+            <div className={index === nav.length - 1 ? 'nav-account' : undefined} key={to}>
+              <NavLink to={to} aria-label={label} title={label} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
+                <img src={`${iconRoot}/${icon}.svg`} width={20} height={20} alt="" />
+                <span>{label}</span>
+              </NavLink>
+              {to === ROUTES.workflows && <button type="button" className="nav-item nav-create" onClick={openCreate} aria-label="建立白板" title="建立白板">
+                <img src="/images/editor/add.svg" width={20} height={20} alt="" /><span>建立白板</span>
+              </button>}
+            </div>
           ))}
         </nav>
       </aside>
       <div className="main-area">
         <header className="topbar">
-          <span className="topbar-title">{isEditor ? '團隊協作白板' : title}</span>
-          {isEditor ? <div ref={setWorkflowHeader} className="workflow-header-actions" /> : <span className="topbar-tag">開發版本</span>}
+          <span className="topbar-title">{isEditor ? boards.find(board => board.id === editorRoute?.params.id)?.name ?? '團隊協作白板' : title}</span>
+          {isEditor ? <div ref={setWorkflowHeader} className="workflow-header-actions" /> : <>
+            <form role="search" className="topbar-search" onSubmit={searchBoards}>
+              <input className="field-control" type="search" aria-label="關鍵字搜尋白板" placeholder="關鍵字搜尋白板" value={query} onChange={event => setQuery(event.target.value)} />
+              <button type="submit" className="icon-control" aria-label="搜尋"><img src="/images/editor/search.svg" width={18} height={18} alt="" /></button>
+            </form>
+            <span className="topbar-tag">開發版本</span>
+            <NavLink to={ROUTES.profile} className="topbar-account icon-control" aria-label="帳號資訊" title="帳號資訊"><img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" /></NavLink>
+          </>}
         </header>
-        <main className="page-content"><Outlet context={{ workflowHeader }} /></main>
+        <main className="page-content"><Outlet context={{ workflowHeader, boards, openCreate } satisfies WorkspaceContext} /></main>
       </div>
+      {creating && <CreateBoardDialog onClose={() => setCreating(false)} onCreate={board => {
+        setBoards(getBoards());
+        setCreating(false);
+        navigate(ROUTES.workflow(board.id));
+      }} />}
     </div>
   );
 }

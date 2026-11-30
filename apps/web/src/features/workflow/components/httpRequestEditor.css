@@ -201,12 +201,13 @@
 
 .http-request-editor .execute {
   border: 0;
-  background: #282c35;
-  color: white;
-  border-radius: 9px;
-  padding: 10px 13px;
-  font-weight: 650;
-  font-size: 12px;
+  background: var(--accent);
+  color: var(--text-primary);
+  border-radius: 8px;
+  min-height: 37px;
+  padding: 4px 13px;
+  font: 400 18px var(--font-inter);
+  letter-spacing: .12em;
   display: inline-flex;
   gap: 7px;
   align-items: center;
@@ -214,8 +215,12 @@
   white-space: nowrap;
 }
 
-.http-request-editor .execute:hover {
-  background: #454d60;
+.http-request-editor .execute:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.http-request-editor .execute:active:not(:disabled) {
+  background: var(--primary-pressed);
 }
 
 .http-request-editor .cancel {
@@ -347,13 +352,13 @@
 .http-request-editor .config-scroll select,
 .http-request-editor .modal input {
   width: 100%;
-  padding: 10px 11px;
-  min-height: 38px;
-  border: 1px solid #dadde5;
+  padding: 0 9px;
+  min-height: 43px;
+  border: 1px solid var(--surface-subtle);
   border-radius: 8px;
-  background: #fff;
-  outline-color: #6e77e6;
-  font-size: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: 400 12px var(--font-chinese);
 }
 
 .http-request-editor .config-scroll select {
@@ -928,4 +933,14 @@
 
 .http-request-editor .toolbar .icon-button:hover {
   background: #f3f4f8;
+}
+
+.http-request-editor :is(.config-scroll, .modal) :is(input:not([type="checkbox"]), select):hover {
+  border-color: var(--input-border-hover);
+}
+
+.http-request-editor :is(.config-scroll, .modal) :is(input:not([type="checkbox"]), select):focus {
+  border-color: var(--accent);
+  outline: 1px solid var(--accent);
+  outline-offset: 0;
 }
