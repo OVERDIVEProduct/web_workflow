@@ -1,32 +1,53 @@
-import { useState } from 'react';
-import { Link, useOutletContext } from 'react-router';
-import { ROUTES } from '../app/routes';
-import PageTitle from '../components/ui/PageTitle';
-import BoardCards from '../components/ui/BoardCards';
-import BoardViewToggle from '../components/ui/BoardViewToggle';
-import { accountNameKey } from '../features/profile/api/registrationApi';
-import type { WorkspaceContext } from '../components/layout/AppLayout';
+import { useState } from "react";
+import { Link, useOutletContext } from "react-router";
+import { ROUTES } from "../app/routes";
+import PageTitle from "../components/ui/PageTitle";
+import BoardCards from "../components/ui/BoardCards";
+import BoardViewToggle from "../components/ui/BoardViewToggle";
+import { readTeamData } from "../features/teams/teamStore";
+import { accountNameKey } from "../features/profile/api/registrationApi";
+import type { WorkspaceContext } from "../components/layout/AppLayout";
 
 export default function DashboardPage() {
   const { boards, openCreate } = useOutletContext<WorkspaceContext>();
   const [list, setList] = useState(true);
   const name = localStorage.getItem(accountNameKey)?.trim();
-  return <div className="page-container dashboard-page">
-    <PageTitle title={name ? `${name}，歡迎回來！` : '歡迎回來！'}
-      actions={<button type="button" className="primary-button" onClick={openCreate}>建立新白板</button>} />
-    <div className="stat-grid">
-      <div className="panel"><small>白板數量</small><strong>{boards.length}</strong></div>
-      <div className="panel"><small>團隊數量</small><strong>—</strong><small>尚未串接</small></div>
-    </div>
-    <section aria-labelledby="recent-boards">
-      <div className="section-heading recent-boards-heading">
-        <h2 id="recent-boards">最近的白板</h2>
-        <div className="recent-boards-actions">
-          <Link to={ROUTES.workflows}>查看全部</Link>
-          <BoardViewToggle list={list} onChange={setList} />
+  return (
+    <div className="page-container dashboard-page">
+      <PageTitle
+        title={name ? `${name}，歡迎回來！` : "歡迎回來！"}
+        actions={
+          <button type="button" className="primary-button" onClick={openCreate}>
+            建立新白板
+          </button>
+        }
+      />
+      <div className="stat-grid">
+        <div className="panel">
+          <small>白板數量</small>
+          <strong>{boards.length}</strong>
+        </div>
+        <div className="panel">
+          <small>團隊數量</small>
+          <strong>{readTeamData().teams.length}</strong>
+          <small>本機預覽</small>
         </div>
       </div>
-      <BoardCards list={list} boards={[...boards].sort((a, b) => b.createdAt - a.createdAt).slice(0, 4)} />
-    </section>
-  </div>;
+      <section aria-labelledby="recent-boards">
+        <div className="section-heading recent-boards-heading">
+          <h2 id="recent-boards">最近的白板</h2>
+          <div className="recent-boards-actions">
+            <Link to={ROUTES.workflows}>查看全部</Link>
+            <BoardViewToggle list={list} onChange={setList} />
+          </div>
+        </div>
+        <BoardCards
+          list={list}
+          boards={[...boards]
+            .sort((a, b) => b.createdAt - a.createdAt)
+            .slice(0, 4)}
+        />
+      </section>
+    </div>
+  );
 }
