@@ -10,6 +10,7 @@ import {
 import { ROUTES } from "../../app/routes";
 import { getBoards, type Board } from "../../features/workflow/boards";
 import CreateBoardDialog from "./CreateBoardDialog";
+import "./boardTopbar.css";
 
 const iconRoot = "/images/navigation";
 const nav = [
@@ -31,6 +32,7 @@ export default function AppLayout() {
   const editorRoute = matchPath("/workflows/:id", pathname);
   const navigate = useNavigate();
   const isEditor = Boolean(editorRoute);
+  const isBoardList = pathname === ROUTES.workflows;
   const isTeams = pathname === ROUTES.teams || pathname === ROUTES.teamMembers;
   const searchPlaceholder = isTeams ? "搜尋所有團隊和專案" : "關鍵字搜尋白板";
   const [workflowHeader, setWorkflowHeader] = useState<HTMLDivElement | null>(
@@ -38,6 +40,7 @@ export default function AppLayout() {
   );
   const [boards, setBoards] = useState(getBoards);
   const [creating, setCreating] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [query, setQuery] = useState("");
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
@@ -65,8 +68,8 @@ export default function AppLayout() {
   }
 
   return (
-    <div className={`app-shell${isEditor ? " app-shell-editor" : ""}`}>
-      <aside className="sidebar">
+    <div className={`app-shell${isEditor ? ` app-shell-editor${sidebarExpanded ? " sidebar-expanded" : ""}` : ""}`}>
+      <aside className="sidebar" id="app-sidebar">
         <NavLink
           to={ROUTES.dashboard}
           className="brand"
@@ -125,7 +128,20 @@ export default function AppLayout() {
         </nav>
       </aside>
       <div className="main-area">
-        <header className="topbar">
+        <header className={`topbar${isBoardList ? " board-list-topbar" : ""}`}>
+          {isEditor && (
+            <button
+              type="button"
+              className="editor-open-nav"
+              aria-label={sidebarExpanded ? "收合側欄" : "展開側欄"}
+              aria-expanded={sidebarExpanded}
+              aria-controls="app-sidebar"
+              title={sidebarExpanded ? "收合側欄" : "展開側欄"}
+              onClick={() => setSidebarExpanded(value => !value)}
+            >
+              <img src="/images/navigation/open-nav.svg" width={24} height={24} alt="" />
+            </button>
+          )}
           <span className="topbar-title">
             {isEditor
               ? (boards.find((board) => board.id === editorRoute?.params.id)
@@ -155,23 +171,27 @@ export default function AppLayout() {
                   aria-label="搜尋"
                 >
                   <img
-                    src="/images/editor/search.svg"
+                    src={isBoardList ? "/images/navigation/board-search.svg" : "/images/editor/search.svg"}
                     width={18}
                     height={18}
                     alt=""
                   />
                 </button>
               </form>
-              <span className="topbar-tag">開發版本</span>
-              <button
-                type="button"
-                className="icon-control"
-                aria-label="通知（尚未開放）"
-                title="通知尚未開放"
-                disabled
-              >
-                <Bell size={18} />
-              </button>
+              {!isBoardList && (
+                <>
+                  <span className="topbar-tag">開發版本</span>
+                  <button
+                    type="button"
+                    className="icon-control"
+                    aria-label="通知（尚未開放）"
+                    title="通知尚未開放"
+                    disabled
+                  >
+                    <Bell size={18} />
+                  </button>
+                </>
+              )}
               <NavLink
                 to={ROUTES.profile}
                 className="topbar-account icon-control"

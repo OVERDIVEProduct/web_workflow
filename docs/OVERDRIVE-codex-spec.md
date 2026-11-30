@@ -346,6 +346,65 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 原稿 `finish` 對應 Filled。Filled 是內容狀態，可與 Hover 或 Focus 共存，不應用 filled 樣式覆蓋正在顯示的 Focus。密碼內容預設採密碼欄位語意；原稿中用明文示範不表示正式產品應預設暴露密碼。密碼切換開關外觀尚未完整定義。
 
+### 7.1 核取方塊（Checkbox）資料
+
+來源：Figma `checkbox` 元件集，節點 `510:5713`。對照 [樣式規格第 7.1 節](./OVERDRIVE-style-spec.md#71-核取方塊checkbox)。
+
+```json
+{
+  "checkbox": {
+    "sourceNodeId": "510:5713",
+    "visibleBoxSizePx": [20, 20],
+    "radiusPx": 4,
+    "borderWidthPx": 1,
+    "icon": {
+      "sourceComponent": "curved / check-small",
+      "frameSizePx": [24, 24],
+      "visibleSizePxApprox": [10, 7],
+      "strokeWidthPx": 1.5,
+      "color": "text-primary",
+      "alignment": "center"
+    },
+    "states": {
+      "unchecked": {
+        "sourceVariant": "ticked=false",
+        "background": "surface",
+        "border": "surface-active",
+        "showCheck": false
+      },
+      "hoverUnchecked": {
+        "sourceVariant": "ticked=hover",
+        "background": "surface-active",
+        "border": "surface-active",
+        "showCheck": false
+      },
+      "checked": {
+        "sourceVariant": "ticked=true",
+        "background": "accent",
+        "border": "accent",
+        "showCheck": true
+      },
+      "focus": {
+        "sameAppearanceAs": "checked",
+        "background": "accent",
+        "border": "accent",
+        "showCheck": true,
+        "changesCheckedValue": false
+      }
+    }
+  }
+}
+```
+
+實作規則：
+
+1. 沿用現有 tokens：`surface` = `#FFFFFF`、`surface-active` = `#E8E8E9`、`accent` = `#EDE186`、`text-primary` = `#444445`。
+2. 使用原生 `input[type="checkbox"]` 作為實際表單控制項，保留 `checked`、`onChange`、`name`、`value` 及既有 disabled 行為。若自訂外觀，不得以 `display: none` 移除可操作的 input；以 `label` 或 `htmlFor` 綁定標籤。
+3. **已確認覆寫：Focus 與已勾選外觀相同，包含顯示勾選圖示。** 聚焦不修改 `checked`、表單資料或觸發 `onChange`；點擊及空白鍵才切換實際值，Tab 僅移動焦點。
+4. 未勾選的 Hover 不得覆蓋 Focus；僅在未勾選且未聚焦時套用灰底 Hover。失焦後依實際 `checked` 及滑鼠位置恢復對應外觀。
+5. 勾選圖示沿用 Figma 原始 `curved / check-small` 資產，不使用 Unicode 勾號或 emoji。24 × 24px 為圖示框尺寸，不可因此將可見方框放大為 24 × 24px。
+6. Disabled、半選取及已勾選 Hover 的專屬外觀尚未定義，不自行新增為已核定狀態；保留既有語意及操作限制。元件集紫色虛線框不得輸出至網站。
+
 ## 8 導覽與面板資料
 
 ```json
@@ -437,9 +496,9 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
     "descriptionTypography": "node-card-description",
     "variants": {
       "default": { "borderColor": "surface-subtle", "sourceVariant": "cursor" },
-      "emphasized-unresolved": {
+      "hover": {
         "borderColor": "accent",
-        "sourceVariant": "n8n-card3"
+        "sourceVariant": "hover"
       }
     }
   }
@@ -459,6 +518,8 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 不得順便改為固定兩行截斷、增加高度或變更字重。若 12px 帶來實際排版問題，先檢查既有尺寸、字體載入及內容規則，再回報具體差異。工具面板內的卡片同樣採用此說明文字規格。
 
 「可用工具」的八張卡片共用此元件，加號位於首列右側。手動觸發、HTTP 與條件判斷的說明各占兩行，其餘五張各占一行。
+
+Hover 來源為 Components 的 `n8n-card` 元件集（`18:621`）：預設 `18:622`，Hover `18:940`。`right-side-n8n` 所有可用卡片共用相同互動，以 `:hover:not(:disabled)` 將 1px 邊框從 `surface-subtle`（`#F5F5F5`）改成 `accent`（`#EDE186`）；滑鼠離開還原。不得固定強調第一張卡片，也不得因此加入位移、縮放、陰影或改變白底、字級、間距、尺寸。保留原有鍵盤焦點提示及新增節點功能。
 
 ### 9.1 畫布上的工作流程節點
 
@@ -514,7 +575,6 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 | 項目       | 已知內容                                 | 不可自行認定的部分                                 |
 | ---------- | ---------------------------------------- | -------------------------------------------------- |
 | display    | 部分按鈕有此變體                         | 是否為 Disabled、隱藏或其他展示狀態                |
-| n8n-card3  | 黃色邊框                                 | Hover、Selected 或 Focus                           |
 | active     | 各元件有對應外觀                         | 暫時按下或持續選取                                 |
 | 工具列尺寸 | 外框 42／44px；可見背景 44px             | 全部統一後的核定尺寸                               |
 | 導覽尺寸   | 按鈕 206px；側欄 200px                   | 全站最終容器配置                                   |
@@ -541,11 +601,13 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 - [ ] 說明字級變更沒有連帶修改字重、卡片高度或長文字規則。
 - [ ] 按鈕使用正確可見圓角；次要按鈕邊框為 3px。
 - [ ] `input` 與 `input-icon` 各有七種狀態。Error 為白底、1px 紅框 `#E05454`，提示文字為 `#BCBCC9`。Read-only 與 Disabled 語意有別。
+- [ ] Checkbox 可見方框為 20 × 20px、4px 圓角及 1px 邊框；未勾選、Hover、已勾選與 Focus 符合第 7.1 節，勾選使用原始圖示。
+- [ ] Checkbox 聚焦時呈現已勾選外觀但不修改實際值；Tab 不觸發變更，點擊標籤及空白鍵可切換，失焦後恢復正確外觀。
 - [ ] 「可用工具」卡片寬 280px，說明一行與兩行時的高度分別為 90px 與 109px。
 - [ ] 核對右側樣式欄五個工具變體與畫布七個狀態，從顏色面板返回時顯示原工具側欄。
 - [ ] 色票依第 8.1 節排列，關閉時整組隱藏。透明度與文字排版各自獨立一行。
 - [ ] 工作流程節點、IF 分支連接點及連結圖示使用對應的變體與顏色。
-- [ ] 節點卡片預設及黃色邊框變體符合資料，未擅自決定黃色變體的業務語意。
+- [ ] `right-side-n8n` 卡片預設為淺灰邊框，僅可用卡片 Hover 時變黃，離開後還原；第一張卡片無固定黃框，Hover 不造成版面跳動。
 - [ ] 便條紙背景、文字、圓角、折角及兩種陰影符合資料。
 - [ ] 沒有輸出 Figma 紫色元件集外框，也沒有把展示區底色直接設為網站背景。
 - [ ] 導覽與面板未因直接套入獨立元件尺寸而產生非預期溢位。

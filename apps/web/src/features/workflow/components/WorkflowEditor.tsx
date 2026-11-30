@@ -14,7 +14,6 @@ import {
   Background,
   Controls,
   MiniMap,
-  MarkerType,
   addEdge,
   useNodesState,
   useEdgesState,
@@ -29,6 +28,8 @@ import WorkflowNodeCard, {
   type NodeExecutionState,
 } from "../nodes/WorkflowNodeCard";
 import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./AnnotationPanel";
+import ArrowPanel from "./ArrowPanel";
+import ArrowEdge from "./ArrowEdge";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
 import { changedExecutionNodes } from "../../../../../../packages/shared/src/executionGraph.js";
@@ -54,6 +55,7 @@ import type {
 } from "../types/workflow";
 import { fetchWorkflowDocument, saveWorkflowDocument } from "../api/workflowApi";
 
+const edgeTypes = { overdrive: ArrowEdge };
 const nodeTypes: NodeTypes = {
   manualTrigger: WorkflowNodeCard,
   httpRequest: WorkflowNodeCard,
@@ -905,6 +907,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
               nodes={nodes}
               edges={edges}
               nodeTypes={nodeTypes}
+              edgeTypes={edgeTypes}
               onInit={(instance) => {
                 flowRef.current = instance;
               }}
@@ -1007,20 +1010,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
             inert={!activeStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !activeStyle) setClosingStyle(undefined); }}>
             <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(activeStyle ?? closingStyle)!} onChange={changeAnnotation} />
           </div>}
-          {styledEdge && !panelOpen && <aside className="editor-tool-panel annotation-panel" aria-label="箭頭樣式">
-            <h2>箭頭樣式</h2>
-            <label>文字<input value={String(styledEdge.label ?? "")} onChange={e => changeEdge({ label: e.target.value })} /></label>
-            <label>線條樣式<select value={styledEdge.style?.strokeDasharray ?? ""} onChange={e => changeEdge({ style: { ...styledEdge.style, strokeDasharray: e.target.value } })}>
-              <option value="">實線</option><option value="8 4">虛線</option><option value="2 4">點線</option>
-            </select></label>
-            <label>線條顏色<input type="color" value={String(styledEdge.style?.stroke ?? "#444445")} onChange={e => changeEdge({ style: { ...styledEdge.style, stroke: e.target.value } })} /></label>
-            {(["markerStart", "markerEnd"] as const).map((key, index) => {
-              const marker = styledEdge[key];
-              return <label key={key}>{index === 0 ? "起點箭頭" : "終點箭頭"}<select value={typeof marker === "object" ? marker.type : ""} onChange={e => changeEdge({ [key]: e.target.value ? { type: e.target.value } : undefined })}>
-                <option value="">無</option><option value={MarkerType.Arrow}>開放箭頭</option><option value={MarkerType.ArrowClosed}>實心箭頭</option>
-              </select></label>;
-            })}
-          </aside>}
+          {styledEdge && !panelOpen && <ArrowPanel key={styledEdge.id} edge={styledEdge} onChange={changeEdge} />}
         </div>
       </StickyNoteActionsProvider>
     </NodeExecutionStates.Provider>

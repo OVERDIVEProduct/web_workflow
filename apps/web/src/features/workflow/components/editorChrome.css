@@ -5,6 +5,14 @@
 .app-shell-editor .nav-item.active { background: var(--surface-active); }
 .app-shell-editor .nav-item:hover { background: #f5f5f5; }
 .app-shell-editor .topbar-title { color: #444445; }
+.editor-open-nav { width: 24px; height: 24px; flex: 0 0 24px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: transparent; cursor: pointer; }
+.editor-open-nav img { display: block; }
+.editor-open-nav:hover { background: var(--surface-subtle); }
+.editor-open-nav:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.app-shell-editor.sidebar-expanded .sidebar { width: 200px; }
+.app-shell-editor.sidebar-expanded .brand { justify-content: flex-start; }
+.app-shell-editor.sidebar-expanded .brand > span:last-child,
+.app-shell-editor.sidebar-expanded .nav-item > span { display: inline; }
 .app-shell-editor .page-content { overflow: hidden; }
 .workflow-header-actions { display: flex; align-items: center; gap: 24px; position: relative; }
 .workflow-editor-layout { display: flex; flex: 1; min-height: 0; min-width: 0; }
@@ -86,7 +94,7 @@
   flex-shrink: 0; padding: 14px 16px; border: 1px solid #f5f5f5; border-radius: 8px;
   background: #fff; color: #444445; text-align: left; font-weight: 400;
 }
-.editor-tool-card-featured { border-color: #ede186; }
+.editor-tool-card:hover:not(:disabled) { border-color: var(--accent); }
 .editor-tool-card:focus-visible, .editor-dock button:focus-visible, .editor-invite:focus-visible,
 .editor-session-menu summary:focus-visible { outline: 2px solid #ede186; outline-offset: 2px; }
 .editor-tool-card:disabled { cursor: not-allowed; }
@@ -186,10 +194,9 @@
   color: var(--text-primary);
 }
 .editor-run-cancel { color: #a33434; }
-.editor-run-button { white-space: nowrap; }
+.app-shell-editor .editor-run-button { width: 187px; height: 37px; flex: 0 0 187px; padding: 0 16px; border-radius: 8px; font: 500 18px/22px var(--font-inter); letter-spacing: 0; white-space: nowrap; }
 
 @media (max-width: 740px) {
   .app-shell-editor .topbar { height: auto; min-height: 60px; flex-wrap: wrap; padding-block: 8px; }
   .workflow-header-actions { flex-wrap: wrap; }
-  .editor-run-button { font-size: 14px; }
 }

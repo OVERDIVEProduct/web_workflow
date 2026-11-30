@@ -98,7 +98,7 @@ export function EditorToolPanel({
           <button
             key={tool.type}
             type="button"
-            className={`editor-tool-card${tool.type === "manualTrigger" ? " editor-tool-card-featured" : ""}`}
+            className="editor-tool-card"
             disabled={!ready}
             onClick={() => onAdd(tool.type)}
             aria-label={`新增${tool.name}`}
