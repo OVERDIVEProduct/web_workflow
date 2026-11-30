@@ -35,14 +35,14 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
 
   return <div className="registration-page">
     <header className="registration-bar">
-      <Link className="brand" to={ROUTES.dashboard}>
+      <Link className="brand" to={ROUTES.home}>
         <span className="brand-mark"><img src="/images/navigation/zap.svg" width={18} height={18} alt="" /></span>
         LooGoo
       </Link>
     </header>
     <main className="registration-main">
       <section className="registration-card" aria-labelledby="registration-title">
-        <h1 id="registration-title">{success ? '帳號已套用' : signIn ? '使用註冊帳號' : '註冊'}</h1>
+        <h1 id="registration-title">{success ? '帳號已套用' : signIn ? '登入' : '註冊'}</h1>
         {success ? <>
           <p role="status">重新進入白板後，協作者名單會顯示你的註冊暱稱。</p>
           <Link className="button-link" to={ROUTES.profile}>查看帳號資訊</Link>
@@ -66,16 +66,18 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
               <label htmlFor="registration-name">暱稱</label>
               <input className="field-control" id="registration-name" name="displayName" autoComplete="nickname" maxLength={40} required />
             </>}
+            {signIn && <div className="auth-utilities">
+              <label><input type="checkbox" disabled />記住我</label>
+              <button type="button" disabled>忘記密碼？</button>
+            </div>}
             {error && <p className="registration-error" role="alert">{error}</p>}
             <button className="primary-button" type="submit" disabled={pending}>{pending ? '處理中…' : signIn ? '驗證帳號' : '確認註冊'}</button>
           </form>
           <div className="registration-alternatives">
             <Link to={signIn ? ROUTES.register : ROUTES.login}>{signIn ? '建立新帳號' : '已有帳號？驗證帳號'}</Link>
-            {!signIn && <>
             <span>或</span>
             <div><button type="button" disabled>Google</button><button type="button" disabled>Apple</button></div>
-            <small>第三方註冊尚未開放</small>
-            </>}
+            <small>{signIn ? '第三方登入尚未開放' : '第三方註冊尚未開放'}</small>
           </div>
         </>}
       </section>

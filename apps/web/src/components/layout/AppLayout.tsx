@@ -1,3 +1,4 @@
+import { Bell, UsersRound } from 'lucide-react';
 import { useEffect, useState, type FormEvent } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate, matchPath } from 'react-router';
 import { ROUTES } from '../../app/routes';
@@ -8,6 +9,7 @@ const iconRoot = '/images/navigation';
 const nav = [
   { to: ROUTES.dashboard, label: '總覽', icon: 'home' },
   { to: ROUTES.workflows, label: '白板清單', icon: 'grid' },
+  { to: ROUTES.teams, label: '團隊管理', icon: 'team' },
   { to: ROUTES.settings, label: '設定', icon: 'settings' },
   { to: ROUTES.profile, label: '帳號資訊', icon: 'user' },
 ];
@@ -23,6 +25,8 @@ export default function AppLayout() {
   const editorRoute = matchPath("/workflows/:id", pathname);
   const navigate = useNavigate();
   const isEditor = Boolean(editorRoute);
+  const isTeams = pathname === ROUTES.teams || pathname === ROUTES.teamMembers;
+  const searchPlaceholder = isTeams ? '搜尋所有團隊和專案' : '關鍵字搜尋白板';
   const [workflowHeader, setWorkflowHeader] = useState<HTMLDivElement | null>(null);
   const [boards, setBoards] = useState(getBoards);
   const [creating, setCreating] = useState(false);
@@ -30,13 +34,13 @@ export default function AppLayout() {
   const title = nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.label ?? '找不到頁面';
 
   useEffect(() => {
-    setQuery(pathname === ROUTES.workflows ? new URLSearchParams(search).get('q') ?? '' : '');
+    setQuery(pathname === ROUTES.workflows || pathname === ROUTES.teams ? new URLSearchParams(search).get('q') ?? '' : '');
   }, [pathname, search]);
 
   function searchBoards(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const term = query.trim();
-    navigate({ pathname: ROUTES.workflows, search: term ? new URLSearchParams({ q: term }).toString() : '' });
+    navigate({ pathname: isTeams ? ROUTES.teams : ROUTES.workflows, search: term ? new URLSearchParams({ q: term }).toString() : '' });
   }
 
   function openCreate() { setCreating(true); }
@@ -52,7 +56,7 @@ export default function AppLayout() {
           {nav.map(({ to, label, icon }, index) => (
             <div className={index === nav.length - 1 ? 'nav-account' : undefined} key={to}>
               <NavLink to={to} aria-label={label} title={label} className={({ isActive }) => `nav-item${isActive ? ' active' : ''}`}>
-                <img src={`${iconRoot}/${icon}.svg`} width={20} height={20} alt="" />
+                {icon === "team" ? <UsersRound size={20} aria-hidden="true" /> : <img src={`${iconRoot}/${icon}.svg`} width={20} height={20} alt="" />}
                 <span>{label}</span>
               </NavLink>
               {to === ROUTES.workflows && <button type="button" className="nav-item nav-create" onClick={openCreate} aria-label="建立白板" title="建立白板">
@@ -67,10 +71,11 @@ export default function AppLayout() {
           <span className="topbar-title">{isEditor ? boards.find(board => board.id === editorRoute?.params.id)?.name ?? '團隊協作白板' : title}</span>
           {isEditor ? <div ref={setWorkflowHeader} className="workflow-header-actions" /> : <>
             <form role="search" className="topbar-search" onSubmit={searchBoards}>
-              <input className="field-control" type="search" aria-label="關鍵字搜尋白板" placeholder="關鍵字搜尋白板" value={query} onChange={event => setQuery(event.target.value)} />
+              <input className="field-control" type="search" aria-label={searchPlaceholder} placeholder={searchPlaceholder} value={query} onChange={event => setQuery(event.target.value)} />
               <button type="submit" className="icon-control" aria-label="搜尋"><img src="/images/editor/search.svg" width={18} height={18} alt="" /></button>
             </form>
             <span className="topbar-tag">開發版本</span>
+            <button type="button" className="icon-control" aria-label="通知（尚未開放）" title="通知尚未開放" disabled><Bell size={18} /></button>
             <NavLink to={ROUTES.profile} className="topbar-account icon-control" aria-label="帳號資訊" title="帳號資訊"><img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" /></NavLink>
           </>}
         </header>
