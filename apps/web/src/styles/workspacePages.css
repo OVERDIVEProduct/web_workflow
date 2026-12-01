@@ -6,8 +6,8 @@
   text-decoration: none; white-space: nowrap; font-size: 13px;
 }
 .team-secondary:hover { background: var(--surface-subtle); border-color: var(--accent-hover); }
-.team-danger { border-color: #a6313e; background: #a6313e; color: #fff; }
-.team-danger:hover { background: #852430; }
+.team-danger { border-color: #e05454; background: #e05454; color: #fff; }
+.team-danger:hover { background: #e05454; }
 .team-preview-note { margin-bottom: 16px; }
 .team-filters { margin-bottom: 18px; }
 .team-filters select { width: auto; max-width: 100%; }

@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Link, useSearchParams } from 'react-router';
-import { LayoutGrid, List, MoreHorizontal } from 'lucide-react';
+import FloatingMenu from '../components/ui/FloatingMenu';
+import BoardViewToggle from '../components/ui/BoardViewToggle';
 import { ROUTES } from '../app/routes';
 import PageTitle from '../components/ui/PageTitle';
 import TeamDialog, { MemberQueue } from '../features/teams/TeamDialog';
@@ -25,7 +26,6 @@ export default function TeamsPage() {
   const [list, setList] = useState(true);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [emails, setEmails] = useState<string[]>([]);
-  const [menu, setMenu] = useState<string>();
   const owners = [...new Set(data.teams.map(team => team.owner))];
   const rows = data.teams.flatMap<{ team: Team; project?: Project }>(team => {
     const projects = data.projects.filter(project => project.teamId === team.id);
@@ -46,7 +46,6 @@ export default function TeamsPage() {
   });
 
   function open(next: Dialog) {
-    setMenu(undefined);
     setEmails([]);
     setDialog(next);
   }
@@ -114,15 +113,10 @@ export default function TeamsPage() {
         <select className="field-control" aria-label="選擇團隊" value={teamId} onChange={event => setTeamId(event.target.value)}>
           <option value="">預設總覽</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
         </select>
-        {teamId && <div className="team-row-actions" onBlur={event => {
-          if (!event.currentTarget.contains(event.relatedTarget)) setMenu(undefined);
-        }}>
-          <button className="icon-control" aria-label="目前團隊更多選項" aria-expanded={menu === 'team'} onClick={() => setMenu(menu === 'team' ? undefined : 'team')}><MoreHorizontal size={20} /></button>
-          {menu === 'team' && data.teams.filter(team => team.id === teamId).map(team => <div className="team-menu" key={team.id}>
-            <button onClick={() => open({ kind: 'renameTeam', team })}>更改名稱</button>
-            <button onClick={() => open({ kind: 'deleteTeam', team })}>刪除團隊</button>
-          </div>)}
-        </div>}
+        {teamId && data.teams.filter(team => team.id === teamId).map(team => <FloatingMenu key={team.id} label="目前團隊更多選項" items={[
+          { label: '編輯名稱', icon: 'edit', onSelect: () => open({ kind: 'renameTeam', team }) },
+          { label: '刪除團隊', icon: 'trash', onSelect: () => open({ kind: 'deleteTeam', team }) },
+        ]} />)}
         <select className="field-control" aria-label="擁有者" value={owner} onChange={event => setOwner(event.target.value)}>
           <option value="">所有擁有者</option>{owners.map(name => <option key={name}>{name}</option>)}
         </select>
@@ -130,10 +124,7 @@ export default function TeamsPage() {
           <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option>
           <option value="az">名稱 A–Z</option><option value="za">名稱 Z–A</option>
         </select>
-        <div className="team-toolbar">
-          <button className="icon-control" aria-label="卡片檢視" aria-pressed={!list} onClick={() => setList(false)}><LayoutGrid size={19} /></button>
-          <button className="icon-control" aria-label="列表檢視" aria-pressed={list} onClick={() => setList(true)}><List size={19} /></button>
-        </div>
+        <BoardViewToggle list={list} onChange={setList} label="團隊檢視方式" />
       </div>
       {rows.length ? <ul className={list ? 'team-results team-results-list' : 'team-results'}>
         {rows.map(({ team, project }) => {
@@ -142,21 +133,15 @@ export default function TeamsPage() {
             <div><small>{team.name}</small><h3>{project?.name ?? '尚無專案'}</h3>
               {project?.description && <p>{project.description}</p>}</div>
             <small className="team-owner">{team.owner}</small>
-            <div className="team-row-actions" onBlur={event => {
-              if (!event.currentTarget.contains(event.relatedTarget)) setMenu(undefined);
-            }} onKeyDown={event => { if (event.key === 'Escape') setMenu(undefined); }}>
-              <button className="icon-control" aria-label={`${project?.name ?? team.name}更多選項`}
-                aria-expanded={menu === id} onClick={() => setMenu(menu === id ? undefined : id)}><MoreHorizontal size={20} /></button>
-              {menu === id && <div className="team-menu">
-                {project ? <>
-                  <button onClick={() => open({ kind: 'editProject', project })}>編輯</button>
-                  <button onClick={() => open({ kind: 'renameProject', project })}>重新命名</button>
-                  <button onClick={() => open({ kind: 'deleteProject', project })}>刪除專案</button>
-                </> : <>
-                  <button onClick={() => open({ kind: 'renameTeam', team })}>更改名稱</button>
-                  <button onClick={() => open({ kind: 'deleteTeam', team })}>刪除團隊</button>
-                </>}
-              </div>}
+            <div className="team-row-actions">
+              <FloatingMenu label={`${project?.name ?? team.name}更多選項`} items={project ? [
+                { label: '編輯專案', icon: 'edit', onSelect: () => open({ kind: 'editProject', project }) },
+                { label: '重新命名', icon: 'rename', onSelect: () => open({ kind: 'renameProject', project }) },
+                { label: '刪除專案', icon: 'trash', onSelect: () => open({ kind: 'deleteProject', project }) },
+              ] : [
+                { label: '編輯名稱', icon: 'edit', onSelect: () => open({ kind: 'renameTeam', team }) },
+                { label: '刪除團隊', icon: 'trash', onSelect: () => open({ kind: 'deleteTeam', team }) },
+              ]} />
             </div>
           </li>;
         })}

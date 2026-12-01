@@ -7,8 +7,8 @@ export type TeamData = { teams: Team[]; projects: Project[] };
 const key = 'overdrive:team-preview';
 const initial: TeamData = {
   teams: [
-    { id: 'design', name: '產品設計團隊', owner: '示範使用者', createdAt: 2, members: [
-      { name: '示範使用者', email: 'owner@example.invalid', role: '擁有者' },
+    { id: 'design', name: '產品設計團隊', owner: 'connor', createdAt: 2, members: [
+      { name: 'connor', email: 'owner@example.invalid', role: '擁有者' },
       { name: '設計協作者', email: 'editor@example.invalid', role: '編輯者' },
     ] },
     { id: 'research', name: '使用者研究團隊', owner: '研究協作者', createdAt: 1, members: [] },

@@ -51,7 +51,8 @@ export default function StickyNoteNode({
       {shape && <svg className="annotation-geometry" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <path d={shape[1]} fill={appearance.backgroundColor ?? "#FFFFFF"} stroke={appearance.borderColor ?? "#444445"} strokeWidth={appearance.borderWidth ?? 1} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>}
-      <Handle type="target" position={Position.Left} id="in" />
+      <Handle className={kind === 'sticky' ? 'note-port note-port-left' : undefined} type="target" position={Position.Left} id="in" />
+      {kind === 'sticky' && <Handle className="note-port note-port-top" type="target" position={Position.Top} id="in-top" />}
       {editing ? (
         <textarea
           ref={inputRef}
@@ -80,7 +81,8 @@ export default function StickyNoteNode({
             ? <a href={appearance.link} target="_blank" rel="noopener noreferrer">{content}</a> : content}
         </div>
       )}
-      <Handle type="source" position={Position.Right} id="out" />
+      <Handle className={kind === 'sticky' ? 'note-port note-port-right' : undefined} type="source" position={Position.Right} id="out" />
+      {kind === 'sticky' && <Handle className="note-port note-port-bottom" type="source" position={Position.Bottom} id="out-bottom" />}
     </div>
   );
 }

@@ -188,28 +188,29 @@ export function EditorToolbar({
         className="editor-dock-wide"
         disabled
         title="範本（尚未開放）"
+        aria-label="範本（尚未開放）"
       >
         <img src={`${assets}/template.svg`} width={24} height={24} alt="" />
-        <span>範本</span>
       </button>
       <button
         type="button"
         className="editor-dock-wide"
         aria-expanded={panelOpen}
         aria-controls="editor-node-tools"
+        aria-label="節點工具"
+        title="節點工具"
         onClick={onTogglePanel}
       >
         <img src={`${assets}/nodes.svg`} width={24} height={24} alt="" />
-        <span>節點</span>
       </button>
       <button
         type="button"
         className="editor-dock-wide"
         disabled
         title="匯入（尚未開放）"
+        aria-label="匯入（尚未開放）"
       >
         <img src={`${assets}/import.svg`} width={24} height={24} alt="" />
-        <span>匯入</span>
       </button>
     </div>
   );
