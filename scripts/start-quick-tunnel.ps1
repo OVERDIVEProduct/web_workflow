@@ -76,8 +76,9 @@ $apiUrl = Wait-ForTunnelUrl -LogPath $apiTunnelLog -Timeout $TimeoutSeconds
 $envContent = "VITE_COLLAB_WS_URL=$wsUrl`r`nVITE_API_BASE_URL=$apiUrl`r`n"
 # npm workspaces can launch Vite from either the workspace or repository root.
 # Write both locations so the public frontend never falls back to localhost.
-Set-Content -Path $rootEnvPath -Value $envContent -Encoding utf8
-Set-Content -Path $webEnvPath -Value $envContent -Encoding utf8
+$utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
+[System.IO.File]::WriteAllText($rootEnvPath, $envContent, $utf8WithoutBom)
+[System.IO.File]::WriteAllText($webEnvPath, $envContent, $utf8WithoutBom)
 Write-Host "WebSocket URL: $wsUrl" -ForegroundColor Green
 Write-Host "API URL: $apiUrl" -ForegroundColor Green
 

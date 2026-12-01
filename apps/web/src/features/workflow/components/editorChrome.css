@@ -62,7 +62,6 @@
 .editor-dock button:disabled { cursor: not-allowed; }
 .editor-dock button img { flex-shrink: 0; display: block; }
 .editor-dock-divider { width: 1px; height: 28px; flex-shrink: 0; background: #e8e8ed; margin: 0 5px; }
-.editor-keyboard-hint { position: absolute; bottom: 8px; left: 50%; transform: translateX(-50%); font-size: 10px; line-height: 14px; color: #8590a0; white-space: nowrap; pointer-events: none; }
 .editor-canvas-controls { bottom: 96px !important; }
 .editor-canvas-minimap { bottom: 96px !important; width: 140px !important; height: 90px !important; }
 .editor-avatars { display: flex; align-items: center; }
@@ -91,7 +90,6 @@
 .editor-invite-notice button { position: absolute; right: 8px; top: 8px; border: 0; background: transparent; font-size: 18px; }
 @media (max-width: 1050px) {
   .editor-canvas-minimap { display: none; }
-  .editor-keyboard-hint { max-width: calc(100% - 24px); overflow: hidden; text-overflow: ellipsis; }
 }
 
 @media (max-width: 740px) {
