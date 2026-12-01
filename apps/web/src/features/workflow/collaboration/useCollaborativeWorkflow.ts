@@ -44,6 +44,7 @@ function stripNode(node: WorkflowNode) {
   const {
     selected: _selected,
     dragging: _dragging,
+    resizing: _resizing,
     position,
     data,
     ...base
@@ -51,6 +52,7 @@ function stripNode(node: WorkflowNode) {
   const { label, ...restData } = data;
   void _selected;
   void _dragging;
+  void _resizing;
   return {
     base: JSON.stringify({ ...base, data: restData }),
     x: position.x,

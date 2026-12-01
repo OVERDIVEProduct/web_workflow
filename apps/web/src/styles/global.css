@@ -298,7 +298,16 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   font: 400 14px var(--font-chinese);
   cursor: grab;
 }
+.sticky-note.annotation-sticky { position: relative; }
 .sticky-note.selected { outline: 2px solid var(--version-text); }
+.react-flow__resize-control.handle.sticky-note-resize-control {
+  width: 10px;
+  height: 10px;
+  z-index: 1;
+  background: var(--surface);
+  border: 2px solid var(--version-text);
+}
+.react-flow__resize-control.handle.sticky-note-resize-control.bottom.right { translate: 0 0; }
 .sticky-note:hover, .react-flow__node.dragging .sticky-note { box-shadow: 0 3px 8px rgba(81, 71, 34, .149); }
 .react-flow__node.dragging .sticky-note { box-shadow: 0 8px 16px rgba(81, 71, 34, .302); }
 .sticky-note:hover::after, .react-flow__node.dragging .sticky-note::after {
@@ -309,11 +318,14 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   width: 14px;
   height: 14px;
   border-radius: 4px 0 6px;
-  background: linear-gradient(135deg, #dfca75 50%, var(--surface) 50%);
+  background-color: inherit;
+  background-image: linear-gradient(135deg, rgb(0 0 0 / 14%) 50%, var(--surface) 50%);
   pointer-events: none;
 }
 .sticky-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sticky-note-input { width: 100%; min-height: 125px; resize: vertical; border: 0; background: transparent; color: inherit; }
+.sticky-note-sized .sticky-note-text { max-height: 100%; overflow: auto; }
+.sticky-note-sized .sticky-note-input { height: 100%; min-height: 0; resize: none; }
 .editor-wrap .sticky-note .react-flow__handle:not(.note-port) { width: 20px; height: 20px; background: var(--note-text); border: 2px solid var(--surface); }
 .editor-wrap .sticky-note .react-flow__handle.note-port {
   width: 32px; height: 32px; min-width: 32px; min-height: 32px;
