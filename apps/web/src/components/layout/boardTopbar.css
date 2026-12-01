@@ -1,0 +1,9 @@
+.board-list-topbar .topbar-title { flex-shrink: 0; font-size: 16px; line-height: 1.4; }
+.board-list-topbar .topbar-search { flex: 0 1 320px; gap: 4px; }
+.board-list-topbar .topbar-search .field-control { height: 36px; min-height: 36px; border-color: var(--surface-subtle); }
+.board-list-topbar .topbar-search .field-control:hover { border-color: var(--input-border-hover); }
+.board-list-topbar .topbar-search .field-control:focus { border-color: var(--accent); }
+.board-list-topbar .topbar-search .icon-control { width: 36px; height: 36px; padding: 9px; }
+@media (max-width: 740px) {
+  .board-list-topbar .topbar-title { max-width: none; }
+}

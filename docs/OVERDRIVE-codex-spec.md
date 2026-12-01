@@ -23,30 +23,30 @@
 
 Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3FzgghTY7LuQS)。
 
-| 用途 | 節點 ID |
-|---|---|
-| color 空白參考區 | `14:193` |
-| button 參考區 | `14:208` |
-| icon 參考區 | `14:215` |
-| nav 參考區 | `18:718` |
-| cards 參考區 | `91:630` |
-| 導覽按鈕 btn-btn | `18:341` |
-| 次要按鈕 btn-text | `18:1207` |
-| 工具列按鈕 btn-tool | `48:535` |
-| 圖示按鈕 btn-icon | `98:332` |
+| 用途                  | 節點 ID    |
+| --------------------- | ---------- |
+| color 空白參考區      | `14:193`   |
+| button 參考區         | `14:208`   |
+| icon 參考區           | `14:215`   |
+| nav 參考區            | `18:718`   |
+| cards 參考區          | `91:630`   |
+| 導覽按鈕 btn-btn      | `18:341`   |
+| 次要按鈕 btn-text     | `18:1207`  |
+| 工具列按鈕 btn-tool   | `48:535`   |
+| 圖示按鈕 btn-icon     | `98:332`   |
 | 密碼輸入框 input-icon | `132:4247` |
-| 一般輸入框 input | `137:4279` |
-| 主要按鈕 button | `156:4378` |
-| Sidebar | `18:838` |
-| top-nav | `34:1786` |
-| 工具面板 | `59:884` |
-| 樣式面板 | `62:1993` |
-| n8n-card | `18:621` |
-| sticky-note | `145:780` |
-| line-type | `98:447` |
-| front-arrow | `98:525` |
-| back-arrow | `98:532` |
-| shape | `116:1200` |
+| 一般輸入框 input      | `137:4279` |
+| 主要按鈕 button       | `156:4378` |
+| Sidebar               | `18:838`   |
+| top-nav               | `34:1786`  |
+| 工具面板              | `59:884`   |
+| 樣式面板              | `62:1993`  |
+| n8n-card              | `18:621`   |
+| sticky-note           | `145:780`  |
+| line-type             | `98:447`   |
+| front-arrow           | `98:525`   |
+| back-arrow            | `98:532`   |
+| shape                 | `116:1200` |
 
 需要重新查閱 Figma 時使用可用的 Figma 工具，先遵循相關技能。不把本次建立文件視為修改設計檔的授權。
 
@@ -98,64 +98,105 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 {
   "typography": {
     "topbar-title": {
-      "family": "Noto Sans TC", "weight": 700,
-      "fontSizePx": 16, "lineHeightPercent": 140, "letterSpacingEm": 0
+      "family": "Noto Sans TC",
+      "weight": 700,
+      "fontSizePx": 16,
+      "lineHeightPercent": 140,
+      "letterSpacingEm": 0
     },
     "sidebar-item": {
-      "family": "Noto Sans TC", "weight": 400,
-      "fontSizePx": 16, "lineHeightPercent": 140, "letterSpacingEm": 0.12
+      "family": "Noto Sans TC",
+      "weight": 400,
+      "fontSizePx": 16,
+      "lineHeightPercent": 140,
+      "letterSpacingEm": 0.12
     },
     "panel-title": {
-      "family": "Noto Sans TC", "weight": 400,
-      "fontSizePx": 16, "lineHeightPx": 27, "letterSpacingEm": 0.12
+      "family": "Noto Sans TC",
+      "weight": 400,
+      "fontSizePx": 16,
+      "lineHeightPx": 27,
+      "letterSpacingEm": 0.12
     },
     "editor-section-title": {
-      "family": "Noto Sans TC", "weight": 500,
-      "fontSizePx": 14, "lineHeight": "auto", "letterSpacingEm": 0.12
+      "family": "Noto Sans TC",
+      "weight": 500,
+      "fontSizePx": 14,
+      "lineHeight": "auto",
+      "letterSpacingEm": 0.12
     },
     "node-card-title": {
-      "sourceFamilies": ["Noto Sans TC", "Inter"], "weight": 400,
-      "fontSizePx": 18, "lineHeightPx": 24, "letterSpacingEm": 0
+      "sourceFamilies": ["Noto Sans TC", "Inter"],
+      "weight": 400,
+      "fontSizePx": 18,
+      "lineHeightPx": 24,
+      "letterSpacingEm": 0
     },
     "node-card-description": {
-      "fontSizePx": 12, "lineHeightPx": 19.5, "letterSpacingEm": 0,
+      "fontSizePx": 12,
+      "lineHeightPx": 19.5,
+      "letterSpacingEm": 0,
       "sourceFontOptions": [
-        {"family": "Noto Sans TC", "weight": 100},
-        {"family": "Inter", "weight": 200}
+        { "family": "Noto Sans TC", "weight": 100 },
+        { "family": "Inter", "weight": 200 }
       ],
       "fontSizeStatus": "user-confirmed-override"
     },
     "input": {
-      "family": "Noto Sans TC", "weight": 400,
-      "fontSizePx": 12, "lineHeight": "auto", "letterSpacingEm": 0
+      "family": "Noto Sans TC",
+      "weight": 400,
+      "fontSizePx": 12,
+      "lineHeight": "auto",
+      "letterSpacingEm": 0
     },
     "panel-description": {
-      "family": "Noto Sans TC", "weight": 400,
-      "fontSizePx": 12, "lineHeightPx": 18, "letterSpacingEm": 0
+      "family": "Noto Sans TC",
+      "weight": 400,
+      "fontSizePx": 12,
+      "lineHeightPx": 18,
+      "letterSpacingEm": 0
     },
     "node-category": {
-      "family": "Inter", "weight": 400,
-      "fontSizePx": 12, "lineHeightPx": 15, "letterSpacingEm": 0
+      "family": "Inter",
+      "weight": 400,
+      "fontSizePx": 12,
+      "lineHeightPx": 15,
+      "letterSpacingEm": 0
     },
     "primary-button": {
-      "family": "Inter", "weight": 400,
-      "fontSizePx": 18, "lineHeight": "auto", "letterSpacingEm": 0.12
+      "family": "Inter",
+      "weight": 400,
+      "fontSizePx": 18,
+      "lineHeight": "auto",
+      "letterSpacingEm": 0.12
     },
     "secondary-button": {
-      "family": "Inter", "weight": 500,
-      "fontSizePx": 18, "lineHeight": "auto", "letterSpacingEm": 0.12
+      "family": "Inter",
+      "weight": 500,
+      "fontSizePx": 18,
+      "lineHeight": "auto",
+      "letterSpacingEm": 0.12
     },
     "sticky-note": {
-      "family": "Noto Sans TC", "weight": 400,
-      "fontSizePx": 14, "lineHeight": "auto", "letterSpacingEm": 0
+      "family": "Noto Sans TC",
+      "weight": 400,
+      "fontSizePx": 14,
+      "lineHeight": "auto",
+      "letterSpacingEm": 0
     },
     "version-label": {
-      "family": "Noto Sans TC", "weight": 700,
-      "fontSizePx": 13, "lineHeightPercent": 140, "letterSpacingEm": 0
+      "family": "Noto Sans TC",
+      "weight": 700,
+      "fontSizePx": 13,
+      "lineHeightPercent": 140,
+      "letterSpacingEm": 0
     },
     "logo-sample": {
-      "family": "Inter", "weight": 800,
-      "fontSizePx": 17, "lineHeight": "auto", "letterSpacingEm": 0
+      "family": "Inter",
+      "weight": 800,
+      "fontSizePx": 17,
+      "lineHeight": "auto",
+      "letterSpacingEm": 0
     }
   }
 }
@@ -170,52 +211,77 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 ```json
 {
   "primaryButton": {
-    "referenceSizePx": [116, 37], "visibleRadiusPx": 8,
-    "typography": "primary-button", "border": null,
+    "referenceSizePx": [116, 37],
+    "visibleRadiusPx": 8,
+    "typography": "primary-button",
+    "border": null,
     "states": {
-      "default": {"background": "accent", "text": "text-primary"},
-      "hover": {"background": "accent-hover", "text": "text-primary"},
-      "active": {"background": "primary-pressed", "text": "text-primary"}
+      "default": { "background": "accent", "text": "text-primary" },
+      "hover": { "background": "accent-hover", "text": "text-primary" },
+      "active": { "background": "primary-pressed", "text": "text-primary" }
     }
   },
   "secondaryButton": {
-    "referenceSizePx": [118, 37], "visibleRadiusPx": 8,
-    "typography": "secondary-button", "borderWidthPx": 3,
+    "referenceSizePx": [118, 37],
+    "visibleRadiusPx": 8,
+    "typography": "secondary-button",
+    "borderWidthPx": 3,
     "states": {
-      "default": {"background": "surface", "border": "accent", "text": "accent"},
-      "hover": {"background": "secondary-hover-bg", "border": "accent", "text": "secondary-interaction-text"},
-      "active": {"background": "secondary-pressed-bg", "border": "accent", "text": "secondary-interaction-text"}
+      "default": {
+        "background": "surface",
+        "border": "accent",
+        "text": "accent"
+      },
+      "hover": {
+        "background": "secondary-hover-bg",
+        "border": "accent",
+        "text": "secondary-interaction-text"
+      },
+      "active": {
+        "background": "secondary-pressed-bg",
+        "border": "accent",
+        "text": "secondary-interaction-text"
+      }
     }
   },
   "navigationButton": {
-    "referenceSizePx": [206, 44], "radiusPx": 8,
-    "paddingPx": [12, 12, 12, 12], "gapPx": 8,
-    "iconSizePx": [20, 20], "typography": "sidebar-item",
+    "referenceSizePx": [206, 44],
+    "radiusPx": 8,
+    "paddingPx": [12, 12, 12, 12],
+    "gapPx": 8,
+    "iconSizePx": [20, 20],
+    "typography": "sidebar-item",
     "states": {
-      "default": {"background": "transparent", "text": "text-primary"},
-      "hover": {"background": "surface-subtle", "text": "text-primary"},
-      "active": {"background": "surface-active", "text": "text-primary"},
-      "display-unresolved": {"background": "surface", "text": "surface-subtle"}
+      "default": { "background": "transparent", "text": "text-primary" },
+      "hover": { "background": "surface-subtle", "text": "text-primary" },
+      "active": { "background": "surface-active", "text": "text-primary" },
+      "display-unresolved": {
+        "background": "surface",
+        "text": "surface-subtle"
+      }
     }
   },
   "toolbarButton": {
-    "visibleBackgroundSizePx": [44, 40], "visibleRadiusPx": 8,
-    "iconSizePx": [24, 24], "referenceWrapperWidthsPx": [42, 44],
+    "visibleBackgroundSizePx": [44, 40],
+    "visibleRadiusPx": 8,
+    "iconSizePx": [24, 24],
+    "referenceWrapperWidthsPx": [42, 44],
     "states": {
-      "default": {"background": "transparent", "icon": "text-primary"},
-      "hover": {"background": "surface-active", "icon": "text-primary"},
-      "active": {"background": "accent", "icon": "surface"},
-      "display-unresolved": {"background": "transparent", "iconOpacity": 0}
+      "default": { "background": "transparent", "icon": "text-primary" },
+      "hover": { "background": "surface-active", "icon": "text-primary" },
+      "active": { "background": "accent", "icon": "surface" },
+      "display-unresolved": { "background": "transparent", "iconOpacity": 0 }
     }
   },
   "iconButton": {
-    "referenceSizePx": [36, 36], "radiusPx": 8,
+    "referenceSizePx": [36, 36],
+    "radiusPx": 8,
     "connectorIconSizePx": [23, 19],
     "states": {
-      "default": {"background": "transparent"},
-      "hover": {"background": "surface-active"},
-      "active": {"background": "accent-hover"},
-      "focus": {"background": "icon-focus-bg"}
+      "default": { "background": "transparent" },
+      "hover": { "background": "surface-active" },
+      "active": { "background": "accent-hover" },
+      "focus": { "background": "icon-focus-bg" }
     }
   }
 }
@@ -230,17 +296,49 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 ```json
 {
   "input": {
-    "referenceSizePx": [332, 43], "radiusPx": 8,
-    "paddingPx": [0, 9, 0, 9], "gapPx": 7,
-    "borderWidthPx": 1, "typography": "input",
+    "referenceSizePx": [332, 43],
+    "radiusPx": 8,
+    "paddingPx": [0, 9, 0, 9],
+    "gapPx": 7,
+    "borderWidthPx": 1,
+    "typography": "input",
     "variants": ["text", "password-with-visibility-icon"],
     "states": {
-      "default": {"background": "surface", "border": "surface-subtle", "text": "text-placeholder"},
-      "hover": {"background": "surface", "border": "input-border-hover", "text": "text-placeholder"},
-      "focus": {"background": "surface", "border": "accent", "text": "text-primary"},
-      "filled": {"background": "surface", "border": "surface-subtle", "text": "text-primary"},
-      "readonly": {"background": "surface", "border": "text-primary", "text": "text-primary"},
-      "disabled": {"background": "surface-active", "border": null, "text": "surface-subtle"}
+      "default": {
+        "background": "surface",
+        "border": "surface-subtle",
+        "text": "text-placeholder"
+      },
+      "hover": {
+        "background": "surface",
+        "border": "input-border-hover",
+        "text": "text-placeholder"
+      },
+      "error": {
+        "background": "surface",
+        "border": "#E05454",
+        "text": "text-placeholder"
+      },
+      "focus": {
+        "background": "surface",
+        "border": "accent",
+        "text": "text-primary"
+      },
+      "filled": {
+        "background": "surface",
+        "border": "surface-subtle",
+        "text": "text-primary"
+      },
+      "readonly": {
+        "background": "surface",
+        "border": "text-primary",
+        "text": "text-primary"
+      },
+      "disabled": {
+        "background": "surface-active",
+        "border": null,
+        "text": "surface-subtle"
+      }
     }
   }
 }
@@ -248,33 +346,106 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 原稿 `finish` 對應 Filled。Filled 是內容狀態，可與 Hover 或 Focus 共存，不應用 filled 樣式覆蓋正在顯示的 Focus。密碼內容預設採密碼欄位語意；原稿中用明文示範不表示正式產品應預設暴露密碼。密碼切換開關外觀尚未完整定義。
 
+### 7.1 核取方塊（Checkbox）資料
+
+來源：Figma `checkbox` 元件集，節點 `510:5713`。對照 [樣式規格第 7.1 節](./OVERDRIVE-style-spec.md#71-核取方塊checkbox)。
+
+```json
+{
+  "checkbox": {
+    "sourceNodeId": "510:5713",
+    "visibleBoxSizePx": [20, 20],
+    "radiusPx": 4,
+    "borderWidthPx": 1,
+    "icon": {
+      "sourceComponent": "curved / check-small",
+      "frameSizePx": [24, 24],
+      "visibleSizePxApprox": [10, 7],
+      "strokeWidthPx": 1.5,
+      "color": "text-primary",
+      "alignment": "center"
+    },
+    "states": {
+      "unchecked": {
+        "sourceVariant": "ticked=false",
+        "background": "surface",
+        "border": "surface-active",
+        "showCheck": false
+      },
+      "hoverUnchecked": {
+        "sourceVariant": "ticked=hover",
+        "background": "surface-active",
+        "border": "surface-active",
+        "showCheck": false
+      },
+      "checked": {
+        "sourceVariant": "ticked=true",
+        "background": "accent",
+        "border": "accent",
+        "showCheck": true
+      },
+      "focus": {
+        "sameAppearanceAs": "checked",
+        "background": "accent",
+        "border": "accent",
+        "showCheck": true,
+        "changesCheckedValue": false
+      }
+    }
+  }
+}
+```
+
+實作規則：
+
+1. 沿用現有 tokens：`surface` = `#FFFFFF`、`surface-active` = `#E8E8E9`、`accent` = `#EDE186`、`text-primary` = `#444445`。
+2. 使用原生 `input[type="checkbox"]` 作為實際表單控制項，保留 `checked`、`onChange`、`name`、`value` 及既有 disabled 行為。若自訂外觀，不得以 `display: none` 移除可操作的 input；以 `label` 或 `htmlFor` 綁定標籤。
+3. **已確認覆寫：Focus 與已勾選外觀相同，包含顯示勾選圖示。** 聚焦不修改 `checked`、表單資料或觸發 `onChange`；點擊及空白鍵才切換實際值，Tab 僅移動焦點。
+4. 未勾選的 Hover 不得覆蓋 Focus；僅在未勾選且未聚焦時套用灰底 Hover。失焦後依實際 `checked` 及滑鼠位置恢復對應外觀。
+5. 勾選圖示沿用 Figma 原始 `curved / check-small` 資產，不使用 Unicode 勾號或 emoji。24 × 24px 為圖示框尺寸，不可因此將可見方框放大為 24 × 24px。
+6. Disabled、半選取及已勾選 Hover 的專屬外觀尚未定義，不自行新增為已核定狀態；保留既有語意及操作限制。元件集紫色虛線框不得輸出至網站。
+
 ## 8 導覽與面板資料
 
 ```json
 {
   "sidebar": {
-    "expandedWidthPx": 200, "collapsedWidthPx": 76,
-    "referenceHeightPx": 720, "background": "surface",
-    "paddingPx": [25, 14, 18, 14], "gapPx": 12
+    "expandedWidthPx": 200,
+    "collapsedWidthPx": 76,
+    "referenceHeightPx": 720,
+    "background": "surface",
+    "paddingPx": [25, 14, 18, 14],
+    "gapPx": 12
   },
   "topbar": {
-    "referenceWidthPx": 1042, "heightPx": 60,
-    "paddingPx": [0, 31, 0, 31], "background": "surface",
-    "variants": ["page-title-and-version", "board-title-collaborators-and-invite"]
+    "referenceWidthPx": 1042,
+    "heightPx": 60,
+    "paddingPx": [0, 31, 0, 31],
+    "background": "surface",
+    "variants": [
+      "page-title-and-version",
+      "board-title-collaborators-and-invite"
+    ]
   },
   "rightPanel": {
-    "widthPx": 320, "contentWidthPx": 280,
-    "paddingPx": [23, 0, 23, 0], "gapPx": 18,
+    "widthPx": 320,
+    "contentWidthPx": 280,
+    "paddingPx": [23, 0, 23, 0],
+    "gapPx": 18,
     "background": "surface",
     "referenceToolPanelHeightPx": 661,
     "referenceStylePanelHeightPx": 1204,
-    "divider": {"heightPx": 1, "color": "surface-active"}
+    "divider": { "heightPx": 1, "color": "surface-active" }
   },
   "panelSearch": {
-    "referenceSizePx": [280, 36], "radiusPx": 4,
-    "paddingPx": [0, 12, 0, 12], "gapPx": 8,
-    "borderWidthPx": 1, "borderColor": "search-border",
-    "background": "surface", "fontSizePx": 12,
+    "referenceSizePx": [280, 36],
+    "radiusPx": 4,
+    "paddingPx": [0, 12, 0, 12],
+    "gapPx": 8,
+    "borderWidthPx": 1,
+    "borderColor": "search-border",
+    "background": "surface",
+    "fontSizePx": 12,
     "placeholderColor": "surface-active"
   }
 }
@@ -284,23 +455,51 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 展開側欄 200px 與獨立導覽按鈕 206px 的寬度存在差異。不要直接嵌入造成溢位；依專案現有容器配置處理，若需變更核定尺寸則提出具體差異。頂部寬度及面板高度是稿面參考值，響應式斷點與收合條件未核定。
 
+### 8.1 畫布、樣式側欄與控制項
+
+`Right Side Style` 的 Tool 變體依序為 `Sticky Note`、`Text`、`Shape`、`Arrow`、`Color`，各為 320 × 660 px。畫布 `board` 的各狀態參考尺寸為 1205 × 660 px。
+
+| 畫布狀態                                                        | 右側欄                                                   |
+| --------------------------------------------------------------- | -------------------------------------------------------- |
+| `default`                                                       | 隱藏                                                     |
+| `ride-style`、`ride-sticky-note`、`ride-shape`                  | 依序顯示文字、便利貼、形狀側欄                           |
+| `ride-color-text`、`ride-color-sticky-note`、`ride-color-shape` | 顯示顏色面板，保留文字、便利貼或形狀來源，供返回對應側欄 |
+
+| 控制項   | 排列與尺寸                                                                                                    |
+| -------- | ------------------------------------------------------------------------------------------------------------- |
+| 色票     | 10 個 32 × 32 px 正方形，每排 5 個。關閉「顯示色票」布林屬性時隱藏整組。圖示庫的 `color-chip` 為 16 × 16 px。 |
+| 透明度   | 獨立一行，從左至右為標籤、164 px 寬的滑桿、64 px 寬的百分比欄位。                                             |
+| 文字排版 | 獨立一行，按鈕各為 40 × 34 px，依序為靠左、置中、靠右、左右對齊（末行靠左）。                                 |
+
+| 色票 | 第 1 個   | 第 2 個   | 第 3 個   | 第 4 個   | 第 5 個   |
+| ---- | --------- | --------- | --------- | --------- | --------- |
+| 上排 | `#FFFFFF` | `#E6E6E6` | `#FFAFA3` | `#FFD3A8` | `#FFE299` |
+| 下排 | `#B3EFBD` | `#B3F4EF` | `#A8DAFF` | `#D3BDFF` | `#FFA8DB` |
+
 ## 9 節點卡片資料
 
 ```json
 {
   "nodeCard": {
-    "referenceSizePx": [278, 149], "radiusPx": 8,
-    "paddingPx": [14, 16, 14, 16], "gapPx": 16,
-    "background": "surface", "borderWidthPx": 1,
+    "sourceComponent": "n8n-card",
+    "referenceSizePx": [278, 109],
+    "radiusPx": 8,
+    "panelInstanceWidthPx": 280,
+    "panelHeightByDescriptionLinesPx": { "1": 90, "2": 109 },
+    "paddingPx": [14, 16, 14, 16],
+    "gapPx": 16,
+    "background": "surface",
+    "borderWidthPx": 1,
     "shadow": null,
-    "structure": ["category-and-add-action", "title", "description"],
-    "categoryTypography": "node-category",
+    "structure": [["icon", "title", "add-action"], ["description"]],
     "titleTypography": "node-card-title",
     "descriptionTypography": "node-card-description",
-    "categoryExamples": ["TRIGGER", "ACTION", "FILTER"],
     "variants": {
-      "default": {"borderColor": "surface-subtle", "sourceVariant": "cursor"},
-      "emphasized-unresolved": {"borderColor": "accent", "sourceVariant": "n8n-card3"}
+      "default": { "borderColor": "surface-subtle", "sourceVariant": "cursor" },
+      "hover": {
+        "borderColor": "accent",
+        "sourceVariant": "hover"
+      }
     }
   }
 }
@@ -318,19 +517,37 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 不得順便改為固定兩行截斷、增加高度或變更字重。若 12px 帶來實際排版問題，先檢查既有尺寸、字體載入及內容規則，再回報具體差異。工具面板內的卡片同樣採用此說明文字規格。
 
+「可用工具」的八張卡片共用此元件，加號位於首列右側。手動觸發、HTTP 與條件判斷的說明各占兩行，其餘五張各占一行。
+
+Hover 來源為 Components 的 `n8n-card` 元件集（`18:621`）：預設 `18:622`，Hover `18:940`。`right-side-n8n` 所有可用卡片共用相同互動，以 `:hover:not(:disabled)` 將 1px 邊框從 `surface-subtle`（`#F5F5F5`）改成 `accent`（`#EDE186`）；滑鼠離開還原。不得固定強調第一張卡片，也不得因此加入位移、縮放、陰影或改變白底、字級、間距、尺寸。保留原有鍵盤焦點提示及新增節點功能。
+
+### 9.1 畫布上的工作流程節點
+
+八種節點為 `HTTP`、`Trigger`、`Sorft`（排序）、`Limit`（限制）、`If`（條件判斷）、`Filter`、`Set Data`、`Output`。每種都有 `enable`、`activate`、`error`、`success` 四態。排序、限制、條件判斷的圖示隨狀態使用與標題相同的顏色。
+
+一般連接點使用 `port`。IF 的 True 與 False 輸出分別使用 `ture-port` 與 `false-port`（沿用 Figma 命名）。三種元件各有 `cursor`、`hover`、`active` 三態，節點預設使用 `cursor`。
+
 ## 10 便條紙資料
 
 ```json
 {
   "stickyNote": {
-    "referenceSizePx": [160, 160], "radiusPx": 6,
+    "referenceSizePx": [160, 160],
+    "radiusPx": 6,
     "paddingPx": [15, 15, 20, 15],
-    "background": "note-bg", "textColor": "note-text",
+    "background": "note-bg",
+    "textColor": "note-text",
     "typography": "sticky-note",
     "states": {
-      "default": {"shadow": null, "foldedCornerVisible": false},
-      "hover": {"shadowCss": "0 3px 8px 0 rgba(81, 71, 34, 0.149)", "foldedCornerVisible": true},
-      "hold": {"shadowCss": "0 8px 16px 0 rgba(81, 71, 34, 0.302)", "foldedCornerVisible": true}
+      "default": { "shadow": null, "foldedCornerVisible": false },
+      "hover": {
+        "shadowCss": "0 3px 8px 0 rgba(81, 71, 34, 0.149)",
+        "foldedCornerVisible": true
+      },
+      "hold": {
+        "shadowCss": "0 8px 16px 0 rgba(81, 71, 34, 0.302)",
+        "foldedCornerVisible": true
+      }
     }
   }
 }
@@ -340,13 +557,14 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 ## 11 圖示與資產
 
-| 項目 | 實作依據 |
-|---|---|
-| 一般圖示 | 24 × 24 參考框；圓弧線條風格 |
-| 導覽圖示 | 20 × 20 |
-| 工具列圖示 | 24 × 24 |
-| 連線選項 | 23 × 19；線型 3 種；起點與終點箭頭各 6 種 |
-| 圖形選項 | 20 × 20；共 20 種 |
+| 項目       | 實作依據                                                                                          |
+| ---------- | ------------------------------------------------------------------------------------------------- |
+| 一般圖示   | 24 × 24 參考框；圓弧線條風格                                                                      |
+| 導覽圖示   | 20 × 20                                                                                           |
+| 連結狀態   | `link / State` 的 `Default`、`break` 皆為 24 × 24 px。`break` 使用 `link-break` 圖示與 `gray02`。 |
+| 工具列圖示 | 24 × 24                                                                                           |
+| 連線選項   | 23 × 19；線型 3 種；起點與終點箭頭各 6 種                                                         |
+| 圖形選項   | 20 × 20；共 20 種                                                                                 |
 
 沿用原始 SVG 或現有專案資產；不以 emoji 或不同圖示庫風格替代。來源有手形 15 × 18、連結圖示約 24.07px 等例外，保持比例，不強制變形。不得從單一圖示推定所有圖示共用同一線寬。
 
@@ -354,18 +572,17 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 ## 12 未決項目與未核定建議
 
-| 項目 | 已知內容 | 不可自行認定的部分 |
-|---|---|---|
-| display | 部分按鈕有此變體 | 是否為 Disabled、隱藏或其他展示狀態 |
-| n8n-card3 | 黃色邊框 | Hover、Selected 或 Focus |
-| active | 各元件有對應外觀 | 暫時按下或持續選取 |
-| 工具列尺寸 | 外框 42／44px；可見背景 44px | 全部統一後的核定尺寸 |
-| 導覽尺寸 | 按鈕 206px；側欄 200px | 全站最終容器配置 |
-| 表單 | 已有六種輸入外觀 | Label、Error、必填、密碼切換完整外觀 |
-| 按鈕 | 主要與次要各三種外觀 | Focus、Disabled、Loading |
-| 響應式 | 只有所選桌面元件參考 | 手機／平板斷點、面板遮罩與開合方式 |
-| 長文字 | 有示範內容 | 截斷、增高、捲動與字數上限 |
-| 動態效果 | 便條紙有 Hover／Hold 外觀 | 時長、緩動及拖曳流程 |
+| 項目       | 已知內容                                 | 不可自行認定的部分                                 |
+| ---------- | ---------------------------------------- | -------------------------------------------------- |
+| display    | 部分按鈕有此變體                         | 是否為 Disabled、隱藏或其他展示狀態                |
+| active     | 各元件有對應外觀                         | 暫時按下或持續選取                                 |
+| 工具列尺寸 | 外框 42／44px；可見背景 44px             | 全部統一後的核定尺寸                               |
+| 導覽尺寸   | 按鈕 206px；側欄 200px                   | 全站最終容器配置                                   |
+| 表單       | 一般與密碼輸入框各有七種外觀，包含 Error | 欄位標籤、錯誤驗證訊息、必填標記、密碼切換完整外觀 |
+| 按鈕       | 主要與次要各三種外觀                     | Focus、Disabled、Loading                           |
+| 響應式     | 只有所選桌面元件參考                     | 手機／平板斷點、面板遮罩與開合方式                 |
+| 長文字     | 有示範內容                               | 截斷、增高、捲動與字數上限                         |
+| 動態效果   | 便條紙有 Hover／Hold 外觀                | 時長、緩動及拖曳流程                               |
 
 尚未核定的建議：卡片說明提高至字重 400、中文統一字體、黃色 tokens 合併，以及白底黃字／黃底白圖示／細字重／Disabled 文字的可讀性調整。不得默默套用；實作發現問題時附具體畫面或測量結果。
 
@@ -383,8 +600,14 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 - [ ] 節點卡片說明 computed font-size 為 **12px**，line-height 為 **19.5px**，letter-spacing 為 0。
 - [ ] 說明字級變更沒有連帶修改字重、卡片高度或長文字規則。
 - [ ] 按鈕使用正確可見圓角；次要按鈕邊框為 3px。
-- [ ] 輸入框六種狀態的顏色及邊框符合資料；Read-only 與 Disabled 語意有別。
-- [ ] 節點卡片預設及黃色邊框變體符合資料，未擅自決定黃色變體的業務語意。
+- [ ] `input` 與 `input-icon` 各有七種狀態。Error 為白底、1px 紅框 `#E05454`，提示文字為 `#BCBCC9`。Read-only 與 Disabled 語意有別。
+- [ ] Checkbox 可見方框為 20 × 20px、4px 圓角及 1px 邊框；未勾選、Hover、已勾選與 Focus 符合第 7.1 節，勾選使用原始圖示。
+- [ ] Checkbox 聚焦時呈現已勾選外觀但不修改實際值；Tab 不觸發變更，點擊標籤及空白鍵可切換，失焦後恢復正確外觀。
+- [ ] 「可用工具」卡片寬 280px，說明一行與兩行時的高度分別為 90px 與 109px。
+- [ ] 核對右側樣式欄五個工具變體與畫布七個狀態，從顏色面板返回時顯示原工具側欄。
+- [ ] 色票依第 8.1 節排列，關閉時整組隱藏。透明度與文字排版各自獨立一行。
+- [ ] 工作流程節點、IF 分支連接點及連結圖示使用對應的變體與顏色。
+- [ ] `right-side-n8n` 卡片預設為淺灰邊框，僅可用卡片 Hover 時變黃，離開後還原；第一張卡片無固定黃框，Hover 不造成版面跳動。
 - [ ] 便條紙背景、文字、圓角、折角及兩種陰影符合資料。
 - [ ] 沒有輸出 Figma 紫色元件集外框，也沒有把展示區底色直接設為網站背景。
 - [ ] 導覽與面板未因直接套入獨立元件尺寸而產生非預期溢位。
