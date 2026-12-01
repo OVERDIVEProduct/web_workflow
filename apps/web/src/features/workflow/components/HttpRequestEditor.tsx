@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 
-type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
+type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 type Row = {
   id: string;
   enabled: boolean;
@@ -346,7 +346,7 @@ export default function HttpRequestEditor({
     try {
       const raw = evaluate(config.url, parsed.value);
       const url = new URL(raw);
-      if (url.protocol !== "https:") throw Error("只允許 HTTPS 網址");
+      if (!["http:", "https:"].includes(url.protocol)) throw Error("只允許 HTTP / HTTPS 網址");
       // Local demo restriction, not a security boundary. Browser CORS still applies.
       if (
         ![
@@ -606,6 +606,7 @@ export default function HttpRequestEditor({
                         "PATCH",
                         "DELETE",
                         "HEAD",
+                        "OPTIONS",
                       ] as HttpMethod[]
                     ).map((m) => (
                       <option key={m}>{m}</option>
