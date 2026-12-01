@@ -81,21 +81,41 @@ function Wait-ForExecution([int]$Port, [int]$Timeout) {
   throw "Execution API did not pass the health check within $Timeout seconds. Check the execution API terminal."
 }
 
-function Wait-ForTunnelUrl([string]$LogPath, [int]$Timeout) {
-  Write-Host ("Waiting for Cloudflare URL in {0}..." -f $LogPath) -ForegroundColor DarkCyan
+function Read-TunnelLogContent([string[]]$LogPaths) {
+  $chunks = foreach ($logPath in $LogPaths) {
+    if (Test-Path -LiteralPath $logPath) {
+      Get-Content -LiteralPath $logPath -Raw -ErrorAction SilentlyContinue
+    }
+  }
+  return $chunks -join [Environment]::NewLine
+}
+
+function Wait-ForTunnelUrl(
+  [string[]]$LogPaths,
+  [System.Diagnostics.Process]$TunnelProcess,
+  [int]$Timeout
+) {
+  Write-Host ("Waiting for Cloudflare URL in {0}..." -f ($LogPaths -join ', ')) -ForegroundColor DarkCyan
   $deadline = (Get-Date).AddSeconds($Timeout)
   while ((Get-Date) -lt $deadline) {
-    if (Test-Path -LiteralPath $LogPath) {
-      $content = Get-Content -LiteralPath $LogPath -Raw -ErrorAction SilentlyContinue
-      $match = [regex]::Match($content, 'https://[a-z0-9-]+\.trycloudflare\.com')
-      if ($match.Success) { return $match.Value }
-      if ($content -match 'status 429|status=429|429') {
-        throw 'Cloudflare Quick Tunnel returned 429. This network is temporarily rate-limited; do not retry repeatedly. Stop old cloudflared processes, wait, then try again.'
+    $content = Read-TunnelLogContent $LogPaths
+    $match = [regex]::Match($content, 'https://[a-z0-9-]+\.trycloudflare\.com')
+    if ($match.Success) {
+      Start-Sleep -Milliseconds 250
+      if ($TunnelProcess.HasExited) {
+        throw "cloudflared exited with code $($TunnelProcess.ExitCode) immediately after producing a URL. Check $($LogPaths -join ', ')."
       }
+      return $match.Value
+    }
+    if ($content -match 'status(?:=|\s+)429|HTTP(?:/[0-9.]+)?\s+429|Too Many Requests') {
+      throw 'Cloudflare Quick Tunnel returned 429. This network is temporarily rate-limited; do not retry repeatedly. Wait, then try again.'
+    }
+    if ($TunnelProcess.HasExited) {
+      throw "cloudflared exited with code $($TunnelProcess.ExitCode) before producing a URL. Check $($LogPaths -join ', ')."
     }
     Start-Sleep -Milliseconds 500
   }
-  throw "Cloudflare Tunnel did not produce a URL within $Timeout seconds. Check $LogPath."
+  throw "Cloudflare Tunnel did not produce a URL within $Timeout seconds. Check $($LogPaths -join ', ')."
 }
 
 function Write-FrontendEnv([string]$WebSocketUrl, [string]$ApiUrl) {
@@ -108,13 +128,22 @@ function Write-FrontendEnv([string]$WebSocketUrl, [string]$ApiUrl) {
 Require-Command 'npm'
 Require-Command 'cloudflared'
 Assert-NoCloudflaredProcess
+if (Test-Port '127.0.0.1' $WebPort) {
+  throw "Vite is already using 127.0.0.1:$WebPort. Stop it before Cloudflare mode so it can load the proxy environment."
+}
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $collabServerLog = Join-Path $logDir 'collaboration-server.log'
-$collabTunnelLog = Join-Path $logDir 'collaboration-tunnel.log'
-$apiTunnelLog = Join-Path $logDir 'api-tunnel.log'
 $webServerLog = Join-Path $logDir 'web-server.log'
-$webTunnelLog = Join-Path $logDir 'web-tunnel.log'
-Remove-Item $collabServerLog, $collabTunnelLog, $apiTunnelLog, $webServerLog, $webTunnelLog -Force -ErrorAction SilentlyContinue
+$tunnelStdoutLog = Join-Path $logDir 'cloudflare-tunnel.stdout.log'
+$tunnelStderrLog = Join-Path $logDir 'cloudflare-tunnel.stderr.log'
+$tunnelPidPath = Join-Path $logDir 'cloudflared.pid'
+$legacyTunnelLogs = @(
+  (Join-Path $logDir 'collaboration-tunnel.log'),
+  (Join-Path $logDir 'api-tunnel.log'),
+  (Join-Path $logDir 'web-tunnel.log')
+)
+Remove-Item @($collabServerLog, $webServerLog, $tunnelStdoutLog, $tunnelStderrLog, $tunnelPidPath) -Force -ErrorAction SilentlyContinue
+Remove-Item $legacyTunnelLogs -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Port $MySqlHost $MySqlPort)) {
   throw "MySQL is not listening on ${MySqlHost}:$MySqlPort. Start the MySQL Server first."
@@ -158,42 +187,64 @@ if (-not (Test-Port 'localhost' $CollabPort)) {
   Wait-ForPort 'localhost' $CollabPort $TimeoutSeconds
 }
 
-Write-Host 'Creating the WebSocket Cloudflare Tunnel...' -ForegroundColor Cyan
-Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoExit', '-Command', "cloudflared tunnel --url http://localhost:$CollabPort *>&1 | Tee-Object -FilePath '$collabTunnelLog'"
-) | Out-Null
-$wsUrl = (Wait-ForTunnelUrl $collabTunnelLog $TimeoutSeconds) -replace '^https://', 'wss://'
-Write-Host ("WebSocket Tunnel: {0}" -f $wsUrl) -ForegroundColor Green
+Write-FrontendEnv -WebSocketUrl '/collab' -ApiUrl '/backend'
+$env:OVERDRIVE_MAIN_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
+$env:OVERDRIVE_EXECUTION_API_PROXY_TARGET = "http://127.0.0.1:$ExecutionPort"
+$env:OVERDRIVE_COLLAB_PROXY_TARGET = "ws://localhost:$CollabPort"
 
-Write-Host 'Creating the API Cloudflare Tunnel...' -ForegroundColor Cyan
-Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoExit', '-Command', "cloudflared tunnel --url http://127.0.0.1:$ApiPort *>&1 | Tee-Object -FilePath '$apiTunnelLog'"
-) | Out-Null
-$apiUrl = Wait-ForTunnelUrl $apiTunnelLog $TimeoutSeconds
-Write-Host ("API Tunnel: {0}" -f $apiUrl) -ForegroundColor Green
-Write-FrontendEnv -WebSocketUrl $wsUrl -ApiUrl $apiUrl
+$viteProcess = $null
+$tunnelProcess = $null
+$tunnelReady = $false
+try {
+  Write-Host 'Starting the Vite frontend...' -ForegroundColor Cyan
+  $env:PORT = $null
+  $viteProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
+    '-NoExit', '-Command', ("npm run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog)
+  ) -PassThru
+  Wait-ForPort '127.0.0.1' $WebPort $TimeoutSeconds
 
-Write-Host 'Starting the Vite frontend...' -ForegroundColor Cyan
-$env:PORT = $null
-Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoExit', '-Command', "npm run dev *>&1 | Tee-Object -FilePath '$webServerLog'"
-) | Out-Null
-Wait-ForPort '127.0.0.1' $WebPort $TimeoutSeconds
-
-Write-Host 'Creating the frontend Cloudflare Tunnel...' -ForegroundColor Cyan
-Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoExit', '-Command', "cloudflared tunnel --url http://127.0.0.1:$WebPort *>&1 | Tee-Object -FilePath '$webTunnelLog'"
-) | Out-Null
-$webUrl = Wait-ForTunnelUrl $webTunnelLog $TimeoutSeconds
-Write-Host ("Frontend Tunnel: {0}" -f $webUrl) -ForegroundColor Green
+  Write-Host 'Creating the single Cloudflare Quick Tunnel...' -ForegroundColor Cyan
+  $cloudflaredCommand = Get-Command 'cloudflared' -ErrorAction Stop
+  $tunnelProcess = Start-Process `
+    -FilePath $cloudflaredCommand.Source `
+    -WorkingDirectory $repoRoot `
+    -ArgumentList @('tunnel', '--url', "http://127.0.0.1:$WebPort") `
+    -RedirectStandardOutput $tunnelStdoutLog `
+    -RedirectStandardError $tunnelStderrLog `
+    -WindowStyle Hidden `
+    -PassThru
+  $webUrl = Wait-ForTunnelUrl `
+    -LogPaths @($tunnelStdoutLog, $tunnelStderrLog) `
+    -TunnelProcess $tunnelProcess `
+    -Timeout $TimeoutSeconds
+  $utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
+  [System.IO.File]::WriteAllText($tunnelPidPath, [string]$tunnelProcess.Id, $utf8WithoutBom)
+  $tunnelReady = $true
+} finally {
+  if (-not $tunnelReady -and $null -ne $tunnelProcess -and -not $tunnelProcess.HasExited) {
+    Stop-Process -Id $tunnelProcess.Id -Force -ErrorAction SilentlyContinue
+    $tunnelProcess.WaitForExit(5000) | Out-Null
+  }
+  if (-not $tunnelReady -and $null -ne $viteProcess -and -not $viteProcess.HasExited) {
+    Start-Process -FilePath 'taskkill.exe' `
+      -ArgumentList @('/PID', [string]$viteProcess.Id, '/T', '/F') `
+      -WindowStyle Hidden `
+      -Wait | Out-Null
+    $viteProcess.WaitForExit(5000) | Out-Null
+  }
+}
+$wsUrl = (($webUrl -replace '^https://', 'wss://').TrimEnd('/')) + '/collab'
+$apiUrl = $webUrl.TrimEnd('/') + '/backend'
+Write-Host ("Quick Tunnel: {0}" -f $webUrl) -ForegroundColor Green
 
 Write-Host ''
 Write-Host 'Cloudflare mode started.' -ForegroundColor Green
 Write-Host "Frontend:    $webUrl/workflows/demo"
 Write-Host "WebSocket:   $wsUrl"
 Write-Host "API:         $apiUrl"
-Write-Host "Execution:   local http://127.0.0.1:$ExecutionPort (public requests use the frontend proxy)"
+Write-Host "Execution:   $webUrl/api/public (proxied to local port $ExecutionPort)"
 Write-Host ("Database:    local {0}:{1}/{2}" -f $MySqlHost, $MySqlPort, $MySqlDatabase)
 Write-Host "Health check: $apiHealth"
 Write-Host "Execution health: $executionHealth"
-Write-Host 'Keep all cloudflared, Vite, API, and WebSocket windows open.' -ForegroundColor Yellow
+Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop with: Stop-Process -Id $($tunnelProcess.Id))"
+Write-Host 'Keep the Vite, API, execution API, WebSocket, and cloudflared processes running.' -ForegroundColor Yellow

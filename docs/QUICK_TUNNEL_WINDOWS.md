@@ -58,17 +58,23 @@ npm run dev:cloudflare
 powershell -ExecutionPolicy Bypass -File scripts/start-cloudflare.ps1
 ```
 
-腳本會啟動或確認本機 API、流程執行 API（3001）、WebSocket、Vite，再建立前端、API、WebSocket 三條 Quick Tunnel。流程執行 API 不建立獨立 Tunnel，公開請求由前端的 `/api/public` 代理轉回本機 3001。等腳本輸出 `Cloudflare mode started.` 後，使用 `Frontend` 網址：
+腳本會啟動或確認本機 API、流程執行 API（3001）與 WebSocket，再啟動 Vite，最後只建立一條指向 Vite（5173）的 Quick Tunnel。同一個公開 hostname 由 Vite 轉送：
+
+- `/backend` → 主 API `127.0.0.1:8787`
+- 允許的 `/api/public/...` 路徑 → 流程執行 API `127.0.0.1:3001`
+- `/collab` → WebSocket `localhost:1234`
+
+等腳本輸出 `Cloudflare mode started.` 後，使用 `Frontend` 網址：
 
 ```text
 https://<generated-name>.trycloudflare.com/workflows/demo
 ```
 
-API 與 WebSocket URL 會自動寫入 `apps/web/.env.local`，Vite 必須在寫入後重新啟動才會讀取新的 URL。腳本也會檢查 `http://127.0.0.1:3001/health`；若檢查失敗，請查看流程執行 API 的終端機。
+Cloudflare 模式會把相對路徑 `VITE_API_BASE_URL=/backend` 與 `VITE_COLLAB_WS_URL=/collab` 寫入根目錄及 `apps/web/.env.local`，不再寫入個別的隨機公開 URL。腳本要求 5173 埠在啟動前未被占用，確保 Vite 載入這些設定；它也會檢查 `http://127.0.0.1:3001/health`。若 Tunnel 建立失敗，腳本會關閉本次啟動的 Vite 與 `cloudflared`，避免阻擋稍後重試。
 
 ## 切換模式
 
-切換前先關閉上一個模式的流程執行 API、API、WebSocket、Vite 與 `cloudflared` 視窗。可用下列指令確認 Cloudflare 程序：
+切換前先停止上一個模式的流程執行 API、API、WebSocket、Vite 與 `cloudflared` 程序。Tunnel 會在背景執行，腳本會顯示 PID 與對應的 `Stop-Process -Id <PID>` 指令；也可用下列指令確認 Cloudflare 程序：
 
 ```powershell
 Get-Process cloudflared -ErrorAction SilentlyContinue
@@ -104,11 +110,11 @@ Tunnelstore request failed
 
 這是 Cloudflare 暫時限制新 Quick Tunnel，不是 MySQL 或 API 錯誤。請：
 
-1. 關閉不再使用的 `cloudflared` 視窗。
+1. 停止不再使用的 `cloudflared` 程序。
 2. 使用 `Get-Process cloudflared` 確認沒有殘留程序。
 3. 停止連續重試，等待限制解除後再執行腳本。
 
-腳本會在啟動前檢查殘留的 `cloudflared` 程序。Quick Tunnel 適合短時間測試；穩定或正式使用請改用 Cloudflare named tunnel。
+腳本會在啟動前檢查殘留的 `cloudflared` 程序，並且只申請一條 Tunnel，以降低短時間申請多條 Tunnel 而觸發限制的機率。Quick Tunnel 適合短時間測試；穩定或正式使用請改用 Cloudflare named tunnel。
 
 ## 同步測試
 
@@ -150,6 +156,13 @@ VITE_COLLAB_WS_URL=ws://localhost:1234
 VITE_API_BASE_URL=http://127.0.0.1:8787
 ```
 
+Cloudflare 模式則應包含：
+
+```dotenv
+VITE_COLLAB_WS_URL=/collab
+VITE_API_BASE_URL=/backend
+```
+
 修改環境檔後必須重啟 Vite。若服務已運作但仍未同步，開啟瀏覽器 DevTools 的 `Network → WS`，確認連線及 Yjs 初始同步。
 
 ### API 健康檢查
@@ -164,6 +177,6 @@ Invoke-WebRequest http://127.0.0.1:8787/healthz -UseBasicParsing
 
 - `.env.local`
 - `apps/web/.env.local`
-- `.tmp/quick-tunnel/`
+- `.tmp/quick-tunnel/`（單一 Tunnel 的 stdout、stderr 與 PID）
 
 以上檔案只供本機開發使用，不應提交到 Git。Cloudflare URL 會隨 Quick Tunnel 重建而改變，請以每次腳本輸出的新 URL 為準。

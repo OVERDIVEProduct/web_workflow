@@ -122,19 +122,19 @@ npm run dev:cloudflare
 powershell -ExecutionPolicy Bypass -File scripts/start-cloudflare.ps1
 ```
 
-腳本會啟動本機 API、流程執行 API（3001）、WebSocket、Vite，並建立前端、API、WebSocket 的 Quick Tunnel。流程執行 API 不另外建立公開 Tunnel；Cloudflare 使用者的執行請求會經由前端 Vite 的 `/api/public` 代理轉回本機 3001。請以腳本最後輸出的 `Frontend` 網址開啟，例如：
+腳本會啟動本機 API、流程執行 API（3001）、WebSocket、Vite，並只建立一條指向 Vite 的 Quick Tunnel。同一個公開 hostname 由 Vite 將 `/backend` 代理到主 API（8787）、將允許的 `/api/public/...` 路徑代理到流程執行 API（3001），並將 `/collab` WebSocket 代理到協作服務（1234）。請以腳本最後輸出的 `Frontend` 網址開啟，例如：
 
 ```text
 https://<generated-name>.trycloudflare.com/workflows/demo
 ```
 
-Cloudflare 模式仍使用本機 MySQL；MySQL 與流程執行 API 不會直接公開。請保持流程執行 API、API、WebSocket、Vite 與所有 `cloudflared` 程序運作。
+Cloudflare 模式仍使用本機 MySQL；MySQL、API、流程執行 API 與 WebSocket 都不會各自建立公開 hostname。請保持流程執行 API、API、WebSocket、Vite 與單一 `cloudflared` 程序運作。腳本會輸出 Tunnel PID，停止時可使用對應的 `Stop-Process -Id <PID>`。
 
 Quick Tunnel 是暫時測試用途，網址每次重啟可能改變，也沒有正式服務的穩定性或權限控制。長時間或正式使用應改用 Cloudflare named tunnel。
 
 ### 切換模式
 
-切換本機／Cloudflare 模式前，先關閉上一個模式的流程執行 API、API、WebSocket、Vite 與 `cloudflared` 視窗，再執行另一個指令。Vite 只會在啟動時讀取環境變數。
+切換本機／Cloudflare 模式前，先停止上一個模式的流程執行 API、API、WebSocket、Vite 與 `cloudflared` 程序，再執行另一個指令。Cloudflare 腳本若發現 Vite 已占用 5173 埠會中止，避免沿用尚未載入代理設定的舊程序。
 
 舊的相容入口仍可使用，但建議使用上面的明確指令：
 
@@ -190,7 +190,7 @@ quick tunnel provisioning failed with status 429
 Tunnelstore request failed
 ```
 
-這是 Quick Tunnel 暫時限制新隧道，不是 MySQL 或 API 錯誤。先關閉殘留的 `cloudflared` 程序，停止連續重試，等待限制解除後再執行。檢查程序：
+這是 Quick Tunnel 暫時限制新隧道，不是 MySQL 或 API 錯誤。腳本目前只申請一條 Tunnel，已降低短時間建立多條 Tunnel 而觸發限制的機率；若仍遇到 429，請停止連續重試，等待限制解除後再執行。檢查程序：
 
 ```powershell
 Get-Process cloudflared -ErrorAction SilentlyContinue
