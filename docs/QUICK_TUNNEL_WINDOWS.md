@@ -114,7 +114,7 @@ Tunnelstore request failed
 2. 使用 `Get-Process cloudflared` 確認沒有殘留程序。
 3. 停止連續重試，等待限制解除後再執行腳本。
 
-腳本會在啟動前檢查殘留的 `cloudflared` 程序，並且只申請一條 Tunnel，以降低短時間申請多條 Tunnel 而觸發限制的機率。Quick Tunnel 適合短時間測試；穩定或正式使用請改用 Cloudflare named tunnel。
+腳本會在啟動前檢查殘留的 `cloudflared` 程序，並且只申請一條 Tunnel，以降低短時間申請多條 Tunnel 而觸發限制的機率。Quick Tunnel 適合短時間測試。Docker 版的固定外網入口請參考 [ngrok 部署步驟](../README.md#3-申請-ngrok-網域與設定登入)。
 
 ## 同步測試
 

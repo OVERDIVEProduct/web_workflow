@@ -14,4 +14,4 @@ npm run dev:local
 npm run dev:collab
 ```
 
-目前資料主要存在 WebSocket 伺服器記憶體中；伺服器重啟後，未透過 API 儲存的即時協作內容可能遺失。此服務尚未提供正式的房間權限與驗證。
+Windows 開發模式的協作資料主要存在 WebSocket 伺服器記憶體中。使用 [Docker Compose](../../infra/README.md) 時，Yjs 協作文件會寫入 LevelDB 資料卷，可隨 MySQL 資料一起備份。此服務尚未提供正式的房間權限與驗證。

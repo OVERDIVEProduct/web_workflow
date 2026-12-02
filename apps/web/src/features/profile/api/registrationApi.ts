@@ -32,6 +32,10 @@ async function submitAccount(path: string, account: Credentials & { displayName?
   if (!response.ok || typeof payload?.displayName !== 'string') {
     throw new Error(payload?.error ?? '目前無法使用帳號服務，請稍後再試。');
   }
+  saveAccountDetails({ id: payload.id, email: payload.email, displayName: payload.displayName });
+}
+
+function saveAccountDetails(payload: { id?: string; email?: string; displayName: string }) {
   sessionStorage.removeItem(accountDetailsKey);
   localStorage.removeItem(accountIdKey);
   if (typeof payload.id === 'string' && typeof payload.email === 'string') {
@@ -51,4 +55,13 @@ export function createAccount(account: Credentials & { displayName: string }) {
 
 export function verifyRegisteredAccount(account: Credentials) {
   return submitAccount('/api/account/verify', account);
+}
+
+export async function completeGoogleSignIn() {
+  const response = await fetch(`${apiBaseUrl}/api/auth/google/session`, { credentials: 'include' });
+  const payload = await response.json().catch(() => null) as { id?: string; displayName?: string; email?: string; error?: string } | null;
+  if (!response.ok || typeof payload?.id !== 'string' || typeof payload.displayName !== 'string' || typeof payload.email !== 'string') {
+    throw new Error(payload?.error ?? 'Google 登入未完成，請再試一次。');
+  }
+  saveAccountDetails(payload as { id: string; displayName: string; email: string });
 }

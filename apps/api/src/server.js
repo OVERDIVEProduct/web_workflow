@@ -1,16 +1,27 @@
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { URL } from 'node:url';
 import mysql from 'mysql2/promise';
-import { registerAccount, verifyAccount } from './registerAccount.js';
+import { OAuth2Client } from 'google-auth-library';
+import { registerAccount, upsertGoogleAccount, verifyAccount } from './registerAccount.js';
 
 const port = Number(process.env.PORT ?? 8787);
-const corsOrigin = process.env.API_CORS_ORIGIN ?? '*';
+const host = process.env.API_BIND_HOST ?? '127.0.0.1';
+const corsOrigin = process.env.API_CORS_ORIGIN ?? '';
+const googleClientId = process.env.GOOGLE_OAUTH_CLIENT_ID ?? '';
+const googleClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET ?? '';
+const googleRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI ?? '';
+const googleFrontendUrl = process.env.GOOGLE_OAUTH_FRONTEND_URL ?? '';
+const googleCookieSecure = process.env.GOOGLE_COOKIE_SECURE === 'true';
+const googleOauth = new OAuth2Client(googleClientId, googleClientSecret, googleRedirectUri);
+const passwordFile = process.env.MYSQL_PASSWORD_FILE;
 const pool = mysql.createPool({
   host: process.env.MYSQL_HOST ?? '127.0.0.1',
   port: Number(process.env.MYSQL_PORT ?? 3306),
   database: process.env.MYSQL_DATABASE ?? 'overdrive',
   user: process.env.MYSQL_USER ?? 'overdrive_app',
-  password: process.env.MYSQL_PASSWORD ?? '',
+  password: passwordFile ? readFileSync(passwordFile, 'utf8').replace(/\r?\n$/, '') : (process.env.MYSQL_PASSWORD ?? ''),
   waitForConnections: true,
   connectionLimit: 5,
   charset: 'utf8mb4',
@@ -18,13 +29,53 @@ const pool = mysql.createPool({
 
 function sendJson(res, status, body) {
   res.writeHead(status, {
-    'Access-Control-Allow-Origin': corsOrigin,
+    'Access-Control-Allow-Origin': corsOrigin || googleFrontendUrl || '*',
     'Access-Control-Allow-Headers': 'Content-Type',
     'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+    'Access-Control-Allow-Credentials': 'true',
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
   res.end(JSON.stringify(body));
+}
+
+function cookieValue(req, name) {
+  const cookie = req.headers.cookie?.split(';').map(part => part.trim())
+    .find(part => part.startsWith(`${name}=`));
+  return cookie ? decodeURIComponent(cookie.slice(name.length + 1)) : '';
+}
+
+function cookieOptions(maxAge) {
+  return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${googleCookieSecure ? '; Secure' : ''}`;
+}
+
+function googleConfigured() {
+  return Boolean(googleClientId && googleClientSecret && googleRedirectUri && googleFrontendUrl);
+}
+
+function sessionSignature(payload) {
+  return createHmac('sha256', googleClientSecret).update(payload).digest('base64url');
+}
+
+async function migrateGoogleAccountSchema() {
+  const [columns] = await pool.query(
+    `SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_accounts'`,
+  );
+  const byName = new Map(columns.map(column => [column.COLUMN_NAME, column]));
+  if (!byName.has('google_sub')) {
+    await pool.query('ALTER TABLE user_accounts ADD COLUMN google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL');
+  }
+  const [indexes] = await pool.query(
+    `SELECT INDEX_NAME FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_accounts' AND INDEX_NAME = 'uq_user_accounts_google_sub'`,
+  );
+  if (indexes.length === 0) {
+    await pool.query('ALTER TABLE user_accounts ADD UNIQUE KEY uq_user_accounts_google_sub (google_sub)');
+  }
+  if (byName.get('password_hash')?.IS_NULLABLE === 'NO') {
+    await pool.query('ALTER TABLE user_accounts MODIFY password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL');
+  }
 }
 
 async function readJson(req, limit = 2_000_000) {
@@ -51,6 +102,84 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
 
   try {
+    if (req.method === 'GET' && url.pathname === '/auth/google') {
+      if (!googleConfigured()) return sendJson(res, 503, { error: 'Google 登入尚未設定，請先完成 OAuth 設定。' });
+      const state = randomBytes(32).toString('base64url');
+      res.setHeader('Set-Cookie', `google_oauth_state=${encodeURIComponent(state)}; ${cookieOptions(600)}`);
+      const authorizationUrl = new URL('https://accounts.google.com/o/oauth2/v2/auth');
+      authorizationUrl.search = new URLSearchParams({
+        client_id: googleClientId,
+        redirect_uri: googleRedirectUri,
+        response_type: 'code',
+        scope: 'openid email profile',
+        state,
+        prompt: 'select_account',
+      }).toString();
+      res.writeHead(302, { Location: authorizationUrl.toString(), 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+
+    if (req.method === 'GET' && url.pathname === '/auth/google/callback') {
+      if (!googleConfigured()) return sendJson(res, 503, { error: 'Google 登入尚未設定。' });
+      const expectedState = cookieValue(req, 'google_oauth_state');
+      const returnedState = url.searchParams.get('state') ?? '';
+      res.setHeader('Set-Cookie', `google_oauth_state=; ${cookieOptions(0)}`);
+      const statesMatch = expectedState.length === returnedState.length && expectedState.length > 0 &&
+        timingSafeEqual(Buffer.from(expectedState), Buffer.from(returnedState));
+      const loginUrl = new URL('/login', googleFrontendUrl);
+      if (!statesMatch || url.searchParams.has('error') || !url.searchParams.get('code')) {
+        loginUrl.searchParams.set('google_error', 'cancelled');
+        res.writeHead(302, { Location: loginUrl.toString(), 'Cache-Control': 'no-store' });
+        return res.end();
+      }
+
+      try {
+        const { tokens } = await googleOauth.getToken(url.searchParams.get('code'));
+        if (!tokens.id_token) throw new Error('Google did not return an ID token');
+        const ticket = await googleOauth.verifyIdToken({ idToken: tokens.id_token, audience: googleClientId });
+        const identity = ticket.getPayload();
+        if (!identity || identity.email_verified !== true || !identity.sub || !identity.email) {
+          throw new Error('Google account must have a verified email address');
+        }
+        const account = await upsertGoogleAccount(pool, {
+          googleSub: identity.sub,
+          email: identity.email,
+          displayName: identity.name ?? '',
+        });
+        const sessionPayload = Buffer.from(JSON.stringify({ id: account.id, exp: Date.now() + 5 * 60_000 })).toString('base64url');
+        const session = `${sessionPayload}.${sessionSignature(sessionPayload)}`;
+        res.setHeader('Set-Cookie', [
+          `google_oauth_state=; ${cookieOptions(0)}`,
+          `google_login_handoff=${encodeURIComponent(session)}; ${cookieOptions(300)}`,
+        ]);
+        loginUrl.searchParams.set('google', 'complete');
+      } catch (error) {
+        console.error('[google-oauth]', error);
+        loginUrl.searchParams.set('google_error', 'failed');
+      }
+      res.writeHead(302, { Location: loginUrl.toString(), 'Cache-Control': 'no-store' });
+      return res.end();
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/auth/google/session') {
+      const rawSession = cookieValue(req, 'google_login_handoff');
+      res.setHeader('Set-Cookie', `google_login_handoff=; ${cookieOptions(0)}`);
+      const [payload, signature, extra] = rawSession.split('.');
+      if (!payload || !signature || extra || !googleClientSecret) return sendJson(res, 401, { error: 'Google 登入狀態已失效，請重新登入。' });
+      const expectedSignature = sessionSignature(payload);
+      const signatureMatches = signature.length === expectedSignature.length &&
+        timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature));
+      if (!signatureMatches) return sendJson(res, 401, { error: 'Google 登入狀態無效，請重新登入。' });
+      let session;
+      try { session = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { return sendJson(res, 401, { error: 'Google 登入狀態無效，請重新登入。' }); }
+      if (!session.id || !Number.isFinite(session.exp) || session.exp < Date.now()) {
+        return sendJson(res, 401, { error: 'Google 登入狀態已逾期，請重新登入。' });
+      }
+      const [rows] = await pool.execute('SELECT id, email, display_name FROM user_accounts WHERE id = ?', [session.id]);
+      if (!rows.length) return sendJson(res, 401, { error: '找不到 Google 帳號，請重新登入。' });
+      return sendJson(res, 200, { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name });
+    }
+
     if (req.method === 'GET' && url.pathname === '/healthz') {
       await pool.query('SELECT 1');
       return sendJson(res, 200, { ok: true, database: 'up' });
@@ -142,9 +271,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`API listening at http://127.0.0.1:${port}`);
-});
+await migrateGoogleAccountSchema();
+server.listen(port, host, () => console.log(`API listening at http://${host}:${port}`));
 
 async function shutdown() {
   await pool.end();
