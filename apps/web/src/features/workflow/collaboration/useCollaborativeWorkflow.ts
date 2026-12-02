@@ -29,6 +29,13 @@ function rememberWorkflowInitialization(workflowId: string, graph: Graph) {
   }
 }
 
+function resolveCollaborationUrl(configuredUrl: string) {
+  const url = new URL(configuredUrl, window.location.origin);
+  if (url.protocol === "http:") url.protocol = "ws:";
+  if (url.protocol === "https:") url.protocol = "wss:";
+  return url.href.replace(/\/$/, "");
+}
+
 type Session = {
   doc: Y.Doc;
   provider: WebsocketProvider;
@@ -126,8 +133,9 @@ export function useCollaborativeWorkflow(
       // 所有一次性操作會在前後 stopCapturing，拖曳則合併為一筆。
       captureTimeout: 1_000_000,
     });
-    const serverUrl =
-      import.meta.env.VITE_COLLAB_WS_URL || "ws://localhost:1234";
+    const serverUrl = resolveCollaborationUrl(
+      import.meta.env.VITE_COLLAB_WS_URL || "ws://localhost:1234",
+    );
     const provider = new WebsocketProvider(
       serverUrl,
       `overdrive-${workflowId}`,
