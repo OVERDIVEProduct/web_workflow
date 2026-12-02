@@ -1,22 +1,33 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { useStickyNoteActions } from "./StickyNoteActions";
 import type { WorkflowNode } from "../types/workflow";
 import type { AnnotationStyle } from "../components/AnnotationPanel";
 import { shapes } from "../components/shapeOptions";
+import { templateHandleId } from "../templates/instantiate";
+
+const templatePorts = {
+  left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom,
+} as const;
+export const TemplateEditRequestContext = createContext<string | undefined>(undefined);
 
 export default function StickyNoteNode({
   id,
   data,
   selected,
+  isConnectable,
 }: NodeProps<WorkflowNode>) {
   const { commitText } = useStickyNoteActions();
+  const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
+  const geometry = data.templateGeometry;
+  const templateShapeConnectable = Boolean(isConnectable && kind === "shape" && !data.templateGrouped &&
+    (!data.learningCell || data.learningCell.order === 0));
   const shape = kind === "shape" && appearance.shapeIndex !== undefined ? shapes[appearance.shapeIndex] : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(data.label);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const displayText = data.label || "雙擊輸入內容...";
+  const displayText = data.label || (geometry ? "" : "雙擊輸入內容...");
   const content = appearance.bullets
     ? <ul>{displayText.split("\n").map((line, i) => <li key={i}>{line}</li>)}</ul> : displayText;
 
@@ -25,8 +36,14 @@ export default function StickyNoteNode({
   }, [data.label, editing]);
 
   useEffect(() => {
-    if (editing) inputRef.current?.focus();
-  }, [editing]);
+    if (requestedEdit) setEditing(true);
+  }, [requestedEdit]);
+
+  useEffect(() => {
+    if (!editing) return;
+    inputRef.current?.focus(requestedEdit ? { preventScroll: true } : undefined);
+    if (requestedEdit) inputRef.current?.select();
+  }, [editing, requestedEdit]);
 
   const finish = () => {
     if (!editing) return;
@@ -36,23 +53,30 @@ export default function StickyNoteNode({
 
   return (
     <div
-      className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}`}
+      className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}`}
       style={{ color: appearance.color, backgroundColor: shape ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
         fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, textAlign: appearance.textAlign,
         fontWeight: appearance.bold ? 700 : undefined, textDecoration: appearance.strike ? "line-through" : undefined,
-        borderRadius: appearance.borderRadius, borderWidth: shape ? 0 : appearance.borderWidth, borderColor: appearance.borderColor }}
+        borderRadius: appearance.borderRadius, borderWidth: shape || (geometry && kind !== "shape") ? 0 : appearance.borderWidth, borderColor: appearance.borderColor }}
       onDoubleClick={(event) => {
         event.stopPropagation();
         setDraft(data.label);
         setEditing(true);
       }}
-      title={editing ? "Ctrl+Enter 完成編輯" : "雙擊編輯便條紙"}
+      title={editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯")
+        : geometry ? "雙擊編輯文字" : "雙擊編輯便條紙"}
     >
       {shape && <svg className="annotation-geometry" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <path d={shape[1]} fill={appearance.backgroundColor ?? "#FFFFFF"} stroke={appearance.borderColor ?? "#444445"} strokeWidth={appearance.borderWidth ?? 1} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>}
-      <Handle className={kind === 'sticky' ? 'note-port note-port-left' : undefined} type="target" position={Position.Left} id="in" />
-      {kind === 'sticky' && <Handle className="note-port note-port-top" type="target" position={Position.Top} id="in-top" />}
+      {geometry ? (Object.keys(templatePorts) as (keyof typeof templatePorts)[]).map(side => (
+        <Handle key={side} className="template-annotation-port" type="target"
+          isConnectable={templateShapeConnectable && (side === "left" || (side === "top" && !data.learningCell))}
+          position={templatePorts[side]} id={templateHandleId("target", side)} />
+      )) : <>
+        <Handle className={kind === 'sticky' ? 'note-port note-port-left' : undefined} type="target" position={Position.Left} id="in" />
+        {kind === 'sticky' && <Handle className="note-port note-port-top" type="target" position={Position.Top} id="in-top" />}
+      </>}
       {editing ? (
         <textarea
           ref={inputRef}
@@ -63,12 +87,14 @@ export default function StickyNoteNode({
           onKeyDown={(event) => {
             // 輸入模式不讓編輯器 Delete、複製貼上等快捷鍵接管。
             event.stopPropagation();
+            if (event.nativeEvent.isComposing) return;
             if (event.key === "Escape") {
               event.preventDefault();
               setDraft(data.label);
               setEditing(false);
+              if (requestedEdit) commitText(id, data.label);
             }
-            if (event.key === "Enter" && (event.ctrlKey || event.metaKey)) {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey || (geometry && !event.shiftKey))) {
               event.preventDefault();
               finish();
             }
@@ -81,8 +107,14 @@ export default function StickyNoteNode({
             ? <a href={appearance.link} target="_blank" rel="noopener noreferrer">{content}</a> : content}
         </div>
       )}
-      <Handle className={kind === 'sticky' ? 'note-port note-port-right' : undefined} type="source" position={Position.Right} id="out" />
-      {kind === 'sticky' && <Handle className="note-port note-port-bottom" type="source" position={Position.Bottom} id="out-bottom" />}
+      {geometry ? (Object.keys(templatePorts) as (keyof typeof templatePorts)[]).map(side => (
+        <Handle key={side} className="template-annotation-port" type="source"
+          isConnectable={templateShapeConnectable && (side === "right" || (side === "bottom" && !data.learningCell))}
+          position={templatePorts[side]} id={templateHandleId("source", side)} />
+      )) : <>
+        <Handle className={kind === 'sticky' ? 'note-port note-port-right' : undefined} type="source" position={Position.Right} id="out" />
+        {kind === 'sticky' && <Handle className="note-port note-port-bottom" type="source" position={Position.Bottom} id="out-bottom" />}
+      </>}
     </div>
   );
 }
