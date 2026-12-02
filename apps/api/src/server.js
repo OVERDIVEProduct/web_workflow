@@ -4,7 +4,8 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { URL } from 'node:url';
 import mysql from 'mysql2/promise';
 import { OAuth2Client } from 'google-auth-library';
-import { registerAccount, upsertGoogleAccount, verifyAccount } from './registerAccount.js';
+import { accountSessionCookie, accountSessionMaxAge, createAccountSession, getAccountSession, getCookie } from './accountSessions.js';
+import { registerAccount, updateAccountPassword, upsertGoogleAccount, verifyAccount } from './registerAccount.js';
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.API_BIND_HOST ?? '127.0.0.1';
@@ -39,12 +40,6 @@ function sendJson(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function cookieValue(req, name) {
-  const cookie = req.headers.cookie?.split(';').map(part => part.trim())
-    .find(part => part.startsWith(`${name}=`));
-  return cookie ? decodeURIComponent(cookie.slice(name.length + 1)) : '';
-}
-
 function cookieOptions(maxAge) {
   return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${googleCookieSecure ? '; Secure' : ''}`;
 }
@@ -76,6 +71,26 @@ async function migrateGoogleAccountSchema() {
   if (byName.get('password_hash')?.IS_NULLABLE === 'NO') {
     await pool.query('ALTER TABLE user_accounts MODIFY password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL');
   }
+  if (!byName.has('avatar_data')) await pool.query('ALTER TABLE user_accounts ADD COLUMN avatar_data MEDIUMBLOB NULL');
+  if (!byName.has('avatar_mime_type')) {
+    await pool.query('ALTER TABLE user_accounts ADD COLUMN avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL');
+  }
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS account_sessions (
+      token_hash BINARY(32) NOT NULL,
+      user_account_id CHAR(36) NOT NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      expires_at DATETIME NOT NULL,
+      PRIMARY KEY (token_hash),
+      KEY ix_account_sessions_user_expiry (user_account_id, expires_at),
+      CONSTRAINT fk_account_sessions_user
+        FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE
+    ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
+  `);
+}
+
+function setSessionCookie(res, token, maxAge = accountSessionMaxAge) {
+  res.setHeader('Set-Cookie', `${accountSessionCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${googleCookieSecure ? '; Secure' : ''}`);
 }
 
 async function readJson(req, limit = 2_000_000) {
@@ -121,7 +136,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'GET' && url.pathname === '/auth/google/callback') {
       if (!googleConfigured()) return sendJson(res, 503, { error: 'Google 登入尚未設定。' });
-      const expectedState = cookieValue(req, 'google_oauth_state');
+      const expectedState = getCookie(req, 'google_oauth_state');
       const returnedState = url.searchParams.get('state') ?? '';
       res.setHeader('Set-Cookie', `google_oauth_state=; ${cookieOptions(0)}`);
       const statesMatch = expectedState.length === returnedState.length && expectedState.length > 0 &&
@@ -162,7 +177,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'GET' && url.pathname === '/api/auth/google/session') {
-      const rawSession = cookieValue(req, 'google_login_handoff');
+      const rawSession = getCookie(req, 'google_login_handoff');
       res.setHeader('Set-Cookie', `google_login_handoff=; ${cookieOptions(0)}`);
       const [payload, signature, extra] = rawSession.split('.');
       if (!payload || !signature || extra || !googleClientSecret) return sendJson(res, 401, { error: 'Google 登入狀態已失效，請重新登入。' });
@@ -177,7 +192,89 @@ const server = http.createServer(async (req, res) => {
       }
       const [rows] = await pool.execute('SELECT id, email, display_name FROM user_accounts WHERE id = ?', [session.id]);
       if (!rows.length) return sendJson(res, 401, { error: '找不到 Google 帳號，請重新登入。' });
+      const accountSession = await createAccountSession(pool, rows[0].id);
+      res.setHeader('Set-Cookie', [
+        `google_login_handoff=; ${cookieOptions(0)}`,
+        `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? '; Secure' : ''}`,
+      ]);
       return sendJson(res, 200, { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name });
+    }
+
+    if (url.pathname === '/api/account/profile' || url.pathname === '/api/account/password' || url.pathname === '/api/account/avatar') {
+      const session = await getAccountSession(pool, req);
+      if (!session) return sendJson(res, 401, { error: '請先登入以管理帳號資訊。' });
+
+      if (url.pathname === '/api/account/profile' && req.method === 'GET') {
+        return sendJson(res, 200, {
+          id: session.id,
+          email: session.email,
+          displayName: session.display_name,
+          hasPassword: Boolean(session.password_hash),
+          hasAvatar: Boolean(session.has_avatar),
+        });
+      }
+
+      if (url.pathname === '/api/account/profile' && req.method === 'PUT') {
+        let body;
+        try { body = await readJson(req, 4096); } catch { return sendJson(res, 400, { error: '個人資料格式無效。' }); }
+        const displayName = typeof body?.displayName === 'string' ? body.displayName.trim() : '';
+        if (!displayName || Array.from(displayName).length > 40) {
+          return sendJson(res, 400, { error: '暱稱須為 1 至 40 個字元。' });
+        }
+        await pool.execute('UPDATE user_accounts SET display_name = ? WHERE id = ?', [displayName, session.id]);
+        return sendJson(res, 200, { id: session.id, email: session.email, displayName });
+      }
+
+      if (url.pathname === '/api/account/password' && req.method === 'PUT') {
+        let body;
+        try { body = await readJson(req, 4096); } catch { return sendJson(res, 400, { error: '密碼資料格式無效。' }); }
+        const result = await updateAccountPassword(pool, session.id, body);
+        if (result.status === 200) {
+          await pool.execute('DELETE FROM account_sessions WHERE user_account_id = ? AND token_hash <> ?', [session.id, session.tokenHash]);
+        }
+        return sendJson(res, result.status, result.body);
+      }
+
+      if (url.pathname === '/api/account/avatar' && req.method === 'GET') {
+        const [rows] = await pool.execute('SELECT avatar_data, avatar_mime_type FROM user_accounts WHERE id = ?', [session.id]);
+        if (!rows[0]?.avatar_data) return sendJson(res, 404, { error: '尚未設定頭像。' });
+        res.writeHead(200, {
+          'Content-Type': rows[0].avatar_mime_type,
+          'Content-Length': rows[0].avatar_data.length,
+          'Cache-Control': 'private, no-store',
+          'X-Content-Type-Options': 'nosniff',
+          'Access-Control-Allow-Origin': corsOrigin || googleFrontendUrl || '*',
+          'Access-Control-Allow-Credentials': 'true',
+        });
+        return res.end(rows[0].avatar_data);
+      }
+
+      if (url.pathname === '/api/account/avatar' && req.method === 'PUT') {
+        let body;
+        try { body = await readJson(req, 3_000_000); } catch { return sendJson(res, 400, { error: '圖片資料無效或超過大小限制。' }); }
+        const match = typeof body?.dataUrl === 'string'
+          ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(body.dataUrl)
+          : null;
+        if (!match) return sendJson(res, 400, { error: '頭像請使用 PNG、JPG 或 WebP 圖片。' });
+        const image = Buffer.from(match[2], 'base64');
+        if (!image.length || image.length > 2 * 1024 * 1024) {
+          return sendJson(res, 413, { error: '頭像大小需小於或等於 2 MB。' });
+        }
+        const mimeType = match[1];
+        const validSignature = mimeType === 'image/png'
+          ? image.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
+          : mimeType === 'image/jpeg'
+            ? image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff
+            : image.length >= 12 && image.toString('ascii', 0, 4) === 'RIFF' && image.toString('ascii', 8, 12) === 'WEBP';
+        if (!validSignature) return sendJson(res, 400, { error: '圖片內容與檔案格式不符。' });
+        await pool.execute(
+          'UPDATE user_accounts SET avatar_data = ?, avatar_mime_type = ? WHERE id = ?',
+          [image, mimeType, session.id],
+        );
+        return sendJson(res, 200, { ok: true });
+      }
+
+      return sendJson(res, 405, { error: '不支援的帳號操作。' });
     }
 
     if (req.method === 'GET' && url.pathname === '/healthz') {
@@ -194,6 +291,10 @@ const server = http.createServer(async (req, res) => {
       }
       const action = url.pathname === '/api/register' ? registerAccount : verifyAccount;
       const result = await action(pool, body);
+      if (result.status < 300 && result.body.id) {
+        const accountSession = await createAccountSession(pool, result.body.id);
+        setSessionCookie(res, accountSession.token);
+      }
       return sendJson(res, result.status, result.body);
     }
 

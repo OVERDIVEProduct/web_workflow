@@ -79,9 +79,16 @@
 .team-table th { background: var(--surface-subtle); font-size: 13px; }
 .team-table tbody tr:last-child td { border-bottom: 0; }
 .team-table select { width: auto; min-height: 36px; }
-.profile-photo-actions { display: grid; gap: 10px; align-content: start; justify-items: center; }
-.profile-password-preview { display: grid; gap: 9px; margin-top: 6px; border: 0; padding: 0; min-width: 0; }
-.profile-password-preview .field-control:disabled { color: var(--text-primary); }
+.profile-photo-actions { display: grid; gap: 10px; align-content: start; justify-items: center; text-align: center; }
+.profile-avatar { overflow: hidden; }
+.profile-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.profile-file-input { display: none; }
+.profile-edit-sections { display: grid; gap: 24px; min-width: 0; }
+.profile-password-form { border-top: 1px solid var(--surface-active); padding-top: 20px; }
+.profile-password-form h2 { margin: 0; }
+.profile-feedback { margin: 0; color: var(--text-primary); font-size: 13px; }
+.profile-login-prompt { display: grid; justify-items: start; gap: 12px; }
+.profile-login-prompt p { margin: 0; }
 .auth-utilities { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .auth-utilities label { display: flex; align-items: center; gap: 4px; font-weight: 400; }
 .auth-utilities button { padding: 0; border: 0; background: transparent; color: var(--text-primary); }

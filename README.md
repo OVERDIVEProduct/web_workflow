@@ -69,7 +69,7 @@ SELECT COUNT(*) AS members FROM members;
 SELECT COUNT(*) AS accounts FROM user_accounts;
 ```
 
-新安裝的三張表起初是空的。可從網頁的 `/register` 建立帳號，再走 `/login` 驗證。已有其他主機的資料庫或備份時，請依 [資料還原與 Windows MySQL 匯入說明](infra/README.md#備份和還原) 移轉資料。
+新安裝的資料表起初是空的。可從網頁的 `/register` 建立帳號，再走 `/login` 驗證。已有其他主機的資料庫或備份時，請依 [資料還原與 Windows MySQL 匯入說明](infra/README.md#備份和還原) 移轉資料。
 
 ### 開啟 Google 登入
 
@@ -99,6 +99,8 @@ SELECT COUNT(*) AS accounts FROM user_accounts;
    ```
 
 Google OAuth Client Secret 僅放在本機 `.env`；此檔已排除於 Git。開發模式中的 Google 測試帳號需列入 OAuth 同意畫面的測試使用者名單。
+
+登入後前往 **帳號資訊** 可更新暱稱、修改密碼及上傳頭像。頭像限制為 PNG、JPG 或 WebP，最多 2 MB，圖片存於 MySQL `user_accounts.avatar_data`。修改現有密碼需輸入目前密碼；Google 專用帳號可在此新增網站密碼。登入狀態使用 HttpOnly Cookie，30 天後到期；密碼更新後會撤銷此帳號其他登入工作階段。
 
 ## 3. 申請 ngrok 網域與設定登入
 
