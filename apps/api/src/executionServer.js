@@ -6,6 +6,7 @@ import {
   validateGraph,
   runNodeStep,
 } from "../../worker/src/engine.js";
+import { publicHttpFetch } from "../../worker/src/publicHttp.js";
 
 const runs = new Map();
 const active = new Map();
@@ -22,32 +23,6 @@ const json = (res, status, value) => {
   });
   res.end(JSON.stringify(value));
 };
-const youBikeUrl = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json";
-const fakerCardUrl = "https://fakerapi.it/api/v2/creditCards?_quantity=1";
-const publicHttpSources = new Map([
-  [youBikeUrl, { id: "public-youbike" }],
-  [fakerCardUrl, { id: "public-faker-card" }],
-]);
-
-async function readPublicStep(url) {
-  const source = publicHttpSources.get(url);
-  if (!source) throw Error("公開白板不支援此資料來源。");
-  if (Date.now() < (source.expires ?? 0)) return source.result;
-  source.pending ??= runNodeStep(
-    {
-      id: source.id,
-      type: "httpRequest",
-      data: { config: { method: "GET", url, headers: { Accept: "application/json" } } },
-    },
-    [{ json: {} }],
-  ).then((result) => {
-    source.result = result;
-    source.expires = Date.now() + (result.status === "success" ? 30000 : 5000);
-    return result;
-  }).finally(() => { source.pending = undefined; });
-  return source.pending;
-}
-
 function publicNode(node) {
   if (!node || !publicNodeTypes.has(node.type)) throw Error("公開白板不支援此節點類型。");
   const config = node.data?.config ?? {};
@@ -58,36 +33,17 @@ function publicNode(node) {
   }
   if (node.type !== "httpRequest") return node;
   const headers = config.headers ?? [];
-  if (config.method !== "GET" || !publicHttpSources.has(config.url?.trim()) ||
-      config.bodyEnabled ||
-      !Array.isArray(config.query ?? []) || config.query?.some(row => row.enabled !== false) ||
-      !Array.isArray(headers) || headers.some(row => row.enabled !== false && (
-        row.name?.toLowerCase() !== "accept" || row.value !== "application/json" || row.expression
-      ))) {
-    throw Error("公開 HTTP Request 支援 YouBike 即時資料及 FakerAPI 測試資料的指定 GET 網址。");
+  if (config.method !== "GET" || config.bodyEnabled || !Array.isArray(headers)) {
+    throw Error("公開 HTTP Request 支援任意 HTTP(S) 網址的 GET 請求，不支援 Request Body。");
   }
   return node;
 }
 
 async function publicFetch(url, init) {
-  if (init?.method !== "GET") {
-    throw Error("公開白板無法連線到此資料來源。");
-  }
-  const result = await readPublicStep(String(url));
-  if (result.status !== "success") throw Error(result.error || "無法讀取公開資料。");
-  return Response.json(result.outputItemsByPort.main.map(item => item.json));
+  return publicHttpFetch(new URL(String(url)), init);
 }
 
 const server = createServer(async (req, res) => {
-  // This public route accepts no request configuration and fetches one fixed feed.
-  if (req.url === "/api/public/youbike") {
-    if (req.method !== "GET") return json(res, 405, { error: "僅支援 GET" });
-    try {
-      return json(res, 200, await readPublicStep(youBikeUrl));
-    } catch {
-      return json(res, 502, { error: "目前無法讀取 YouBike 即時資料。" });
-    }
-  }
   const publicRequest = /^\/api\/public\/(?:steps|runs(?:\/[a-z0-9-]+(?:\/cancel)?)?)$/i.test(req.url ?? "");
   const runStore = publicRequest ? publicRuns : runs;
   const ownerStore = publicRequest ? publicOwners : owners;
@@ -143,6 +99,7 @@ const server = createServer(async (req, res) => {
       const result = await runNodeStep(stepNode, inputItems, {
         signal: controller.signal,
         fetchImpl: publicRequest ? publicFetch : fetch,
+        allowAnyHost: publicRequest,
       }).finally(() => publicActive.delete(stepId));
       if (publicRequest && JSON.stringify(result).length > 8_000_000) {
         return json(res, 413, { error: "公開測試結果超過大小上限。" });
@@ -243,6 +200,7 @@ const server = createServer(async (req, res) => {
         runId: id,
         signal: controller.signal,
         fetchImpl: publicRequest ? publicFetch : fetch,
+        allowAnyHost: publicRequest,
         onEvent: (run) => {
           if (!runStore.has(id)) return;
           if (publicRequest && JSON.stringify(run).length > 8_000_000) {

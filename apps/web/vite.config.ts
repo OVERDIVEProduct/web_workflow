@@ -6,7 +6,7 @@ export default defineConfig({
   server: {
     allowedHosts: ['.trycloudflare.com'],
     proxy: {
-      "^/api/public/(?:youbike|steps|runs(?:/[a-z0-9-]+(?:/cancel)?)?)$": "http://127.0.0.1:3001",
+      "^/api/public/(?:steps|runs(?:/[a-z0-9-]+(?:/cancel)?)?)$": "http://127.0.0.1:3001",
       '^/api/(runs|steps)(?:/|$)': {
         target: 'http://127.0.0.1:3001',
         bypass: (request) => {

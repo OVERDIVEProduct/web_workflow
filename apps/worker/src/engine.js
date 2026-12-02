@@ -113,7 +113,7 @@ function normalizeHttpRows(rows, json, runId) {
     ]),
   );
 }
-async function callHttp(config, item, runId, signal, httpFetch, reportHttp) {
+async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
   const url = new URL(String(resolve(config.url || "", item.json, runId)));
   const allow = (
     process.env.HTTP_ALLOWED_HOSTS ||
@@ -121,7 +121,7 @@ async function callHttp(config, item, runId, signal, httpFetch, reportHttp) {
   )
     .split(",")
     .map((s) => s.trim().toLowerCase());
-  if (!allow.includes(url.hostname.toLowerCase()))
+  if (!allowAnyHost && !allow.includes(url.hostname.toLowerCase()))
     throw Error(`Host is not in HTTP_ALLOWED_HOSTS: ${url.hostname}`);
   validatePublicUrl(url);
   const query = normalizeHttpRows(config.query, item.json, runId);
@@ -299,7 +299,7 @@ export function validateGraph(graph, triggerId) {
     errors.push("Select a valid Manual Trigger");
   return errors;
 }
-async function executeNode(node, input, runId, signal, httpFetch, reportHttp) {
+async function executeNode(node, input, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
   const config = node.data?.config || {};
   switch (node.type) {
     case "manualTrigger": {
@@ -392,6 +392,7 @@ async function executeNode(node, input, runId, signal, httpFetch, reportHttp) {
               signal,
               httpFetch,
               reportHttp,
+              allowAnyHost,
             )),
           );
         } catch (error) {
@@ -462,6 +463,7 @@ export async function runWorkflow(
     previousRuns = [],
     signal,
     fetchImpl = publicHttpFetch,
+    allowAnyHost = false,
     onEvent = () => {},
     runId = randomUUID(),
   } = {},
@@ -559,6 +561,7 @@ export async function runWorkflow(
           controller.signal,
           fetchImpl,
           (r) => httpResponses.push(r),
+          allowAnyHost,
         );
         if (httpResponses.length) nr.httpResponses = httpResponses;
         if (controller.signal.aborted) {
@@ -605,7 +608,7 @@ export async function runWorkflow(
 export async function runNodeStep(
   node,
   inputItems = [],
-  { signal, fetchImpl = publicHttpFetch, runId = randomUUID() } = {},
+  { signal, fetchImpl = publicHttpFetch, runId = randomUUID(), allowAnyHost = false } = {},
 ) {
   if (!node || !KINDS.has(node.type)) throw Error("Unsupported step node type");
   if (!validateWorkflowItems(inputItems, MAX_ITEMS))
@@ -626,6 +629,7 @@ export async function runNodeStep(
       controller.signal,
       fetchImpl,
       (r) => httpResponses.push(r),
+      allowAnyHost,
     );
     if (controller.signal.aborted) throw Error("Step cancelled or timed out");
     return {

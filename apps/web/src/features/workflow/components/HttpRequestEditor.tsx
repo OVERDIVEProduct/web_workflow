@@ -45,7 +45,7 @@ type Outcome = {
   responseBytes: number;
   itemCount: number | null;
 };
-const YOUBIKE_URL =
+const DEFAULT_HTTP_URL =
   "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json";
 const INPUT_DEFAULT = "";
 const row = (name = "", value = "", expression = false): Row => ({
@@ -57,7 +57,7 @@ const row = (name = "", value = "", expression = false): Row => ({
 });
 export const defaults = (): Config => ({
   method: "GET",
-  url: YOUBIKE_URL,
+  url: DEFAULT_HTTP_URL,
   auth: "None",
   query: [],
   headers: [row("Accept", "application/json")],
