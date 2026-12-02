@@ -214,7 +214,6 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   const { publish, stopCapture, undo, redo, ready } = collab;
   const clipboard = useRef<Graph | null>(null);
   const pasteCount = useRef(0);
-  const [lastSaved, setLastSaved] = useState("");
   // 只控制 HTTP Request 測試設定頁的開關；不更動流程資料。
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [executionOpen, setExecutionOpen] = useState(false);
@@ -702,8 +701,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
     void saveWorkflowDocument(document)
       .catch(() => {
         // Keep localStorage as a fallback when the API is not exposed yet.
-      })
-      .finally(() => setLastSaved(new Date().toLocaleTimeString()));
+      });
   }, [workflowId]);
 
   const selectAll = useCallback(() => {
@@ -797,7 +795,6 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
   const onNodeDragStop = useCallback(() => stopCapture(), [stopCapture]);
 
   // 使用 React Flow 畫布根元素範圍，避免攔截其他頁面/表單快捷鍵。
-  const [editorFocused, setEditorFocused] = useState(false);
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
       if (!ready || isTypingTarget(event.target)) return;
@@ -900,11 +897,6 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
             ref={editorRef}
             tabIndex={0}
             onKeyDown={handleKeyDown}
-            onFocus={() => setEditorFocused(true)}
-            onBlur={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget))
-                setEditorFocused(false);
-            }}
             onPointerDown={() =>
               editorRef.current?.focus({ preventScroll: true })
             }
@@ -1003,10 +995,6 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 staleNodeIds={staleNodeIds}
               />
             )}
-            <span className="editor-keyboard-hint" role="status">
-              {editorFocused ? "快捷鍵已啟用" : "點擊畫布以啟用快捷鍵"} · Delete 刪除 · Ctrl+C/V 複製貼上 · Ctrl+Z/Y 復原／重做 · Ctrl+S 備份
-              {lastSaved && ` · 本機備份 ${lastSaved}`}
-            </span>
             <EditorToolbar
               mode={toolMode}
               onMode={mode => { if (activeStyle) setClosingStyle(activeStyle); setDraftKind(undefined); setToolMode(mode); setPanelOpen(false); setAnnotationId(null); setEdgePanelId(null); }}
