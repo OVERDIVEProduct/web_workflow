@@ -686,8 +686,8 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
     [ready, doAction],
   );
   const stickyActions = useMemo(
-    () => ({ commitText: commitStickyNote }),
-    [commitStickyNote],
+    () => ({ commitText: commitStickyNote, canResize: ready && toolMode === "select", stopCapture }),
+    [commitStickyNote, ready, toolMode, stopCapture],
   );
 
   const save = useCallback(() => {
