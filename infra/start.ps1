@@ -3,6 +3,10 @@ param([switch]$Ngrok)
 $ErrorActionPreference = 'Stop'
 $composeFile = Join-Path $PSScriptRoot 'compose.yaml'
 $composeArgs = @('-f', $composeFile)
+$envFile = Join-Path (Split-Path $PSScriptRoot -Parent) '.env'
+if (Test-Path -LiteralPath $envFile -PathType Leaf) {
+    $composeArgs += @('--env-file', $envFile)
+}
 $secretsDir = Join-Path $PSScriptRoot 'secrets'
 $secretPaths = @(
     (Join-Path $secretsDir 'mysql-app.txt'),

@@ -71,6 +71,35 @@ SELECT COUNT(*) AS accounts FROM user_accounts;
 
 新安裝的三張表起初是空的。可從網頁的 `/register` 建立帳號，再走 `/login` 驗證。已有其他主機的資料庫或備份時，請依 [資料還原與 Windows MySQL 匯入說明](infra/README.md#備份和還原) 移轉資料。
 
+### 開啟 Google 登入
+
+1. 在 Google Cloud Console 建立 OAuth 用戶端 ID，應用程式類型選 **Web application**。設定 OAuth 同意畫面，並將測試帳號加入測試使用者。
+2. 在 **Authorized JavaScript origins** 加入網站來源，例如 `http://localhost:8088`。在 **Authorized redirect URIs** 加入完整回呼網址，例如 `http://localhost:8088/backend/auth/google/callback`。外網使用 ngrok 時，改填固定 ngrok 網址下的 `/backend/auth/google/callback`。Google 會要求回呼網址與此處登記內容完全相同。
+3. 將 `.env.example` 複製成專案根目錄的 `.env`，填入 Client ID、Client Secret、回呼網址及網站來源。外網設定請將 `GOOGLE_COOKIE_SECURE` 改成 `true`。
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+4. 重新建置並啟動 API 與網站：
+
+   ```powershell
+   docker compose --env-file .env -f infra/compose.yaml --profile ngrok up --build -d --wait
+   ```
+
+   API 啟動時會自動為既有 `user_accounts` 表新增 `google_sub` 唯一欄位，並將 `password_hash` 改為可空值；不會刪除或重建既有資料。之後在 `/login` 或 `/register` 點 **Google**，同意授權後，已驗證的 Gmail 與 Google 名稱會新增或更新到 `user_accounts.email`、`user_accounts.display_name`。如果 Email 已有密碼帳號，Google 驗證成功後會連結到該帳號並保留原密碼。
+
+   可在 Workbench 查看結果：
+
+   ```sql
+   SELECT id, email, display_name, google_sub, created_at
+   FROM user_accounts
+   ORDER BY created_at DESC;
+   ```
+
+Google OAuth Client Secret 僅放在本機 `.env`；此檔已排除於 Git。開發模式中的 Google 測試帳號需列入 OAuth 同意畫面的測試使用者名單。
+
 ## 3. 申請 ngrok 網域與設定登入
 
 1. 在 [ngrok 控制台](https://dashboard.ngrok.com/) 註冊並登入。到 **Domains** 找到帳戶自動配發的 **dev domain**，例如 `your-assigned-name.ngrok-free.dev`。使用同一個帳戶和網域設定時，重開 ngrok 仍會使用同一網址。 [ngrok 網域說明](https://ngrok.com/docs/gateway/domains)
