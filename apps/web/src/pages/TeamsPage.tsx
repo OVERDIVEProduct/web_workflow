@@ -141,10 +141,7 @@ export default function TeamsPage() {
           <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option>
           <option value="az">名稱 A–Z</option><option value="za">名稱 Z–A</option>
         </select>
-        <div className="team-toolbar">
-          <button className="icon-control" aria-label="卡片檢視" aria-pressed={!list} onClick={() => setList(false)}><LayoutGrid size={19} /></button>
-          <button className="icon-control" aria-label="列表檢視" aria-pressed={list} onClick={() => setList(true)}><List size={19} /></button>
-        </div>
+        <BoardViewToggle list={list} onChange={setList} label="團隊檢視方式" />
       </div>
       {rows.length ? <ul className={list ? 'team-results team-results-list' : 'team-results'}>
         {rows.map(({ team, project }) => {
