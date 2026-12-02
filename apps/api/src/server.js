@@ -1,16 +1,19 @@
 import http from 'node:http';
+import { readFileSync } from 'node:fs';
 import { URL } from 'node:url';
 import mysql from 'mysql2/promise';
 import { registerAccount, verifyAccount } from './registerAccount.js';
 
 const port = Number(process.env.PORT ?? 8787);
+const host = process.env.API_BIND_HOST ?? '127.0.0.1';
 const corsOrigin = process.env.API_CORS_ORIGIN ?? '*';
+const passwordFile = process.env.MYSQL_PASSWORD_FILE;
 const pool = mysql.createPool({
   host: process.env.MYSQL_HOST ?? '127.0.0.1',
   port: Number(process.env.MYSQL_PORT ?? 3306),
   database: process.env.MYSQL_DATABASE ?? 'overdrive',
   user: process.env.MYSQL_USER ?? 'overdrive_app',
-  password: process.env.MYSQL_PASSWORD ?? '',
+  password: passwordFile ? readFileSync(passwordFile, 'utf8').replace(/\r?\n$/, '') : (process.env.MYSQL_PASSWORD ?? ''),
   waitForConnections: true,
   connectionLimit: 5,
   charset: 'utf8mb4',
@@ -142,8 +145,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`API listening at http://127.0.0.1:${port}`);
+server.listen(port, host, () => {
+  console.log(`API listening at http://${host}:${port}`);
 });
 
 async function shutdown() {
