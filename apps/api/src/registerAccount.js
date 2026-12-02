@@ -5,6 +5,19 @@ const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
 let passwordChecksInProgress = 0;
 
+async function createPasswordHash(password) {
+  const salt = randomBytes(16);
+  const key = await deriveKey(password, salt, 64, scryptOptions);
+  return `scrypt$32768$8$3$${salt.toString('hex')}$${key.toString('hex')}`;
+}
+
+async function matchesPassword(password, storedHash) {
+  const hash = /^scrypt\$32768\$8\$3\$([a-f0-9]{32})\$([a-f0-9]{128})$/.exec(storedHash ?? '');
+  const salt = hash ? Buffer.from(hash[1], 'hex') : Buffer.alloc(16);
+  const key = await deriveKey(password, salt, 64, scryptOptions);
+  return Boolean(hash && timingSafeEqual(key, Buffer.from(hash[2], 'hex')));
+}
+
 function isValidEmail(email) {
   if (email.length > 254) return false;
   const [localPart, domain] = email.split('@');
@@ -43,9 +56,7 @@ export async function registerAccount(pool, body) {
 
   passwordChecksInProgress += 1;
   try {
-    const salt = randomBytes(16);
-    const key = await deriveKey(password, salt, 64, scryptOptions);
-    const passwordHash = `scrypt$32768$8$3$${salt.toString('hex')}$${key.toString('hex')}`;
+    const passwordHash = await createPasswordHash(password);
     const id = randomUUID();
     await pool.execute(
       'INSERT INTO user_accounts (id, email, display_name, password_hash) VALUES (?, ?, ?, ?)',
@@ -81,11 +92,35 @@ export async function verifyAccount(pool, body) {
       [email],
     );
     const account = rows[0];
-    const hash = /^scrypt\$32768\$8\$3\$([a-f0-9]{32})\$([a-f0-9]{128})$/.exec(account?.password_hash ?? '');
-    const salt = hash ? Buffer.from(hash[1], 'hex') : Buffer.alloc(16);
-    const key = await deriveKey(password, salt, 64, scryptOptions);
-    if (!hash || !timingSafeEqual(key, Buffer.from(hash[2], 'hex'))) return denied;
+    if (!await matchesPassword(password, account?.password_hash)) return denied;
     return { status: 200, body: { id: account.id, email: account.email, displayName: account.display_name } };
+  } finally {
+    passwordChecksInProgress -= 1;
+  }
+}
+
+export async function updateAccountPassword(pool, accountId, body) {
+  const newPassword = body?.newPassword;
+  const passwordError = getRegistrationPasswordError(newPassword);
+  if (passwordError) return { status: 400, body: { error: passwordError } };
+  if (newPassword !== body?.confirmPassword) {
+    return { status: 400, body: { error: '新密碼與確認密碼不一致。' } };
+  }
+  if (passwordChecksInProgress >= 4) {
+    return { status: 429, body: { error: '目前帳號操作較多，請稍後再試。' } };
+  }
+
+  passwordChecksInProgress += 1;
+  try {
+    const [rows] = await pool.execute('SELECT password_hash FROM user_accounts WHERE id = ?', [accountId]);
+    if (!rows.length) return { status: 404, body: { error: '找不到帳號。' } };
+    const currentHash = rows[0].password_hash;
+    if (currentHash && !await matchesPassword(body?.currentPassword ?? '', currentHash)) {
+      return { status: 401, body: { error: '目前密碼不正確。' } };
+    }
+    const passwordHash = await createPasswordHash(newPassword);
+    await pool.execute('UPDATE user_accounts SET password_hash = ? WHERE id = ?', [passwordHash, accountId]);
+    return { status: 200, body: { ok: true } };
   } finally {
     passwordChecksInProgress -= 1;
   }

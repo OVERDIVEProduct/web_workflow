@@ -4,6 +4,14 @@ export const accountNameKey = 'overdrive:registered-display-name';
 const accountDetailsKey = 'overdrive:registered-account-details';
 const accountIdKey = 'overdrive:registered-account-id';
 
+export type AccountProfile = {
+  id: string;
+  email: string;
+  displayName: string;
+  hasPassword: boolean;
+  hasAvatar: boolean;
+};
+
 export function getRegisteredAccountDetails(): { displayName: string; email: string | null } | null {
   const displayName = localStorage.getItem(accountNameKey)?.trim();
   if (!displayName) return null;
@@ -25,6 +33,7 @@ type Credentials = { email: string; password: string };
 async function submitAccount(path: string, account: Credentials & { displayName?: string }) {
   const response = await fetch(`${apiBaseUrl}${path}`, {
     method: 'POST',
+    credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(account),
   });
@@ -64,4 +73,46 @@ export async function completeGoogleSignIn() {
     throw new Error(payload?.error ?? 'Google 登入未完成，請再試一次。');
   }
   saveAccountDetails(payload as { id: string; displayName: string; email: string });
+}
+
+async function accountRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
+  const response = await fetch(`${apiBaseUrl}${path}`, {
+    method,
+    credentials: 'include',
+    headers: body === undefined ? undefined : { 'Content-Type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  const payload = await response.json().catch(() => null) as (T & { error?: string }) | null;
+  if (!response.ok || !payload) throw new Error(payload?.error ?? '帳號服務暫時無法使用，請稍後再試。');
+  return payload;
+}
+
+export async function loadAccountProfile() {
+  const profile = await accountRequest<AccountProfile>('/api/account/profile');
+  saveAccountDetails(profile);
+  return profile;
+}
+
+export async function saveAccountProfile(displayName: string) {
+  const profile = await accountRequest<AccountProfile>('/api/account/profile', 'PUT', { displayName });
+  saveAccountDetails(profile);
+  return profile;
+}
+
+export function changeAccountPassword(payload: { currentPassword?: string; newPassword: string; confirmPassword: string }) {
+  return accountRequest<{ ok: true }>('/api/account/password', 'PUT', payload);
+}
+
+function readFileAsDataUrl(file: File) {
+  return new Promise<string>((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('無法讀取圖片。'));
+    reader.onerror = () => reject(new Error('無法讀取圖片。'));
+    reader.readAsDataURL(file);
+  });
+}
+
+export async function uploadAccountAvatar(file: File) {
+  const dataUrl = await readFileAsDataUrl(file);
+  return accountRequest<{ ok: true }>('/api/account/avatar', 'PUT', { dataUrl });
 }
