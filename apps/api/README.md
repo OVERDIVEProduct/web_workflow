@@ -1,6 +1,6 @@
 # API
 
-目前提供最小的 workflow API 與測試用會員資料 API，使用 MySQL `overdrive.workflows`、`overdrive.members` 資料表。
+主 API 使用 MySQL `overdrive` 的 `workflows`、`members` 和 `user_accounts` 資料表。Docker 版由 Nginx 以 `/backend` 為前綴轉送，啟動方式見 [根目錄 README](../../README.md)。
 
 從專案根目錄進行完整本機開發時，建議使用：
 
@@ -21,16 +21,14 @@ Invoke-WebRequest http://127.0.0.1:3001/health
 
 ## 本機設定
 
-在專案根目錄建立 `.env.local`，或在啟動 API 的終端機設定環境變數：
+若要單獨執行 API，可在同一個 PowerShell 設定環境變數，再啟動服務。Docker MySQL 可從本機 `3307` 存取；Windows 開發模式預設使用本機 MySQL 的 `3306`。
 
-```text
-MYSQL_HOST=127.0.0.1
-MYSQL_PORT=3306
-MYSQL_DATABASE=overdrive
-MYSQL_USER=overdrive_app
-MYSQL_PASSWORD=請填入建立帳號時的密碼
-PORT=8787
-API_CORS_ORIGIN=*
+```powershell
+$env:MYSQL_HOST = '127.0.0.1'
+$env:MYSQL_PORT = '3307'
+$env:MYSQL_DATABASE = 'overdrive'
+$env:MYSQL_USER = 'overdrive_app'
+$env:MYSQL_PASSWORD_FILE = (Resolve-Path 'infra/secrets/mysql-app.txt').Path
 ```
 
 啟動：
@@ -51,3 +49,5 @@ API：
 - `PUT /api/workflows/:id`，body 為 `{ "name": "...", "graph": { "nodes": [], "edges": [] } }`
 - `GET /api/members/:id`
 - `PUT /api/members/:id`，body 為 `{ "displayName": "..." }`
+- `POST /api/register`，接收 `email`、`displayName` 和 `password`
+- `POST /api/account/verify`，接收 `email` 和 `password`
