@@ -29,6 +29,13 @@ function rememberWorkflowInitialization(workflowId: string, graph: Graph, templa
   }
 }
 
+function resolveCollaborationUrl(configuredUrl: string) {
+  const url = new URL(configuredUrl, window.location.origin);
+  if (url.protocol === "http:") url.protocol = "ws:";
+  if (url.protocol === "https:") url.protocol = "wss:";
+  return url.href.replace(/\/$/, "");
+}
+
 type Session = {
   doc: Y.Doc;
   provider: WebsocketProvider;
@@ -233,7 +240,7 @@ export function createTemplateBoardSnapshot(id: string, graph: Graph, settings: 
 function collaborationUrl(templateTest: boolean, templatesEnabled: boolean) {
   if (templateTest) return "ws://127.0.0.1:1234";
   const configured = import.meta.env.VITE_COLLAB_WS_URL;
-  if (!templatesEnabled) return configured || "ws://localhost:1234";
+  if (!templatesEnabled) return resolveCollaborationUrl(configured || "ws://localhost:1234");
   if (configured) {
     try {
       const url = new URL(configured);

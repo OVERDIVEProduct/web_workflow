@@ -10,6 +10,8 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace web",
+    "dev:local": "powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1",
+    "dev:cloudflare": "powershell -ExecutionPolicy Bypass -File scripts/start-cloudflare.ps1",
     "build": "npm run build --workspace web",
     "check": "npm run typecheck --workspace web",
     "dev:collab": "npm run dev --workspace collaboration",
