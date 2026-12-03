@@ -10,6 +10,7 @@ import {
 const runs = new Map();
 const active = new Map();
 const port = Number(process.env.API_PORT || 3001);
+const host = process.env.EXECUTION_BIND_HOST ?? "127.0.0.1";
 const owners = new Map();
 const publicRuns = new Map();
 const publicOwners = new Map();
@@ -271,6 +272,6 @@ const server = createServer(async (req, res) => {
   }
   json(res, 404, { error: "Not found" });
 });
-server.listen(port, "127.0.0.1", () =>
-  console.log(`Execution API http://127.0.0.1:${port}`),
+server.listen(port, host, () =>
+  console.log(`Execution API http://${host}:${port}`),
 );
