@@ -16,6 +16,7 @@ test("node registry contains the eight workflow executors and port contracts", (
   for (const kind of nodeKinds) {
     const definition = nodeRegistry[kind];
     assert.equal(typeof definition.execute, "function", `${kind} executor`);
+    assert.equal(typeof definition.invoke, "function", `${kind} invocation adapter`);
     assert.ok(Array.isArray(definition.inputHandles), `${kind} inputs`);
     assert.ok(Array.isArray(definition.outputHandles), `${kind} outputs`);
   }
