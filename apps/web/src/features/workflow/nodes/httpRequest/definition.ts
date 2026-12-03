@@ -12,6 +12,23 @@ export const httpRequestDefinition: NodeDefinition = {
   inputHandles: ["input"],
   outputHandles: ["main"],
   defaultConfig: () => defaults() as unknown as Record<string, unknown>,
-  initializeConfig: (config) => ({ ...defaults(), ...config, auth: "None" }),
+  initializeConfig: (config) => ({ ...httpRequestDefinition.defaultConfig(), ...config, auth: "None" }),
+  prepareConfig: (config) => {
+    if (typeof config.url !== "string" || !config.url.trim())
+      return { config, error: "請輸入 HTTP URL。" };
+    if (
+      config.bodyEnabled &&
+      typeof config.body === "string" &&
+      config.body.trim() &&
+      !config.body.includes("{{")
+    ) {
+      try {
+        JSON.parse(config.body);
+      } catch (error) {
+        return { config, error: error instanceof Error ? error.message : "JSON 格式錯誤" };
+      }
+    }
+    return { config };
+  },
   Settings: HttpRequestEditor as unknown as NodeDefinition["Settings"],
 };

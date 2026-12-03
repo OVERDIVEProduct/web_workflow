@@ -1,6 +1,5 @@
 import type { ComponentType } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
-import type { ConfigChange } from "../components/NodeConfigEditor";
 
 export type NodeConfig = Record<string, unknown>;
 export type ExecutableNodeKind = Exclude<WorkflowNodeKind, "stickyNote">;
@@ -24,7 +23,6 @@ export type NodeDefinition = {
   defaultConfig: () => NodeConfig;
   initializeConfig: (config: NodeConfig) => NodeConfig;
   Settings?: ComponentType<NodeSettingsProps>;
-  /** S1 keeps node-specific validation in the shared editor; S2 moves it here. */
-  validate?: (config: NodeConfig) => string | null;
-  configChanges?: (changes: ConfigChange[]) => ConfigChange[];
+  /** Validates and, where legacy drafts require it, normalizes node config. */
+  prepareConfig: (config: NodeConfig) => { config: NodeConfig; error?: string };
 };

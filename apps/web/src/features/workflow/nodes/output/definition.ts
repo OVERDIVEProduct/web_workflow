@@ -12,5 +12,6 @@ export const outputDefinition: NodeDefinition = {
   outputHandles: [],
   defaultConfig: () => ({}),
   initializeConfig: (config) => ({ ...config }),
+  prepareConfig: (config) => ({ config }),
   Settings: OutputSettings as NodeDefinition["Settings"],
 };

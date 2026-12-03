@@ -9,15 +9,10 @@ import HttpRequestEditor, { type Config as HttpConfig } from "../nodes/httpReque
 import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
 import Checkbox from "../../../components/ui/Checkbox";
 import ManualTriggerSettings from "../nodes/manualTrigger/ManualTriggerSettings";
-import { needsValue, type Rule } from "../nodes/shared/ConditionEditor";
 import { invalidFieldValue } from "../nodes/shared/FieldValue";
-import { fieldPath } from "../nodes/shared/fieldPath";
-import { conditionValidationMessage } from "../nodes/shared/conditionInput";
 import { ConditionFieldMapping, useConditionFieldMapping } from "../nodes/shared/conditionFieldMapping";
 import type { WorkflowNode } from "../types/workflow";
 import { getNodeDefinition } from "../nodes/registry";
-import { isInitialItems } from "../../../../../../packages/shared/src/workflowData.js";
-import { validateConditionConfig } from "../../../../../../packages/shared/src/conditionConfig.js";
 import { useNodeConfigAutoSave } from "./useNodeConfigAutoSave";
 import "./nodeConfigEditor.css";
 import { useResizablePanels } from "./data-viewer/useResizablePanels";
@@ -41,16 +36,8 @@ type RunEntry = {
 };
 const createConfig = (node: WorkflowNode): Config => {
   const definition = getNodeDefinition(node.type);
-  const defaults = definition?.defaultConfig() ?? {};
   const incoming = { ...(node.data.config || {}) };
-  if (["filter", "if"].includes(node.type || "") && Object.hasOwn(incoming, "conditionVersion"))
-    return incoming;
-  const initialized = definition?.initializeConfig(incoming) ?? incoming;
-  return {
-    ...defaults,
-    ...initialized,
-    ...(node.type === "httpRequest" ? { auth: "None" } : {}),
-  };
+  return definition?.initializeConfig(incoming) ?? incoming;
 };
 
 type StepEntry = RunEntry & {
@@ -226,9 +213,9 @@ export default function NodeConfigEditor({
       const next = JSON.parse(raw);
       if (!next || typeof next !== "object" || Array.isArray(next))
         throw Error("設定必須是 JSON 物件");
-      if ((kind === "filter" || kind === "if") && Object.hasOwn(next, "conditionVersion")) {
-        const issue = validateConditionConfig(next);
-        if (issue) throw Error(conditionValidationMessage(issue));
+      if (Object.hasOwn(next, "conditionVersion")) {
+        const prepared = definition?.prepareConfig(next);
+        if (prepared?.error) throw Error(prepared.error);
       }
       setConfig(next);
       if (kind === "manualTrigger")
@@ -249,92 +236,9 @@ export default function NodeConfigEditor({
     } else if (kind === "manualTrigger") {
       next = { ...next, initialItems: JSON.parse(initialText) };
     }
-    if (
-      kind === "manualTrigger" &&
-      next.initialItems !== undefined &&
-      !isInitialItems(next.initialItems)
-    ) {
-      throw Error("Initial Items 必須是 JSON 物件或物件陣列。");
-    }
-    if ((kind === "filter" || kind === "if") && Object.hasOwn(next, "conditionVersion")) {
-      const issue = validateConditionConfig(next);
-      if (issue) throw Error(conditionValidationMessage(issue));
-    } else if (kind === "filter" || kind === "if") {
-      const rules = next.conditions as Rule[] | undefined;
-      if (
-        !Array.isArray(rules) ||
-        !rules.length ||
-        rules.some((r) => typeof r?.field !== "string" || !fieldPath(r.field))
-      )
-        throw Error("請至少設定一條有效的條件欄位");
-      if (rules.some((r) => r.value === invalidFieldValue)) {
-        if (
-          rules.some(
-            (r) => needsValue(r.operator) && r.value === invalidFieldValue,
-          )
-        )
-          throw Error("請修正無效的比較值。");
-        next = {
-          ...next,
-          conditions: rules.map((r) =>
-            r.value === invalidFieldValue ? { ...r, value: "" } : r,
-          ),
-        };
-      }
-    }
-    if (
-      kind === "sort" &&
-      next.fields !== undefined &&
-      (!Array.isArray(next.fields) ||
-        next.fields.some(
-          (f) => typeof f?.field !== "string" || !fieldPath(f.field),
-        ))
-    )
-      throw Error("排序欄位不可空白");
-    if (
-      kind === "limit" &&
-      next.count !== undefined &&
-      (next.count === "" ||
-        !Number.isInteger(Number(next.count)) ||
-        Number(next.count) < 0)
-    )
-      throw Error("Limit 數量須為非負整數");
-    if (
-      kind === "set" &&
-      next.fields !== undefined &&
-      (!Array.isArray(next.fields) ||
-        next.fields.some(
-          (f) =>
-            typeof f?.name !== "string" ||
-            !f.name.trim() ||
-            (!f.remove && f.value === invalidFieldValue),
-        ))
-    )
-      throw Error("請修正 Set 的欄位名稱或欄位值。");
-    if (
-      kind === "set" &&
-      Array.isArray(next.fields) &&
-      next.fields.some((f) => f.value === invalidFieldValue)
-    ) {
-      next = {
-        ...next,
-        fields: next.fields.map((f) =>
-          f.value === invalidFieldValue ? { ...f, value: "" } : f,
-        ),
-      };
-    }
-    if (kind === "httpRequest") {
-      if (typeof next.url !== "string" || !next.url.trim())
-        throw Error("請輸入 HTTP URL。");
-      if (
-        next.bodyEnabled &&
-        typeof next.body === "string" &&
-        next.body.trim() &&
-        !next.body.includes("{{")
-      )
-        JSON.parse(next.body);
-    }
-    return next;
+    const prepared = definition?.prepareConfig(next);
+    if (prepared?.error) throw Error(prepared.error);
+    return prepared?.config ?? next;
   };
   const draftChanged = jsonMode
     ? raw !== JSON.stringify(appliedForm.current.config, null, 2)

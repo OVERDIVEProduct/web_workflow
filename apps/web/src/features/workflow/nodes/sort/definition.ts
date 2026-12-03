@@ -1,5 +1,6 @@
 import SortSettings from "./SortSettings";
 import type { NodeDefinition } from "../nodeDefinition";
+import { fieldPath } from "../shared/fieldPath";
 
 export const sortDefinition: NodeDefinition = {
   kind: "sort",
@@ -11,9 +12,16 @@ export const sortDefinition: NodeDefinition = {
   inputHandles: ["input"],
   outputHandles: ["main"],
   defaultConfig: () => ({ fields: [{ field: "value", direction: "asc" }] }),
-  initializeConfig: (config) => Array.isArray(config.fields) ? config : {
+  initializeConfig: (config) => Array.isArray(config.fields) ? { ...sortDefinition.defaultConfig(), ...config } : {
+    ...sortDefinition.defaultConfig(),
     ...config,
     fields: [{ field: String(config.field || "value"), direction: String(config.direction || "asc") }],
+  },
+  prepareConfig: (config) => {
+    const fields = config.fields as Array<{ field?: unknown }> | undefined;
+    return config.fields !== undefined && (!Array.isArray(fields) || fields.some((field) => typeof field?.field !== "string" || !fieldPath(field.field)))
+      ? { config, error: "排序欄位不可空白" }
+      : { config };
   },
   Settings: SortSettings,
 };

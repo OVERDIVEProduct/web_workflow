@@ -11,6 +11,9 @@ export const limitDefinition: NodeDefinition = {
   inputHandles: ["input"],
   outputHandles: ["main"],
   defaultConfig: () => ({ count: 10, position: "first" }),
-  initializeConfig: (config) => ({ count: 10, position: "first", ...config }),
+  initializeConfig: (config) => ({ ...limitDefinition.defaultConfig(), ...config }),
+  prepareConfig: (config) => config.count !== undefined && (config.count === "" || !Number.isInteger(Number(config.count)) || Number(config.count) < 0)
+    ? { config, error: "Limit 數量須為非負整數" }
+    : { config },
   Settings: LimitSettings,
 };
