@@ -1,0 +1,18 @@
+.annotation-markdown { white-space: normal; line-height: 1.5; }
+.annotation-markdown > :first-child { margin-top: 0; }
+.annotation-markdown > :last-child { margin-bottom: 0; }
+.annotation-markdown :is(p, ul, ol, blockquote, pre) { margin-block: 0.5em; }
+.annotation-markdown p { white-space: pre-wrap; }
+.annotation-markdown :is(h1, h2, h3, h4, h5, h6) { margin-block: 0.6em 0.3em; line-height: 1.3; font-weight: 700; }
+.annotation-markdown h1 { font-size: 1.8em; }
+.annotation-markdown h2 { font-size: 1.5em; }
+.annotation-markdown h3 { font-size: 1.25em; }
+.annotation-markdown :is(ul, ol) { padding-inline-start: 1.5em; }
+.annotation-markdown blockquote { margin-inline: 0; padding-inline-start: 0.75em; border-inline-start: 3px solid var(--surface-active); }
+.annotation-markdown code { font-family: monospace; padding: 0.1em 0.25em; border-radius: 4px; background: var(--surface-subtle); }
+.annotation-markdown pre { padding: 0.6em; overflow-x: auto; white-space: pre; background: var(--surface-subtle); border-radius: 4px; }
+.annotation-markdown pre code { padding: 0; background: transparent; }
+.annotation-markdown a { text-decoration: underline; cursor: pointer; }
+.annotation-markdown hr { border: 0; border-top: 1px solid var(--surface-active); margin-block: 0.75em; }
+.annotation-markdown .contains-task-list { padding-inline-start: 0; list-style: none; }
+.annotation-markdown .task-list-item > input { margin-inline: 0 0.4em; accent-color: var(--accent); }

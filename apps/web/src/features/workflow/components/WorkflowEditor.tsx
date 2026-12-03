@@ -1884,9 +1884,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             ref={editorRef}
             tabIndex={0}
             onKeyDown={handleKeyDown}
-            onPointerDown={() =>
-              editorRef.current?.focus({ preventScroll: true })
-            }
+            onPointerDown={(event) => {
+              if (!isTypingTarget(event.target)) editorRef.current?.focus({ preventScroll: true });
+            }}
             onClickCapture={placeTemplate}
             onPointerMove={event => {
               if (!placing) {
