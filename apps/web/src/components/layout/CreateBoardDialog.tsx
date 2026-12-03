@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { saveBoard, type Board } from '../../features/workflow/boards';
 import { createTemplateBoardSnapshot } from '../../features/workflow/collaboration/useCollaborativeWorkflow';
 import { boardTemplates } from '../../features/workflow/templates/catalog';
-import { instantiateTemplate } from '../../features/workflow/templates/instantiate';
+import { instantiateTemplate, ungroupTemplateNodes } from '../../features/workflow/templates/instantiate';
 import { TemplateCards } from '../../features/workflow/templates/TemplateCards';
 import { accountNameKey } from '../../features/profile/api/registrationApi';
 import '../../features/workflow/components/editorChrome.css';
@@ -94,11 +94,9 @@ export default function CreateBoardDialog({ onClose, onCreate }: { onClose: () =
       if (template && instance) {
         const fit = instance.frameSize;
         cancelInitialSnapshot = createTemplateBoardSnapshot(board.id, {
-          nodes: instance.nodes.map(node => ({
-            ...node, draggable: false, data: { ...node.data, templateGrouped: true },
-          })),
+          nodes: ungroupTemplateNodes(instance.group, instance.nodes),
           edges: instance.edges,
-          groups: [instance.group],
+          groups: [],
         }, {
           templateId: template.id,
           ...values,

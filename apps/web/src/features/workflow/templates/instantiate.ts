@@ -856,6 +856,26 @@ export function learningNodesFor(group: TemplateGroup, members: WorkflowNode[]) 
   });
 }
 
+export function ungroupTemplateNodes(group: TemplateGroup, nodes: WorkflowNode[]) {
+  const members = new Set(group.nodeIds);
+  const original = nodes.filter(node => members.has(node.id));
+  const journey = resolveJourneyNodes(group, original);
+  const kind = journey ? "journey-map" : groupTemplateId(group, original);
+  const classified = journey ?? (kind === "learning-map" ? learningNodesFor(group, original) : original);
+  const classifiedById = new Map(classified.map(node => [node.id, node]));
+  return nodes.map(node => {
+    if (!members.has(node.id)) return node;
+    const data = { ...classifiedById.get(node.id)!.data };
+    delete data.templateGrouped;
+    if (kind === "journey-map" || kind === "learning-map" || kind === "org-chart" ||
+      kind === "mind-map" || kind === "flowchart" || kind === "timeline") {
+      data.templateLayout = { id: group.id, kind };
+    }
+    if (kind === "timeline") data.timelineRole = timelineRole(node);
+    return { ...node, draggable: true, connectable: true, selected: false, data };
+  });
+}
+
 export function learningAddOptions(node: WorkflowNode) {
   return node.data.config?.kind === "sticky" ? [
     { side: "top", label: "往上新增便條紙" }, { side: "bottom", label: "往下新增便條紙" },

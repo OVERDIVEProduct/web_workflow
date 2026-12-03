@@ -46,7 +46,7 @@ import TemplateGroupPanel from "./TemplateGroupPanel";
 import { TemplateCards, TemplateThumbnail } from "../templates/TemplateCards";
 import type { BoardTemplate, Side } from "../templates/catalog";
 import {
-  instantiateTemplate, resizeTemplateNode, templateGroupBounds, transformTemplateGroup,
+  instantiateTemplate, ungroupTemplateNodes, resizeTemplateNode, templateGroupBounds, transformTemplateGroup,
   addFlowObject, flowObjectTypes, extendJourneyGrid, extendTemplateNode, extendMindMapBranch, extendTimeline,
   mindMapAddOptions, openTemplateSides, resolveJourneyNodes, timelineEventSide, timelineRole,
   extendLearningMap, extendOrganization, groupTemplateId, learningAddOptions, learningNodesFor,
@@ -503,6 +503,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const templateGesture = useRef<{
     targetId: string;
     isGroup: boolean;
+    isMultiSelection: boolean;
     pointerId: number;
     point: { x: number; y: number };
     nodes: WorkflowNode[];
@@ -1013,11 +1014,19 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const groupNodes = selectedGroup ? nodes.filter(node => selectedGroup.nodeIds.includes(node.id)) : [];
   const groupEdges = selectedGroup ? edges.filter(edge => selectedGroup.edgeIds.includes(edge.id)) : [];
   const groupBounds = groupNodes.length ? templateGroupBounds(groupNodes) : undefined;
+  const selectedNodes = nodes.filter(node => node.selected);
+  const multiTemplateNodes = localTemplates && !selectedGroup && selectedNodes.length > 1 &&
+    selectedNodes.every(node => node.data.templateGeometry && node.data.templateLayout && !node.data.templateGrouped)
+    ? selectedNodes : [];
+  const multiTemplateIds = new Set(multiTemplateNodes.map(node => node.id));
+  const multiTemplateEdges = edges.filter(edge => multiTemplateIds.has(edge.source) && multiTemplateIds.has(edge.target));
+  const multiSelectionId = multiTemplateNodes.length ? JSON.stringify([...multiTemplateIds].sort()) : undefined;
   const selectedTemplateNode = localTemplates && !selectedGroup && !toolPanel && annotation?.selected &&
-    annotation.data.templateGeometry && !annotation.data.templateGrouped ? annotation : undefined;
+    !multiSelectionId && annotation.data.templateGeometry && !annotation.data.templateGrouped ? annotation : undefined;
   const resizeNode = selectedTemplateNode?.data.config?.kind === "text" ? undefined : selectedTemplateNode;
-  const resizeTargetId = selectedGroup?.id ?? resizeNode?.id;
-  const resizeBounds = groupBounds ?? (resizeNode ? templateGroupBounds([resizeNode]) : undefined);
+  const resizeTargetId = selectedGroup?.id ?? multiSelectionId ?? resizeNode?.id;
+  const resizeBounds = groupBounds ?? (multiSelectionId ? templateGroupBounds(multiTemplateNodes) :
+    resizeNode ? templateGroupBounds([resizeNode]) : undefined);
   const groupTemplate = selectedGroup && groupTemplateId(selectedGroup, groupNodes);
   const selectedGroupNode = groupNodes.find(node => node.id === activeTemplateNodeId);
   const expansionNode = selectedGroup ? selectedGroupNode : selectedTemplateNode;
@@ -1362,11 +1371,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       const point = flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY });
       const instance = instantiateTemplate(placementTemplate, point);
       doAction({
-        nodes: [...nodesRef.current, ...instance.nodes.map(node => ({
-          ...node, draggable: false, data: { ...node.data, templateGrouped: true },
-        }))],
+        nodes: [...nodesRef.current, ...ungroupTemplateNodes(instance.group, instance.nodes)],
         edges: [...edgesRef.current, ...instance.edges],
-        groups: [...groupsRef.current, instance.group],
       });
       setPlacementTemplate(undefined);
       setPlacementPoint(undefined);
@@ -1390,23 +1396,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   function ungroup(group: TemplateGroup) {
     if (!localTemplates) return;
-    const members = new Set(group.nodeIds);
-    const original = nodesRef.current.filter(node => members.has(node.id));
-    const journey = resolveJourneyNodes(group, original);
-    const kind = journey ? "journey-map" : groupTemplateId(group, original);
-    const classified = journey ?? (kind === "learning-map" ? learningNodesFor(group, original) : original);
-    const classifiedById = new Map(classified.map(node => [node.id, node]));
-    const next = nodesRef.current.map(node => {
-      if (!members.has(node.id)) return node;
-      const data = { ...classifiedById.get(node.id)!.data };
-      delete data.templateGrouped;
-      if (kind === "journey-map" || kind === "learning-map" || kind === "org-chart" ||
-        kind === "mind-map" || kind === "flowchart" || kind === "timeline") {
-        data.templateLayout = { id: group.id, kind };
-      }
-      if (kind === "timeline") data.timelineRole = timelineRole(node);
-      return { ...node, draggable: true, connectable: true, selected: false, data };
-    });
+    const next = ungroupTemplateNodes(group, nodesRef.current);
     doAction({
       nodes: next, edges: edgesRef.current,
       groups: groupsRef.current.filter(item => item.id !== group.id),
@@ -1626,7 +1616,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     }
     if (resizeBounds) {
       for (const direction of groupResizeDirections) {
-        if (!selectedGroup && direction.length === 1) continue;
+        if (!selectedGroup && !multiSelectionId && direction.length === 1) continue;
         obstacles.push({
           x: resizeBounds.x + resizeBounds.width * (direction.includes("w") ? 0 : direction.includes("e") ? 1 : 0.5),
           y: resizeBounds.y + resizeBounds.height * (direction.includes("n") ? 0 : direction.includes("s") ? 1 : 0.5),
@@ -1768,10 +1758,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     templateGesture.current = {
       targetId: resizeTargetId,
       isGroup: Boolean(selectedGroup),
+      isMultiSelection: Boolean(multiSelectionId),
       pointerId: event.pointerId,
       point: flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
-      nodes: resizeNode ? [resizeNode] : groupNodes,
-      edges: groupEdges,
+      nodes: multiSelectionId ? multiTemplateNodes : resizeNode ? [resizeNode] : groupNodes,
+      edges: multiSelectionId ? multiTemplateEdges : groupEdges,
       direction,
       measurementPending: Boolean(direction && measurement?.target.id === resizeTargetId),
     };
@@ -1787,10 +1778,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       setMeasurementGestureId(gesture.targetId);
     }
     const transformed = transformTemplateGroup(
-      gesture.nodes, templateGroupBounds(gesture.nodes), delta, gesture.direction, gesture.isGroup,
+      gesture.nodes, templateGroupBounds(gesture.nodes), delta, gesture.direction, gesture.isGroup || gesture.isMultiSelection,
     );
     const byId = new Map(transformed.map(node => [node.id, node]));
-    const proportional = gesture.isGroup && gesture.direction?.length === 2;
+    const proportional = (gesture.isGroup || gesture.isMultiSelection) && gesture.direction?.length === 2;
     const scale = transformed[0].data.templateGeometry!.width / gesture.nodes[0].data.templateGeometry!.width;
     const labelStyles = new Map(proportional ? gesture.edges.map(edge => {
       const originalSize = Number(edge.labelStyle?.fontSize ?? 22);
@@ -2040,10 +2031,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       aria-label="移動群組" title="拖曳以移動群組"
                       onPointerDown={event => startTemplateGesture(event)}
                       onClick={event => event.stopPropagation()} />}
-                    {groupResizeDirections.filter(direction => selectedGroup || direction.length === 2).map(direction => (
+                    {groupResizeDirections.filter(direction => selectedGroup || multiSelectionId || direction.length === 2).map(direction => (
                       <button className="template-group-handle nodrag nopan" type="button" key={direction}
                         data-direction={direction}
-                        aria-label={`調整${selectedGroup ? "群組" : resizeNode?.data.config?.kind === "shape" ? "圖形" : "便條紙"}尺寸（${resizeDirectionLabels[direction]}）`}
+                        aria-label={`調整${selectedGroup ? "群組" : multiSelectionId ? "所選物件" : resizeNode?.data.config?.kind === "shape" ? "圖形" : "便條紙"}尺寸（${resizeDirectionLabels[direction]}）`}
                         onPointerDown={event => startTemplateGesture(event, direction)}
                         onClick={event => event.stopPropagation()} />
                     ))}
