@@ -5,36 +5,42 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
   title: string;
   action: string;
   onClose: () => void;
-  onSubmit: (form: FormData) => void;
+  onSubmit: (form: FormData) => void | Promise<void>;
   children: ReactNode;
   disabled?: boolean;
   danger?: boolean;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState('');
+  const [loading, setLoading] = useState(false);
   useEffect(() => { ref.current?.showModal(); }, []);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (loading) return;
+    setLoading(true);
+    setError('');
     try {
-      onSubmit(new FormData(event.currentTarget));
+      await onSubmit(new FormData(event.currentTarget));
       onClose();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : '無法儲存，請再試一次。');
+    } finally {
+      setLoading(false);
     }
   }
 
-  return <dialog ref={ref} className="board-dialog" aria-labelledby="team-dialog-title" onCancel={onClose}>
+  return <dialog ref={ref} className="board-dialog" aria-labelledby="team-dialog-title" onCancel={event => { event.preventDefault(); if (!loading) onClose(); }}>
     <div className="section-heading">
       <h2 id="team-dialog-title">{title}</h2>
-      <button type="button" className="icon-control" onClick={onClose} aria-label="關閉">×</button>
+      <button type="button" className="icon-control" onClick={onClose} aria-label="關閉" disabled={loading}>×</button>
     </div>
     <form className="board-form team-form" onSubmit={submit}>
       {children}
       {error && <p role="alert">{error}</p>}
       <div className="team-dialog-actions">
-        <button type="button" className="team-secondary" onClick={onClose}>取消</button>
-        <button type="submit" className={danger ? 'team-danger' : 'primary-button'} disabled={disabled}>{action}</button>
+        <button type="button" className="team-secondary" onClick={onClose} disabled={loading}>取消</button>
+        <button type="submit" className={danger ? 'team-danger' : 'primary-button'} disabled={disabled || loading}>{loading ? '處理中…' : action}</button>
       </div>
     </form>
   </dialog>;
