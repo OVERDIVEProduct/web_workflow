@@ -1,12 +1,13 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
 import { MoreHorizontal } from 'lucide-react';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
 import { ROUTES } from '../app/routes';
 import PageTitle from '../components/ui/PageTitle';
 import TeamDialog, { MemberQueue } from '../features/teams/TeamDialog';
+import ProjectEditDialog from '../features/teams/ProjectEditDialog';
 import { makeTeamId, readTeamData, writeTeamData, type Project, type Team, type TeamPrivacy, type ProjectPrivacy, type ProjectPriority, type ExternalProjectMember, type ProjectMemberRole } from '../features/teams/teamStore';
-import { accountNameKey } from '../features/profile/api/registrationApi';
+import { accountNameKey, getRegisteredAccountDetails } from '../features/profile/api/registrationApi';
 
 type Dialog = { kind: 'team' | 'project' } |
   { kind: 'renameTeam' | 'editTeam' | 'deleteTeam'; team: Team } |
@@ -34,6 +35,14 @@ export default function TeamsPage() {
   const [externalMembers, setExternalMembers] = useState<ExternalProjectMember[]>([]);
   const [confirmPrivacy, setConfirmPrivacy] = useState<{ target: 'team' | 'project'; id: string; privacy: TeamPrivacy | ProjectPrivacy } | null>(null);
   const [menu, setMenu] = useState<string>();
+  useEffect(() => {
+    const projectId = params.get('project');
+    const project = data.projects.find(item => item.id === projectId);
+    if (project) {
+      open({ kind: 'editProject', project });
+      navigate(ROUTES.teams, { replace: true });
+    }
+  }, []);
   const owners = [...new Set(data.teams.map(team => team.owner))];
   const rows = data.teams.flatMap<{ team: Team; project?: Project }>(team => {
     const projects = data.projects.filter(project => project.teamId === team.id);
@@ -71,17 +80,28 @@ export default function TeamsPage() {
     const name = String(form.get('name') ?? '').trim();
     const description = String(form.get('description') ?? '').trim();
     const projectTeamId = String(form.get('teamId') ?? '');
+    const ownerEmail = String(form.get('ownerEmail') ?? '') || undefined;
     let next = data;
     if (!dialog.kind.startsWith('delete') && !name) throw new Error('請輸入名稱。');
     switch (dialog.kind) {
       case 'team':
+        {
+          const account = getRegisteredAccountDetails();
+          const owner = account?.displayName || localStorage.getItem(accountNameKey)?.trim() || '訪客';
+          const ownerEmail = account?.email?.trim().toLowerCase() || undefined;
+          const ownerMember = ownerEmail ? [{ email: ownerEmail, name: owner, role: '擁有者' as const }] : [];
+          const invitedMembers = emails
+            .filter(email => email.trim().toLowerCase() !== ownerEmail)
+            .map(email => ({ email, role: memberRoles[email] ?? '檢視者' as const }));
         next = { ...data, teams: [...data.teams, {
-          id: makeTeamId(), name, owner: localStorage.getItem(accountNameKey)?.trim() || '訪客',
-          createdAt: Date.now(), privacy: 'Workspace', members: emails.map(email => ({ email, role: memberRoles[email] ?? '檢視者' })),
+          id: makeTeamId(), name, owner, ownerEmail,
+          createdAt: Date.now(), privacy: 'Workspace', members: [...ownerMember, ...invitedMembers],
         }] };
         break;
+        }
       case 'project':
-        next = { ...data, projects: [...data.projects, { id: makeTeamId(), teamId: projectTeamId, name, description, createdAt: Date.now(), privacy: 'Public', priority: null, authorizedMemberEmails: [], authorizedMemberRoles: {}, externalMembers: [] }] };
+        if (ownerEmail && !data.teams.find(team => team.id === projectTeamId)?.members.some(member => member.email === ownerEmail)) throw new Error('專案擁有者必須是所屬團隊成員。');
+        next = { ...data, projects: [...data.projects, { id: makeTeamId(), teamId: projectTeamId, name, description, createdAt: Date.now(), ownerEmail, privacy: 'Public', priority: null, authorizedMemberEmails: [], authorizedMemberRoles: {}, externalMembers: [] }] };
         break;
       case 'renameTeam':
         next = { ...data, teams: data.teams.map(team => team.id === dialog.team.id ? { ...team, name } : team) };
@@ -94,8 +114,9 @@ export default function TeamsPage() {
         break;
       case 'editProject':
       case 'renameProject':
+        if (dialog.kind === 'editProject' && ownerEmail && !data.teams.find(team => team.id === projectTeamId)?.members.some(member => member.email === ownerEmail)) throw new Error('專案擁有者必須是所屬團隊成員。');
         next = { ...data, projects: data.projects.map(project => project.id !== dialog.project.id ? project :
-          dialog.kind === 'editProject' ? { ...project, name, description, teamId: projectTeamId, priority, authorizedMemberEmails: authorized, authorizedMemberRoles: authorizedRoles, externalMembers } : { ...project, name }) };
+          dialog.kind === 'editProject' ? { ...project, name, description, teamId: projectTeamId, ownerEmail, priority, authorizedMemberEmails: authorized, authorizedMemberRoles: authorizedRoles, externalMembers } : { ...project, name }) };
         if (dialog.kind === 'editProject' && dialog.project.teamId !== projectTeamId) {
           const { id, teamId: oldTeamId } = dialog.project;
           const moving = data.teams.find(team => team.id === oldTeamId)?.members.filter(member => member.projectId === id) ?? [];
@@ -148,19 +169,21 @@ export default function TeamsPage() {
         {rows.map(({ team, project }) => {
           const id = project ? `project-${project.id}` : `team-${team.id}`;
           return <li className={`panel team-result${project ? ' is-project' : ''}`} key={id}
-            role={project ? 'link' : undefined} tabIndex={project ? 0 : undefined}
+            role={project ? 'button' : undefined} tabIndex={project ? 0 : undefined}
             aria-label={project ? `開啟專案「${project.name}」` : undefined}
-            onClick={() => { if (project) navigate(ROUTES.workflow(project.id)); }}
+            onClick={() => { if (project) open({ kind: 'editProject', project }); }}
             onKeyDown={event => {
-              if (project && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); navigate(ROUTES.workflow(project.id)); }
+              if (project && (event.key === 'Enter' || event.key === ' ')) { event.preventDefault(); open({ kind: 'editProject', project }); }
             }}>
             <div className="team-result-identity"><small>{team.name}</small><h3>{project?.name ?? '尚無專案'}</h3></div>
-            {project && <p className="team-result-description">{project.description}</p>}
+            <p className="team-result-description">{project?.description ?? ''}</p>
             <div className="team-result-meta"><small className="team-owner">{team.owner}</small>
-              {project && <div className="team-result-badges">
+              <div className="team-result-badges">
+                {project && <>
                 <span className="privacy-badge">{privacyLabel(project.privacy ?? 'Public')}</span>
                 {project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{priorityLabel(project.priority)}</span>}
-              </div>}
+                </>}
+              </div>
             </div>
             <div className="team-row-actions" onClick={event => event.stopPropagation()} onKeyDown={event => {
               event.stopPropagation(); if (event.key === 'Escape') setMenu(undefined);
@@ -170,27 +193,10 @@ export default function TeamsPage() {
               <button className="icon-control" aria-label={`${project?.name ?? team.name}更多選項`}
                 aria-expanded={menu === id} onClick={() => setMenu(menu === id ? undefined : id)}><MoreHorizontal size={20} /></button>
               {menu === id && <div className="team-menu">
-                {project ? <>
-                  <div className="team-menu-group">
-                    <span className="team-menu-label">專案操作</span>
-                    <button onClick={() => open({ kind: 'editProject', project })}>編輯專案</button>
-                  </div>
-                  <div className="team-menu-group">
-                    <span className="team-menu-label">團隊操作</span>
-                    <button onClick={() => open({ kind: 'editTeam', team })}>編輯團隊</button>
-                  </div>
+                {project ? <div className="team-menu-group team-menu-destructive">
+                  <button className="team-menu-danger" onClick={() => open({ kind: 'deleteProject', project })}>刪除專案</button>
+                </div> : <>
                   <div className="team-menu-group team-menu-destructive">
-                    <span className="team-menu-label">刪除操作</span>
-                    <button className="team-menu-danger" onClick={() => open({ kind: 'deleteProject', project })}>刪除專案</button>
-                    <button className="team-menu-danger" onClick={() => open({ kind: 'deleteTeam', team })}>刪除團隊</button>
-                  </div>
-                </> : <>
-                  <div className="team-menu-group">
-                    <span className="team-menu-label">團隊操作</span>
-                    <button onClick={() => open({ kind: 'editTeam', team })}>編輯團隊</button>
-                  </div>
-                  <div className="team-menu-group team-menu-destructive">
-                    <span className="team-menu-label">刪除操作</span>
                     <button className="team-menu-danger" onClick={() => open({ kind: 'deleteTeam', team })}>刪除團隊</button>
                   </div>
                 </>}
@@ -200,19 +206,33 @@ export default function TeamsPage() {
         })}
       </ul> : <p className="panel">沒有符合條件的團隊或專案。</p>}
     </section>
-    {dialog && <TeamDialog title={titles[dialog.kind]} action={deleting ? '確認刪除' : dialog.kind === 'team' || dialog.kind === 'project' ? '建立' : '儲存'}
+    {dialog?.kind === 'editProject' && <ProjectEditDialog project={currentProject!} teams={data.teams} onClose={() => setDialog(null)} onSubmit={update}>
+      <PrivacyCards label="專案隱私設定" value={currentProject?.privacy ?? 'Public'} options={[
+        ['Public', '公開', '符合所屬團隊存取條件的成員可以查看。'], ['Private', '私人', '只有被授權的專案成員可以查看。'],
+      ]} onChange={value => setConfirmPrivacy({ target: 'project', id: dialog.project.id, privacy: value as ProjectPrivacy })} />
+      <PrivacyCards label="優先程度" value={priority ?? ''} options={[
+        ['', '無標籤', '不設定專案優先標籤。'], ['high', '高優先', '需要優先處理。'], ['medium', '中優先', '一般優先程度。'], ['low', '低優先', '較低優先程度。'],
+      ]} onChange={value => setPriority((value || null) as ProjectPriority)} />
+      {(currentProject?.privacy ?? 'Public') === 'Private' && <ProjectMembers team={data.teams.find(item => item.id === currentProject?.teamId)} authorized={authorized} setAuthorized={setAuthorized} authorizedRoles={authorizedRoles} setAuthorizedRoles={setAuthorizedRoles} externalMembers={externalMembers} setExternalMembers={setExternalMembers} />}
+    </ProjectEditDialog>}
+    {dialog && dialog.kind !== 'editProject' && <TeamDialog title={titles[dialog.kind]} action={deleting ? '確認刪除' : dialog.kind === 'team' || dialog.kind === 'project' ? '建立' : '儲存'}
       onClose={() => setDialog(null)} onSubmit={update} disabled={dialog.kind === 'project' && !data.teams.length} danger={deleting}>
       {deleting ? <p>{dialog.kind === 'deleteTeam' ? `刪除「${dialog.team.name}」會一併刪除所屬專案。` :
         `確定要刪除「${editingProject?.name}」？`}</p> : <>
-        {(dialog.kind === 'project' || dialog.kind === 'editProject') && <label>團隊名稱
+        {dialog.kind === 'project' && <label>團隊名稱
           <select name="teamId" className="field-control" required defaultValue={editingProject?.teamId || teamId}>
             <option value="" disabled>選擇團隊</option>
             {data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
           </select>
         </label>}
+        {dialog.kind === 'project' && <label>專案擁有者（選填）
+          <select name="ownerEmail" className="field-control" defaultValue={editingProject?.ownerEmail ?? ''}>
+            <option value="">尚未指派</option>{data.teams.flatMap(team => team.members.map(member => <option key={`${team.id}:${member.email}`} value={member.email}>{team.name} · {member.name || member.email}（{member.email}）</option>))}
+          </select>
+        </label>}
         {dialog.kind === 'project' && !data.teams.length && <p>請先建立團隊。</p>}
         <label>{dialog.kind === 'team' || dialog.kind === 'renameTeam' || dialog.kind === 'editTeam' ? '團隊名稱' : '專案名稱'}
-          <input className="field-control" name="name" required maxLength={80} defaultValue={editingProject?.name ?? ('team' in dialog ? dialog.team.name : '')} />
+          <input className="field-control" name="name" required maxLength={80} defaultValue={'team' in dialog ? dialog.team.name : ''} />
         </label>
         {dialog.kind === 'team' && <MemberQueue emails={emails} setEmails={setEmails} addLabel="加入" roles={memberRoles}
           onRoleChange={(email, role) => setMemberRoles(current => ({ ...current, [email]: role }))}
@@ -221,21 +241,9 @@ export default function TeamsPage() {
         {dialog.kind === 'editTeam' && <PrivacyCards label="團隊隱私設定" value={currentTeam?.privacy ?? 'Workspace'} options={[
           ['Workspace', '工作區', '工作區成員可以找到並查看團隊。'], ['Private', '私人', '只有已獲授權的團隊成員可以查看，採邀請制。'],
         ]} onChange={value => setConfirmPrivacy({ target: 'team', id: dialog.team.id, privacy: value as TeamPrivacy })} />}
-        {(dialog.kind === 'project' || dialog.kind === 'editProject') && <label>專案簡述（非必填）
-          <textarea className="field-control team-textarea" name="description" maxLength={400} defaultValue={editingProject?.description} />
+        {dialog.kind === 'project' && <label>專案簡述（非必填）
+          <textarea className="field-control team-textarea" name="description" maxLength={400} />
         </label>}
-        {dialog.kind === 'editProject' && <>
-          <PrivacyCards label="專案隱私設定" value={currentProject?.privacy ?? 'Public'} options={[
-            ['Public', '公開', '符合所屬團隊存取條件的成員可以查看。'], ['Private', '私人', '只有被授權的專案成員可以查看。'],
-          ]} onChange={value => setConfirmPrivacy({ target: 'project', id: dialog.project.id, privacy: value as ProjectPrivacy })} />
-          <PrivacyCards label="優先程度" value={priority ?? ''} options={[
-            ['', '無標籤', '不設定專案優先標籤。'], ['high', '高優先', '需要優先處理。'],
-            ['medium', '中優先', '一般優先程度。'], ['low', '低優先', '較低優先程度。'],
-          ]} onChange={value => setPriority((value || null) as ProjectPriority)} />
-          {(currentProject?.privacy ?? 'Public') === 'Private' && <ProjectMembers team={data.teams.find(item => item.id === dialog.project.teamId)}
-            authorized={authorized} setAuthorized={setAuthorized} authorizedRoles={authorizedRoles} setAuthorizedRoles={setAuthorizedRoles}
-            externalMembers={externalMembers} setExternalMembers={setExternalMembers} />}
-        </>}
       </>}
     </TeamDialog>}
     {confirmPrivacy && <TeamDialog title="確認隱私設定變更" action="確認變更" onClose={() => setConfirmPrivacy(null)} onSubmit={() => {
