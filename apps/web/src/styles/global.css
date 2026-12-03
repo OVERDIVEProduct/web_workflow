@@ -326,6 +326,30 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .sticky-note-input { width: 100%; min-height: 125px; resize: vertical; border: 0; background: transparent; color: inherit; }
 .sticky-note-sized .sticky-note-text { max-height: 100%; overflow: auto; }
 .sticky-note-sized .sticky-note-input { height: 100%; min-height: 0; resize: none; }
+.annotation-sticky { --note-scrollbar-thumb: transparent; }
+.annotation-sticky:hover, .annotation-sticky .sticky-note-input { --note-scrollbar-thumb: var(--surface-subtle); }
+.annotation-sticky :is(.sticky-note-text, .sticky-note-input, pre)::-webkit-scrollbar {
+  width: 4px;
+  height: 4px;
+  background: transparent;
+}
+.annotation-sticky :is(.sticky-note-text, .sticky-note-input, pre)::-webkit-scrollbar-thumb {
+  background: var(--note-scrollbar-thumb);
+  border-radius: 0;
+}
+.annotation-sticky :is(.sticky-note-text, .sticky-note-input, pre)::-webkit-scrollbar-track,
+.annotation-sticky :is(.sticky-note-text, .sticky-note-input, pre)::-webkit-scrollbar-corner { background: transparent; }
+.annotation-sticky :is(.sticky-note-text, .sticky-note-input, pre)::-webkit-scrollbar-button {
+  display: none;
+  width: 0;
+  height: 0;
+}
+@supports not selector(::-webkit-scrollbar) {
+  .annotation-sticky :is(.sticky-note-text, .sticky-note-input, pre) {
+    scrollbar-width: thin;
+    scrollbar-color: var(--note-scrollbar-thumb) transparent;
+  }
+}
 .editor-wrap .sticky-note .react-flow__handle:not(.note-port) { width: 20px; height: 20px; background: var(--note-text); border: 2px solid var(--surface); }
 .editor-wrap .sticky-note .react-flow__handle.note-port {
   width: 32px; height: 32px; min-width: 32px; min-height: 32px;
@@ -336,7 +360,7 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   box-sizing: border-box; border: 1px solid var(--surface); border-radius: 50%;
   background: var(--surface-active); opacity: 0; pointer-events: none;
 }
-.editor-wrap .sticky-note .note-port:is(:hover, :focus-visible, .connectingfrom, .connectingto, .connectionindicator)::after { opacity: 1; }
+.editor-wrap .sticky-note:hover .note-port::after { opacity: 1; }
 .editor-wrap .sticky-note .note-port:hover::after { background: var(--text-placeholder); }
 .editor-wrap .sticky-note .note-port:is(.connectingfrom, .connectingto)::after { background: var(--secondary-hover-bg); }
 .editor-wrap .sticky-note .note-port-left { left: 0; }

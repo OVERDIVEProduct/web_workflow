@@ -1,0 +1,65 @@
+import { useId } from "react";
+import { getBezierPath, getSmoothStepPath, getStraightPath, Position } from "@xyflow/react";
+import { boardTemplates, templateLineColor, type BoardTemplate } from "./catalog";
+import { templateEndpoint, templateShapeIndex } from "./instantiate";
+import { shapes } from "../components/shapeOptions";
+
+const positions = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
+
+export function TemplateThumbnail({ template, placement = false }: { template: BoardTemplate; placement?: boolean }) {
+  const markerId = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const viewBox = placement ? `0 0 ${template.width} ${template.height}`
+    : `-16 -16 ${template.width + 32} ${template.height + 32}`;
+  const objects = new Map(template.nodes.map(node => [node.id, node]));
+  return (
+    <svg className={placement ? "template-placement-art" : "template-thumbnail"} viewBox={viewBox} aria-hidden="true">
+      <defs>
+        <marker id={markerId} markerWidth="4" markerHeight="4" refX="4" refY="2" orient="auto" viewBox="0 0 4 4">
+          <path d="M0 0L4 2L0 4" fill="none" stroke={templateLineColor} />
+        </marker>
+      </defs>
+      {template.edges.map(edge => {
+        const source = templateEndpoint(objects.get(edge.source[0])!, edge.source[1]);
+        const target = templateEndpoint(objects.get(edge.target[0])!, edge.target[1]);
+        const points = { sourceX: source.x, sourceY: source.y, targetX: target.x, targetY: target.y,
+          sourcePosition: positions[edge.source[1]], targetPosition: positions[edge.target[1]] };
+        const getPath = edge.path === 0 ? getSmoothStepPath : edge.path === 1 ? getBezierPath : getStraightPath;
+        const [path, x, y] = getPath(points);
+        return <g key={`${edge.source[0]}-${edge.target[0]}`}>
+          <path d={path} fill="none" stroke={templateLineColor} strokeWidth={5} markerEnd={edge.arrow ? `url(#${markerId})` : undefined} />
+          {edge.label && <text x={x} y={y - 10} textAnchor="middle" fontSize={30}>{edge.label}</text>}
+        </g>;
+      })}
+      {template.nodes.map(node => {
+        const lines = node.label.split("\n");
+        const shape = node.shape !== "note" && node.shape !== "text" ? shapes[templateShapeIndex[node.shape]] : null;
+        return <g key={node.id} transform={`translate(${node.x} ${node.y})`}>
+          {shape ? <path d={shape[1]} fill={node.fill} transform={`scale(${node.width / 100} ${node.height / 100})`} />
+            : <rect width={node.width} height={node.height} rx={6} fill={node.fill} />}
+          <text x={node.width / 2} textAnchor="middle" dominantBaseline="central" fontSize={node.fontSize} fill="#444445">
+            {lines.map((line, index) => <tspan key={index} x={node.width / 2}
+              y={node.height / 2 + (index - (lines.length - 1) / 2) * node.fontSize * 1.2}>{line}</tspan>)}
+          </text>
+        </g>;
+      })}
+    </svg>
+  );
+}
+
+export function TemplateCards({ selectedId, onSelect, columns = 2 }: {
+  selectedId?: string;
+  onSelect: (template: BoardTemplate) => void;
+  columns?: 2 | 3;
+}) {
+  return (
+    <div className="template-cards" data-columns={columns} role="group" aria-label="範本">
+      {boardTemplates.map(template => (
+        <button className="template-card" key={template.id} type="button"
+          aria-pressed={template.id === selectedId} onClick={() => onSelect(template)}>
+          <TemplateThumbnail template={template} />
+          <span>{template.name}</span>
+        </button>
+      ))}
+    </div>
+  );
+}

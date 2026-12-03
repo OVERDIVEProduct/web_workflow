@@ -74,6 +74,8 @@ services:
       MYSQL_DATABASE: overdrive
       MYSQL_USER: overdrive_app
       MYSQL_PASSWORD_FILE: /run/secrets/mysql_app_password
+      # Explicit opt-in for the trusted, private API-to-MySQL container network.
+      MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
       GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
       GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
       GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI:-}
