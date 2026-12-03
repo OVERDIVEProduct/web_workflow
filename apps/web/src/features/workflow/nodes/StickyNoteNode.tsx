@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from "react";
-import { Handle, Position, type NodeProps } from "@xyflow/react";
+import { Handle, NodeResizeControl, Position, useInternalNode, type NodeProps } from "@xyflow/react";
 import { useStickyNoteActions } from "./StickyNoteActions";
 import type { WorkflowNode } from "../types/workflow";
 import type { AnnotationStyle } from "../components/AnnotationPanel";
@@ -11,18 +11,24 @@ const templatePorts = {
 } as const;
 export const TemplateEditRequestContext = createContext<string | undefined>(undefined);
 
+const resizeCorners = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
+const minimumNoteSize = 96;
+
 export default function StickyNoteNode({
   id,
   data,
   selected,
   isConnectable,
 }: NodeProps<WorkflowNode>) {
-  const { commitText } = useStickyNoteActions();
+  const { commitText, canResize, stopCapture } = useStickyNoteActions();
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
   const geometry = data.templateGeometry;
   const templateShapeConnectable = Boolean(isConnectable && kind === "shape" && !data.templateGrouped &&
     (!data.learningCell || data.learningCell.order === 0));
+  const node = useInternalNode<WorkflowNode>(id);
+  const width = !geometry && kind === "sticky" ? node?.width : undefined;
+  const height = !geometry && kind === "sticky" ? node?.height : undefined;
   const shape = kind === "shape" && appearance.shapeIndex !== undefined ? shapes[appearance.shapeIndex] : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(data.label);
@@ -53,11 +59,12 @@ export default function StickyNoteNode({
 
   return (
     <div
-      className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}`}
+      className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}${height === undefined ? "" : " sticky-note-sized"}`}
       style={{ color: appearance.color, backgroundColor: shape ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
         fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, textAlign: appearance.textAlign,
         fontWeight: appearance.bold ? 700 : undefined, textDecoration: appearance.strike ? "line-through" : undefined,
-        borderRadius: appearance.borderRadius, borderWidth: shape || (geometry && kind !== "shape") ? 0 : appearance.borderWidth, borderColor: appearance.borderColor }}
+        borderRadius: appearance.borderRadius, borderWidth: shape || (geometry && kind !== "shape") ? 0 : appearance.borderWidth, borderColor: appearance.borderColor,
+        width, height, minHeight: height }}
       onDoubleClick={(event) => {
         event.stopPropagation();
         setDraft(data.label);
@@ -102,7 +109,7 @@ export default function StickyNoteNode({
           placeholder="輸入便條紙內容..."
         />
       ) : (
-        <div className="sticky-note-text">
+        <div className={`sticky-note-text${height === undefined ? "" : " nowheel"}`}>
           {appearance.link && /^https?:\/\//i.test(appearance.link)
             ? <a href={appearance.link} target="_blank" rel="noopener noreferrer">{content}</a> : content}
         </div>
@@ -115,6 +122,17 @@ export default function StickyNoteNode({
         <Handle className={kind === 'sticky' ? 'note-port note-port-right' : undefined} type="source" position={Position.Right} id="out" />
         {kind === 'sticky' && <Handle className="note-port note-port-bottom" type="source" position={Position.Bottom} id="out-bottom" />}
       </>}
+      {!geometry && kind === "sticky" && selected && canResize && !editing && resizeCorners.map((position) => (
+        <NodeResizeControl
+          key={position}
+          position={position}
+          className="sticky-note-resize-control nopan"
+          minWidth={minimumNoteSize}
+          minHeight={minimumNoteSize}
+          onResizeStart={stopCapture}
+          onResizeEnd={stopCapture}
+        />
+      ))}
     </div>
   );
 }

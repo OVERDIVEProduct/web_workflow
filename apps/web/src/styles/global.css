@@ -298,7 +298,16 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   font: 400 14px var(--font-chinese);
   cursor: grab;
 }
+.sticky-note.annotation-sticky { position: relative; }
 .sticky-note.selected { outline: 2px solid var(--version-text); }
+.react-flow__resize-control.handle.sticky-note-resize-control {
+  width: 10px;
+  height: 10px;
+  z-index: 1;
+  background: var(--surface);
+  border: 2px solid var(--version-text);
+}
+.react-flow__resize-control.handle.sticky-note-resize-control.bottom.right { translate: 0 0; }
 .sticky-note:hover, .react-flow__node.dragging .sticky-note { box-shadow: 0 3px 8px rgba(81, 71, 34, .149); }
 .react-flow__node.dragging .sticky-note { box-shadow: 0 8px 16px rgba(81, 71, 34, .302); }
 .sticky-note:hover::after, .react-flow__node.dragging .sticky-note::after {
@@ -309,11 +318,14 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   width: 14px;
   height: 14px;
   border-radius: 4px 0 6px;
-  background: linear-gradient(135deg, #dfca75 50%, var(--surface) 50%);
+  background-color: inherit;
+  background-image: linear-gradient(135deg, rgb(0 0 0 / 14%) 50%, var(--surface) 50%);
   pointer-events: none;
 }
 .sticky-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
 .sticky-note-input { width: 100%; min-height: 125px; resize: vertical; border: 0; background: transparent; color: inherit; }
+.sticky-note-sized .sticky-note-text { max-height: 100%; overflow: auto; }
+.sticky-note-sized .sticky-note-input { height: 100%; min-height: 0; resize: none; }
 .editor-wrap .sticky-note .react-flow__handle:not(.note-port) { width: 20px; height: 20px; background: var(--note-text); border: 2px solid var(--surface); }
 .editor-wrap .sticky-note .react-flow__handle.note-port {
   width: 32px; height: 32px; min-width: 32px; min-height: 32px;
@@ -454,12 +466,44 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .registration-form { display: grid; gap: 8px; margin-top: 24px; }
 .registration-form label { font-size: 13px; font-weight: 700; }
 .registration-form > label:not(:first-child) { margin-top: 7px; }
-.registration-form .primary-button { margin-top: 12px; }
+.registration-form .primary-button { width: 100%; box-sizing: border-box; margin-top: 12px; }
 .registration-password { position: relative; }
 .registration-password input { padding-right: 45px; }
 .registration-password button { position: absolute; top: 3px; right: 4px; }
 .registration-error { margin: 0; color: #9b2335; font-size: 13px; }
 .registration-alternatives { display: grid; gap: 10px; margin-top: 18px; text-align: center; font-size: 12px; }
+.registration-switch {
+  justify-self: stretch;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 37px;
+  padding: 4px 16px;
+  border-radius: 8px;
+  color: var(--text-primary);
+  text-decoration: none;
+  font: 400 18px var(--font-inter);
+  letter-spacing: .12em;
+}
+.registration-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.registration-action-login {
+  background: #fff;
+  color: var(--text-primary);
+  border: 1px solid var(--accent);
+}
+.registration-action-login:hover, .registration-action-login:hover:not(:disabled) {
+  background: var(--surface-subtle);
+  border-color: var(--accent-hover);
+}
+.registration-action-login:active, .registration-action-login:active:not(:disabled) { background: var(--secondary-hover-bg); }
+.registration-action-register { background: var(--accent); color: var(--text-primary); border: 1px solid var(--accent); }
+.registration-action-register:hover, .registration-action-register:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+.registration-action-register:active, .registration-action-register:active:not(:disabled) { background: var(--primary-pressed); }
 .registration-alternatives > span { display: flex; gap: 8px; align-items: center; }
 .registration-alternatives > span::before, .registration-alternatives > span::after {
   content: '';

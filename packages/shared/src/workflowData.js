@@ -14,10 +14,6 @@ export function validateWorkflowItems(value, maxItems = Infinity) {
     && value.every(item => isJsonObject(item) && isJsonObject(item.json));
 }
 
-export function toDisplayItems(items) {
-  return items.map(item => item.json);
-}
-
 export function isInitialItems(value) {
   return isJsonObject(value) || (Array.isArray(value) && value.every(isJsonObject));
 }

@@ -54,6 +54,7 @@ function stripNode(node: WorkflowNode, omitMeasurements = false) {
   const {
     selected: _selected,
     dragging: _dragging,
+    resizing: _resizing,
     position,
     data,
     ...base
@@ -61,9 +62,9 @@ function stripNode(node: WorkflowNode, omitMeasurements = false) {
   const { label, ...restData } = data;
   void _selected;
   void _dragging;
+  void _resizing;
   if (omitMeasurements) {
     delete base.measured;
-    delete base.resizing;
   }
   return {
     base: JSON.stringify({ ...base, data: restData }),

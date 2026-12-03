@@ -17,7 +17,7 @@ import {
   X,
 } from "lucide-react";
 
-type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD";
+type HttpMethod = "GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD" | "OPTIONS";
 type Row = {
   id: string;
   enabled: boolean;
@@ -45,7 +45,7 @@ type Outcome = {
   responseBytes: number;
   itemCount: number | null;
 };
-const YOUBIKE_URL =
+const DEFAULT_HTTP_URL =
   "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json";
 const INPUT_DEFAULT = "";
 const row = (name = "", value = "", expression = false): Row => ({
@@ -57,7 +57,7 @@ const row = (name = "", value = "", expression = false): Row => ({
 });
 export const defaults = (): Config => ({
   method: "GET",
-  url: YOUBIKE_URL,
+  url: DEFAULT_HTTP_URL,
   auth: "None",
   query: [],
   headers: [row("Accept", "application/json")],
@@ -346,7 +346,7 @@ export default function HttpRequestEditor({
     try {
       const raw = evaluate(config.url, parsed.value);
       const url = new URL(raw);
-      if (url.protocol !== "https:") throw Error("只允許 HTTPS 網址");
+      if (!["http:", "https:"].includes(url.protocol)) throw Error("只允許 HTTP / HTTPS 網址");
       // Local demo restriction, not a security boundary. Browser CORS still applies.
       if (
         ![
@@ -606,6 +606,7 @@ export default function HttpRequestEditor({
                         "PATCH",
                         "DELETE",
                         "HEAD",
+                        "OPTIONS",
                       ] as HttpMethod[]
                     ).map((m) => (
                       <option key={m}>{m}</option>

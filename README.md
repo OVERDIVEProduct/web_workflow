@@ -1,279 +1,168 @@
-# OVERDRIVE — Workflow Platform
+# OVERDRIVE
 
-OVERDRIVE 是以 React Flow 製作的視覺化工作流程編輯器。目前支援工作流程節點編輯、Yjs 多人同步、測試用 MySQL API，以及本機／Cloudflare 兩種啟動方式。
+OVERDRIVE 是工作流程編輯器，支援節點與連線編輯、多人即時協作、流程執行、帳號註冊及驗證。本指南從一台新的 Windows 電腦開始，先啟動本機 Docker 版，再加上有 Google 登入限制的 ngrok 外網入口。
 
-本文件以目前根目錄的 npm Workspaces 與啟動腳本為準。若使用其他分支，請以該分支的 `package.json` 和腳本內容為準。
-
-## 目前功能
-
-- React Flow 工作流程畫布：新增、拖曳、連線、刪除節點與便條紙註解。
-- Yjs + `y-websocket` 多瀏覽器即時同步與在線人數。
-- API：Workflow 儲存、測試會員資料、健康檢查。
-- MySQL：Workflow 與測試會員資料使用 `overdrive` 資料庫。
-- HTTP Request、Manual Trigger、Set、IF、Output 等節點的設定與測試功能。
-- Workflow 執行引擎與測試套件。
-- Windows 本機啟動腳本與 Cloudflare Quick Tunnel 測試腳本。
-
-正式登入、Email 驗證、OAuth、正式權限控制，以及正式部署用的 Cloudflare named tunnel 尚未完成。
-
-## 事前準備
-
-需要安裝：
-
-- Git
-- Node.js 與 npm
-- MySQL Server
-- Windows PowerShell（Windows 使用腳本時）
-- `cloudflared`（只有 Cloudflare 模式需要）
-
-確認工具：
-
-```powershell
-node -v
-npm -v
-git --version
-mysql --version
+```text
+本機瀏覽器 ──────────────→ Nginx
+外網瀏覽器 → ngrok HTTPS → Nginx
+                             ├─ 網頁與靜態檔案
+                             ├─ 主 API → MySQL
+                             ├─ 流程執行 API
+                             └─ Yjs 協作 WebSocket → LevelDB
 ```
 
-Windows Cloudflare 模式另外確認：
+## 1. 安裝工具與 Clone 專案
+
+1. 安裝 [Git for Windows](https://git-scm.com/downloads/win) 和 [Docker Desktop](https://docs.docker.com/desktop/setup/install/windows-install/)。Docker Desktop 使用 WSL 2 與 Linux 容器。若安裝程式要求啟用或更新 WSL，依安裝提示完成並重開機。
+2. 開啟 Docker Desktop，等引擎啟動。開啟 PowerShell，確認以下指令能執行，最後一行應顯示 `linux`。
+
+   ```powershell
+   git --version
+   docker compose version
+   docker info --format '{{.OSType}}'
+   ```
+
+3. 在你要存放專案的資料夾執行以下指令。若 GitHub 要求驗證，請用有此儲存庫讀取權限的帳號。請使用含 `infra/compose.yaml` 和 `infra/start.ps1` 的分支或提交。
+
+   ```powershell
+   git clone https://github.com/OVERDIVEProduct/web_workflow.git
+   Set-Location .\web_workflow
+   ```
+
+   若預設分支缺少部署檔，先用 `git branch -r` 查看遠端分支，再執行 `git switch '分支名稱'`，把引號內換成實際分支。
+
+以下 PowerShell 指令均從專案根目錄執行。Node.js、npm、Nginx、MySQL Server 和 ngrok 代理程式都透過 Docker 安裝或執行。若想用圖形介面管理資料，可另安裝 [MySQL Workbench](https://dev.mysql.com/downloads/workbench/)。
+
+## 2. 啟動 Docker 與初始化 MySQL
 
 ```powershell
-cloudflared --version
+powershell -ExecutionPolicy Bypass -File infra/start.ps1
+docker compose -f infra/compose.yaml ps
+Invoke-RestMethod 'http://127.0.0.1:8088/backend/healthz'
 ```
 
-## 安裝專案
+首次啟動會下載映像、建置前端和後端、在 `infra/secrets/` 產生兩份 MySQL 密碼檔，並建立 MySQL 和協作資料卷。MySQL 8.4 容器在空資料卷上會執行 `mysql/` 內的資料庫與帳號資料表初始化 SQL，建立 `overdrive`、`workflows`、`members`、`user_accounts` 和應用程式帳號 `overdrive_app`。
 
-在專案根目錄執行：
+等五個服務都顯示 `healthy`，且健康檢查顯示 `ok = True`、`database = up`，即可開啟 [本機示範工作流程](http://127.0.0.1:8088/workflows/demo)。
+
+| 用途 | 預設位址 |
+| --- | --- |
+| 本機網站與 API 共同入口 | `http://127.0.0.1:8088` |
+| Windows 上的 MySQL Workbench | `127.0.0.1:3307` |
+| Docker 內主 API 存取 MySQL | `mysql:3306` |
+| Docker 內 ngrok 存取 Nginx | `http://gateway:8081` |
+
+### 確認資料庫內容
+
+用 MySQL Workbench 新增 **Standard TCP/IP** 連線，Hostname 填 `127.0.0.1`、Port 填 `3307`、Username 填 `overdrive_app`、Default Schema 填 `overdrive`。密碼取自 `infra/secrets/mysql-app.txt`。也可直接從容器內使用 MySQL 客戶端：
+
+```powershell
+docker compose -f infra/compose.yaml exec mysql mysql -u overdrive_app -p overdrive
+```
+
+輸入同一個密碼，在 MySQL 提示符執行：
+
+```sql
+SHOW TABLES;
+SELECT COUNT(*) AS workflows FROM workflows;
+SELECT COUNT(*) AS members FROM members;
+SELECT COUNT(*) AS accounts FROM user_accounts;
+```
+
+新安裝的資料表起初是空的。可從網頁的 `/register` 建立帳號，再走 `/login` 驗證。已有其他主機的資料庫或備份時，請依 [資料還原與 Windows MySQL 匯入說明](infra/README.md#備份和還原) 移轉資料。
+
+### 開啟 Google 登入
+
+1. 在 Google Cloud Console 建立 OAuth 用戶端 ID，應用程式類型選 **Web application**。設定 OAuth 同意畫面，並將測試帳號加入測試使用者。
+2. 在 **Authorized JavaScript origins** 加入網站來源，例如 `http://localhost:8088`。在 **Authorized redirect URIs** 加入完整回呼網址，例如 `http://localhost:8088/backend/auth/google/callback`。外網使用 ngrok 時，改填固定 ngrok 網址下的 `/backend/auth/google/callback`。Google 會要求回呼網址與此處登記內容完全相同。
+3. 將 `.env.example` 複製成專案根目錄的 `.env`，填入 Client ID、Client Secret、回呼網址及網站來源。外網設定請將 `GOOGLE_COOKIE_SECURE` 改成 `true`。
+
+   ```powershell
+   Copy-Item .env.example .env
+   notepad .env
+   ```
+
+4. 重新建置並啟動 API 與網站：
+
+   ```powershell
+   docker compose --env-file .env -f infra/compose.yaml --profile ngrok up --build -d --wait
+   ```
+
+   API 啟動時會自動為既有 `user_accounts` 表新增 `google_sub` 唯一欄位，並將 `password_hash` 改為可空值；不會刪除或重建既有資料。之後在 `/login` 或 `/register` 點 **Google**，同意授權後，已驗證的 Gmail 與 Google 名稱會新增或更新到 `user_accounts.email`、`user_accounts.display_name`。如果 Email 已有密碼帳號，Google 驗證成功後會連結到該帳號並保留原密碼。
+
+   可在 Workbench 查看結果：
+
+   ```sql
+   SELECT id, email, display_name, google_sub, created_at
+   FROM user_accounts
+   ORDER BY created_at DESC;
+   ```
+
+Google OAuth Client Secret 僅放在本機 `.env`；此檔已排除於 Git。開發模式中的 Google 測試帳號需列入 OAuth 同意畫面的測試使用者名單。
+
+登入後前往 **帳號資訊** 可更新暱稱、修改密碼及上傳頭像。頭像限制為 PNG、JPG 或 WebP，最多 2 MB，圖片存於 MySQL `user_accounts.avatar_data`。修改現有密碼需輸入目前密碼；Google 專用帳號可在此新增網站密碼。登入狀態使用 HttpOnly Cookie，30 天後到期；密碼更新後會撤銷此帳號其他登入工作階段。
+
+## 3. 申請 ngrok 網域與設定登入
+
+1. 在 [ngrok 控制台](https://dashboard.ngrok.com/) 註冊並登入。到 **Domains** 找到帳戶自動配發的 **dev domain**，例如 `your-assigned-name.ngrok-free.dev`。使用同一個帳戶和網域設定時，重開 ngrok 仍會使用同一網址。 [ngrok 網域說明](https://ngrok.com/docs/gateway/domains)
+2. 在控制台打開 **Your Authtoken**，複製 token 值。執行下列腳本，將 token 貼入隱藏輸入欄，按 Enter。
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File infra/set-ngrok-token.ps1
+   ```
+
+   腳本會將 token 存到 `infra/secrets/ngrok-authtoken.txt`，完成時顯示 `ngrok Authtoken saved locally.`。
+3. 複製端點範本，使用記事本或你慣用的編輯器開啟副本。
+
+   ```powershell
+   Copy-Item -LiteralPath infra/ngrok-endpoint.example.yaml -Destination infra/secrets/ngrok-endpoint.yaml
+   notepad .\infra\secrets\ngrok-endpoint.yaml
+   ```
+
+   - 將 `url` 改成第一步取得的完整 HTTPS 網址。
+   - 將 `your-email@example.com` 換成允許登入的 Google 帳號 Email。若有多位使用者，沿用名單語法，例如 `['alice@example.com', 'bob@example.com']`，每一個 Email 外都加單引號。
+   - 保留範本中的 `provider: google`、`deny` 規則與 `upstream.url: http://gateway:8081`。範本會保護整個外網入口，包含 API 和協作 WebSocket。 [ngrok 登入名單說明](https://ngrok.com/docs/gateway/traffic-policy/examples/add-authentication)
+
+4. 儲存設定，啟動 ngrok，並查看容器日誌。
+
+   ```powershell
+   powershell -ExecutionPolicy Bypass -File infra/start.ps1 -Ngrok
+   docker compose -f infra/compose.yaml --profile ngrok ps
+   docker compose -f infra/compose.yaml --profile ngrok logs --tail 50 ngrok
+   ```
+
+`infra/secrets/` 和 `infra/backups/` 都排除於 Git 與 Docker 建置內容。個別部署可以用各自的 ngrok 帳戶和網域。若要沿用同一個網域把網站搬到新主機，先在原主機停止 ngrok，再從新主機啟動同一端點。
+
+## 4. 從外網驗收
+
+1. 用不同網路的電腦或手機開啟自己的 ngrok HTTPS 網址。免費網域首次造訪時可能顯示 **Visit Site**，確認是自己的網址後點選，再用名單內的 Google 帳號登入。未登入時，網站與 `/backend/healthz` 都會要求驗證。
+2. 登入後開啟 `https://你的網域/backend/healthz`，確認回傳 `{"ok":true,"database":"up"}`，再開啟 `https://你的網域/workflows/demo`。
+3. 要驗證流程執行，可新建一張白板，加入手動觸發節點與查看輸出節點，連接兩者並按 **Execute Workflow**。執行面板應顯示 `success`。外網使用受限的流程執行 API，HTTP Request 節點只支援指定 GET 來源。 [外網執行規則](apps/api/src/executionServer.js)
+4. 要驗證協作，讓兩個視窗各自開啟同一個 `/workflows/<白板ID>`。在其中一個視窗修改便條紙，確認另一視窗收到更新。點一下畫布再按 `Ctrl+S`（Mac 為 `Cmd+S`），回到 Workbench 查詢 `workflows.graph_json`，確認修改已存入 MySQL。
+
+ngrok 的 Google 登入是外網門禁。站內帳號註冊與驗證使用 Docker MySQL。即時協作使用 LevelDB 資料卷，白板清單、團隊清單與偏好設定則保存於各瀏覽器的 Local Storage。
+
+## 5. 重開機、停止與備份
+
+| 需求 | 從專案根目錄執行 |
+| --- | --- |
+| 開機後啟動本機與外網 | 開啟 Docker Desktop，等引擎就緒後執行 `powershell -ExecutionPolicy Bypass -File infra/start.ps1 -Ngrok` |
+| 僅啟動本機環境 | `powershell -ExecutionPolicy Bypass -File infra/start.ps1` |
+| 暫停外網 | `docker compose -f infra/compose.yaml --profile ngrok stop ngrok` |
+| 停止所有服務並保留資料卷 | `docker compose -f infra/compose.yaml --profile ngrok down` |
+| 備份 MySQL 與協作資料 | `powershell -ExecutionPolicy Bypass -File infra/backup.ps1` |
+
+Docker Desktop 和 ngrok 容器保持運作時，外網網址可持續使用。備份指令會短暫暫停網站入口和協作服務，完成後會恢復，並將 SQL 與協作壓縮檔放到 `infra/backups/`。使用 `down --volumes` 會刪除 MySQL 與協作資料卷。 [資料管理、還原及故障檢查](infra/README.md)
+
+## 6. 程式開發
+
+要在 Windows 直接開發前端或執行檢查，可安裝 Node.js 24 與 npm，然後執行：
 
 ```powershell
 npm ci
-```
-
-不要在此專案混用舊文件中的 pnpm 指令，也不要任意刪除或重建 `package-lock.json`。
-
-## MySQL 初始化
-
-先啟動 MySQL Server，再依序在 MySQL Workbench 或 mysql CLI 執行：
-
-1. `mysql/建立資料庫.sql`
-2. `mysql/建立API帳號及權限.sql`
-3. `mysql/建立註冊帳號資料表.sql`（需要註冊功能時）
-
-腳本預設使用以下連線設定：
-
-```text
-Host:     127.0.0.1
-Port:     3306
-Database: overdrive
-User:     overdrive_app
-```
-
-啟動腳本會在 API 尚未運行時以隱藏輸入詢問 MySQL 密碼。密碼只會傳給 API 子程序，不會寫入 `.env.local` 或 Git。
-
-確認 MySQL 正在監聽：
-
-```powershell
-Test-NetConnection 127.0.0.1 -Port 3306
-```
-
-## 啟動方式
-
-所有啟動方式都必須從專案根目錄執行。
-
-### 本機模式（建議先使用）
-
-```powershell
-npm run dev:local
-```
-
-等同於：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1
-```
-
-腳本會自動啟動或確認：
-
-| 服務 | 預設位址 |
-| --- | --- |
-| MySQL | `127.0.0.1:3306` |
-| API | `http://127.0.0.1:8787` |
-| Workflow execution API | `http://127.0.0.1:3001` |
-| WebSocket | `ws://localhost:1234` |
-| Vite | `http://127.0.0.1:5173` |
-
-成功後開啟：
-
-```text
-http://127.0.0.1:5173/workflows/demo
-```
-
-### Cloudflare 模式
-
-Cloudflare 模式需要先安裝並可執行 `cloudflared`：
-
-```powershell
-npm run dev:cloudflare
-```
-
-等同於：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start-cloudflare.ps1
-```
-
-腳本會啟動本機 API、流程執行 API（3001）、WebSocket、Vite，並只建立一條指向 Vite 的 Quick Tunnel。同一個公開 hostname 由 Vite 將 `/backend` 代理到主 API（8787）、將允許的 `/api/public/...` 路徑代理到流程執行 API（3001），並將 `/collab` WebSocket 代理到協作服務（1234）。請以腳本最後輸出的 `Frontend` 網址開啟，例如：
-
-```text
-https://<generated-name>.trycloudflare.com/workflows/demo
-```
-
-Cloudflare 模式仍使用本機 MySQL；MySQL、API、流程執行 API 與 WebSocket 都不會各自建立公開 hostname。請保持流程執行 API、API、WebSocket、Vite 與單一 `cloudflared` 程序運作。腳本會輸出 Tunnel PID，停止時可使用對應的 `Stop-Process -Id <PID>`。
-
-Quick Tunnel 是暫時測試用途，網址每次重啟可能改變，也沒有正式服務的穩定性或權限控制。長時間或正式使用應改用 Cloudflare named tunnel。
-
-### 切換模式
-
-切換本機／Cloudflare 模式前，先停止上一個模式的流程執行 API、API、WebSocket、Vite 與 `cloudflared` 程序，再執行另一個指令。Cloudflare 腳本若發現 Vite 已占用 5173 埠會中止，避免沿用尚未載入代理設定的舊程序。
-
-舊的相容入口仍可使用，但建議使用上面的明確指令：
-
-```powershell
-powershell -ExecutionPolicy Bypass -File scripts/start-quick-tunnel.ps1
-```
-
-它會轉呼叫 `start-cloudflare.ps1`。
-
-## 同步測試
-
-### 流程執行 API 檢查
-
-兩種模式的啟動腳本都會自動啟動並檢查 3001 埠。若只想手動啟動執行服務，可在另一個終端機執行：
-
-```powershell
-npm run dev:execution
-Invoke-WebRequest http://127.0.0.1:3001/health
-```
-
-回應應包含 `"ok":true`。測試 HTTP Request 節點時，請使用專案允許的測試來源，例如 `https://jsonplaceholder.typicode.com/todos/1` 或 `https://httpbin.org/get`；`https://example.com` 不在目前的測試來源白名單中。Cloudflare 公開執行路徑另有公開來源限制。
-
-### 同一台電腦雙瀏覽器
-
-1. 執行 `npm run dev:local`。
-2. 在 Chrome 與 Edge（或兩個獨立瀏覽器視窗）開啟相同網址：
-
-   ```text
-   http://127.0.0.1:5173/workflows/demo
-   ```
-
-3. 點擊在線協作者圖示，等待狀態從「等待首次同步」變成「已連線」。
-4. 在其中一個視窗新增、移動、修改或刪除節點與連線。
-5. 確認另一個視窗出現相同變更。
-6. 保持 WebSocket 程序運作，重新整理其中一個視窗，確認房間狀態可以重新同步。
-
-兩個視窗必須使用相同的 workflow ID；`/workflows/demo` 與 `/workflows/test` 是不同房間。Yjs 房間名稱會使用 `overdrive-<workflowId>`。
-
-### 跨電腦 Cloudflare 測試
-
-1. 在主機執行 `npm run dev:cloudflare`。
-2. 等待腳本輸出 `Cloudflare mode started.`。
-3. 將腳本輸出的 `Frontend` 網址與 `/workflows/demo` 分享給測試者。
-4. 所有瀏覽器使用相同的 workflow ID。
-5. 測試新增、拖曳、修改、刪除節點與連線，以及在線人數。
-
-### Cloudflare 429
-
-如果看到以下訊息：
-
-```text
-quick tunnel provisioning failed with status 429
-Tunnelstore request failed
-```
-
-這是 Quick Tunnel 暫時限制新隧道，不是 MySQL 或 API 錯誤。腳本目前只申請一條 Tunnel，已降低短時間建立多條 Tunnel 而觸發限制的機率；若仍遇到 429，請停止連續重試，等待限制解除後再執行。檢查程序：
-
-```powershell
-Get-Process cloudflared -ErrorAction SilentlyContinue
-```
-
-確定不需要這些程序後才停止它們：
-
-```powershell
-Get-Process cloudflared -ErrorAction SilentlyContinue | Stop-Process
-```
-
-## 測試與檢查
-
-### 前端 TypeScript 檢查
-
-```powershell
 npm run check
-```
-
-### 前端正式建置
-
-```powershell
 npm run build
-```
-
-### Workflow Worker 測試
-
-```powershell
 npm run test:engine
 ```
 
-### PowerShell 腳本語法檢查
-
-```powershell
-$files = 'scripts/start-local.ps1','scripts/start-cloudflare.ps1','scripts/start-quick-tunnel.ps1'
-foreach ($file in $files) {
-  $tokens = $null
-  $errors = $null
-  [System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) $file), [ref]$tokens, [ref]$errors) | Out-Null
-  if ($errors.Count -gt 0) { throw "$file has PowerShell syntax errors." }
-  Write-Host "$file : OK"
-}
-```
-
-### API 健康檢查
-
-```powershell
-Invoke-WebRequest http://127.0.0.1:8787/healthz -UseBasicParsing
-```
-
-預期內容包含：
-
-```json
-{"ok":true,"database":"up"}
-```
-
-## 其他開發指令
-
-| 指令 | 用途 |
-| --- | --- |
-| `npm run dev` | 只啟動 Vite 前端 |
-| `npm run dev:api` | 只啟動 API |
-| `npm run dev:collab` | 只啟動 WebSocket 協作服務 |
-| `npm run dev:execution` | 啟動流程執行 API |
-| `npm run test:engine` | 執行 Workflow Worker 測試 |
-
-一般開發建議使用 `npm run dev:local`，避免漏啟動其中一個必要服務。
-
-## 環境檔與敏感資料
-
-啟動腳本可能產生：
-
-- `.env.local`
-- `apps/web/.env.local`
-- `.tmp/quick-tunnel/`
-
-這些檔案包含本機環境或暫時 Tunnel 資訊，不應提交到 Git。不要將 MySQL 密碼、Cloudflare token 或其他憑證寫入 README、`.env.example` 或提交內容。
-
-## 重要文件
-
-- `docs/QUICK_TUNNEL_WINDOWS.md`：Windows 啟動與 Quick Tunnel 詳細說明。
-- `docs/COLLABORATION_V0.4.md`：Yjs 同步資料模型與限制。
-- `docs/ROUTING.md`：頁面路由說明。
-- `mysql/`：資料庫初始化與查詢 SQL。
-- `scripts/start-local.ps1`：本機一鍵啟動腳本。
-- `scripts/start-cloudflare.ps1`：Cloudflare 測試啟動腳本。
+Vite 開發模式包含 `npm run dev:local` 與 `npm run dev:cloudflare`，另有獨立啟動 API、執行服務及協作服務的指令。這些模式的前置條件和埠號見 [Windows 開發與 Quick Tunnel 說明](docs/QUICK_TUNNEL_WINDOWS.md) 與 [API 文件](apps/api/README.md)。

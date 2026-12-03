@@ -595,6 +595,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         : new Set<string>(),
     [run?.snapshot, executionGraph],
   );
+  const executionScope = useMemo(() => {
+    if (!run?.targetNodeId) return null;
+    const ids = new Set([run.targetNodeId]);
+    for (const id of ids) for (const edge of run.snapshot?.edges || []) if (edge.target === id) ids.add(edge.source);
+    return ids;
+  }, [run]);
   const canvasStates = useMemo(() => {
     const states = new Map<string, NodeExecutionState>();
     for (const entry of [run, ...previousRuns.slice().reverse()]) {
@@ -602,7 +608,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       const changed = changedExecutionNodes(entry.snapshot, executionGraph);
       for (const item of entry.nodeRuns.slice().reverse()) {
         if (states.has(item.nodeId)) continue;
-        states.set(item.nodeId, { status: item.status, stale: changed.has(item.nodeId) });
+        states.set(item.nodeId, { status: item.status, stale: changed.has(item.nodeId), count: entry.nodeRuns.filter(n => n.nodeId === item.nodeId).length });
       }
     }
     return states;
@@ -1102,8 +1108,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [ready, doAction, templateEditRequest],
   );
   const stickyActions = useMemo(
-    () => ({ commitText: commitStickyNote }),
-    [commitStickyNote],
+    () => ({ commitText: commitStickyNote, canResize: ready && toolMode === "select", stopCapture }),
+    [commitStickyNote, ready, toolMode, stopCapture],
   );
 
   const save = useCallback(() => {
@@ -1907,7 +1913,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           >
             <ReactFlow<WorkflowNode, WorkflowEdge>
               nodes={canvasNodes}
-              edges={edges}
+              edges={edges.map(edge => {
+                if (localTemplates && !executionGraph.edges.some(item => item.id === edge.id)) return edge;
+                if (executionScope && (!executionScope.has(edge.source) || !executionScope.has(edge.target))) return edge;
+                const entries = run?.nodeRuns.filter(n => n.nodeId === edge.source && n.status === "success") || [];
+                if (!entries.length || staleNodeIds.has(edge.source) || staleNodeIds.has(edge.target) || !run?.snapshot?.edges.some(e => e.id === edge.id && e.source === edge.source && e.target === edge.target && e.sourceHandle === edge.sourceHandle)) return edge;
+                const count = entries.reduce((sum,n) => sum + (n.outputItemsByPort[edge.sourceHandle || "main"]?.length || 0), 0);
+                return { ...edge, label: `${count} ${count === 1 ? "item" : "items"}${entries.length > 1 ? " total" : ""}`, labelShowBg: true, labelStyle: { fill: "#64748b", fontSize: 11 }, style: { ...edge.style, stroke: count ? "#16a34a" : "#9ca3af" } };
+              })}
               nodeTypes={nodeTypes}
               edgeTypes={edgeTypes}
               onInit={(instance) => {
@@ -2093,14 +2106,18 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   ) || []
                 }
                 allNodeRuns={
-                  run?.nodeRuns.filter(
+                  (editingRun || run)?.nodeRuns.filter(
                     (n) =>
-                      n.status === "success" && !staleNodeIds.has(n.nodeId),
+                      n.status === "success" && !(editingRun?.snapshot ? changedExecutionNodes(editingRun.snapshot, executionGraph).has(n.nodeId) : staleNodeIds.has(n.nodeId)),
                   ) || []
                 }
                 edges={edges}
                 nodeLabels={Object.fromEntries(
-                  nodes.map((n) => [n.id, n.data.label]),
+                  nodes.map((n) => {
+                    const names: Record<string,string> = { manualTrigger: "Manual Trigger", httpRequest: "HTTP Request", filter: "Filter", set: "Edit Fields", sort: "Sort", limit: "Limit", if: "IF", output: "Output" };
+                    const index = nodes.filter(other => other.type === n.type).findIndex(other => other.id === n.id);
+                    return [n.id, `${names[n.type || ""] || n.data.label}${index > 0 ? ` ${index + 1}` : ""}`];
+                  }),
                 )}
                 apiBase={API_BASE}
                 workflowId={workflowId}

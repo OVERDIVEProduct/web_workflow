@@ -1,6 +1,10 @@
 import { createContext, useContext, type ReactNode } from "react";
 
-type Actions = { commitText: (id: string, text: string) => void };
+type Actions = {
+  commitText: (id: string, text: string) => void;
+  canResize: boolean;
+  stopCapture: () => void;
+};
 const Context = createContext<Actions | null>(null);
 
 export function StickyNoteActionsProvider({

@@ -6,6 +6,8 @@ coverage/
 .env.*
 !.env.example
 .tmp/
+/infra/secrets/
+/infra/backups/
 apps/web/.env.local
 *.log
 *.tsbuildinfo
