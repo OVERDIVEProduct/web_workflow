@@ -15,6 +15,7 @@ export default function WorkflowNodeCard({
   selected,
 }: NodeProps<WorkflowNode>) {
   const result = useContext(NodeExecutionStates).get(id);
+  const definition = getNodeDefinition(type);
   let state = "enable";
   if (result?.status === "running") state = "activate";
   if (result?.status === "success") state = "success";
@@ -22,35 +23,29 @@ export default function WorkflowNodeCard({
   if (selected) state = "activate";
   return (
     <div className="workflow-node" data-kind={type} data-state={state} title={data.label}>
-      {type !== "manualTrigger" && (
+      {(definition?.inputHandles.length ?? 0) > 0 && (
         <Handle type="target" position={Position.Left} />
       )}
-      <span className="workflow-node-icon" aria-hidden="true" style={{ maskImage: `url(/images/editor/node-${type}.svg)` }} />
-      <div className="workflow-node-label">{type === "stickyNote" ? stickyNoteName : getNodeDefinition(type)?.displayName ?? "Node"}</div>
+      <span className="workflow-node-icon" aria-hidden="true" style={{ maskImage: `url(/images/editor/node-${definition?.icon ?? type}.svg)` }} />
+      <div className="workflow-node-label">{type === "stickyNote" ? stickyNoteName : definition?.displayName ?? "Node"}</div>
       {!result?.stale && (result?.count ?? 0) > 1 && <div className="workflow-node-caption">{result?.count} runs</div>}
       {result?.stale && <div className="workflow-node-caption">待重新測試</div>}
-      {getNodeDefinition(type)?.outputHandles.length === 2 ? (
+      {definition?.outputHandles.length === 2 ? (
         <>
-          <Handle
-            type="source"
-            id="true"
-            position={Position.Right}
-            className="true-port"
-            style={{ top: 37 }}
-          />
-          <Handle
-            type="source"
-            id="false"
-            position={Position.Right}
-            className="false-port"
-            style={{ top: 82 }}
-          />
-          <div className="if-port-label">True / False</div>
+          {definition.outputHandles.map((handle, index) => (
+            <Handle
+              key={handle}
+              type="source"
+              id={handle}
+              position={Position.Right}
+              className={`${handle}-port`}
+              style={{ top: index === 0 ? 37 : 82 }}
+            />
+          ))}
+          <div className="if-port-label">{definition.outputHandles.map((handle) => handle[0].toUpperCase() + handle.slice(1)).join(" / ")}</div>
         </>
       ) : (
-        type !== "output" && (
-          <Handle type="source" id="main" position={Position.Right} />
-        )
+        definition?.outputHandles.map((handle) => <Handle key={handle} type="source" id={handle} position={Position.Right} />)
       )}
     </div>
   );

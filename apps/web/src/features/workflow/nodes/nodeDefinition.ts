@@ -14,13 +14,23 @@ export type NodeDefinition = {
   name: string;
   displayName: string;
   runLabel: string;
+  toolTag: string;
+  toolName: string;
+  toolSummary: string;
+  toolOrder: number;
   maxInstances?: number;
+  maxInstancesError?: string;
+  missingTriggerError?: string;
+  isTrigger?: boolean;
   description: string;
   icon: string;
   creationLabel?: string;
+  initialLabel?: string;
+  initialConfig?: NodeConfig;
   inputHandles: string[];
   outputHandles: string[];
   defaultConfig: () => NodeConfig;
+  createConfig?: () => NodeConfig;
   initializeConfig: (config: NodeConfig) => NodeConfig;
   Settings?: ComponentType<NodeSettingsProps>;
   /** Validates and, where legacy drafts require it, normalizes node config. */

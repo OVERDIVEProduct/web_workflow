@@ -1,63 +1,20 @@
 import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
 import { useState } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
+import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
 
 const assets = "/images/editor";
-const tools: {
-  type: WorkflowNodeKind;
-  tag: string;
-  name: string;
-  summary: string;
-}[] = [
-  {
-    type: "manualTrigger",
-    tag: "TRIGGER",
-    name: "手動觸發節點",
-    summary: "點擊執行即可啟動工作流程，適合測試節點與驗證自動化步驟。",
-  },
-  {
-    type: "httpRequest",
-    tag: "ACTION",
-    name: "HTTP Request",
-    summary: "向 API 發送 HTTP 請求，取得或傳送資料，串接外部服務。",
-  },
-  {
-    type: "if",
-    tag: "FILTER",
-    name: "條件判斷",
-    summary: "依條件將資料分別送往 True 或 False 分支。",
-  },
-  {
-    type: "set",
-    tag: "ACTION",
-    name: "設定資料",
-    summary: "設定與整理工作流程中的資料欄位。",
-  },
-  {
-    type: "filter",
-    tag: "FILTER",
-    name: "Filter",
-    summary: "依條件篩選輸入資料。",
-  },
-  {
-    type: "sort",
-    tag: "ACTION",
-    name: "排序",
-    summary: "依欄位排序輸入資料。",
-  },
-  {
-    type: "limit",
-    tag: "ACTION",
-    name: "限制",
-    summary: "限制傳遞至後續節點的資料筆數。",
-  },
-  {
-    type: "output",
-    tag: "OUTPUT",
-    name: "查看輸出",
-    summary: "查看工作流程的輸出資料。",
-  },
-];
+const tools = executableNodeKinds.map((type) => {
+  const definition = nodeRegistry[type];
+  return {
+    type,
+    tag: definition.toolTag,
+    name: definition.toolName,
+    summary: definition.toolSummary,
+    icon: definition.icon,
+    order: definition.toolOrder,
+  };
+}).sort((a, b) => a.order - b.order);
 
 export function EditorToolPanel({
   ready,
@@ -104,7 +61,7 @@ export function EditorToolPanel({
             aria-label={`新增${tool.name}`}
           >
             <span className="editor-tool-card-top">
-              <img src={`${assets}/node-${tool.type}.svg`} width={24} height={24} alt="" />
+              <img src={`${assets}/node-${tool.icon}.svg`} width={24} height={24} alt="" />
               <span className="editor-tool-card-name">{tool.name}</span>
               <img
                 src={`${assets}/add.svg`}

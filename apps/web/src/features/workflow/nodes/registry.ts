@@ -26,3 +26,11 @@ export function getNodeDefinition(kind: string | undefined): NodeDefinition | un
     ? nodeRegistry[kind as ExecutableNodeKind]
     : undefined;
 }
+
+export function isTriggerNode(kind: string | undefined): boolean {
+  return getNodeDefinition(kind)?.isTrigger === true;
+}
+
+export function getTriggerDefinition(): NodeDefinition | undefined {
+  return executableNodeKinds.map((kind) => nodeRegistry[kind]).find((definition) => definition.isTrigger);
+}
