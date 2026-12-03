@@ -5,25 +5,17 @@ import {
   CircleHelp,
   Square,
 } from "lucide-react";
-import HttpRequestEditor, {
-  defaults as httpDefaults,
-  type Config as HttpConfig,
-} from "../nodes/httpRequest/HttpRequestEditor";
+import HttpRequestEditor, { type Config as HttpConfig } from "../nodes/httpRequest/HttpRequestEditor";
 import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
 import Checkbox from "../../../components/ui/Checkbox";
-import FilterSettings from "../nodes/filter/FilterSettings";
-import IfSettings from "../nodes/if/IfSettings";
-import LimitSettings from "../nodes/limit/LimitSettings";
 import ManualTriggerSettings from "../nodes/manualTrigger/ManualTriggerSettings";
-import OutputSettings from "../nodes/output/OutputSettings";
-import SetSettings from "../nodes/set/SetSettings";
-import SortSettings from "../nodes/sort/SortSettings";
 import { needsValue, type Rule } from "../nodes/shared/ConditionEditor";
 import { invalidFieldValue } from "../nodes/shared/FieldValue";
 import { fieldPath } from "../nodes/shared/fieldPath";
 import { conditionValidationMessage } from "../nodes/shared/conditionInput";
 import { ConditionFieldMapping, useConditionFieldMapping } from "../nodes/shared/conditionFieldMapping";
 import type { WorkflowNode } from "../types/workflow";
+import { getNodeDefinition } from "../nodes/registry";
 import { isInitialItems } from "../../../../../../packages/shared/src/workflowData.js";
 import { validateConditionConfig } from "../../../../../../packages/shared/src/conditionConfig.js";
 import { useNodeConfigAutoSave } from "./useNodeConfigAutoSave";
@@ -47,71 +39,16 @@ type RunEntry = {
     contentType: string;
   }>;
 };
-const base: Record<string, Config> = {
-  manualTrigger: { initialItems: [{}] },
-  filter: {
-    conditions: [{ field: "value", operator: "notEmpty", value: "" }],
-    combine: "and",
-  },
-  if: {
-    conditions: [{ field: "value", operator: "notEmpty", value: "" }],
-    combine: "and",
-  },
-  set: {
-    keepOtherFields: true,
-    fields: [{ name: "newField", value: "{{$json.value}}" }],
-  },
-  sort: { fields: [{ field: "value", direction: "asc" }] },
-  limit: { count: 10, position: "first" },
-  output: {},
-};
-const names: Record<string, string> = {
-  manualTrigger: "Manual Trigger",
-  filter: "Filter",
-  if: "IF",
-  set: "Edit Fields (Set)",
-  sort: "Sort",
-  limit: "Limit",
-  output: "Output",
-};
-const help: Record<string, string> = {
-  manualTrigger: "手動執行工作流程時，將以下 JSON 作為第一批輸出資料。",
-  filter: "逐筆檢查 INPUT，僅將符合條件的項目傳給下一個節點。",
-  if: "逐筆判斷 INPUT，依條件從 True / False 兩個輸出端口傳遞。",
-  set: "新增、修改或移除輸入項目的欄位。可使用 {{$json.field}} 引用目前資料。",
-  sort: "依指定欄位排序本次收到的資料；多條輸入路線會分別排序。",
-  limit: "僅輸出指定數量的資料；多條輸入路線會分別計算。",
-  output: "工作流程的終點，顯示每次接收到的輸入結果。",
-};
 const createConfig = (node: WorkflowNode): Config => {
-  const defaults =
-    node.type === "httpRequest"
-      ? { ...httpDefaults() }
-      : base[node.type || ""] || {};
+  const definition = getNodeDefinition(node.type);
+  const defaults = definition?.defaultConfig() ?? {};
   const incoming = { ...(node.data.config || {}) };
   if (["filter", "if"].includes(node.type || "") && Object.hasOwn(incoming, "conditionVersion"))
     return incoming;
-  if (
-    ["filter", "if"].includes(node.type || "") &&
-    !Array.isArray(incoming.conditions)
-  )
-    incoming.conditions = [
-      {
-        field: String(incoming.field || "value"),
-        operator: String(incoming.operator || "notEmpty"),
-        value: incoming.value ?? "",
-      },
-    ];
-  if (node.type === "sort" && !Array.isArray(incoming.fields))
-    incoming.fields = [
-      {
-        field: String(incoming.field || "value"),
-        direction: String(incoming.direction || "asc"),
-      },
-    ];
+  const initialized = definition?.initializeConfig(incoming) ?? incoming;
   return {
     ...defaults,
-    ...incoming,
+    ...initialized,
     ...(node.type === "httpRequest" ? { auth: "None" } : {}),
   };
 };
@@ -203,7 +140,9 @@ export default function NodeConfigEditor({
         nodeRuns.at(-1) ||
         (!targetStatus ? stepRuns.at(-1) : undefined);
   const kind = node.type || "output";
-  const title = names[kind] || "HTTP Request";
+  const definition = getNodeDefinition(kind);
+  const title = definition?.name || "Node";
+  const NodeSettings = definition?.Settings;
   const upstream = edges.filter((e) => e.target === node.id);
   // Browse every reachable ancestor, without changing execution inputs.
   const distances = new Map<string, number>([[node.id, 0]]);
@@ -722,7 +661,7 @@ export default function NodeConfigEditor({
               ) : (
                 <>
                   <div className="nce-description">
-                    {help[kind] || "設定節點參數。"}
+                    {definition?.description || "設定節點參數。"}
                   </div>
                   {kind === "manualTrigger" && (
                     <ManualTriggerSettings
@@ -731,22 +670,9 @@ export default function NodeConfigEditor({
                       onReset={() => setInitialText("[{}]")}
                     />
                   )}
-                  {kind === "filter" && (
-                    <FilterSettings config={config} onChange={update} />
+                  {NodeSettings && kind !== "manualTrigger" && (
+                    <NodeSettings config={config} onChange={update} />
                   )}
-                  {kind === "if" && (
-                    <IfSettings config={config} onChange={update} />
-                  )}
-                  {kind === "set" && (
-                    <SetSettings config={config} onChange={update} />
-                  )}
-                  {kind === "sort" && (
-                    <SortSettings config={config} onChange={update} />
-                  )}
-                  {kind === "limit" && (
-                    <LimitSettings config={config} onChange={update} />
-                  )}
-                  {kind === "output" && <OutputSettings />}
                 </>
               )}
               {autoSave.error && (

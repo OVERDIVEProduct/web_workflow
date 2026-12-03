@@ -3,25 +3,8 @@ import { randomUUID } from "node:crypto";
 import { publicHttpFetch } from "./publicHttp.js";
 import { validateWorkflowItems } from "../../../packages/shared/src/workflowData.js";
 import { changedExecutionNodes } from "../../../packages/shared/src/executionGraph.js";
-import { executeManualTrigger } from "./nodes/manualTrigger/execute.js";
-import { executeOutput } from "./nodes/output/execute.js";
-import { executeFilter } from "./nodes/filter/execute.js";
-import { executeIf } from "./nodes/if/execute.js";
-import { executeSet } from "./nodes/set/execute.js";
-import { executeSort } from "./nodes/sort/execute.js";
-import { executeLimit } from "./nodes/limit/execute.js";
-import { executeHttpRequest } from "./nodes/httpRequest/execute.js";
-
-const KINDS = new Set([
-  "manualTrigger",
-  "httpRequest",
-  "filter",
-  "set",
-  "sort",
-  "limit",
-  "if",
-  "output",
-]);
+import { nodeKinds, nodeRegistry } from "./nodes/registry.js";
+const KINDS = new Set(nodeKinds);
 const MAX_TASKS = 500;
 const MAX_ITEMS = 10000;
 const clone = (v) => structuredClone(v);
@@ -53,16 +36,15 @@ export function validateGraph(graph, triggerId) {
       errors.push("Sticky note cannot participate in execution");
       continue;
     }
-    if (target.type === "manualTrigger" || source.type === "output")
+    if (
+      nodeRegistry[target.type]?.inputHandles.length === 0 ||
+      nodeRegistry[source.type]?.outputHandles.length === 0
+    )
       errors.push(`Invalid direction: ${e.id}`);
     const handle = e.sourceHandle || "main";
-    if (
-      source.type === "if"
-        ? !["true", "false"].includes(handle)
-        : handle !== "main"
-    )
+    if (!nodeRegistry[source.type]?.outputHandles.includes(handle))
       errors.push(`Invalid source handle: ${e.id}`);
-    if (e.targetHandle && e.targetHandle !== "input")
+    if (e.targetHandle && !nodeRegistry[target.type]?.inputHandles.includes(e.targetHandle))
       errors.push(`Invalid target handle: ${e.id}`);
     const key = `${e.source}|${handle}|${e.target}`;
     if (edgeKeys.has(key)) errors.push(`Duplicate route: ${key}`);
@@ -93,35 +75,14 @@ export function validateGraph(graph, triggerId) {
 }
 async function executeNode(node, input, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
   const config = node.data?.config || {};
-  switch (node.type) {
-    case "manualTrigger":
-      return executeManualTrigger(config);
-    case "output":
-      return executeOutput();
-    case "filter":
-      return executeFilter(config, input, runId);
-    case "if":
-      return executeIf(config, input, runId);
-    case "set":
-      return executeSet(config, input, runId);
-    case "sort":
-      return executeSort(config, input);
-    case "limit":
-      return executeLimit(config, input);
-    case "httpRequest":
-      return executeHttpRequest(
-        config,
-        input,
-        runId,
-        signal,
-        httpFetch,
-        reportHttp,
-        allowAnyHost,
-        MAX_ITEMS,
-      );
-    default:
-      throw Error(`Unsupported node: ${node.type}`);
-  }
+  const executor = nodeRegistry[node.type]?.execute;
+  if (!executor) throw Error(`Unsupported node: ${node.type}`);
+  if (node.type === "manualTrigger") return executor(config);
+  if (node.type === "output") return executor();
+  if (node.type === "httpRequest")
+    return executor(config, input, runId, signal, httpFetch, reportHttp, allowAnyHost, MAX_ITEMS);
+  if (node.type === "sort" || node.type === "limit") return executor(config, input);
+  return executor(config, input, runId);
 }
 export function planExecutionTarget(graph, triggerId, targetNodeId) {
   const ancestors = new Set([targetNodeId]);

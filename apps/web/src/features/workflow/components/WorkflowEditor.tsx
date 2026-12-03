@@ -27,6 +27,7 @@ import WorkflowNodeCard, {
   NodeExecutionStates,
   type NodeExecutionState,
 } from "../nodes/WorkflowNodeCard";
+import { executableNodeKinds, getNodeDefinition } from "../nodes/registry";
 import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./AnnotationPanel";
 import ArrowPanel from "./ArrowPanel";
 import ArrowEdge from "./ArrowEdge";
@@ -58,14 +59,7 @@ import { fetchWorkflowDocument, saveWorkflowDocument } from "../api/workflowApi"
 
 const edgeTypes = { overdrive: ArrowEdge };
 const nodeTypes: NodeTypes = {
-  manualTrigger: WorkflowNodeCard,
-  httpRequest: WorkflowNodeCard,
-  filter: WorkflowNodeCard,
-  set: WorkflowNodeCard,
-  sort: WorkflowNodeCard,
-  limit: WorkflowNodeCard,
-  if: WorkflowNodeCard,
-  output: WorkflowNodeCard,
+  ...Object.fromEntries(executableNodeKinds.map((kind) => [kind, WorkflowNodeCard])) as NodeTypes,
   stickyNote: StickyNoteNode,
 };
 const initialNodes: WorkflowNode[] = [
@@ -499,22 +493,20 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
         return;
       const source = nodesRef.current.find((n) => n.id === connection.source);
       const target = nodesRef.current.find((n) => n.id === connection.target);
+      const sourceDefinition = getNodeDefinition(source?.type);
+      const targetDefinition = getNodeDefinition(target?.type);
       if (
         !source ||
         !target ||
-        source.type === "output" ||
         source.type === "stickyNote" ||
-        target.type === "manualTrigger" ||
-        target.type === "stickyNote"
+        target.type === "stickyNote" ||
+        !sourceDefinition?.outputHandles.length ||
+        !targetDefinition?.inputHandles.length
       )
         return;
       const port = connection.sourceHandle || "main";
-      if (
-        source.type === "if"
-          ? !["true", "false"].includes(port)
-          : port !== "main"
-      )
-        return;
+      if (!sourceDefinition.outputHandles.includes(port)) return;
+      if (connection.targetHandle && !targetDefinition.inputHandles.includes(connection.targetHandle)) return;
       if (
         edgesRef.current.some(
           (e) =>
@@ -554,10 +546,8 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
       const flow = flowRef.current;
       if (!ready || !canvas || !flow) return;
       const current = nodesRef.current;
-      if (
-        type === "manualTrigger" &&
-        current.some((node) => node.type === "manualTrigger")
-      ) {
+      if (current.some((node) => node.type === type) &&
+          current.filter((node) => node.type === type).length >= (getNodeDefinition(type)?.maxInstances ?? Infinity)) {
         setCanvasError("每個 Workflow 最多只能有一個 Manual Trigger。");
         return;
       }
@@ -605,6 +595,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
           .length
           ? { x: middle.x + 18, y: middle.y + 18 }
           : middle);
+      const definition = getNodeDefinition(type);
       const newId = `${type}-${crypto.randomUUID()}`;
       const next: WorkflowNode[] = [
         ...current.map((node) =>
@@ -617,13 +608,10 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
           selected: true,
           data: {
             ...(type === "stickyNote" ? { config: { ...draftStyles[annotationKind], kind: annotationKind } } : {}),
-            ...(type === "filter" || type === "if" ? { config: newConditionConfig() } : {}),
-            label:
-              type === "stickyNote"
-                ? { sticky: "雙擊編輯便條紙", text: "輸入文字", shape: "形狀" }[annotationKind]
-                : type === "httpRequest"
-                  ? "請在後續設定欄位"
-                  : "新節點",
+            ...(definition ? { config: type === "filter" || type === "if" ? newConditionConfig() : definition.defaultConfig() } : {}),
+            label: type === "stickyNote"
+              ? { sticky: "雙擊編輯便條紙", text: "輸入文字", shape: "形狀" }[annotationKind]
+              : definition?.creationLabel || "新節點",
           },
         },
       ];
@@ -967,9 +955,8 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 edges={edges}
                 nodeLabels={Object.fromEntries(
                   nodes.map((n) => {
-                    const names: Record<string,string> = { manualTrigger: "Manual Trigger", httpRequest: "HTTP Request", filter: "Filter", set: "Edit Fields", sort: "Sort", limit: "Limit", if: "IF", output: "Output" };
                     const index = nodes.filter(other => other.type === n.type).findIndex(other => other.id === n.id);
-                    return [n.id, `${names[n.type || ""] || n.data.label}${index > 0 ? ` ${index + 1}` : ""}`];
+                    return [n.id, `${getNodeDefinition(n.type)?.runLabel || n.data.label}${index > 0 ? ` ${index + 1}` : ""}`];
                   }),
                 )}
                 apiBase={API_BASE}
