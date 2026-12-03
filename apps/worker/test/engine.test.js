@@ -212,7 +212,7 @@ test("HTTP nonallowlisted host rejected", async () => {
     ),
   );
   assert.equal(r.status, "failed");
-  assert.match(r.error, /not in HTTP_ALLOWED_HOSTS/);
+  assert.match(r.error, /not in HTTP_ALLOWED_HOSTS|Blocked non-public HTTP destination/);
 });
 test("set expression", async () => {
   const r = await run(

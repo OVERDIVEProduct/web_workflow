@@ -1,5 +1,6 @@
 // Backend workflow execution engine: sequential FIFO tasks, independent input batches.
 import { randomUUID } from "node:crypto";
+import { publicHttpFetch, validatePublicUrl } from "./publicHttp.js";
 import {
   isInitialItems,
   normalizeItems,
@@ -112,22 +113,21 @@ function normalizeHttpRows(rows, json, runId) {
     ]),
   );
 }
-async function callHttp(config, item, runId, signal, httpFetch, reportHttp) {
+async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
   const url = new URL(String(resolve(config.url || "", item.json, runId)));
-  if (url.protocol !== "https:" || url.username || url.password)
-    throw Error("HTTP node requires HTTPS URL without embedded credentials");
   const allow = (
     process.env.HTTP_ALLOWED_HOSTS ||
     "jsonplaceholder.typicode.com,httpbin.org,tcgbusfs.blob.core.windows.net,fakerapi.it"
   )
     .split(",")
     .map((s) => s.trim().toLowerCase());
-  if (!allow.includes(url.hostname.toLowerCase()))
+  if (!allowAnyHost && !allow.includes(url.hostname.toLowerCase()))
     throw Error(`Host is not in HTTP_ALLOWED_HOSTS: ${url.hostname}`);
+  validatePublicUrl(url);
   const query = normalizeHttpRows(config.query, item.json, runId);
   for (const [k, v] of Object.entries(query)) url.searchParams.append(k, v);
   const method = String(config.method || "GET").toUpperCase();
-  if (!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD"].includes(method))
+  if (!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(method))
     throw Error("Invalid HTTP method");
   const headers = normalizeHttpRows(config.headers, item.json, runId);
   let body;
@@ -299,7 +299,7 @@ export function validateGraph(graph, triggerId) {
     errors.push("Select a valid Manual Trigger");
   return errors;
 }
-async function executeNode(node, input, runId, signal, httpFetch, reportHttp) {
+async function executeNode(node, input, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
   const config = node.data?.config || {};
   switch (node.type) {
     case "manualTrigger": {
@@ -313,8 +313,12 @@ async function executeNode(node, input, runId, signal, httpFetch, reportHttp) {
     }
     case "output":
       return {};
-    case "filter":
-      return { main: input.filter((i) => matches(i.json, config, runId)) };
+    case "filter": {
+      const main = [], discarded = [];
+      for (const item of input)
+        (matches(item.json, config, runId) ? main : discarded).push(item);
+      return { main, discarded };
+    }
     case "if":
       return {
         true: input.filter((i) => matches(i.json, config, runId)),
@@ -388,6 +392,7 @@ async function executeNode(node, input, runId, signal, httpFetch, reportHttp) {
               signal,
               httpFetch,
               reportHttp,
+              allowAnyHost,
             )),
           );
         } catch (error) {
@@ -457,7 +462,8 @@ export async function runWorkflow(
     targetNodeId,
     previousRuns = [],
     signal,
-    fetchImpl = fetch,
+    fetchImpl = publicHttpFetch,
+    allowAnyHost = false,
     onEvent = () => {},
     runId = randomUUID(),
   } = {},
@@ -555,6 +561,7 @@ export async function runWorkflow(
           controller.signal,
           fetchImpl,
           (r) => httpResponses.push(r),
+          allowAnyHost,
         );
         if (httpResponses.length) nr.httpResponses = httpResponses;
         if (controller.signal.aborted) {
@@ -601,7 +608,7 @@ export async function runWorkflow(
 export async function runNodeStep(
   node,
   inputItems = [],
-  { signal, fetchImpl = fetch, runId = randomUUID() } = {},
+  { signal, fetchImpl = publicHttpFetch, runId = randomUUID(), allowAnyHost = false } = {},
 ) {
   if (!node || !KINDS.has(node.type)) throw Error("Unsupported step node type");
   if (!validateWorkflowItems(inputItems, MAX_ITEMS))
@@ -622,6 +629,7 @@ export async function runNodeStep(
       controller.signal,
       fetchImpl,
       (r) => httpResponses.push(r),
+      allowAnyHost,
     );
     if (controller.signal.aborted) throw Error("Step cancelled or timed out");
     return {

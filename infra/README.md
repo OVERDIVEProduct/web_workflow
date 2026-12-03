@@ -65,14 +65,14 @@ Invoke-RestMethod 'http://127.0.0.1:8088/backend/healthz'
 
 | 資料 | 位置與查看方式 |
 | --- | --- |
-| 工作流程、測試會員、註冊帳號 | MySQL 資料卷 `overdrive_mysql-data`。在 Workbench 查看 `workflows`、`members`、`user_accounts`，或執行 [資料查詢 SQL](../mysql/查詢目前資料庫內容.sql) |
+| 工作流程、測試會員、註冊帳號與登入工作階段 | MySQL 資料卷 `overdrive_mysql-data`。在 Workbench 查看 `workflows`、`members`、`user_accounts`、`account_sessions`，或執行 [資料查詢 SQL](../mysql/查詢目前資料庫內容.sql) |
 | 已儲存的節點和連線 | MySQL `workflows.graph_json`，可用 `SELECT JSON_PRETTY(graph_json) FROM workflows WHERE id = '填入工作流程 ID';` 閱讀或匯出 |
 | 即時協作文件 | LevelDB 資料卷 `overdrive_collaboration-data`。用下方備份指令封存，已儲存的工作流程可透過 MySQL 檢視 |
 | 流程執行結果 | 執行 API 記憶體。可在編輯器查看當次結果，服務重啟後會清除 |
 | 白板清單、瀏覽器備份與偏好設定 | 原瀏覽器的 Local Storage。在瀏覽器開發工具的 Application → Local Storage 選擇原網站位址。每個來源各有自己的資料，`5173` 和 `8088` 會看到不同的瀏覽器資料 |
 | 服務日誌 | `docker compose logs`，按服務查看，每個容器輪替保留最多三個日誌檔 |
 
-帳號清單可用 `SELECT id, email, display_name, created_at FROM user_accounts ORDER BY created_at DESC;` 查看。
+帳號清單可用 `SELECT id, email, display_name, google_sub, avatar_mime_type, created_at FROM user_accounts ORDER BY created_at DESC;` 查看。頭像二進位內容存在 `avatar_data`；登入工作階段只存不可直接用來登入的雜湊 token。
 
 白板編輯會即時同步到協作服務。要把當前畫布存入 MySQL，先點一下畫布，再按 `Ctrl+S`（Mac 為 `Cmd+S`）。
 

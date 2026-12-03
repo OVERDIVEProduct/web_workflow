@@ -13,8 +13,8 @@ export default function LandingPage() {
         <a href="#features">產品特色</a><a href="#templates">模板介紹</a><a href="#faq">常見問題</a>
       </nav>
       <div className="team-toolbar">
-        <Link className="team-secondary" to={ROUTES.login}>登入</Link>
-        <Link className="button-link" to={ROUTES.register}>註冊</Link>
+        <Link className="team-secondary public-auth-login" to={ROUTES.login}>登入</Link>
+        <Link className="button-link public-auth-register" to={ROUTES.register}>註冊</Link>
       </div>
     </header>
     <main>

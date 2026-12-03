@@ -18,6 +18,7 @@ import type { WorkflowNode } from "../types/workflow";
 import { isInitialItems } from "../../../../../../packages/shared/src/workflowData.js";
 import { useNodeConfigAutoSave } from "./useNodeConfigAutoSave";
 import "./nodeConfigEditor.css";
+import { useResizablePanels } from "./data-viewer/useResizablePanels";
 
 type Config = Record<string, unknown>;
 export type ConfigChange = { key: string; expected: unknown; value: unknown };
@@ -540,6 +541,7 @@ export default function NodeConfigEditor({
   executionError?: string;
   stale?: boolean;
 }) {
+  const panels = useResizablePanels();
   const [config, setConfig] = useState<Config>(() => createConfig(node));
   const configRef = useRef(config);
   configRef.current = config;
@@ -574,31 +576,30 @@ export default function NodeConfigEditor({
   const kind = node.type || "output";
   const title = names[kind] || "HTTP Request";
   const upstream = edges.filter((e) => e.target === node.id);
-  const source = upstream
-    .map((edge) => ({
-      edge,
-      run: [...allNodeRuns]
-        .reverse()
-        .find(
-          (r) =>
-            r.nodeId === edge.source &&
-            (!edge.sourceHandle ||
-              (r.outputItemsByPort[edge.sourceHandle || "main"] || []).length >
-                0),
-        ),
-    }))
-    .filter((entry) => entry.run);
+  // Browse every reachable ancestor, without changing execution inputs.
+  const distances = new Map<string, number>([[node.id, 0]]);
+  const queue = [node.id];
+  for (const id of queue) {
+    for (const edge of edges.filter(e => e.target === id)) {
+      if (!distances.has(edge.source)) {
+        distances.set(edge.source, distances.get(id)! + 1);
+        queue.push(edge.source);
+      }
+    }
+  }
+  const ancestors = queue.slice(1);
   const [sourceId, setSourceId] = useState("");
-  const selectedSource =
-    source.find((s) => `${s.edge.id}:${s.run?.id}` === sourceId) ||
-    source.at(-1);
-  const upstreamItems =
-    selectedSource?.run?.outputItemsByPort[
-      selectedSource.edge.sourceHandle || "main"
-    ];
-  const inputItems =
-    currentRun?.inputItems ??
-    (validItems(upstreamItems) ? upstreamItems : null);
+  const [sourceRunId, setSourceRunId] = useState("");
+  const sourceRuns = allNodeRuns.filter(r => r.nodeId === sourceId);
+  const sourceRun = sourceRuns.find(r => r.id === sourceRunId) || sourceRuns.at(-1);
+  const ports = Object.keys(sourceRun?.outputItemsByPort || {}).filter(p => p !== "discarded");
+  const [sourcePort, setSourcePort] = useState("main");
+  const activePort = ports.includes(sourcePort) ? sourcePort : ports[0] || "main";
+  const directRun = allNodeRuns.filter(r => upstream.some(e => e.source === r.nodeId)).at(-1);
+  const directEdge = upstream.find(e => e.source === directRun?.nodeId);
+  const inputItems = sourceId
+    ? sourceRun?.outputItemsByPort[activePort] ?? null
+    : currentRun?.inputItems ?? directRun?.outputItemsByPort[directEdge?.sourceHandle || "main"] ?? null;
   const outputPort = currentRun?.outputItemsByPort || {};
   const outputItems = currentRun
     ? Object.values(outputPort)
@@ -613,6 +614,8 @@ export default function NodeConfigEditor({
     kind === "if"
       ? ((outputPort[outputHandle === "false" ? "false" : "true"] ||
           []) as ViewerItem[])
+      : kind === "filter"
+        ? ((outputPort[outputHandle === "discarded" ? "discarded" : "main"] || []) as ViewerItem[])
       : kind === "output"
         ? ((outputPort.main || currentRun?.inputItems || []) as ViewerItem[])
         : outputItems;
@@ -930,18 +933,16 @@ export default function NodeConfigEditor({
           )}
           </div>
         </header>
-        <div
-          className={
-            kind === "manualTrigger"
-              ? "nce-columns nce-columns-trigger"
-              : "nce-columns"
-          }
+        <div ref={panels.ref}
+          className={`nce-columns nce-v31 ${kind === "manualTrigger" ? "nce-columns-trigger" : ""} ${panels.focus ? `nce-focus-${panels.focus}` : ""}`}
+          style={kind !== "manualTrigger" ? {gridTemplateColumns: `minmax(0, ${panels.sizes[0]}fr) 5px minmax(0, ${100-panels.sizes[0]-panels.sizes[1]}fr) 5px minmax(0, ${panels.sizes[1]}fr)`} : undefined}
         >
           {kind !== "manualTrigger" && (
             <aside className="nce-input">
               <div className="nce-column-head">
-                INPUT <span>上游資料</span>
+                INPUT <button type="button" className="nce-panel-action" onClick={()=>panels.setFocus(panels.focus === "input" ? null : "input")}>{panels.focus === "input" ? "恢復" : "最大化"}</button>
               </div>
+              <div className="nce-input-selectors">
               {allRuns.length > 1 && (
                 <select
                   className="nce-run-select"
@@ -949,6 +950,7 @@ export default function NodeConfigEditor({
                   value={currentRun?.id || ""}
                   onChange={(e) => {
                     setSelectedRun(e.target.value);
+                    setSourceId("");
                     setHidePreviousOutput(false);
                   }}
                 >
@@ -959,36 +961,28 @@ export default function NodeConfigEditor({
                   ))}
                 </select>
               )}
-              {source.length > 0 && !currentRun && (
-                <select
-                  className="nce-run-select"
-                  aria-label="上游來源"
-                  value={
-                    selectedSource
-                      ? `${selectedSource.edge.id}:${selectedSource.run?.id}`
-                      : ""
-                  }
-                  onChange={(e) => setSourceId(e.target.value)}
-                >
-                  {source.map((s) => (
-                    <option
-                      key={s.run!.id + s.edge.id}
-                      value={`${s.edge.id}:${s.run!.id}`}
-                    >
-                      {nodeLabels[s.edge.source] || s.edge.source} ·{" "}
-                      {s.run!.id.slice(0, 8)}
-                    </option>
-                  ))}
-                </select>
+              {ancestors.length > 0 && (
+                <>
+                  <select className="nce-run-select" aria-label="上游節點" value={sourceId}
+                    onChange={e => { setSourceId(e.target.value); setSourceRunId(""); setSourcePort("main"); }}>
+                    <option value="">實際 INPUT（依執行批次）</option>
+                    {ancestors.map(id => <option key={id} value={id}>{nodeLabels[id] || id} · {distances.get(id)} node(s) back</option>)}
+                  </select>
+                  {sourceRuns.length > 1 && <select className="nce-run-select" aria-label="上游 Run" value={sourceRun?.id || ""} onChange={e => setSourceRunId(e.target.value)}>
+                    {sourceRuns.map((r,i) => <option key={r.id} value={r.id}>Run {i+1} of {sourceRuns.length}</option>)}
+                  </select>}
+                  {ports.length > 1 && <select className="nce-run-select" aria-label="上游輸出端口" value={activePort} onChange={e => setSourcePort(e.target.value)}>{ports.map(p => <option key={p}>{p}</option>)}</select>}
+                </>
               )}
-              {currentRun?.sourceEdgeId && (
-                <p className="ns-source">
+              </div>
+              {!sourceId && currentRun?.sourceEdgeId && (
+                <p className="ns-source" title={`Edge ID: ${currentRun.sourceEdgeId}`}>
                   來源：
                   {nodeLabels[
                     edges.find((e) => e.id === currentRun.sourceEdgeId)
                       ?.source || ""
                   ] || "上一節點"}{" "}
-                  · {currentRun.sourceEdgeId}
+                  · 實際輸入
                 </p>
               )}
               {mockMode ? (
@@ -1001,6 +995,8 @@ export default function NodeConfigEditor({
                 />
               ) : (
                 <NodeDataViewer
+                  key={`${sourceId}:${sourceRun?.id}:${activePort}:${currentRun?.id}`}
+                  preferenceKey={`${workflowId}:${node.id}:input`}
                   items={
                     inputItems && validItems(inputItems) ? inputItems : null
                   }
@@ -1019,6 +1015,7 @@ export default function NodeConfigEditor({
               </div>
             </aside>
           )}
+          {kind !== "manualTrigger" && <div className="nce-panel-divider" role="separator" aria-label="調整 INPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={e=>panels.drag(0,e)} onDoubleClick={panels.reset} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();panels.adjust(0,e.key==='ArrowRight'?2:-2);}}}/>}
           <section className="nce-main">
             <div className="nce-tabs">
               <button
@@ -1163,6 +1160,7 @@ export default function NodeConfigEditor({
               )}
             </div>
           </section>
+          {kind !== "manualTrigger" && <div className="nce-panel-divider" role="separator" aria-label="調整 OUTPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={e=>panels.drag(1,e)} onDoubleClick={panels.reset} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();panels.adjust(1,e.key==='ArrowLeft'?2:-2);}}}/>}
           <aside className="nce-output">
             <div className="nce-column-head">
               OUTPUT {kind === "output" ? "(終點接收資料)" : ""}{" "}
@@ -1170,13 +1168,18 @@ export default function NodeConfigEditor({
                 {currentRun?.durationMs ?? "—"} ms ·{" "}
                 {currentRun?.status || "未執行"}
               </span>
+              <button type="button" className="nce-panel-action" onClick={()=>panels.setFocus(panels.focus === "output" ? null : "output")}>{panels.focus === "output" ? "恢復" : "最大化"}</button>
             </div>
+            {allRuns.length > 1 && <select className="nce-run-select" aria-label="OUTPUT Run" value={currentRun?.id || ""} onChange={e => { setSelectedRun(e.target.value); setSourceId(""); setHidePreviousOutput(false); }}>
+              {allRuns.map((r,i) => <option key={r.id} value={r.id}>{i+1} of {allRuns.length} ({r.inputItems.length} input items) · {r.status}</option>)}
+            </select>}
+            <div className="nce-output-messages">
             {(error || executionError) && (
               <p role="alert" className="nce-error-banner">
                 {error || executionError}
               </p>
             )}
-            {currentRun?.error && (
+            {currentRun?.error && currentRun.error !== (error || executionError) && (
               <p role="alert" className="nce-error-banner">
                 {currentRun.error}
               </p>
@@ -1190,6 +1193,11 @@ export default function NodeConfigEditor({
                   : ""}
               </p>
             ))}
+            </div>
+            {kind === "filter" && <div className="ns-port">
+              <button className={outputHandle !== "discarded" ? "active" : ""} onClick={() => setOutputHandle("main")}>Kept ({outputPort.main?.length || 0})</button>
+              <button className={outputHandle === "discarded" ? "active" : ""} onClick={() => setOutputHandle("discarded")}>Discarded ({outputPort.discarded?.length || 0})</button>
+            </div>}
             {kind === "if" && (
               <div className="ns-port">
                 <button
@@ -1229,12 +1237,13 @@ export default function NodeConfigEditor({
                 </p>
               )}
             <NodeDataViewer
-              key={currentRun?.id ?? "pending"}
-              items={currentRun ? showingOutput : null}
+              key={`${currentRun?.id ?? "pending"}:${outputHandle}`}
+              preferenceKey={`${workflowId}:${node.id}:output`}
+              items={currentRun?.status === "success" ? showingOutput : null}
               emptyText={
                 running || executionBusy
                   ? "節點正在執行…"
-                  : error || executionError
+                  : error || executionError || currentRun?.status === "failed"
                     ? "本次執行未取得有效結果；請查看錯誤訊息。"
                     : targetStatus === "success"
                       ? "此次沒有資料抵達此節點。"
