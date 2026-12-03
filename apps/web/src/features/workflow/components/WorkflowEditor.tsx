@@ -35,6 +35,7 @@ import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./An
 import ArrowPanel from "./ArrowPanel";
 import ArrowEdge from "./ArrowEdge";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
+import { newConditionConfig } from "../nodes/shared/typedConditionForm";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
 import { changedExecutionNodes } from "../../../../../../packages/shared/src/executionGraph.js";
 import {
@@ -989,6 +990,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           ...(offlineShape ? { style: { width, height }, draggable: true, connectable: true } : {}),
           data: {
             ...(type === "stickyNote" ? { config: { ...draftStyles[annotationKind], kind: annotationKind } } : {}),
+            ...(type === "filter" || type === "if" ? { config: newConditionConfig() } : {}),
             ...(offlineShape ? { templateGeometry: { width, height } } : {}),
             label:
               type === "stickyNote"

@@ -1,12 +1,16 @@
 // Backend workflow execution engine: sequential FIFO tasks, independent input batches.
 import { randomUUID } from "node:crypto";
-import { publicHttpFetch, validatePublicUrl } from "./publicHttp.js";
-import {
-  isInitialItems,
-  normalizeItems,
-  validateWorkflowItems,
-} from "../../../packages/shared/src/workflowData.js";
+import { publicHttpFetch } from "./publicHttp.js";
+import { validateWorkflowItems } from "../../../packages/shared/src/workflowData.js";
 import { changedExecutionNodes } from "../../../packages/shared/src/executionGraph.js";
+import { executeManualTrigger } from "./nodes/manualTrigger/execute.js";
+import { executeOutput } from "./nodes/output/execute.js";
+import { executeFilter } from "./nodes/filter/execute.js";
+import { executeIf } from "./nodes/if/execute.js";
+import { executeSet } from "./nodes/set/execute.js";
+import { executeSort } from "./nodes/sort/execute.js";
+import { executeLimit } from "./nodes/limit/execute.js";
+import { executeHttpRequest } from "./nodes/httpRequest/execute.js";
 
 const KINDS = new Set([
   "manualTrigger",
@@ -21,218 +25,6 @@ const KINDS = new Set([
 const MAX_TASKS = 500;
 const MAX_ITEMS = 10000;
 const clone = (v) => structuredClone(v);
-const field = (json, path) => {
-  if (!/^[$a-zA-Z_][\w$]*(?:\.[$a-zA-Z_][\w$]*|\[\d+\])*$/.test(path))
-    throw Error(`Invalid field path: ${path}`);
-  return path
-    .replace(/\[(\d+)\]/g, ".$1")
-    .split(".")
-    .reduce((v, k) => (v == null ? undefined : v[k]), json);
-};
-function resolve(raw, json, runId) {
-  if (typeof raw !== "string") return raw;
-  const match = raw.match(/^\s*{{\s*([^{}]+)\s*}}\s*$/);
-  const evalPath = (expr) => {
-    if (expr === "$run.id") return runId;
-    if (expr === "$json") return json;
-    if (expr.startsWith("$json.")) return field(json, expr.slice(6));
-    if (expr.startsWith("$json[")) return field(json, expr.slice(5));
-    throw Error(`Unsupported expression: ${expr}`);
-  };
-  if (match) return evalPath(match[1].trim());
-  return raw.replace(/{{\s*([^{}]+)\s*}}/g, (_, exp) =>
-    String(evalPath(exp.trim()) ?? ""),
-  );
-}
-function condition(json, rule, runId) {
-  // Users may enter the field as `price`, `$json.price`, or `{{$json.price}}`.
-  // Normalize these equivalent forms without interpreting arbitrary JavaScript.
-  const rawPath = String(rule.field ?? "value").trim();
-  const expressionMatch = rawPath.match(
-    /^{{\s*(\$json(?:\.[\w$]+|\[\d+\])*)\s*}}$/,
-  );
-  const path = expressionMatch ? expressionMatch[1] : rawPath;
-  const left = resolve(
-    path === "$json"
-      ? "{{$json}}"
-      : path.startsWith("$json.") || path.startsWith("$json[")
-        ? `{{${path}}}`
-        : `{{$json.${path}}}`,
-    json,
-    runId,
-  );
-  const right = resolve(rule.value, json, runId);
-  switch (rule.operator) {
-    case "eq":
-      return left === right;
-    case "ne":
-      return left !== right;
-    case "gt":
-      return Number(left) > Number(right);
-    case "gte":
-      return Number(left) >= Number(right);
-    case "lt":
-      return Number(left) < Number(right);
-    case "lte":
-      return Number(left) <= Number(right);
-    case "contains":
-      return String(left ?? "").includes(String(right ?? ""));
-    case "empty":
-      return left == null || left === "";
-    case "notEmpty":
-      return left != null && left !== "";
-    default:
-      throw Error(`Unknown condition operator: ${rule.operator}`);
-  }
-}
-function matches(json, config, runId) {
-  const rules = config.conditions?.length
-    ? config.conditions
-    : [
-        {
-          field: config.field || "value",
-          operator: config.operator || "notEmpty",
-          value: config.value ?? "",
-        },
-      ];
-  return (config.combine === "or" ? rules.some : rules.every).call(rules, (r) =>
-    condition(json, r, runId),
-  );
-}
-function normalizeHttpRows(rows, json, runId) {
-  if (Array.isArray(rows))
-    return Object.fromEntries(
-      rows
-        .filter((r) => r.enabled !== false && r.name)
-        .map((r) => [r.name, String(resolve(r.value, json, runId) ?? "")]),
-    );
-  return Object.fromEntries(
-    Object.entries(rows || {}).map(([key, v]) => [
-      key,
-      String(resolve(v, json, runId) ?? ""),
-    ]),
-  );
-}
-async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
-  const url = new URL(String(resolve(config.url || "", item.json, runId)));
-  const allow = (
-    process.env.HTTP_ALLOWED_HOSTS ||
-    "jsonplaceholder.typicode.com,httpbin.org,tcgbusfs.blob.core.windows.net,fakerapi.it"
-  )
-    .split(",")
-    .map((s) => s.trim().toLowerCase());
-  if (!allowAnyHost && !allow.includes(url.hostname.toLowerCase()))
-    throw Error(`Host is not in HTTP_ALLOWED_HOSTS: ${url.hostname}`);
-  validatePublicUrl(url);
-  const query = normalizeHttpRows(config.query, item.json, runId);
-  for (const [k, v] of Object.entries(query)) url.searchParams.append(k, v);
-  const method = String(config.method || "GET").toUpperCase();
-  if (!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(method))
-    throw Error("Invalid HTTP method");
-  const headers = normalizeHttpRows(config.headers, item.json, runId);
-  let body;
-  if (config.bodyEnabled && method !== "GET" && method !== "HEAD") {
-    const resolved = resolve(config.body ?? "", item.json, runId);
-    body = typeof resolved === "string" ? resolved : JSON.stringify(resolved);
-    if (body) {
-      JSON.parse(body);
-      if (!Object.keys(headers).some((k) => k.toLowerCase() === "content-type"))
-        headers["Content-Type"] = "application/json";
-    }
-  }
-  const configuredTimeout =
-    config.timeout === undefined ? 30000 : Number(config.timeout);
-  if (
-    !Number.isFinite(configuredTimeout) ||
-    configuredTimeout < 1000 ||
-    configuredTimeout > 60000
-  )
-    throw Error("HTTP timeout must be between 1000 and 60000 ms");
-  const controller = new AbortController();
-  const abort = () => controller.abort(signal?.reason);
-  if (signal?.aborted) abort();
-  else signal?.addEventListener("abort", abort, { once: true });
-  const timer = setTimeout(
-    () => controller.abort(new Error("HTTP request timed out")),
-    configuredTimeout,
-  );
-  let response;
-  let content;
-  const started = Date.now();
-  try {
-    response = await httpFetch(url, {
-      method,
-      headers,
-      body,
-      signal: controller.signal,
-      redirect: "manual",
-    });
-    const sizeHeader = Number(response.headers?.get?.("content-length") || 0);
-    if (sizeHeader > 5 * 1024 * 1024) throw Error("HTTP response exceeds 5 MB");
-    if (response.body && typeof response.body.getReader === "function") {
-      const reader = response.body.getReader();
-      const chunks = [];
-      let length = 0;
-      try {
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) break;
-          length += value.byteLength;
-          if (length > 5 * 1024 * 1024) {
-            await reader.cancel();
-            throw Error("HTTP response exceeds 5 MB");
-          }
-          chunks.push(value);
-        }
-      } finally {
-        reader.releaseLock();
-      }
-      content = new TextDecoder().decode(
-        Buffer.concat(
-          chunks.map((c) => Buffer.from(c)),
-          length,
-        ),
-      );
-    } else {
-      content = await response.text();
-      if (Buffer.byteLength(content, "utf8") > 5 * 1024 * 1024)
-        throw Error("HTTP response exceeds 5 MB");
-    }
-    if (controller.signal.aborted)
-      throw controller.signal.reason || Error("HTTP request cancelled");
-  } catch (error) {
-    if (controller.signal.aborted && !signal?.aborted)
-      throw Error("HTTP request timed out");
-    throw error;
-  } finally {
-    clearTimeout(timer);
-    signal?.removeEventListener?.("abort", abort);
-  }
-  reportHttp?.({
-    statusCode: response.status,
-    statusText: response.statusText,
-    method,
-    durationMs: Date.now() - started,
-    responseBytes: Buffer.byteLength(content, "utf8"),
-    contentType: response.headers?.get?.("content-type") || "",
-  });
-  if (response.status >= 300 && response.status < 400)
-    throw Error(`HTTP redirect disallowed (${response.status})`);
-  if (!response.ok)
-    throw Error(`HTTP ${response.status} ${response.statusText}`);
-  if (!content) return [];
-  let value;
-  try {
-    value = JSON.parse(content);
-  } catch {
-    if (config.responseFormat === "json")
-      throw Error("HTTP response is not valid JSON");
-    value = content;
-  }
-  return config.keepResponseAsOneItem
-    ? normalizeItems({ response: value })
-    : normalizeItems(value);
-}
 export function validateGraph(graph, triggerId) {
   const errors = [];
   if (!graph || !Array.isArray(graph.nodes) || !Array.isArray(graph.edges))
@@ -302,108 +94,31 @@ export function validateGraph(graph, triggerId) {
 async function executeNode(node, input, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
   const config = node.data?.config || {};
   switch (node.type) {
-    case "manualTrigger": {
-      const initialItems =
-        config.initialItems === undefined ? [{}] : config.initialItems;
-      if (!isInitialItems(initialItems))
-        throw Error(
-          "Initial Items must be a JSON object or an array of JSON objects",
-        );
-      return { main: normalizeItems(initialItems) };
-    }
+    case "manualTrigger":
+      return executeManualTrigger(config);
     case "output":
-      return {};
-    case "filter": {
-      const main = [], discarded = [];
-      for (const item of input)
-        (matches(item.json, config, runId) ? main : discarded).push(item);
-      return { main, discarded };
-    }
+      return executeOutput();
+    case "filter":
+      return executeFilter(config, input, runId);
     case "if":
-      return {
-        true: input.filter((i) => matches(i.json, config, runId)),
-        false: input.filter((i) => !matches(i.json, config, runId)),
-      };
+      return executeIf(config, input, runId);
     case "set":
-      return {
-        main: input.map((i) => {
-          const json = config.keepOtherFields === false ? {} : clone(i.json);
-          for (const f of config.fields || []) {
-            if (!f.name) continue;
-            if (f.remove) delete json[f.name];
-            else json[f.name] = resolve(f.value, i.json, runId);
-          }
-          return { ...i, json };
-        }),
-      };
-    case "sort": {
-      const fields = config.fields?.length
-        ? config.fields
-        : [
-            {
-              field: config.field || "value",
-              direction: config.direction || "asc",
-            },
-          ];
-      return {
-        main: [...input].sort((a, b) => {
-          for (const f of fields) {
-            const x = field(a.json, f.field),
-              y = field(b.json, f.field);
-            const cmp =
-              x == null
-                ? y == null
-                  ? 0
-                  : 1
-                : y == null
-                  ? -1
-                  : typeof x === "number" && typeof y === "number"
-                    ? x - y
-                    : String(x).localeCompare(String(y), "zh-Hant", {
-                        numeric: true,
-                      });
-            if (cmp) return f.direction === "desc" ? -cmp : cmp;
-          }
-          return 0;
-        }),
-      };
-    }
-    case "limit": {
-      const count = Number(config.count ?? 10);
-      if (!Number.isInteger(count) || count < 0)
-        throw Error("Limit count must be a nonnegative integer");
-      return {
-        main:
-          config.position === "last"
-            ? input.slice(Math.max(0, input.length - count))
-            : input.slice(0, count),
-      };
-    }
-    case "httpRequest": {
-      const values = [];
-      for (const [index, item] of input.entries()) {
-        if (signal.aborted) throw Error("Cancelled");
-        try {
-          values.push(
-            ...(await callHttp(
-              config,
-              item,
-              runId,
-              signal,
-              httpFetch,
-              reportHttp,
-              allowAnyHost,
-            )),
-          );
-        } catch (error) {
-          throw Error(
-            `HTTP input item ${index + 1}/${input.length}: ${error instanceof Error ? error.message : String(error)}`,
-          );
-        }
-        if (values.length > MAX_ITEMS) throw Error("Item limit exceeded");
-      }
-      return { main: values };
-    }
+      return executeSet(config, input, runId);
+    case "sort":
+      return executeSort(config, input);
+    case "limit":
+      return executeLimit(config, input);
+    case "httpRequest":
+      return executeHttpRequest(
+        config,
+        input,
+        runId,
+        signal,
+        httpFetch,
+        reportHttp,
+        allowAnyHost,
+        MAX_ITEMS,
+      );
     default:
       throw Error(`Unsupported node: ${node.type}`);
   }
