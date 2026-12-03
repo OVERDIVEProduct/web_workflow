@@ -5,6 +5,7 @@ import type { WorkflowNode } from "../types/workflow";
 import type { AnnotationStyle } from "../components/AnnotationPanel";
 import { shapes } from "../components/shapeOptions";
 import { templateHandleId } from "../templates/instantiate";
+import MarkdownText from "../components/MarkdownText";
 
 const templatePorts = {
   left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom,
@@ -26,6 +27,7 @@ export default function StickyNoteNode({
   const geometry = data.templateGeometry;
   const templateShapeConnectable = Boolean(isConnectable && kind === "shape" && !data.templateGrouped &&
     (!data.learningCell || data.learningCell.order === 0));
+  const supportsMarkdown = kind === "sticky" || kind === "text";
   const node = useInternalNode<WorkflowNode>(id);
   const width = !geometry && kind === "sticky" ? node?.width : undefined;
   const height = !geometry && kind === "sticky" ? node?.height : undefined;
@@ -33,8 +35,9 @@ export default function StickyNoteNode({
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(data.label);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const noteRef = useRef<HTMLDivElement>(null);
   const displayText = data.label || (geometry ? "" : "雙擊輸入內容...");
-  const content = appearance.bullets
+  const content = supportsMarkdown ? <MarkdownText text={displayText} bullets={appearance.bullets} /> : appearance.bullets
     ? <ul>{displayText.split("\n").map((line, i) => <li key={i}>{line}</li>)}</ul> : displayText;
 
   useEffect(() => {
@@ -51,6 +54,17 @@ export default function StickyNoteNode({
     if (requestedEdit) inputRef.current?.select();
   }, [editing, requestedEdit]);
 
+  useEffect(() => {
+    if (!editing) return;
+    const blurOutside = (event: PointerEvent) => {
+      if (event.target instanceof Node && !noteRef.current?.contains(event.target)) {
+        inputRef.current?.blur();
+      }
+    };
+    document.addEventListener("pointerdown", blurOutside, true);
+    return () => document.removeEventListener("pointerdown", blurOutside, true);
+  }, [editing]);
+
   const finish = () => {
     if (!editing) return;
     setEditing(false);
@@ -59,6 +73,7 @@ export default function StickyNoteNode({
 
   return (
     <div
+      ref={noteRef}
       className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}${height === undefined ? "" : " sticky-note-sized"}`}
       style={{ color: appearance.color, backgroundColor: shape ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
         fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, textAlign: appearance.textAlign,
@@ -67,11 +82,20 @@ export default function StickyNoteNode({
         width, height, minHeight: height }}
       onDoubleClick={(event) => {
         event.stopPropagation();
+        if (editing) return;
         setDraft(data.label);
         setEditing(true);
       }}
-      title={editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯")
-        : geometry ? "雙擊編輯文字" : "雙擊編輯便條紙"}
+      onPointerDown={(event) => {
+        if (!editing) return;
+        event.stopPropagation();
+        // 點擊內距或連接點時保留焦點；文字框內沿用原生游標／選字行為。
+        if (event.target !== inputRef.current) {
+          event.preventDefault();
+          inputRef.current?.focus();
+        }
+      }}
+      title={editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯") : kind === "text" ? "雙擊編輯文字（支援 Markdown）" : kind === "sticky" ? "雙擊編輯便條紙（支援 Markdown）" : "雙擊編輯文字"}
     >
       {shape && <svg className="annotation-geometry" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <path d={shape[1]} fill={appearance.backgroundColor ?? "#FFFFFF"} stroke={appearance.borderColor ?? "#444445"} strokeWidth={appearance.borderWidth ?? 1} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
@@ -87,10 +111,13 @@ export default function StickyNoteNode({
       {editing ? (
         <textarea
           ref={inputRef}
+          aria-label={kind === "sticky" ? "便條紙內容（Markdown）" : kind === "text" ? "文字內容（Markdown）" : "文字內容"}
           className="sticky-note-input nodrag nopan nowheel"
           value={draft}
           onChange={(event) => setDraft(event.target.value)}
-          onBlur={finish}
+          onBlur={(event) => {
+            if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) finish();
+          }}
           onKeyDown={(event) => {
             // 輸入模式不讓編輯器 Delete、複製貼上等快捷鍵接管。
             event.stopPropagation();
@@ -106,12 +133,14 @@ export default function StickyNoteNode({
               finish();
             }
           }}
-          placeholder="輸入便條紙內容..."
+          placeholder={supportsMarkdown ? "請輸入內容文字" : "輸入內容..."}
         />
       ) : (
         <div className={`sticky-note-text${height === undefined ? "" : " nowheel"}`}>
-          {appearance.link && /^https?:\/\//i.test(appearance.link)
+          {!supportsMarkdown && appearance.link && /^https?:\/\//i.test(appearance.link)
             ? <a href={appearance.link} target="_blank" rel="noopener noreferrer">{content}</a> : content}
+          {supportsMarkdown && appearance.link && /^https?:\/\//i.test(appearance.link) &&
+            <a className="nodrag nopan" href={appearance.link} target="_blank" rel="noopener noreferrer">開啟連結</a>}
         </div>
       )}
       {geometry ? (Object.keys(templatePorts) as (keyof typeof templatePorts)[]).map(side => (

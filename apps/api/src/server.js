@@ -1,11 +1,11 @@
 import http from 'node:http';
-import { readFileSync } from 'node:fs';
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { URL } from 'node:url';
 import mysql from 'mysql2/promise';
 import { OAuth2Client } from 'google-auth-library';
 import { accountSessionCookie, accountSessionMaxAge, createAccountSession, getAccountSession, getCookie } from './accountSessions.js';
 import { registerAccount, updateAccountPassword, upsertGoogleAccount, verifyAccount } from './registerAccount.js';
+import { createMysqlPoolOptions } from './mysqlConfig.js';
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.API_BIND_HOST ?? '127.0.0.1';
@@ -16,17 +16,7 @@ const googleRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI ?? '';
 const googleFrontendUrl = process.env.GOOGLE_OAUTH_FRONTEND_URL ?? '';
 const googleCookieSecure = process.env.GOOGLE_COOKIE_SECURE === 'true';
 const googleOauth = new OAuth2Client(googleClientId, googleClientSecret, googleRedirectUri);
-const passwordFile = process.env.MYSQL_PASSWORD_FILE;
-const pool = mysql.createPool({
-  host: process.env.MYSQL_HOST ?? '127.0.0.1',
-  port: Number(process.env.MYSQL_PORT ?? 3306),
-  database: process.env.MYSQL_DATABASE ?? 'overdrive',
-  user: process.env.MYSQL_USER ?? 'overdrive_app',
-  password: passwordFile ? readFileSync(passwordFile, 'utf8').replace(/\r?\n$/, '') : (process.env.MYSQL_PASSWORD ?? ''),
-  waitForConnections: true,
-  connectionLimit: 5,
-  charset: 'utf8mb4',
-});
+const pool = mysql.createPool(createMysqlPoolOptions());
 
 function sendJson(res, status, body) {
   res.writeHead(status, {
