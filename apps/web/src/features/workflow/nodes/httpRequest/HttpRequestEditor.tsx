@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import Checkbox from "../../../components/ui/Checkbox";
+import Checkbox from "../../../../components/ui/Checkbox";
 import {
   AlertTriangle,
   Braces,

@@ -211,6 +211,11 @@
   margin-bottom: 15px;
   min-width: 0;
 }
+
+.nce-control[data-field-drop]:hover {
+  outline: 2px solid #ede186;
+  outline-offset: 2px;
+}
 .nce-control label,
 .nce-value-head span {
   font-size: 12px;
@@ -840,3 +845,31 @@
   .nce-v31:not(.nce-focus-input):not(.nce-focus-output) > aside { flex:0 0 480px; }
   .nce-v31:not(.nce-focus-input):not(.nce-focus-output) > .nce-main { flex:0 0 auto; }
 }
+
+/* V3.2 condition controls: scoped to Filter/IF. */
+.nce-condition-stack { display: flex; flex-direction: column; gap: 12px; }
+.nce-condition-stack .nce-condition-operand { margin-bottom: 0; }
+.nce-condition-modes { display: inline-flex; gap: 2px; flex-wrap: wrap; }
+.nce-condition-modes button { border: 1px solid transparent; background: transparent; color: #64748b; padding: 3px 6px; border-radius: 4px; font: inherit; font-size: 11px; cursor: pointer; }
+.nce-condition-modes button[aria-pressed="true"] { background: #f5f5f5; border-color: #dbdbe0; color: #444445; }
+.nce-control input.nce-condition-expression { color: #176f4b; background: #f4faf6; font-family: ui-monospace, Consolas, monospace; }
+.nce-condition-operand[data-field-drop] { outline: 1px dashed #b6a63a; outline-offset: 3px; }
+.nce-condition-operand .nce-add { align-self: flex-start; max-width: 100%; overflow-wrap: anywhere; }
+.nce-condition-preview { overflow-wrap: anywhere; }
+.nce-condition-join { max-width: 100%; }
+
+/* S5.7: keep the value editable and put clear next to either operand. */
+.nce-condition-value-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.nce-condition-value-row > input, .nce-condition-value-row > select { flex: 1; min-width: 0; }
+.nce-condition-value-row .nce-condition-clear { flex: 0 0 32px; min-width: 32px; height: 32px; }
+.nce-condition-value-row .nce-condition-clear:focus-visible { outline: 2px solid #ede186; outline-offset: 2px; }
+.nce-condition-value-row [aria-invalid="true"] { border-color: #e05454; }
+
+/* Keep mapping drops away from native input/select drop behavior. */
+.nce-condition-value-row { position: relative; }
+.nce-condition-drop-surface { display: none; }
+.nce-condition-operand[data-field-drop] .nce-condition-drop-surface { display: block; position: absolute; inset: 0; z-index: 2; cursor: copy; }
+
+/* S5.9: show the pending drop result without shifting operand positions. */
+.nce-condition-operand[data-field-drop] .nce-condition-drop-surface { display: flex; align-items: center; padding: 4px 8px; background: #fffdf2; border: 1px dashed #b6a63a; border-radius: 8px; color: #444445; font-size: 12px; }
+.nce-condition-drop-surface > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

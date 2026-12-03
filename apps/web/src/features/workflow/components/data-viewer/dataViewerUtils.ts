@@ -24,14 +24,14 @@ export const pageInfo = (count: number, size: number, page: number) => {
   const current = Math.max(0, Math.min(page, pages - 1));
   return { pages, current, start: current * size, end: Math.min(count, (current + 1) * size) };
 };
-export type SchemaField = { name: string; types: string[]; example: unknown; children: SchemaField[] };
+export type SchemaField = { name: string; index?: number; types: string[]; example: unknown; children: SchemaField[] };
 // Bounded schema preview; table columns and searches use the complete run.
-export function buildSchema(values: unknown[], depth = 0): SchemaField[] {
+export function buildSchema(values: unknown[], depth = 0, explicitIndices = false): SchemaField[] {
   if (depth >= 12) return [];
-  const groups = new Map<string, unknown[]>();
+  const groups = new Map<string | number, unknown[]>();
   for (const value of values) {
-    const entries: [string, unknown][] = Array.isArray(value)
-      ? value.slice(0, 25).map(entry => ['[]', entry])
+    const entries: [string | number, unknown][] = Array.isArray(value)
+      ? value.slice(0, 25).map((entry, index) => [explicitIndices ? index : '[]', entry])
       : isContainer(value) ? Object.entries(value) : [];
     for (const [key, child] of entries) {
       const group = groups.get(key) ?? [];
@@ -39,5 +39,10 @@ export function buildSchema(values: unknown[], depth = 0): SchemaField[] {
       groups.set(key, group);
     }
   }
-  return Array.from(groups, ([name, group]) => ({ name, types: [...new Set(group.map(typeName))], example: group[0], children: buildSchema(group, depth + 1) }));
+  return Array.from(groups, ([key, group]) => ({
+    ...(typeof key === 'number' ? { name: `[${key}]`, index: key } : { name: key }),
+    types: [...new Set(group.map(typeName))],
+    example: group[0],
+    children: buildSchema(group, depth + 1, explicitIndices),
+  }));
 }

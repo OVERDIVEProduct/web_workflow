@@ -20,6 +20,20 @@
 .dv-toggle { padding:3px 0; text-align:left; color:#64748b; }
 .dv-viewer .dv-schema > div { display:block; padding:4px 10px; }
 .dv-schema-row { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; padding:5px 0; font-size:12px; overflow-wrap:anywhere; }
+.dv-viewer .dv-field-key {
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: grab;
+  user-select: none;
+}
+.dv-viewer .dv-field-key:hover { text-decoration: underline; }
+.dv-viewer .dv-field-key:focus-visible { outline: 2px solid #ede186; outline-offset: 2px; }
 .dv-type { color:#64748b; font-size:10px; }
 .dv-example { flex:1 1 90px; min-width:0; white-space:pre-wrap; }
 .dv-json-key { color:#5b3299; }.dv-json-string { color:#7b2cbf; }.dv-json-number { color:#087c4a; }.dv-json-literal { color:#ad4b10; }
@@ -50,3 +64,5 @@
 .dv-field-settings label { display:flex; align-items:center; gap:3px; overflow-wrap:anywhere; }
 .dv-feedback { font-size:10px; }
 @media (hover:none) { .dv-viewer .dv-cell-copy,.dv-viewer .dv-child-label .dv-copy { opacity:1; } }
+/* Preserve JSON syntax highlighting and inline layout for mappable tokens. */
+.dv-viewer .dv-json .dv-field-key { color: inherit; font: inherit; padding: 0; margin: 0; border: 0; background: transparent; display: inline; white-space: pre; }
