@@ -1,5 +1,5 @@
 import { Bell, UsersRound } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   NavLink,
   Outlet,
@@ -43,6 +43,8 @@ export default function AppLayout() {
   const [creating, setCreating] = useState(false);
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [query, setQuery] = useState("");
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
       ?.label ?? "找不到頁面";
@@ -54,6 +56,28 @@ export default function AppLayout() {
         : "",
     );
   }, [pathname, search]);
+
+  useEffect(() => {
+    setAccountMenuOpen(false);
+  }, [pathname]);
+
+  useEffect(() => {
+    if (!accountMenuOpen) return;
+    const closeOnOutsidePointer = (event: PointerEvent) => {
+      if (!accountMenuRef.current?.contains(event.target as Node)) {
+        setAccountMenuOpen(false);
+      }
+    };
+    const closeOnEscape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setAccountMenuOpen(false);
+    };
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [accountMenuOpen]);
 
   function searchBoards(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -204,19 +228,46 @@ export default function AppLayout() {
                   </button>
                 </>
               )}
-              <NavLink
-                to={ROUTES.profile}
-                className="topbar-account icon-control"
-                aria-label="帳號資訊"
-                title="帳號資訊"
-              >
-                <img
-                  src={`${iconRoot}/user.svg`}
-                  width={20}
-                  height={20}
-                  alt=""
-                />
-              </NavLink>
+              <div className="topbar-account-menu" ref={accountMenuRef}>
+                <button
+                  type="button"
+                  className="topbar-account icon-control"
+                  aria-label="開啟使用者選單"
+                  aria-expanded={accountMenuOpen}
+                  aria-haspopup="menu"
+                  title="使用者選單"
+                  onClick={() => setAccountMenuOpen(value => !value)}
+                >
+                  <img
+                    src={`${iconRoot}/user.svg`}
+                    width={20}
+                    height={20}
+                    alt=""
+                  />
+                </button>
+                {accountMenuOpen && (
+                  <div className="topbar-account-card-list" role="menu" aria-label="使用者選單">
+                    <NavLink
+                      to={ROUTES.profile}
+                      className="topbar-account-card"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                    >
+                      <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
+                      <span>使用者帳號資訊</span>
+                    </NavLink>
+                    <NavLink
+                      to={ROUTES.login}
+                      className="topbar-account-card topbar-account-switch"
+                      role="menuitem"
+                      onClick={() => setAccountMenuOpen(false)}
+                    >
+                      <span>切換帳號</span>
+                    </NavLink>
+                    <div className="topbar-account-card topbar-account-card-placeholder" aria-hidden="true" />
+                  </div>
+                )}
+              </div>
             </>
           )}
         </header>
