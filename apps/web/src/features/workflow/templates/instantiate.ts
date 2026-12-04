@@ -962,7 +962,7 @@ export function resizeTemplateNode(node: WorkflowNode, size: Size): WorkflowNode
 }
 
 export function transformTemplateGroup(nodes: WorkflowNode[], bounds: TemplateBounds, delta: Point,
-  direction?: ResizeDirection, proportionalCorners = true) {
+  direction?: ResizeDirection, proportionalCorners = true, scaleText = true) {
   if (!direction) {
     return nodes.map(node => ({
       ...node, position: { x: node.position.x + delta.x, y: node.position.y + delta.y },
@@ -979,8 +979,8 @@ export function transformTemplateGroup(nodes: WorkflowNode[], bounds: TemplateBo
   if (proportional) {
     const projected = (horizontal * delta.x * bounds.width + vertical * delta.y * bounds.height)
       / (bounds.width ** 2 + bounds.height ** 2);
-    const minScale = Math.max(minimumX, minimumY, ...fontSizes.map(size => 8 / size));
-    const maxScale = Math.max(minScale, 96 / Math.max(...fontSizes));
+    const minScale = Math.max(minimumX, minimumY, ...(scaleText ? fontSizes.map(size => 8 / size) : []));
+    const maxScale = scaleText ? Math.max(minScale, 96 / Math.max(...fontSizes)) : Infinity;
     scaleX = scaleY = Math.min(maxScale, Math.max(minScale, 1 + projected));
   }
   const anchorX = bounds.x + (horizontal < 0 ? bounds.width : 0);
@@ -994,7 +994,7 @@ export function transformTemplateGroup(nodes: WorkflowNode[], bounds: TemplateBo
         x: anchorX + (node.position.x - anchorX) * scaleX,
         y: anchorY + (node.position.y - anchorY) * scaleY,
       },
-      data: proportional
+      data: proportional && scaleText
         ? { ...next.data, config: { ...next.data.config, fontSize: fontSizes[index] * scaleX } }
         : next.data,
     };

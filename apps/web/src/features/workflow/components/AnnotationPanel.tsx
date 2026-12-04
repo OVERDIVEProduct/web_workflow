@@ -11,6 +11,7 @@ export type AnnotationStyle = {
   opacity?: number;
   fontFamily?: string;
   fontSize?: number;
+  minimumHeight?: number;
   bold?: boolean;
   strike?: boolean;
   bullets?: boolean;
@@ -51,7 +52,7 @@ export function AnnotationPanel({ style, onChange }: {
         {style.kind === "shape" && <>
           <div className="shape-color-chips" role="group" aria-label="填滿顏色">
             <button aria-label="無填色" title="無填色" aria-pressed={background === "transparent"} onClick={() => onChange({backgroundColor:"transparent"})}><img src="/images/editor/shape-no-color.svg" width="24" height="24" alt="" /></button>
-            {["#444445","#F5DF73","#F3A8AC","#AADBC8","#97E1EE","#B2C8F6"].map(color =>
+            {["#FFFFFF","#444445","#F5DF73","#F3A8AC","#AADBC8","#97E1EE","#B2C8F6"].map(color =>
               <button key={color} aria-label={color} aria-pressed={background === color} style={{backgroundColor:color}} onClick={() => onChange({backgroundColor:color})} />)}
             <button aria-label="編輯填滿顏色" onClick={() => setColorField("backgroundColor")}><img src="/images/navigation/board-add.svg" width="24" height="24" alt="" /></button>
           </div>
@@ -92,7 +93,7 @@ export function AnnotationPanel({ style, onChange }: {
         {editingLink && <form onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("url") as HTMLInputElement; onChange({link:input.value.trim()}); setEditingLink(false); }}>
           <input aria-label="連結網址" name="url" type="url" pattern="https?://.+" defaultValue={style.link ?? ""} placeholder="https://" autoFocus /><button>套用</button>
         </form>}
-        <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={(style.textAlign ?? "left") === value} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
+        <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={(style.textAlign ?? (style.kind === "shape" || style.kind === "text" ? "center" : "left")) === value} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
       </section>
     </>}
   </aside>;

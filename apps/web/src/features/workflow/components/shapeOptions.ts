@@ -13,3 +13,7 @@ export const shapes = [
   ["星形", "M50 1L62 35 99 37 70 60 80 98 50 76 20 98 30 60 1 37 38 35Z"],
   ["對話框", "M12 1H88Q99 1 99 12V68Q99 80 88 80H41L17 99V80H12Q1 80 1 68V12Q1 1 12 1Z"],
 ] as const;
+
+// 十字形、左右箭頭與星形維持目前寬高比例，其餘形狀可自由調整寬高。
+export const fixedAspectShapeIndexes = new Set([15, 16, 17, 18]);
+export const resizableShapeIndexes = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, ...fixedAspectShapeIndexes]);
