@@ -4,6 +4,7 @@ type Actions = {
   commitText: (id: string, text: string) => void;
   canResize: boolean;
   stopCapture: () => void;
+  onEditingChange: (id: string | undefined) => void;
 };
 const Context = createContext<Actions | null>(null);
 

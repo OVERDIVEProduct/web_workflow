@@ -33,6 +33,7 @@ import WorkflowNodeCard, {
 } from "../nodes/WorkflowNodeCard";
 import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./AnnotationPanel";
 import ArrowPanel from "./ArrowPanel";
+import { fixedAspectShapeIndexes } from "./shapeOptions";
 import ArrowEdge from "./ArrowEdge";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
 import { newConditionConfig } from "../nodes/shared/typedConditionForm";
@@ -457,6 +458,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const selectedGroup = groups.find(group => group.id === selectedGroupId);
   const groupForNode = (id: string) => groups.find(group => group.nodeIds.includes(id));
   const [annotationId, setAnnotationId] = useState<string | null>(null);
+  const [editingAnnotationId, setEditingAnnotationId] = useState<string>();
   const [edgePanelId, setEdgePanelId] = useState<string | null>(null);
   const [draftKind, setDraftKind] = useState<AnnotationKind>();
   const [draftStyles, setDraftStyles] = useState<Partial<Record<AnnotationKind, AnnotationStyle>>>({});
@@ -805,7 +807,18 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       if (!ready && !localTemplates) return;
 
       const previous = { nodes: nodesRef.current, edges: edgesRef.current };
-      const nextNodes = changes.applyTo(previous.nodes);
+      const previousById = new Map(previous.nodes.map(node => [node.id, node]));
+      const nextNodes = changes.applyTo(previous.nodes).map(node => {
+        const config = node.data.config;
+        // Keep the user's resize height separate from content measurements so
+        // deleting text can shrink the object back to the chosen minimum.
+        if (node.type !== "stickyNote" || node.data.templateGeometry ||
+          (config?.kind !== "text" && config?.kind !== "shape") ||
+          !(node.resizing || previousById.get(node.id)?.resizing) || node.height === undefined) return node;
+        const minimumHeight = Math.max(config.kind === "text" ? 40 : 160, node.height);
+        if (config.minimumHeight === minimumHeight) return node;
+        return { ...node, data: { ...node.data, config: { ...config, minimumHeight } } };
+      });
 
       if (!ready) {
         const shared = previous.nodes.filter(node => !node.data.templateGeometry);
@@ -1033,7 +1046,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     !multiSelectionId && annotation.data.templateGeometry && !annotation.data.templateGrouped ? annotation : undefined;
   const resizeNode = selectedTemplateNode?.data.config?.kind === "text" ? undefined : selectedTemplateNode;
   const resizeTargetId = selectedGroup?.id ?? multiSelectionId ?? resizeNode?.id;
-  const resizeBounds = groupBounds ?? (multiSelectionId ? templateGroupBounds(multiTemplateNodes) :
+  const resizeBounds = editingAnnotationId ? undefined : groupBounds ?? (multiSelectionId ? templateGroupBounds(multiTemplateNodes) :
     resizeNode ? templateGroupBounds([resizeNode]) : undefined);
   const groupTemplate = selectedGroup && groupTemplateId(selectedGroup, groupNodes);
   const selectedGroupNode = groupNodes.find(node => node.id === activeTemplateNodeId);
@@ -1110,7 +1123,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [ready, doAction, templateEditRequest],
   );
   const stickyActions = useMemo(
-    () => ({ commitText: commitStickyNote, canResize: ready && toolMode === "select", stopCapture }),
+    () => ({ commitText: commitStickyNote, canResize: ready && toolMode === "select", stopCapture, onEditingChange: setEditingAnnotationId }),
     [commitStickyNote, ready, toolMode, stopCapture],
   );
 
@@ -1785,8 +1798,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       gesture.measurementPending = false;
       setMeasurementGestureId(gesture.targetId);
     }
+    const groupResize = gesture.isGroup || gesture.isMultiSelection;
+    const config = gesture.nodes[0]?.data.config;
+    const fixedAspectShape = !groupResize && config?.kind === "shape"
+      && fixedAspectShapeIndexes.has(Number(config.shapeIndex));
     const transformed = transformTemplateGroup(
-      gesture.nodes, templateGroupBounds(gesture.nodes), delta, gesture.direction, gesture.isGroup || gesture.isMultiSelection,
+      gesture.nodes, templateGroupBounds(gesture.nodes), delta, gesture.direction,
+      groupResize || fixedAspectShape, groupResize,
     );
     const byId = new Map(transformed.map(node => [node.id, node]));
     const proportional = (gesture.isGroup || gesture.isMultiSelection) && gesture.direction?.length === 2;
