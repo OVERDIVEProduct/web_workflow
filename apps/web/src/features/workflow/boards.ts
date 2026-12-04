@@ -37,7 +37,14 @@ export function getBoards(): Board[] {
 }
 
 export function saveBoard(board: Board) {
-  localStorage.setItem(storageKey, JSON.stringify([board, ...getBoards().filter(item => item.owner === 'self')]));
+  localStorage.setItem(storageKey, JSON.stringify([board, ...getBoards().filter(item => item.owner === 'self' && item.id !== board.id)]));
+  window.dispatchEvent(new Event(boardsChanged));
+}
+
+export function deleteBoard(id: string) {
+  const hidden = JSON.parse(localStorage.getItem(hiddenKey) ?? '[]') as string[];
+  localStorage.setItem(hiddenKey, JSON.stringify([...new Set([...hidden, id])]));
+  window.dispatchEvent(new Event(boardsChanged));
 }
 
 export function renameBoard(id: string, name: string) {

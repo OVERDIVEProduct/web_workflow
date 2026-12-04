@@ -6,8 +6,8 @@
   text-decoration: none; white-space: nowrap; font-size: 13px;
 }
 .team-secondary:hover { background: var(--surface-subtle); border-color: var(--accent-hover); }
-.team-danger { border-color: #a6313e; background: #a6313e; color: #fff; }
-.team-danger:hover { background: #852430; }
+.team-danger { border-color: #e05454; background: #e05454; color: #fff; }
+.team-danger:hover { background: #e05454; }
 .team-preview-note { margin-bottom: 16px; }
 .team-filters { margin-bottom: 18px; }
 .team-filters select { width: auto; max-width: 100%; }
@@ -164,9 +164,16 @@
 .team-table th { background: var(--surface-subtle); font-size: 13px; }
 .team-table tbody tr:last-child td { border-bottom: 0; }
 .team-table select { width: auto; min-height: 36px; }
-.profile-photo-actions { display: grid; gap: 10px; align-content: start; justify-items: center; }
-.profile-password-preview { display: grid; gap: 9px; margin-top: 6px; border: 0; padding: 0; min-width: 0; }
-.profile-password-preview .field-control:disabled { color: var(--text-primary); }
+.profile-photo-actions { display: grid; gap: 10px; align-content: start; justify-items: center; text-align: center; }
+.profile-avatar { overflow: hidden; }
+.profile-avatar img { display: block; width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
+.profile-file-input { display: none; }
+.profile-edit-sections { display: grid; gap: 24px; min-width: 0; }
+.profile-password-form { border-top: 1px solid var(--surface-active); padding-top: 20px; }
+.profile-password-form h2 { margin: 0; }
+.profile-feedback { margin: 0; color: var(--text-primary); font-size: 13px; }
+.profile-login-prompt { display: grid; justify-items: start; gap: 12px; }
+.profile-login-prompt p { margin: 0; }
 .auth-utilities { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 6px; font-size: 12px; }
 .auth-utilities label { display: flex; align-items: center; gap: 4px; font-weight: 400; }
 .auth-utilities button { padding: 0; border: 0; background: transparent; color: var(--text-primary); }
@@ -177,6 +184,18 @@
   padding: 12px clamp(16px, 5vw, 68px); border-bottom: 1px solid var(--text-primary);
 }
 .public-navbar .brand { padding: 0; }
+.public-navbar .team-toolbar > a {
+  width: 72px;
+  height: 37px;
+  min-height: 37px;
+  box-sizing: border-box;
+  padding: 5px 12px;
+  font: 400 13px var(--font-inter);
+  letter-spacing: normal;
+  white-space: nowrap;
+}
+.public-navbar .public-auth-login { background: #fff; border-color: var(--accent); }
+.public-navbar .public-auth-login:hover { background: var(--surface-subtle); border-color: var(--accent-hover); }
 .public-navbar nav { display: flex; flex-wrap: wrap; gap: clamp(8px, 3vw, 30px); }
 .public-navbar nav a { font-size: 14px; text-decoration: none; }
 .public-navbar nav a:hover { text-decoration: underline; }

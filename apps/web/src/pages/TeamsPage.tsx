@@ -1,7 +1,8 @@
 <<<<<<< Updated upstream
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router';
-import { LayoutGrid, List, MoreHorizontal } from 'lucide-react';
+import { MoreHorizontal } from 'lucide-react';
+import BoardViewToggle from '../components/ui/BoardViewToggle';
 import { ROUTES } from '../app/routes';
 =======
 import { useMemo, useState } from 'react';

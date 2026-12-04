@@ -1,4 +1,4 @@
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { ROUTES } from '../../app/routes';
 <<<<<<< Updated upstream
@@ -21,7 +21,7 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
   const path = ROUTES.workflow(board.id);
   const saved = Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
   const date = saved ? new Date(saved).toLocaleDateString('zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
-  return <article className="board-card">
+  return <><article className="board-card">
     <div className="board-preview" aria-hidden="true">
       <img src="/images/navigation/board-preview.svg" width={list ? 60 : 112} height={list ? 39 : 72} alt="" />
     </div>

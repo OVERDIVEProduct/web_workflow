@@ -7,9 +7,10 @@
     "dev": "node --watch src/server.js",
     "start": "node src/server.js",
     "dev:execution": "node --watch src/executionServer.js",
-    "test": "node --test ../worker/test/*.test.js"
+    "test": "node --test test/*.test.js ../worker/test/*.test.js"
   },
   "dependencies": {
-    "mysql2": "^3.14.3"
+    "google-auth-library": "^11.3.4",
+    "mysql2": "^3.26.0"
   }
 }

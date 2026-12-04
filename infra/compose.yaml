@@ -1,0 +1,178 @@
+name: overdrive
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-backend: &backend
+  <<: *service
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile
+    target: backend
+  init: true
+
+services:
+  gateway:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: gateway
+    ports:
+      - "127.0.0.1:${OVERDRIVE_WEB_PORT:-8088}:80"
+    volumes:
+      - ./nginx:/etc/nginx/conf.d:ro
+    networks:
+      - default
+      - tunnel
+    depends_on:
+      api:
+        condition: service_healthy
+      execution:
+        condition: service_healthy
+      collaboration:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/backend/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  ngrok:
+    <<: *service
+    profiles: ["ngrok"]
+    # ngrok agent 3.39.13
+    image: ngrok/ngrok@sha256:ff3b5c3674432d14a786349908b7bdf28ee56c25662637afcbe7180d471993ef
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        NGROK_AUTHTOKEN=$$(cat /run/secrets/ngrok_authtoken)
+        test -n "$$NGROK_AUTHTOKEN"
+        export NGROK_AUTHTOKEN
+        exec /bin/ngrok start overdrive --config /run/secrets/ngrok_endpoint
+    secrets:
+      - ngrok_authtoken
+      - ngrok_endpoint
+    networks:
+      - tunnel
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+  api:
+    <<: *backend
+    command: ["node", "apps/api/src/server.js"]
+    environment:
+      API_BIND_HOST: "0.0.0.0"
+      API_CORS_ORIGIN: ""
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: overdrive
+      MYSQL_USER: overdrive_app
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app_password
+      # Explicit opt-in for the trusted, private API-to-MySQL container network.
+      MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+      GOOGLE_OAUTH_CLIENT_ID: ${GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URI: ${GOOGLE_OAUTH_REDIRECT_URI:-}
+      GOOGLE_OAUTH_FRONTEND_URL: ${GOOGLE_OAUTH_FRONTEND_URL:-}
+      GOOGLE_COOKIE_SECURE: ${GOOGLE_COOKIE_SECURE:-false}
+    secrets:
+      - mysql_app_password
+    depends_on:
+      mysql:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r => { if (!r.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; })"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  execution:
+    <<: *backend
+    command: ["node", "apps/api/src/executionServer.js"]
+    environment:
+      EXECUTION_BIND_HOST: "0.0.0.0"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => { if (!r.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; })"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  collaboration:
+    <<: *backend
+    command: ["node", "node_modules/@y/websocket-server/src/server.js"]
+    environment:
+      HOST: "0.0.0.0"
+      YPERSISTENCE: /data/collaboration
+    volumes:
+      - collaboration-data:/data/collaboration
+      - ./backups:/backups
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:1234').then(r => { if (!r.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; })"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  mysql:
+    <<: *service
+    image: mysql:8.4
+    command: ["--character-set-server=utf8mb4", "--collation-server=utf8mb4_unicode_ci"]
+    environment:
+      MYSQL_DATABASE: overdrive
+      MYSQL_USER: overdrive_app
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app_password
+      MYSQL_ROOT_HOST: localhost
+      MYSQL_ROOT_PASSWORD_FILE: /run/secrets/mysql_root_password
+    secrets:
+      - mysql_app_password
+      - mysql_root_password
+    ports:
+      - "127.0.0.1:${OVERDRIVE_MYSQL_PORT:-3307}:3306"
+    volumes:
+      - mysql-data:/var/lib/mysql
+      - type: bind
+        source: ../mysql/建立資料庫.sql
+        target: /docker-entrypoint-initdb.d/10-workflows-and-members.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/建立註冊帳號資料表.sql
+        target: /docker-entrypoint-initdb.d/20-accounts.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - ./backups:/backups
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD=$$(cat /run/secrets/mysql_app_password)
+          mysql --host=127.0.0.1 --user="$$MYSQL_USER" --database="$$MYSQL_DATABASE"
+          --execute='SELECT 1 FROM workflows LIMIT 0; SELECT 1 FROM members LIMIT 0; SELECT 1 FROM user_accounts LIMIT 0'
+      interval: 10s
+      timeout: 5s
+      retries: 8
+      start_period: 60s
+
+secrets:
+  mysql_app_password:
+    file: ./secrets/mysql-app.txt
+  mysql_root_password:
+    file: ./secrets/mysql-root.txt
+  ngrok_authtoken:
+    file: ./secrets/ngrok-authtoken.txt
+  ngrok_endpoint:
+    file: ./secrets/ngrok-endpoint.yaml
+
+networks:
+  tunnel:
+
+volumes:
+  mysql-data:
+  collaboration-data:

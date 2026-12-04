@@ -2,22 +2,33 @@ import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import { useEffect, useRef, useState } from "react";
 import {
   Braces,
-  Check,
   CircleHelp,
-  Plus,
-  Trash2,
   Square,
 } from "lucide-react";
 import HttpRequestEditor, {
   defaults as httpDefaults,
   type Config as HttpConfig,
-} from "./HttpRequestEditor";
+} from "../nodes/httpRequest/HttpRequestEditor";
 import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
 import Checkbox from "../../../components/ui/Checkbox";
+import FilterSettings from "../nodes/filter/FilterSettings";
+import IfSettings from "../nodes/if/IfSettings";
+import LimitSettings from "../nodes/limit/LimitSettings";
+import ManualTriggerSettings from "../nodes/manualTrigger/ManualTriggerSettings";
+import OutputSettings from "../nodes/output/OutputSettings";
+import SetSettings from "../nodes/set/SetSettings";
+import SortSettings from "../nodes/sort/SortSettings";
+import { needsValue, type Rule } from "../nodes/shared/ConditionEditor";
+import { invalidFieldValue } from "../nodes/shared/FieldValue";
+import { fieldPath } from "../nodes/shared/fieldPath";
+import { conditionValidationMessage } from "../nodes/shared/conditionInput";
+import { ConditionFieldMapping, useConditionFieldMapping } from "../nodes/shared/conditionFieldMapping";
 import type { WorkflowNode } from "../types/workflow";
 import { isInitialItems } from "../../../../../../packages/shared/src/workflowData.js";
+import { validateConditionConfig } from "../../../../../../packages/shared/src/conditionConfig.js";
 import { useNodeConfigAutoSave } from "./useNodeConfigAutoSave";
 import "./nodeConfigEditor.css";
+import { useResizablePanels } from "./data-viewer/useResizablePanels";
 
 type Config = Record<string, unknown>;
 export type ConfigChange = { key: string; expected: unknown; value: unknown };
@@ -36,9 +47,6 @@ type RunEntry = {
     contentType: string;
   }>;
 };
-type Rule = { field: string; operator: string; value: unknown };
-type FieldRow = { name: string; value: unknown; remove?: boolean };
-type SortRow = { field: string; direction: string };
 const base: Record<string, Config> = {
   manualTrigger: { initialItems: [{}] },
   filter: {
@@ -75,392 +83,14 @@ const help: Record<string, string> = {
   limit: "僅輸出指定數量的資料；多條輸入路線會分別計算。",
   output: "工作流程的終點，顯示每次接收到的輸入結果。",
 };
-const operatorOptions = [
-  ["eq", "等於"],
-  ["ne", "不等於"],
-  ["gt", "大於"],
-  ["gte", "大於或等於"],
-  ["lt", "小於"],
-  ["lte", "小於或等於"],
-  ["contains", "包含"],
-  ["empty", "為空"],
-  ["notEmpty", "不為空"],
-];
-const needsValue = (op: string) => op !== "empty" && op !== "notEmpty";
-const fieldPath = (s: string) =>
-  s
-    .trim()
-    .replace(/^{{\s*\$json\./, "")
-    .replace(/\s*}}$/, "")
-    .replace(/^\$json\./, "");
-const emptyRule = (): Rule => ({ field: "", operator: "eq", value: "" });
-const emptyField = (): FieldRow => ({ name: "", value: "" });
-const emptySort = (): SortRow => ({ field: "", direction: "asc" });
-const jsonText = (v: unknown) =>
-  typeof v === "string" ? v : JSON.stringify(v ?? null, null, 2);
-const invalidFieldValue = Symbol("invalid field value");
-const parseTyped = (
-  value: string,
-  mode: "string" | "number" | "boolean" | "json",
-): unknown => {
-  if (mode === "number") {
-    if (value.trim() === "") throw Error("數字欄位不可空白");
-    const n = Number(value);
-    if (!Number.isFinite(n)) throw Error("請輸入有效數字");
-    return n;
-  }
-  if (mode === "boolean") return value === "true";
-  if (mode === "json") {
-    try {
-      return JSON.parse(value);
-    } catch {
-      throw Error("JSON 格式不正確");
-    }
-  }
-  return value;
-};
-function FieldValue({
-  value,
-  onChange,
-  label,
-}: {
-  value: unknown;
-  onChange: (v: unknown) => void;
-  label?: string;
-}) {
-  const initialType =
-    typeof value === "number"
-      ? "number"
-      : typeof value === "boolean"
-        ? "boolean"
-        : value !== null && typeof value === "object"
-          ? "json"
-          : "string";
-  const [mode, setMode] = useState<"string" | "number" | "boolean" | "json">(
-    initialType,
-  );
-  const [draft, setDraft] = useState(jsonText(value));
-  const [message, setMessage] = useState("");
-  useEffect(() => {
-    if (value !== invalidFieldValue) setDraft(jsonText(value));
-  }, [value]);
-  const update = (s: string, m = mode) => {
-    setDraft(s);
-    try {
-      onChange(parseTyped(s, m));
-      setMessage("");
-    } catch (e) {
-      onChange(invalidFieldValue);
-      setMessage(e instanceof Error ? e.message : "輸入錯誤");
-    }
-  };
-  const setType = (m: "string" | "number" | "boolean" | "json") => {
-    setMode(m);
-    let s = draft;
-    if (m === "boolean") s = "false";
-    else if (m === "number" && !Number.isFinite(Number(draft))) s = "0";
-    else if (m === "json") {
-      try {
-        JSON.parse(s);
-      } catch {
-        s = "{}";
-      }
-    }
-    update(s, m);
-  };
-  return (
-    <div className="nce-value">
-      <div className="nce-value-head">
-        <span>{label || "Value"}</span>
-        <select
-          aria-label="欄位資料型別"
-          value={mode}
-          onChange={(e) => setType(e.target.value as typeof mode)}
-        >
-          <option value="string">String / Expression</option>
-          <option value="number">Number</option>
-          <option value="boolean">Boolean</option>
-          <option value="json">JSON</option>
-        </select>
-      </div>
-      {mode === "boolean" ? (
-        <select
-          value={draft === "true" ? "true" : "false"}
-          onChange={(e) => update(e.target.value)}
-        >
-          <option value="true">true</option>
-          <option value="false">false</option>
-        </select>
-      ) : mode === "json" ? (
-        <textarea
-          rows={3}
-          spellCheck={false}
-          value={draft}
-          onChange={(e) => update(e.target.value)}
-        />
-      ) : (
-        <input
-          type={mode === "number" ? "number" : "text"}
-          value={draft}
-          placeholder={mode === "string" ? "固定值或 {{$json.name}}" : "0"}
-          onChange={(e) => update(e.target.value)}
-        />
-      )}
-      {message && (
-        <small className="nce-error">{message}（儲存前請修正）</small>
-      )}
-    </div>
-  );
-}
-function Rules({
-  config,
-  onChange,
-}: {
-  config: Config;
-  onChange: (p: Config) => void;
-}) {
-  const rules: Rule[] = Array.isArray(config.conditions)
-    ? (config.conditions as Rule[])
-    : [
-        {
-          field: String(config.field || "value"),
-          operator: String(config.operator || "notEmpty"),
-          value: config.value ?? "",
-        },
-      ];
-  const setRules = (next: Rule[]) => onChange({ conditions: next });
-  const modify = (i: number, p: Partial<Rule>) =>
-    setRules(rules.map((r, j) => (i === j ? { ...r, ...p } : r)));
-  return (
-    <>
-      <div className="nce-section-head">
-        <h3>Conditions</h3>
-        <span>逐筆判斷輸入資料</span>
-      </div>
-      {rules.map((r, i) => (
-        <div className="nce-rule" key={i}>
-          {i > 0 && (
-            <div className="nce-join">
-              {String(config.combine || "and").toUpperCase()}
-            </div>
-          )}
-          <div className="nce-row">
-            <div className="nce-control nce-grow">
-              <label>欄位路徑</label>
-              <input
-                value={r.field}
-                placeholder="例如 stock 或 user.age"
-                onChange={(e) => modify(i, { field: e.target.value })}
-              />
-            </div>
-            <div className="nce-control nce-grow">
-              <label>比較方式</label>
-              <select
-                value={r.operator}
-                onChange={(e) => modify(i, { operator: e.target.value })}
-              >
-                {operatorOptions.map(([id, label]) => (
-                  <option value={id} key={id}>
-                    {label}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <button
-              className="nce-icon-button"
-              aria-label="刪除此條件"
-              title="刪除此條件"
-              disabled={rules.length <= 1}
-              onClick={() => setRules(rules.filter((_, j) => i !== j))}
-            >
-              <Trash2 size={16} />
-            </button>
-          </div>
-          {needsValue(r.operator) && (
-            <FieldValue
-              key={`${i}-${r.operator}`}
-              label="比較值"
-              value={r.value}
-              onChange={(v) => modify(i, { value: v })}
-            />
-          )}
-        </div>
-      ))}
-      <button
-        className="nce-add"
-        onClick={() => setRules([...rules, emptyRule()])}
-      >
-        <Plus size={15} /> 新增條件
-      </button>
-      {rules.length > 1 && (
-        <div className="nce-control">
-          <label>多條條件如何組合</label>
-          <select
-            value={String(config.combine || "and")}
-            onChange={(e) => onChange({ combine: e.target.value })}
-          >
-            <option value="and">AND — 全部條件都符合</option>
-            <option value="or">OR — 符合任一條件</option>
-          </select>
-        </div>
-      )}
-    </>
-  );
-}
-function SetFields({
-  config,
-  onChange,
-}: {
-  config: Config;
-  onChange: (p: Config) => void;
-}) {
-  const fields: FieldRow[] = Array.isArray(config.fields)
-    ? (config.fields as FieldRow[])
-    : [];
-  const setFields = (next: FieldRow[]) => onChange({ fields: next });
-  const modify = (i: number, p: Partial<FieldRow>) =>
-    setFields(fields.map((f, j) => (i === j ? { ...f, ...p } : f)));
-  return (
-    <>
-      <div className="nce-section-head">
-        <h3>Fields to Set</h3>
-        <span>依序處理每個項目</span>
-      </div>
-      {fields.map((f, i) => (
-        <div className="nce-rule" key={i}>
-          <div className="nce-row">
-            <div className="nce-control nce-grow">
-              <label>欄位名稱</label>
-              <input
-                placeholder="例如 total"
-                value={f.name}
-                onChange={(e) => modify(i, { name: e.target.value })}
-              />
-            </div>
-            <div className="nce-control">
-              <label>動作</label>
-              <select
-                value={f.remove ? "remove" : "set"}
-                onChange={(e) =>
-                  modify(i, { remove: e.target.value === "remove" })
-                }
-              >
-                <option value="set">新增／覆寫</option>
-                <option value="remove">刪除</option>
-              </select>
-            </div>
-            <button
-              className="nce-icon-button"
-              aria-label="刪除此列"
-              onClick={() => setFields(fields.filter((_, j) => i !== j))}
-            >
-              <Trash2 size={16} />
-            </button>
-          </div>
-          {!f.remove && (
-            <FieldValue
-              label="欄位值"
-              value={f.value}
-              onChange={(v) => modify(i, { value: v })}
-            />
-          )}
-        </div>
-      ))}
-      <button
-        className="nce-add"
-        onClick={() => setFields([...fields, emptyField()])}
-      >
-        <Plus size={15} /> 新增欄位
-      </button>
-      <label className="nce-check">
-        <Checkbox
-          checked={config.keepOtherFields !== false}
-          onChange={(e) => onChange({ keepOtherFields: e.target.checked })}
-        />{" "}
-        保留輸入資料的其他欄位
-      </label>
-    </>
-  );
-}
-function SortFields({
-  config,
-  onChange,
-}: {
-  config: Config;
-  onChange: (p: Config) => void;
-}) {
-  const fields: SortRow[] = Array.isArray(config.fields)
-    ? (config.fields as SortRow[])
-    : [
-        {
-          field: String(config.field || "value"),
-          direction: String(config.direction || "asc"),
-        },
-      ];
-  const setFields = (v: SortRow[]) => onChange({ fields: v });
-  return (
-    <>
-      <div className="nce-section-head">
-        <h3>Sort by</h3>
-        <span>由上往下依序排序</span>
-      </div>
-      {fields.map((f, i) => (
-        <div className="nce-row nce-sort" key={i}>
-          <div className="nce-control nce-grow">
-            <label>欄位路徑</label>
-            <input
-              placeholder="例如 price"
-              value={f.field}
-              onChange={(e) =>
-                setFields(
-                  fields.map((x, j) =>
-                    i === j ? { ...x, field: e.target.value } : x,
-                  ),
-                )
-              }
-            />
-          </div>
-          <div className="nce-control">
-            <label>排序方向</label>
-            <select
-              value={f.direction}
-              onChange={(e) =>
-                setFields(
-                  fields.map((x, j) =>
-                    i === j ? { ...x, direction: e.target.value } : x,
-                  ),
-                )
-              }
-            >
-              <option value="asc">升冪 A → Z</option>
-              <option value="desc">降冪 Z → A</option>
-            </select>
-          </div>
-          <button
-            className="nce-icon-button"
-            aria-label="刪除此排序欄位"
-            disabled={fields.length === 1}
-            onClick={() => setFields(fields.filter((_, j) => i !== j))}
-          >
-            <Trash2 size={16} />
-          </button>
-        </div>
-      ))}
-      <button
-        className="nce-add"
-        onClick={() => setFields([...fields, emptySort()])}
-      >
-        <Plus size={15} /> 新增排序欄位
-      </button>
-    </>
-  );
-}
 const createConfig = (node: WorkflowNode): Config => {
   const defaults =
     node.type === "httpRequest"
       ? { ...httpDefaults() }
       : base[node.type || ""] || {};
   const incoming = { ...(node.data.config || {}) };
+  if (["filter", "if"].includes(node.type || "") && Object.hasOwn(incoming, "conditionVersion"))
+    return incoming;
   if (
     ["filter", "if"].includes(node.type || "") &&
     !Array.isArray(incoming.conditions)
@@ -540,6 +170,7 @@ export default function NodeConfigEditor({
   executionError?: string;
   stale?: boolean;
 }) {
+  const panels = useResizablePanels();
   const [config, setConfig] = useState<Config>(() => createConfig(node));
   const configRef = useRef(config);
   configRef.current = config;
@@ -574,31 +205,36 @@ export default function NodeConfigEditor({
   const kind = node.type || "output";
   const title = names[kind] || "HTTP Request";
   const upstream = edges.filter((e) => e.target === node.id);
-  const source = upstream
-    .map((edge) => ({
-      edge,
-      run: [...allNodeRuns]
-        .reverse()
-        .find(
-          (r) =>
-            r.nodeId === edge.source &&
-            (!edge.sourceHandle ||
-              (r.outputItemsByPort[edge.sourceHandle || "main"] || []).length >
-                0),
-        ),
-    }))
-    .filter((entry) => entry.run);
+  // Browse every reachable ancestor, without changing execution inputs.
+  const distances = new Map<string, number>([[node.id, 0]]);
+  const queue = [node.id];
+  for (const id of queue) {
+    for (const edge of edges.filter(e => e.target === id)) {
+      if (!distances.has(edge.source)) {
+        distances.set(edge.source, distances.get(id)! + 1);
+        queue.push(edge.source);
+      }
+    }
+  }
+  const ancestors = queue.slice(1);
   const [sourceId, setSourceId] = useState("");
-  const selectedSource =
-    source.find((s) => `${s.edge.id}:${s.run?.id}` === sourceId) ||
-    source.at(-1);
-  const upstreamItems =
-    selectedSource?.run?.outputItemsByPort[
-      selectedSource.edge.sourceHandle || "main"
-    ];
-  const inputItems =
-    currentRun?.inputItems ??
-    (validItems(upstreamItems) ? upstreamItems : null);
+  const [sourceRunId, setSourceRunId] = useState("");
+  const sourceRuns = allNodeRuns.filter(r => r.nodeId === sourceId);
+  const sourceRun = sourceRuns.find(r => r.id === sourceRunId) || sourceRuns.at(-1);
+  const ports = Object.keys(sourceRun?.outputItemsByPort || {}).filter(p => p !== "discarded");
+  const [sourcePort, setSourcePort] = useState("main");
+  const activePort = ports.includes(sourcePort) ? sourcePort : ports[0] || "main";
+  const directRun = allNodeRuns.filter(r => upstream.some(e => e.source === r.nodeId)).at(-1);
+  const directEdge = upstream.find(e => e.source === directRun?.nodeId);
+  const inputItems = sourceId
+    ? sourceRun?.outputItemsByPort[activePort] ?? null
+    : currentRun?.inputItems ?? directRun?.outputItemsByPort[directEdge?.sourceHandle || "main"] ?? null;
+  const inputViewKey = JSON.stringify([sourceId, sourceRun?.id, activePort, currentRun?.id, directRun?.id]);
+  const conditionMapping = useConditionFieldMapping(
+    inputViewKey, inputItems,
+    (kind === "filter" || kind === "if") && !sourceId &&
+      !mockMode && !jsonMode && tab === "Parameters",
+  );
   const outputPort = currentRun?.outputItemsByPort || {};
   const outputItems = currentRun
     ? Object.values(outputPort)
@@ -613,6 +249,8 @@ export default function NodeConfigEditor({
     kind === "if"
       ? ((outputPort[outputHandle === "false" ? "false" : "true"] ||
           []) as ViewerItem[])
+      : kind === "filter"
+        ? ((outputPort[outputHandle === "discarded" ? "discarded" : "main"] || []) as ViewerItem[])
       : kind === "output"
         ? ((outputPort.main || currentRun?.inputItems || []) as ViewerItem[])
         : outputItems;
@@ -627,6 +265,11 @@ export default function NodeConfigEditor({
         ...(Array.isArray(config.fields) ? config.fields : []),
       ];
       if (entries.some((entry) => entry?.value === invalidFieldValue)) return;
+      if ((kind === "filter" || kind === "if") && Array.isArray(config.conditions) &&
+          config.conditions.some((rule) => rule?.left?.kind === "invalid" || rule?.right?.kind === "invalid")) {
+        setError("請先修正無效的條件值。");
+        return;
+      }
       let current = config;
       if (kind === "manualTrigger") {
         try {
@@ -644,6 +287,10 @@ export default function NodeConfigEditor({
       const next = JSON.parse(raw);
       if (!next || typeof next !== "object" || Array.isArray(next))
         throw Error("設定必須是 JSON 物件");
+      if ((kind === "filter" || kind === "if") && Object.hasOwn(next, "conditionVersion")) {
+        const issue = validateConditionConfig(next);
+        if (issue) throw Error(conditionValidationMessage(issue));
+      }
       setConfig(next);
       if (kind === "manualTrigger")
         setInitialText(JSON.stringify(next.initialItems ?? [{}], null, 2));
@@ -670,7 +317,10 @@ export default function NodeConfigEditor({
     ) {
       throw Error("Initial Items 必須是 JSON 物件或物件陣列。");
     }
-    if (["filter", "if"].includes(kind)) {
+    if ((kind === "filter" || kind === "if") && Object.hasOwn(next, "conditionVersion")) {
+      const issue = validateConditionConfig(next);
+      if (issue) throw Error(conditionValidationMessage(issue));
+    } else if (kind === "filter" || kind === "if") {
       const rules = next.conditions as Rule[] | undefined;
       if (
         !Array.isArray(rules) ||
@@ -875,6 +525,7 @@ export default function NodeConfigEditor({
     }
   };
   return (
+    <ConditionFieldMapping.Provider value={conditionMapping}>
     <div
       className="nce-overlay"
       role="dialog"
@@ -930,18 +581,16 @@ export default function NodeConfigEditor({
           )}
           </div>
         </header>
-        <div
-          className={
-            kind === "manualTrigger"
-              ? "nce-columns nce-columns-trigger"
-              : "nce-columns"
-          }
+        <div ref={panels.ref}
+          className={`nce-columns nce-v31 ${kind === "manualTrigger" ? "nce-columns-trigger" : ""} ${panels.focus ? `nce-focus-${panels.focus}` : ""}`}
+          style={kind !== "manualTrigger" ? {gridTemplateColumns: `minmax(0, ${panels.sizes[0]}fr) 5px minmax(0, ${100-panels.sizes[0]-panels.sizes[1]}fr) 5px minmax(0, ${panels.sizes[1]}fr)`} : undefined}
         >
           {kind !== "manualTrigger" && (
             <aside className="nce-input">
               <div className="nce-column-head">
-                INPUT <span>上游資料</span>
+                INPUT <button type="button" className="nce-panel-action" onClick={()=>panels.setFocus(panels.focus === "input" ? null : "input")}>{panels.focus === "input" ? "恢復" : "最大化"}</button>
               </div>
+              <div className="nce-input-selectors">
               {allRuns.length > 1 && (
                 <select
                   className="nce-run-select"
@@ -949,6 +598,7 @@ export default function NodeConfigEditor({
                   value={currentRun?.id || ""}
                   onChange={(e) => {
                     setSelectedRun(e.target.value);
+                    setSourceId("");
                     setHidePreviousOutput(false);
                   }}
                 >
@@ -959,36 +609,29 @@ export default function NodeConfigEditor({
                   ))}
                 </select>
               )}
-              {source.length > 0 && !currentRun && (
-                <select
-                  className="nce-run-select"
-                  aria-label="上游來源"
-                  value={
-                    selectedSource
-                      ? `${selectedSource.edge.id}:${selectedSource.run?.id}`
-                      : ""
-                  }
-                  onChange={(e) => setSourceId(e.target.value)}
-                >
-                  {source.map((s) => (
-                    <option
-                      key={s.run!.id + s.edge.id}
-                      value={`${s.edge.id}:${s.run!.id}`}
-                    >
-                      {nodeLabels[s.edge.source] || s.edge.source} ·{" "}
-                      {s.run!.id.slice(0, 8)}
-                    </option>
-                  ))}
-                </select>
+              {ancestors.length > 0 && (
+                <>
+                  <select className="nce-run-select" aria-label="上游節點" value={sourceId}
+                    onChange={e => { setSourceId(e.target.value); setSourceRunId(""); setSourcePort("main"); }}>
+                    <option value="">實際 INPUT（依執行批次）</option>
+                    {ancestors.map(id => <option key={id} value={id}>{nodeLabels[id] || id} · {distances.get(id)} node(s) back</option>)}
+                  </select>
+                  {sourceRuns.length > 1 && <select className="nce-run-select" aria-label="上游 Run" value={sourceRun?.id || ""} onChange={e => setSourceRunId(e.target.value)}>
+                    {sourceRuns.map((r,i) => <option key={r.id} value={r.id}>Run {i+1} of {sourceRuns.length}</option>)}
+                  </select>}
+                  {ports.length > 1 && <select className="nce-run-select" aria-label="上游輸出端口" value={activePort} onChange={e => setSourcePort(e.target.value)}>{ports.map(p => <option key={p}>{p}</option>)}</select>}
+                </>
               )}
-              {currentRun?.sourceEdgeId && (
-                <p className="ns-source">
+              </div>
+              {sourceId && (kind === "filter" || kind === "if") && <p className="ns-source">此處僅供查看；請切回實際 INPUT 以映射欄位。</p>}
+              {!sourceId && currentRun?.sourceEdgeId && (
+                <p className="ns-source" title={`Edge ID: ${currentRun.sourceEdgeId}`}>
                   來源：
                   {nodeLabels[
                     edges.find((e) => e.id === currentRun.sourceEdgeId)
                       ?.source || ""
                   ] || "上一節點"}{" "}
-                  · {currentRun.sourceEdgeId}
+                  · 實際輸入
                 </p>
               )}
               {mockMode ? (
@@ -1001,6 +644,9 @@ export default function NodeConfigEditor({
                 />
               ) : (
                 <NodeDataViewer
+                  key={`${sourceId}:${sourceRun?.id}:${activePort}:${currentRun?.id}`}
+                  preferenceKey={`${workflowId}:${node.id}:input`}
+                  allowFieldMapping={!!conditionMapping}
                   items={
                     inputItems && validItems(inputItems) ? inputItems : null
                   }
@@ -1019,6 +665,7 @@ export default function NodeConfigEditor({
               </div>
             </aside>
           )}
+          {kind !== "manualTrigger" && <div className="nce-panel-divider" role="separator" aria-label="調整 INPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={e=>panels.drag(0,e)} onDoubleClick={panels.reset} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();panels.adjust(0,e.key==='ArrowRight'?2:-2);}}}/>}
           <section className="nce-main">
             <div className="nce-tabs">
               <button
@@ -1078,77 +725,28 @@ export default function NodeConfigEditor({
                     {help[kind] || "設定節點參數。"}
                   </div>
                   {kind === "manualTrigger" && (
-                    <div className="nce-control">
-                      <label htmlFor="initial-items">
-                        Initial Items (JSON)
-                      </label>
-                      <textarea
-                        id="initial-items"
-                        rows={11}
-                        spellCheck={false}
-                        value={initialText}
-                        onChange={(e) => setInitialText(e.target.value)}
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setInitialText("[{}]")}
-                      >
-                        重置初始資料
-                      </button>
-                    </div>
+                    <ManualTriggerSettings
+                      initialText={initialText}
+                      onChange={setInitialText}
+                      onReset={() => setInitialText("[{}]")}
+                    />
                   )}
-                  {(kind === "filter" || kind === "if") && (
-                    <Rules config={config} onChange={update} />
+                  {kind === "filter" && (
+                    <FilterSettings config={config} onChange={update} />
+                  )}
+                  {kind === "if" && (
+                    <IfSettings config={config} onChange={update} />
                   )}
                   {kind === "set" && (
-                    <SetFields config={config} onChange={update} />
+                    <SetSettings config={config} onChange={update} />
                   )}
                   {kind === "sort" && (
-                    <SortFields config={config} onChange={update} />
+                    <SortSettings config={config} onChange={update} />
                   )}
                   {kind === "limit" && (
-                    <>
-                      <div className="nce-section-head">
-                        <h3>Limit</h3>
-                      </div>
-                      <div className="nce-control">
-                        <label>Max Items</label>
-                        <input
-                          type="number"
-                          min={0}
-                          step={1}
-                          value={String(config.count ?? 10)}
-                          onChange={(e) =>
-                            update({
-                              count:
-                                e.target.value === ""
-                                  ? ""
-                                  : Number(e.target.value),
-                            })
-                          }
-                        />
-                      </div>
-                      <div className="nce-control">
-                        <label>Keep</label>
-                        <select
-                          value={String(config.position || "first")}
-                          onChange={(e) => update({ position: e.target.value })}
-                        >
-                          <option value="first">First Items</option>
-                          <option value="last">Last Items</option>
-                        </select>
-                      </div>
-                    </>
+                    <LimitSettings config={config} onChange={update} />
                   )}
-                  {kind === "output" && (
-                    <div className="nce-message">
-                      <Check size={18} />
-                      <div>
-                        <strong>不需要參數</strong>
-                        <p>Output 記錄每次收到的資料；多條路線獨立執行。</p>
-                      </div>
-                    </div>
-                  )}
+                  {kind === "output" && <OutputSettings />}
                 </>
               )}
               {autoSave.error && (
@@ -1163,6 +761,7 @@ export default function NodeConfigEditor({
               )}
             </div>
           </section>
+          {kind !== "manualTrigger" && <div className="nce-panel-divider" role="separator" aria-label="調整 OUTPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={e=>panels.drag(1,e)} onDoubleClick={panels.reset} onKeyDown={e=>{if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();panels.adjust(1,e.key==='ArrowLeft'?2:-2);}}}/>}
           <aside className="nce-output">
             <div className="nce-column-head">
               OUTPUT {kind === "output" ? "(終點接收資料)" : ""}{" "}
@@ -1170,13 +769,18 @@ export default function NodeConfigEditor({
                 {currentRun?.durationMs ?? "—"} ms ·{" "}
                 {currentRun?.status || "未執行"}
               </span>
+              <button type="button" className="nce-panel-action" onClick={()=>panels.setFocus(panels.focus === "output" ? null : "output")}>{panels.focus === "output" ? "恢復" : "最大化"}</button>
             </div>
+            {allRuns.length > 1 && <select className="nce-run-select" aria-label="OUTPUT Run" value={currentRun?.id || ""} onChange={e => { setSelectedRun(e.target.value); setSourceId(""); setHidePreviousOutput(false); }}>
+              {allRuns.map((r,i) => <option key={r.id} value={r.id}>{i+1} of {allRuns.length} ({r.inputItems.length} input items) · {r.status}</option>)}
+            </select>}
+            <div className="nce-output-messages">
             {(error || executionError) && (
               <p role="alert" className="nce-error-banner">
                 {error || executionError}
               </p>
             )}
-            {currentRun?.error && (
+            {currentRun?.error && currentRun.error !== (error || executionError) && (
               <p role="alert" className="nce-error-banner">
                 {currentRun.error}
               </p>
@@ -1190,6 +794,11 @@ export default function NodeConfigEditor({
                   : ""}
               </p>
             ))}
+            </div>
+            {kind === "filter" && <div className="ns-port">
+              <button className={outputHandle !== "discarded" ? "active" : ""} onClick={() => setOutputHandle("main")}>Kept ({outputPort.main?.length || 0})</button>
+              <button className={outputHandle === "discarded" ? "active" : ""} onClick={() => setOutputHandle("discarded")}>Discarded ({outputPort.discarded?.length || 0})</button>
+            </div>}
             {kind === "if" && (
               <div className="ns-port">
                 <button
@@ -1229,12 +838,13 @@ export default function NodeConfigEditor({
                 </p>
               )}
             <NodeDataViewer
-              key={currentRun?.id ?? "pending"}
-              items={currentRun ? showingOutput : null}
+              key={`${currentRun?.id ?? "pending"}:${outputHandle}`}
+              preferenceKey={`${workflowId}:${node.id}:output`}
+              items={currentRun?.status === "success" ? showingOutput : null}
               emptyText={
                 running || executionBusy
                   ? "節點正在執行…"
-                  : error || executionError
+                  : error || executionError || currentRun?.status === "failed"
                     ? "本次執行未取得有效結果；請查看錯誤訊息。"
                     : targetStatus === "success"
                       ? "此次沒有資料抵達此節點。"
@@ -1249,5 +859,6 @@ export default function NodeConfigEditor({
         </div>
       </div>
     </div>
+    </ConditionFieldMapping.Provider>
   );
 }
