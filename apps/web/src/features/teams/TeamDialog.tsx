@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
-import type { ProjectMemberRole } from './teamStore';
 
 export default function TeamDialog({ title, action, onClose, onSubmit, children, disabled = false, danger = false }: {
   title: string;
@@ -46,14 +45,10 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
   </dialog>;
 }
 
-export function MemberQueue({ emails, setEmails, addLabel = '加入清單', roles, onRoleChange, onEmailAdded, onEmailRemoved }: {
+export function MemberQueue({ emails, setEmails, addLabel = '加入清單' }: {
   emails: string[];
   setEmails: (emails: string[]) => void;
   addLabel?: string;
-  roles?: Record<string, ProjectMemberRole>;
-  onRoleChange?: (email: string, role: ProjectMemberRole) => void;
-  onEmailAdded?: (email: string) => void;
-  onEmailRemoved?: (email: string) => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
@@ -71,7 +66,6 @@ export function MemberQueue({ emails, setEmails, addLabel = '加入清單', role
       return;
     }
     setEmails([...emails, email]);
-    onEmailAdded?.(email);
     field.value = '';
     setError('');
     field.focus();
@@ -90,12 +84,9 @@ export function MemberQueue({ emails, setEmails, addLabel = '加入清單', role
     {error && <p id="queue-email-error" role="alert">{error}</p>}
     <h3>已新增成員</h3>
     {emails.length ? <ul>{emails.map(email => <li key={email}>
-      <span>{email}</span>{roles && onRoleChange ? <select className="field-control" aria-label={`${email}的團隊角色`}
-        value={roles[email] ?? '檢視者'} onChange={event => onRoleChange(email, event.target.value as ProjectMemberRole)}>
-        <option value="編輯者">編輯者</option><option value="檢視者">檢視者</option>
-      </select> : <small>檢視者</small>}
+      <span>{email}</span>
       <button type="button" className="icon-control" aria-label={`移除 ${email}`}
-        onClick={() => { setEmails(emails.filter(item => item !== email)); onEmailRemoved?.(email); }}>×</button>
+        onClick={() => setEmails(emails.filter(item => item !== email))}>×</button>
     </li>)}</ul> : <p className="notice">尚未加入成員。</p>}
   </div>;
 }

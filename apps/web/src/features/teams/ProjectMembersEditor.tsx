@@ -1,17 +1,16 @@
 import { useMemo, useState } from 'react';
 import type { Project, ProjectMemberRole, Team } from './teamStore';
-import TeamDialog from './TeamDialog';
 
 type ManagedMember = { email: string; name?: string; role: ProjectMemberRole; source: 'team' | 'external' };
 
-function getMembers(project: Project, team: Team): ManagedMember[] {
+function getMembers(project: Project, team?: Team): ManagedMember[] {
   const members = new Map<string, ManagedMember>();
   for (const email of project.authorizedMemberEmails ?? []) {
     const normalized = email.trim().toLowerCase();
-    const known = team.members.find(member => member.email.trim().toLowerCase() === normalized);
+    const known = team?.members.find(member => member.email.trim().toLowerCase() === normalized);
     members.set(normalized, { email, name: known?.name, role: project.authorizedMemberRoles?.[email] ?? project.authorizedMemberRoles?.[normalized] ?? '檢視者', source: 'team' });
   }
-  for (const member of team.members.filter(item => item.projectId === project.id)) {
+  for (const member of (team?.members ?? []).filter(item => item.projectId === project.id)) {
     const normalized = member.email.trim().toLowerCase();
     if (!members.has(normalized)) members.set(normalized, { email: member.email, name: member.name, role: member.role === '編輯者' ? '編輯者' : '檢視者', source: 'team' });
   }
@@ -22,10 +21,9 @@ function getMembers(project: Project, team: Team): ManagedMember[] {
   return [...members.values()].sort((a, b) => a.email.localeCompare(b.email));
 }
 
-export default function ProjectMembersDialog({ project, team, onClose, onSubmit }: {
+export default function ProjectMembersEditor({ project, team, onSubmit }: {
   project: Project;
-  team: Team;
-  onClose: () => void;
+  team?: Team;
   onSubmit: (members: ManagedMember[]) => void;
 }) {
   const initialMembers = useMemo(() => getMembers(project, team), [project, team]);
@@ -33,7 +31,7 @@ export default function ProjectMembersDialog({ project, team, onClose, onSubmit 
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<ProjectMemberRole>('檢視者');
   const [error, setError] = useState('');
-  const memberByEmail = new Map(team.members.map(member => [member.email.trim().toLowerCase(), member]));
+  const memberByEmail = new Map((team?.members ?? []).map(member => [member.email.trim().toLowerCase(), member]));
 
   function addMember() {
     const normalized = email.trim().toLowerCase();
@@ -45,8 +43,8 @@ export default function ProjectMembersDialog({ project, team, onClose, onSubmit 
     setEmail(''); setError('');
   }
 
-  return <TeamDialog title="專案成員管理" action="儲存變更" onClose={onClose} onSubmit={() => onSubmit(members)}>
-    <p className="notice project-members-context">{team.name} · {project.name}</p>
+  return <div className="project-member-page-form">
+    <p className="notice project-members-context">{team?.name ?? '未歸屬團隊'} · {project.name}</p>
     <p className="notice">成員權限只套用於此專案，不會變更團隊角色。變更會儲存在此瀏覽器的預覽資料。</p>
     <section className="project-member-manager" aria-label="專案成員清單">
       <h3>目前專案成員（{members.length}）</h3>
@@ -70,7 +68,8 @@ export default function ProjectMembersDialog({ project, team, onClose, onSubmit 
       </div>
       {error && <p role="alert">{error}</p>}
     </section>
-  </TeamDialog>;
+    <button type="button" className="primary-button" onClick={() => onSubmit(members)}>儲存變更</button>
+  </div>;
 }
 
 export type { ManagedMember };

@@ -2,7 +2,9 @@
 export const ROUTES = {
   home: "/",
   teams: "/teams",
-  teamMembers: "/teams/members",
+  projectBoards: (id: string) => `/projects/${encodeURIComponent(id)}/boards`,
+  projectMembers: (id: string) => `/projects/${encodeURIComponent(id)}/members`,
+  projectEdit: (id: string) => `/projects/${encodeURIComponent(id)}/edit`,
   dashboard: "/dashboard",
   workflows: "/workflows",
   workflow: (id: string) => `/workflows/${encodeURIComponent(id)}`,
@@ -11,3 +13,14 @@ export const ROUTES = {
   register: "/register",
   login: "/login",
 } as const;
+
+export type TeamOverviewState = {
+  search: string;
+  teamId: string;
+  sort: string;
+  owner: string;
+  list: boolean;
+  expanded: string[];
+};
+
+export type TeamRouteState = { teamOverview?: TeamOverviewState };

@@ -7,7 +7,7 @@ export type ProjectMemberRole = Extract<Role, '編輯者' | '檢視者'>;
 export type ExternalProjectMember = { email: string; role: ProjectMemberRole };
 export type Team = { id: string; name: string; owner: string; ownerEmail?: string; createdAt: number; members: Member[]; privacy?: TeamPrivacy; description?: string };
 export type Project = { id: string; teamId: string; name: string; description: string; createdAt: number; ownerEmail?: string; privacy?: ProjectPrivacy; priority: ProjectPriority; authorizedMemberEmails?: string[]; authorizedMemberRoles?: Record<string, ProjectMemberRole>; externalMembers?: ExternalProjectMember[] };
-export type TeamInvitation = { id: string; teamId: string; email: string; role: ProjectMemberRole; createdAt: number; status: 'pending' };
+export type TeamInvitation = { id: string; teamId: string; email: string; role?: ProjectMemberRole; createdAt: number; status: 'pending' };
 export type TeamData = { teams: Team[]; projects: Project[]; invitations?: TeamInvitation[] };
 
 const key = 'overdrive:team-preview';
