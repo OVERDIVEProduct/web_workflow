@@ -1,4 +1,5 @@
-import { accountNameKey } from "../../profile/api/registrationApi";
+import { accountAvatarVersionKey, accountNameKey } from "../../profile/api/registrationApi";
+import { apiBaseUrl } from "../../profile/api/apiBase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
 import { WebsocketProvider } from "y-websocket";
@@ -254,7 +255,7 @@ function collaborationUrl(templateTest: boolean, templatesEnabled: boolean) {
   return "ws://localhost:1234";
 }
 
-export type Collaborator = { clientId: number; name: string; isSelf: boolean };
+export type Collaborator = { clientId: number; name: string; isSelf: boolean; avatarUrl?: string };
 
 export function useCollaborativeWorkflow(
   workflowId: string,
@@ -369,18 +370,21 @@ export function useCollaborativeWorkflow(
         clientId,
         name: (typeof state.user?.name === "string" ? state.user.name.trim().slice(0, 40) : "") || guestName(clientId),
         isSelf: clientId === doc.clientID,
+        avatarUrl: clientId === doc.clientID && typeof state.user?.avatarUrl === "string" ? state.user.avatarUrl : undefined,
       }));
       participants.sort((a, b) => Number(b.isSelf) - Number(a.isSelf) || a.clientId - b.clientId);
       setCollaborators(participants);
     };
     const publishDisplayName = () => {
+      const avatarVersion = !templateTest ? localStorage.getItem(accountAvatarVersionKey) : null;
       provider.awareness.setLocalStateField("user", {
         name: (!templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
+        avatarUrl: avatarVersion ? `${apiBaseUrl}/api/account/avatar?v=${encodeURIComponent(avatarVersion)}` : undefined,
       });
     };
     const snapshotOrigin = {};
     const onStorageChange = (event: StorageEvent) => {
-      if (event.key === accountNameKey || event.key === null) publishDisplayName();
+      if (event.key === accountNameKey || event.key === accountAvatarVersionKey || event.key === null) publishDisplayName();
       if (!templatesEnabled || event.key !== snapshotKey || !event.newValue) return;
       try {
         Y.applyUpdate(doc, decodeSnapshot(event.newValue), snapshotOrigin);

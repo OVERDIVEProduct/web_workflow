@@ -246,6 +246,20 @@ export function EditorHeaderActions({
       setInviteMessage("複製下方連結，邀請夥伴一起協作");
     }
   }
+  const avatarImage = (avatarUrl: string | undefined, size: number) => (
+    <img
+      src={avatarUrl || `${assets}/participant.svg`}
+      width={size}
+      height={size}
+      alt=""
+      className={avatarUrl ? "editor-user-avatar" : undefined}
+      onError={(event) => {
+        if (event.currentTarget.src.endsWith("/participant.svg")) return;
+        event.currentTarget.src = `${assets}/participant.svg`;
+        event.currentTarget.classList.remove("editor-user-avatar");
+      }}
+    />
+  );
   return (
     <>
       <details className="editor-session-menu">
@@ -254,21 +268,16 @@ export function EditorHeaderActions({
           title={`目前 ${onlineCount} 人在線；查看在線協作者`}
         >
           <span className="editor-avatars">
-            {online.slice(0, 3).map(({ clientId }, index) => (
+            {online.slice(0, 3).map(({ clientId, avatarUrl }, index) => (
               <span
                 className={`editor-avatar editor-avatar-${index}`}
                 key={clientId}
               >
-                <img
-                  src={`${assets}/participant.svg`}
-                  width={24}
-                  height={24}
-                  alt=""
-                />
+                {avatarImage(avatarUrl, 24)}
               </span>
             ))}
             {onlineCount === 0 && (
-              <span className="editor-avatar"><img src={`${assets}/participant.svg`} width={24} height={24} alt="" /></span>
+              <span className="editor-avatar">{avatarImage(undefined, 24)}</span>
             )}
             {onlineCount > 3 && (
               <span className="editor-avatar editor-avatar-more">
@@ -287,9 +296,9 @@ export function EditorHeaderActions({
           </p>
           {onlineCount > 0 && (
             <ul className="editor-collaborator-list" aria-label="在線使用者">
-              {online.map(({ clientId, name, isSelf }) => (
+              {online.map(({ clientId, name, isSelf, avatarUrl }) => (
                 <li key={clientId}>
-                  <img src={`${assets}/participant.svg`} width={20} height={20} alt="" />
+                  {avatarImage(avatarUrl, 20)}
                   <span>{name}</span>
                   {isSelf && <small>你</small>}
                 </li>

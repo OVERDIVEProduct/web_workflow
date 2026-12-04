@@ -372,6 +372,8 @@
 .editor-avatar-2, .editor-avatar-more { background: #8fa5f5; }
 .editor-avatar-more { font-size: 11px; }
 .editor-avatar img { display: block; }
+.editor-avatar .editor-user-avatar { width: 100%; height: 100%; border-radius: 50%; object-fit: cover; }
+.editor-collaborator-list .editor-user-avatar { border-radius: 50%; object-fit: cover; }
 .editor-session-menu { position: relative; }
 .editor-session-menu summary { list-style: none; cursor: pointer; border-radius: 20px; }
 .editor-session-menu summary::-webkit-details-marker { display: none; }

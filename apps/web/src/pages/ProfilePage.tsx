@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState, type ChangeEvent, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type ChangeEvent, type FormEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import { Link } from 'react-router';
+import { Pencil, X } from 'lucide-react';
 import { ROUTES } from '../app/routes';
 import PageTitle from '../components/ui/PageTitle';
 import {
@@ -19,6 +20,18 @@ function passwordError(password: string) {
   return '';
 }
 
+const avatarPreviewSize = 280;
+const avatarOutputSize = 512;
+type AvatarDraft = {
+  src: string;
+  fileType: string;
+  baseWidth: number;
+  baseHeight: number;
+  zoom: number;
+  x: number;
+  y: number;
+};
+
 export default function ProfilePage() {
   const [profile, setProfile] = useState<AccountProfile | null>(null);
   const [loading, setLoading] = useState(true);
@@ -31,7 +44,15 @@ export default function ProfilePage() {
   const [passwordMessage, setPasswordMessage] = useState('');
   const [avatarMessage, setAvatarMessage] = useState('');
   const [avatarVersion, setAvatarVersion] = useState(Date.now());
+  const [avatarDraft, setAvatarDraft] = useState<AvatarDraft | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const avatarDialog = useRef<HTMLDialogElement>(null);
+  const avatarImage = useRef<HTMLImageElement>(null);
+  const dragRef = useRef<{ startX: number; startY: number; x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (avatarDraft && avatarDialog.current && !avatarDialog.current.open) avatarDialog.current.showModal();
+  }, [avatarDraft]);
 
   useEffect(() => {
     loadAccountProfile().then(account => {
@@ -90,7 +111,90 @@ export default function ProfilePage() {
     }
   }
 
-  async function uploadAvatar(event: ChangeEvent<HTMLInputElement>) {
+  function closeAvatarDialog() {
+    if (avatarDraft) URL.revokeObjectURL(avatarDraft.src);
+    setAvatarDraft(null);
+  }
+
+  function prepareAvatarCrop(file: File) {
+    const src = URL.createObjectURL(file);
+    const image = new Image();
+    image.onload = () => {
+      const coverScale = Math.max(avatarPreviewSize / image.naturalWidth, avatarPreviewSize / image.naturalHeight);
+      setAvatarDraft({
+        src,
+        fileType: file.type,
+        baseWidth: image.naturalWidth * coverScale,
+        baseHeight: image.naturalHeight * coverScale,
+        zoom: 1,
+        x: 0,
+        y: 0,
+      });
+    };
+    image.onerror = () => {
+      URL.revokeObjectURL(src);
+      setAvatarMessage('無法讀取這張圖片。');
+    };
+    image.src = src;
+  }
+
+  function updateAvatarPosition(x: number, y: number, draft: AvatarDraft) {
+    const maxX = Math.max(0, (draft.baseWidth * draft.zoom - avatarPreviewSize) / 2);
+    const maxY = Math.max(0, (draft.baseHeight * draft.zoom - avatarPreviewSize) / 2);
+    return {
+      x: Math.max(-maxX, Math.min(maxX, x)),
+      y: Math.max(-maxY, Math.min(maxY, y)),
+    };
+  }
+
+  function startAvatarDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!avatarDraft) return;
+    event.currentTarget.setPointerCapture(event.pointerId);
+    dragRef.current = { startX: event.clientX, startY: event.clientY, x: avatarDraft.x, y: avatarDraft.y };
+  }
+
+  function moveAvatarDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    const drag = dragRef.current;
+    if (!drag || !avatarDraft) return;
+    const position = updateAvatarPosition(drag.x + event.clientX - drag.startX, drag.y + event.clientY - drag.startY, avatarDraft);
+    setAvatarDraft(current => current ? { ...current, ...position } : current);
+  }
+
+  function endAvatarDrag(event: ReactPointerEvent<HTMLDivElement>) {
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+    dragRef.current = null;
+  }
+
+  async function saveAvatarCrop() {
+    if (!avatarDraft || !avatarImage.current) return;
+    setSavingAvatar(true);
+    setAvatarMessage('');
+    try {
+      const canvas = document.createElement('canvas');
+      canvas.width = avatarOutputSize;
+      canvas.height = avatarOutputSize;
+      const context = canvas.getContext('2d');
+      if (!context) throw new Error('目前瀏覽器不支援圖片裁切。');
+      const scale = avatarOutputSize / avatarPreviewSize;
+      const width = avatarDraft.baseWidth * avatarDraft.zoom * scale;
+      const height = avatarDraft.baseHeight * avatarDraft.zoom * scale;
+      context.drawImage(avatarImage.current, (avatarOutputSize - width) / 2 + avatarDraft.x * scale,
+        (avatarOutputSize - height) / 2 + avatarDraft.y * scale, width, height);
+      const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, avatarDraft.fileType, .92));
+      if (!blob) throw new Error('無法建立裁切後的圖片。');
+      await uploadAccountAvatar(new File([blob], 'avatar.' + (avatarDraft.fileType === 'image/png' ? 'png' : avatarDraft.fileType === 'image/webp' ? 'webp' : 'jpg'), { type: avatarDraft.fileType }));
+      setProfile(current => current ? { ...current, hasAvatar: true } : current);
+      setAvatarVersion(Date.now());
+      setAvatarMessage('頭像已更新。');
+      closeAvatarDialog();
+    } catch (failure) {
+      setAvatarMessage(failure instanceof Error ? failure.message : '頭像上傳失敗。');
+    } finally {
+      setSavingAvatar(false);
+    }
+  }
+
+  function uploadAvatar(event: ChangeEvent<HTMLInputElement>) {
     const file = event.currentTarget.files?.[0];
     event.currentTarget.value = '';
     if (!file) return;
@@ -102,28 +206,18 @@ export default function ProfilePage() {
       setAvatarMessage('頭像大小需小於或等於 2 MB。');
       return;
     }
-    setSavingAvatar(true);
     setAvatarMessage('');
-    try {
-      await uploadAccountAvatar(file);
-      setProfile(current => current ? { ...current, hasAvatar: true } : current);
-      setAvatarVersion(Date.now());
-      setAvatarMessage('頭像已更新。');
-    } catch (failure) {
-      setAvatarMessage(failure instanceof Error ? failure.message : '頭像上傳失敗。');
-    } finally {
-      setSavingAvatar(false);
-    }
+    prepareAvatarCrop(file);
   }
 
   return (
     <div className="page-container">
       <PageTitle
         title="使用者帳號資訊"
-        actions={<div className="board-filters">
-          <Link className="button-link" to={ROUTES.login}>{profile ? '切換帳號' : '登入帳號'}</Link>
-          {!profile && <Link to={ROUTES.register}>註冊帳號</Link>}
-        </div>}
+        actions={!profile ? <div className="board-filters">
+          <Link className="button-link" to={ROUTES.login}>登入帳號</Link>
+          <Link to={ROUTES.register}>註冊帳號</Link>
+        </div> : undefined}
       />
 
       {loading ? <p className="notice" role="status">正在載入帳號資訊…</p> : needsLogin || !profile ? (
@@ -132,27 +226,29 @@ export default function ProfilePage() {
           <Link className="button-link" to={ROUTES.login}>前往登入</Link>
         </div>
       ) : (
-        <div className="panel profile-layout">
-          <div className="profile-photo-actions">
-            <div className="profile-avatar">
-              <img
-                src={profile.hasAvatar ? `${apiBaseUrl}/api/account/avatar?v=${avatarVersion}` : '/images/navigation/user.svg'}
-                crossOrigin="use-credentials"
-                width={profile.hasAvatar ? 96 : 48}
-                height={profile.hasAvatar ? 96 : 48}
-                alt={profile.hasAvatar ? `${profile.displayName} 的頭像` : '預設頭像'}
-              />
-            </div>
-            <input ref={fileInput} className="profile-file-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} />
-            <button className="team-secondary" type="button" disabled={savingAvatar} onClick={() => fileInput.current?.click()}>
-              {savingAvatar ? '上傳中…' : '編輯頭像'}
-            </button>
-            <small>PNG、JPG 或 WebP，最大 2 MB</small>
-            {avatarMessage && <p className="profile-feedback" role="status">{avatarMessage}</p>}
-          </div>
+        <div className="profile-sections">
+          <section className="panel profile-section profile-account-section" aria-labelledby="profile-account-title">
+            <h2 id="profile-account-title">個人資料</h2>
+            <div className="profile-account-content">
+              <div className="profile-photo-actions">
+                <div className="profile-avatar">
+                  <img
+                    src={profile.hasAvatar ? `${apiBaseUrl}/api/account/avatar?v=${avatarVersion}` : '/images/navigation/user.svg'}
+                    crossOrigin="use-credentials"
+                    width={profile.hasAvatar ? 96 : 48}
+                    height={profile.hasAvatar ? 96 : 48}
+                    alt={profile.hasAvatar ? `${profile.displayName} 的頭像` : '預設頭像'}
+                  />
+                </div>
+                <input ref={fileInput} className="profile-file-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} />
+                <button className="profile-avatar-edit" type="button" aria-label="編輯頭像" title="編輯頭像" disabled={savingAvatar} onClick={() => fileInput.current?.click()}>
+                  <Pencil size={18} aria-hidden="true" />
+                  <span>編輯頭像</span>
+                </button>
+                {avatarMessage && <p className="profile-feedback" role="status">{avatarMessage}</p>}
+              </div>
 
-          <div className="profile-edit-sections">
-            <form className="form-panel" onSubmit={saveProfile}>
+              <form className="form-panel" onSubmit={saveProfile}>
               <label htmlFor="profile-display-name">暱稱</label>
               <input className="field-control" id="profile-display-name" value={displayName} maxLength={40}
                 onChange={event => setDisplayName(event.target.value)} required />
@@ -162,10 +258,13 @@ export default function ProfilePage() {
               <button className="primary-button" type="submit" disabled={savingProfile}>
                 {savingProfile ? '儲存中…' : '儲存個人資料'}
               </button>
-            </form>
+              </form>
+            </div>
+          </section>
 
-            <form className="form-panel profile-password-form" onSubmit={savePassword}>
-              <h2>修改密碼</h2>
+          <section className="panel profile-section profile-password-section" aria-labelledby="profile-password-title">
+            <form className="form-panel" onSubmit={savePassword}>
+              <h2 id="profile-password-title">修改密碼</h2>
               {profile.hasPassword ? <>
                 <label htmlFor="profile-current-password">目前密碼</label>
                 <input className="field-control" id="profile-current-password" name="currentPassword" type="password" autoComplete="current-password" required />
@@ -182,9 +281,22 @@ export default function ProfilePage() {
                 {savingPassword ? '更新中…' : '更新密碼'}
               </button>
             </form>
-          </div>
+          </section>
         </div>
       )}
+      {avatarDraft && <dialog ref={avatarDialog} className="avatar-crop-dialog" aria-labelledby="avatar-crop-title" onCancel={closeAvatarDialog}>
+        <div className="avatar-crop-header">
+          <h2 id="avatar-crop-title">編輯頭像</h2>
+          <button className="icon-control" type="button" aria-label="關閉頭像編輯" onClick={closeAvatarDialog}><X size={20} /></button>
+        </div>
+        <div className="avatar-crop-preview" onPointerDown={startAvatarDrag} onPointerMove={moveAvatarDrag} onPointerUp={endAvatarDrag} onPointerCancel={endAvatarDrag}>
+          <img ref={avatarImage} src={avatarDraft.src} alt="頭像裁切預覽" style={{ width: avatarDraft.baseWidth, height: avatarDraft.baseHeight, transform: `translate(-50%, -50%) translate(${avatarDraft.x}px, ${avatarDraft.y}px) scale(${avatarDraft.zoom})` }} />
+        </div>
+        <label className="avatar-crop-zoom" htmlFor="avatar-crop-zoom">調整大小
+          <input id="avatar-crop-zoom" type="range" min="1" max="3" step="0.01" value={avatarDraft.zoom} onChange={event => setAvatarDraft(current => current ? { ...current, zoom: Number(event.target.value), ...updateAvatarPosition(current.x, current.y, { ...current, zoom: Number(event.target.value) }) } : current)} />
+        </label>
+        <button className="primary-button avatar-crop-save" type="button" disabled={savingAvatar} onClick={saveAvatarCrop}>{savingAvatar ? '儲存中…' : '儲存'}</button>
+      </dialog>}
     </div>
   );
 }

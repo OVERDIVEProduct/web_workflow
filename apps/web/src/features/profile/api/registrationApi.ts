@@ -1,6 +1,7 @@
 import { apiBaseUrl } from './apiBase';
 
 export const accountNameKey = 'overdrive:registered-display-name';
+export const accountAvatarVersionKey = 'overdrive:registered-avatar-version';
 const accountDetailsKey = 'overdrive:registered-account-details';
 const accountIdKey = 'overdrive:registered-account-id';
 
@@ -90,6 +91,11 @@ async function accountRequest<T>(path: string, method = 'GET', body?: unknown): 
 export async function loadAccountProfile() {
   const profile = await accountRequest<AccountProfile>('/api/account/profile');
   saveAccountDetails(profile);
+  if (profile.hasAvatar && !localStorage.getItem(accountAvatarVersionKey)) {
+    localStorage.setItem(accountAvatarVersionKey, String(Date.now()));
+  } else if (!profile.hasAvatar) {
+    localStorage.removeItem(accountAvatarVersionKey);
+  }
   return profile;
 }
 
@@ -114,5 +120,7 @@ function readFileAsDataUrl(file: File) {
 
 export async function uploadAccountAvatar(file: File) {
   const dataUrl = await readFileAsDataUrl(file);
-  return accountRequest<{ ok: true }>('/api/account/avatar', 'PUT', { dataUrl });
+  const result = await accountRequest<{ ok: true }>('/api/account/avatar', 'PUT', { dataUrl });
+  localStorage.setItem(accountAvatarVersionKey, String(Date.now()));
+  return result;
 }

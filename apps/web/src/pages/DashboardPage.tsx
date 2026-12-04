@@ -23,15 +23,15 @@ export default function DashboardPage() {
         }
       />
       <div className="stat-grid">
-        <div className="panel">
+        <Link className="panel stat-card" to={ROUTES.workflows} aria-label="前往白板清單">
           <small>白板數量</small>
           <strong>{boards.length}</strong>
-        </div>
-        <div className="panel">
+        </Link>
+        <Link className="panel stat-card" to={ROUTES.teams} aria-label="前往團隊管理">
           <small>團隊數量</small>
           <strong>{readTeamData().teams.length}</strong>
           <small>本機預覽</small>
-        </div>
+        </Link>
       </div>
       <section aria-labelledby="recent-boards">
         <div className="section-heading recent-boards-heading">
