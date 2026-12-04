@@ -1,4 +1,3 @@
-import ManualTriggerSettings from "./ManualTriggerSettings";
 import type { NodeDefinition } from "../nodeDefinition";
 import { isInitialItems } from "../../../../../../../packages/shared/src/workflowData.js";
 
@@ -26,5 +25,4 @@ export const manualTriggerDefinition: NodeDefinition = {
   prepareConfig: (config) => config.initialItems !== undefined && !isInitialItems(config.initialItems)
     ? { config, error: "Initial Items 必須是 JSON 物件或物件陣列。" }
     : { config },
-  Settings: ManualTriggerSettings as NodeDefinition["Settings"],
 };
