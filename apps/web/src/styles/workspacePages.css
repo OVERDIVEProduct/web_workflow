@@ -90,13 +90,49 @@
 .team-member-profile dl { display: grid; grid-template-columns: minmax(110px, auto) minmax(0, 1fr); gap: 8px 16px; width: 100%; margin: 0; }
 .team-member-profile dt { color: var(--text-secondary); }
 .team-member-profile dd { margin: 0; overflow-wrap: anywhere; }
-.team-overview-list { display: grid; gap: 14px; }
-.team-overview-group { overflow: visible; padding: 16px; }
-.team-overview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; padding-bottom: 12px; border-bottom: 1px solid var(--surface-active); }
+.team-create-invites { display: grid; gap: 8px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--surface-active); }
+.team-create-invites h3 { margin: 0; font-size: 14px; }
+.team-create-invites .team-member-queue ul { max-height: 160px; overflow-y: auto; }
+.team-overview-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
+.team-overview-list:not(.team-overview-list-rows) { grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); }
+.team-overview-group { overflow: visible; padding: 16px; border: 1px solid var(--surface-active); }
+.team-overview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.team-overview-header:has(+ .team-overview-projects) { padding-bottom: 12px; border-bottom: 1px solid var(--surface-active); }
+.team-overview-header.is-expanded { margin-bottom: 2px; }
 .team-overview-header h2 { margin: 0; font-size: 17px; }
+.team-disclosure { display: inline-flex; align-items: center; gap: 9px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.team-disclosure span { display: grid; min-width: 0; gap: 3px; }
+.team-disclosure small { color: var(--text-secondary); }
 .team-overview-header p, .team-overview-empty { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; }
 .team-overview-projects { display: grid; gap: 0; margin: 0; padding: 0; list-style: none; }
+.team-overview-projects-grid { grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr)); gap: 10px; padding-top: 12px; }
 .team-overview-project { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; padding: 12px 4px; border-bottom: 1px solid var(--surface-active); }
+.team-overview-project + .team-overview-project { margin-top: 4px; }
+.team-overview-projects-grid > .team-overview-project { flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--surface-active); border-radius: 8px; background: var(--surface); }
+.team-overview-projects-grid > .team-overview-project + .team-overview-project { margin-top: 0; }
+.team-overview-projects-grid .team-row-actions { align-self: flex-end; }
+.project-board-heading { align-items: center; gap: 16px; margin-bottom: 16px; }
+.project-board-heading-main { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
+.project-board-heading-main > div { min-width: 0; }
+.project-board-heading-main h1 { margin: 0; }
+.project-board-heading-main p { margin: 2px 0 0; }
+.project-board-back { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; margin: 0 0 10px; padding: 4px 2px; border: 0; border-radius: 6px; background: transparent; color: var(--text-secondary); font: inherit; font-size: 13px; cursor: pointer; }
+.project-board-back:hover { color: var(--text-primary); background: var(--surface-subtle); }
+.project-board-back:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.team-overview-unassigned { overflow: visible; padding: 16px; border: 1px dashed var(--surface-active); }
+.team-overview-unassigned > header { display: flex; justify-content: space-between; padding-bottom: 10px; color: var(--text-secondary); }
+.team-overview-unassigned > header > div { display: grid; gap: 3px; }
+.team-project-main { display: grid; flex: 1; min-width: 0; gap: 4px; padding: 4px; border-radius: 6px; color: inherit; text-decoration: none; }
+.team-project-main:hover { background: var(--surface-subtle); }
+.team-project-main strong, .team-project-main small { overflow-wrap: anywhere; }
+.team-project-main small { color: var(--text-secondary); }
+.team-project-main .team-result-badges { flex-wrap: wrap; min-width: 0; white-space: normal; }
+.team-overview-project .team-row-actions { flex: 0 0 auto; }
+.team-project-main:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.team-overview-list-rows .team-overview-group { padding: 12px 16px; }
+.project-member-page-form { display: grid; gap: 18px; max-width: 900px; }
+.project-edit-form { display: grid; gap: 16px; max-width: 760px; }
+.project-edit-form > label { display: grid; gap: 6px; }
 .team-overview-project.cursor-pointer { cursor: pointer; }
 .team-overview-project.cursor-pointer:hover { background: var(--surface-subtle); }
 .team-overview-project.cursor-pointer:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
@@ -111,8 +147,10 @@
 .project-member-identity strong, .project-member-identity small { overflow-wrap: anywhere; }
 .project-member-identity small { color: var(--text-secondary); }
 .project-member-list select { width: auto; min-width: 108px; }
-.project-member-email { display: grid; flex: 1 1 190px; gap: 4px; }
-.project-member-add .team-toolbar > label:not(.project-member-email) { display: grid; gap: 4px; }
+.project-member-email { display: grid; min-width: 0; gap: 4px; }
+.project-member-add .team-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 190px) auto; align-items: end; gap: 10px; }
+.project-member-add .team-toolbar > label { display: grid; min-width: 0; gap: 4px; }
+.project-member-add .team-toolbar > button { white-space: nowrap; }
 .team-overview-project:last-child { border-bottom: 0; }
 .team-overview-project-info { min-width: 0; }
 .team-overview-project h3 { margin: 0 0 4px; font-size: 14px; }
@@ -172,11 +210,17 @@
 .public-section details p { margin: 12px 0 0; }
 
 @media (max-width: 680px) {
+  .project-board-heading { align-items: flex-start; }
+  .project-board-heading > .primary-button { flex: 0 0 auto; }
   .public-navbar nav { order: 3; width: 100%; }
   .public-hero, .public-feature { grid-template-columns: 1fr; }
   .public-feature-reverse .public-feature-visual { grid-column: 1; }
   .public-hero-preview { min-height: 120px; }
   .team-results { grid-template-columns: 1fr; }
+  .team-overview-group { padding: 12px; }
+  .team-overview-project { align-items: flex-start; }
+  .project-member-add .team-toolbar { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .project-member-add .team-toolbar > button { justify-self: start; }
   .team-result.is-project { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "identity actions" "description description" "meta meta"; align-items: start; }
   .team-result-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
   .privacy-options { grid-template-columns: 1fr; }

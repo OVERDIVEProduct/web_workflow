@@ -3,7 +3,7 @@ import { saveBoard, type Board } from '../../features/workflow/boards';
 
 const modes = ['n8n', '白板', '心智圖', '流程圖', '便利貼', '範本選擇'];
 
-export default function CreateBoardDialog({ onClose, onCreate }: { onClose: () => void; onCreate: (board: Board) => void }) {
+export default function CreateBoardDialog({ onClose, onCreate, projectId }: { onClose: () => void; onCreate: (board: Board) => void; projectId?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState('');
 
@@ -23,9 +23,14 @@ export default function CreateBoardDialog({ onClose, onCreate }: { onClose: () =
       owner: 'self',
       ownerName: localStorage.getItem(accountNameKey)?.trim() || '我',
       createdAt: Date.now(),
+<<<<<<< Updated upstream
       width: Number(data.get('width')) || undefined,
       height: Number(data.get('height')) || undefined,
       pixelRatio: Number(data.get('pixelRatio')) || undefined,
+=======
+      ...(projectId ? { projectId } : {}),
+      ...values,
+>>>>>>> Stashed changes
     };
     try {
       saveBoard(board);

@@ -25,6 +25,7 @@ export type WorkspaceContext = {
   workflowHeader: HTMLDivElement | null;
   boards: Board[];
   openCreate: () => void;
+  openCreateForProject: (projectId: string) => void;
 };
 
 export default function AppLayout() {
@@ -33,18 +34,20 @@ export default function AppLayout() {
   const navigate = useNavigate();
   const isEditor = Boolean(editorRoute);
   const isBoardList = pathname === ROUTES.workflows;
-  const isTeams = pathname === ROUTES.teams || pathname === ROUTES.teamMembers;
+  const isTeams = pathname === ROUTES.teams;
+  const isProjectPage = pathname.startsWith('/projects/');
   const searchPlaceholder = isTeams ? "搜尋所有團隊和專案" : "關鍵字搜尋白板";
   const [workflowHeader, setWorkflowHeader] = useState<HTMLDivElement | null>(
     null,
   );
   const [boards, setBoards] = useState(getBoards);
   const [creating, setCreating] = useState(false);
+  const [creatingProjectId, setCreatingProjectId] = useState<string>();
   const [sidebarExpanded, setSidebarExpanded] = useState(false);
   const [query, setQuery] = useState("");
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
-      ?.label ?? "找不到頁面";
+      ?.label ?? (isProjectPage ? "專案管理" : "找不到頁面");
 
   useEffect(() => {
     setQuery(
@@ -63,10 +66,28 @@ export default function AppLayout() {
     });
   }
 
-  function openCreate() {
+  function openCreate(projectId?: string) {
+    setCreatingProjectId(projectId);
     setCreating(true);
   }
 
+<<<<<<< Updated upstream
+=======
+  function openCreateForProject(projectId: string) {
+    openCreate(projectId);
+  }
+
+  useEffect(() => {
+    const refresh = () => setBoards(getBoards());
+    window.addEventListener(boardsChanged, refresh);
+    window.addEventListener('storage', refresh);
+    return () => {
+      window.removeEventListener(boardsChanged, refresh);
+      window.removeEventListener('storage', refresh);
+    };
+  }, []);
+
+>>>>>>> Stashed changes
   return (
     <div className={`app-shell${isEditor ? ` app-shell-editor${sidebarExpanded ? " sidebar-expanded" : ""}` : ""}`}>
       <aside className="sidebar" id="app-sidebar">
@@ -91,7 +112,7 @@ export default function AppLayout() {
                 aria-label={label}
                 title={label}
                 className={({ isActive }) =>
-                  `nav-item${isActive ? " active" : ""}`
+                  `nav-item${isActive || (to === ROUTES.teams && isProjectPage) ? " active" : ""}`
                 }
               >
                 {icon === "team" ? (
@@ -110,7 +131,7 @@ export default function AppLayout() {
                 <button
                   type="button"
                   className="nav-item nav-create"
-                  onClick={openCreate}
+                  onClick={() => openCreate()}
                   aria-label="建立白板"
                   title="建立白板"
                 >
@@ -211,17 +232,19 @@ export default function AppLayout() {
         <main className="page-content">
           <Outlet
             context={
-              { workflowHeader, boards, openCreate } satisfies WorkspaceContext
+              { workflowHeader, boards, openCreate: () => openCreate(), openCreateForProject } satisfies WorkspaceContext
             }
           />
         </main>
       </div>
       {creating && (
         <CreateBoardDialog
+          projectId={creatingProjectId}
           onClose={() => setCreating(false)}
           onCreate={(board) => {
             setBoards(getBoards());
             setCreating(false);
+            setCreatingProjectId(undefined);
             navigate(ROUTES.workflow(board.id));
           }}
         />
