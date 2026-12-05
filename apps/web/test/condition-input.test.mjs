@@ -89,6 +89,14 @@ test("S5.7 mapped paths remain editable and round-trip special keys safely", () 
   }
   assert.deepEqual(parseConditionExpression("{{ $json.stock }}"), path("stock"));
   assert.deepEqual(parseConditionExpression('{{ $json["stock.level"] }}'), path("stock.level"));
+  const source = { nodeId: "source-node", outputPort: "true" };
+  const crossNodeExpression = formatFieldExpression(["order.total", "odd\"key"], source);
+  assert.equal(crossNodeExpression, '{{ $node["source-node"].item("true").json["order.total"]["odd\\"key"] }}');
+  assert.deepEqual(parseConditionExpression(crossNodeExpression), { kind: "expression", value: crossNodeExpression });
+  const mapped = mapConditionLeft({ type: "number", operator: "gt", left: path("price"), right: literal(0) }, {
+    segments: ["order.total"], types: ["number"], source,
+  });
+  assert.deepEqual(mapped.left, { kind: "expression", value: '{{ $node["source-node"].item("true").json["order.total"] }}' });
 });
 
 test("S5.7 invalid or cleared expressions stay invalid drafts, not literal text", () => {
@@ -108,6 +116,37 @@ test("S5.7 existing supported root and interpolation expressions remain usable",
   assert.deepEqual(parseFixedValue("", "string"), literal(""));
   for (const type of ["number", "boolean", "dateTime", "array", "object", "json"])
     assert.equal(parseFixedValue("", type).kind, "invalid");
+});
+
+test("S3 accepts safe cross-node selectors while rejecting executable syntax", () => {
+  for (const expression of [
+    '{{ $node["node-1"].item.json.price }}',
+    '{{ $node["node-1"].first().json["order.total"] }}',
+    '{{ $node["node-1"].item.json["odd\\"key"] }}',
+    '{{ $node["if-node"].all("true").json.price }}',
+  ]) assert.deepEqual(parseConditionExpression(expression), { kind: "expression", value: expression });
+  for (const expression of [
+    '{{ $node["node-1"].item.json.constructor }}',
+    '{{ $node["node-1"].item.json.price + 1 }}',
+    '{{ $node["node-1"].all().map(item => item.json) }}',
+  ]) assert.equal(parseConditionExpression(expression).kind, "invalid");
+});
+
+test("S3 expression preview reads only related successful run data", () => {
+  const sourceItems = [{ json: { value: 2, 'odd"key': 8 }, itemId: "source-item-1" }, { json: { value: 4, 'odd"key': 9 }, itemId: "source-item-2" }];
+  const branchItem = {
+    json: { accepted: true }, itemId: "branch-item",
+    lineage: [{ workflowId: "wf", runId: "run", nodeRunId: "source-run", nodeId: "source", outputPort: "main", itemId: "source-item-1" }],
+  };
+  const branchRun = { id: "branch-run", nodeId: "branch", outputItemsByPort: { true: [branchItem], false: [] } };
+  const context = {
+    items: [branchItem], sourceNodeRunId: branchRun.id,
+    nodeRuns: [branchRun, { id: "source-run", nodeId: "source", outputItemsByPort: { main: sourceItems } }],
+  };
+  assert.deepEqual(sampleOperand({ kind: "expression", value: '{{ $node["source"].item.json.value }}' }, [branchItem], context), { available: true, value: 2 });
+  assert.deepEqual(sampleOperand({ kind: "expression", value: '{{ $node["source"].item.json["odd\\"key"] }}' }, [branchItem], context), { available: true, value: 8 });
+  assert.deepEqual(sampleOperand({ kind: "expression", value: '{{ $node["source"].all().json.value }}' }, [branchItem], context), { available: true, value: [2, 4] });
+  assert.equal(sampleOperand({ kind: "expression", value: '{{ $node["missing"].item.json.value }}' }, [branchItem], context).available, false);
 });
 
 test("S5.7 undo and redo restore path, blank draft and edited text without evaluating JS", () => {

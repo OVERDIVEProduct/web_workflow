@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { nodeKinds, nodeRegistry } from "../src/nodes/registry.js";
 
-test("node registry contains the eight workflow executors and port contracts", () => {
+test("node registry contains the nine workflow executors and port contracts", () => {
   assert.deepEqual(nodeKinds, [
     "manualTrigger",
     "httpRequest",
@@ -11,6 +11,7 @@ test("node registry contains the eight workflow executors and port contracts", (
     "set",
     "sort",
     "limit",
+    "splitOut",
     "output",
   ]);
   for (const kind of nodeKinds) {
@@ -24,4 +25,6 @@ test("node registry contains the eight workflow executors and port contracts", (
   assert.deepEqual(nodeRegistry.if.outputHandles, ["true", "false"]);
   assert.deepEqual(nodeRegistry.filter.outputHandles, ["main", "discarded"]);
   assert.deepEqual(nodeRegistry.output.outputHandles, []);
+  assert.deepEqual(nodeRegistry.splitOut.inputHandles, ["input"]);
+  assert.deepEqual(nodeRegistry.splitOut.outputHandles, ["main"]);
 });

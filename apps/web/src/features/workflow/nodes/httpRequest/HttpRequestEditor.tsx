@@ -71,7 +71,7 @@ export default function HttpRequestEditor({ workflowId, nodeId, onClose, initial
         </section>
         <HttpRequestResultPanel result={result} status={status} error={error} context={context} resetToken={pageReset} />
       </div>
-      {preview && <div className="modal-mask"><div className="modal"><button className="modal-x" onClick={() => setPreview(false)}><X /></button><h3><Braces size={18} /> Expression Preview</h3><p>示範版只支援 $json 欄位及陣列索引，不支援執行任意 JavaScript。</p><label>Expression</label><input value={expression} onChange={(event) => setExpression(event.target.value)} /><label>Result</label><pre className="preview-result">{previewValue}</pre><button className="execute" onClick={() => setPreview(false)}>完成</button></div></div>}
+      {preview && <div className="modal-mask"><div className="modal"><button className="modal-x" onClick={() => setPreview(false)}><X /></button><h3><Braces size={18} /> Expression Preview</h3><p>預覽支援 $json 欄位與陣列索引，不執行任意 JavaScript；跨節點 Expression 請以工作流程執行結果確認。</p><label>Expression</label><input value={expression} onChange={(event) => setExpression(event.target.value)} /><label>Result</label><pre className="preview-result">{previewValue}</pre><button className="execute" onClick={() => setPreview(false)}>完成</button></div></div>}
       {closeDialog && <div className="modal-mask"><div className="modal"><h3><AlertTriangle /> 正在呼叫 API</h3><p>關閉之前先取消等待；外部 API 可能已收到請求。</p><div className="modal-buttons"><button onClick={() => setCloseDialog(false)}>繼續測試</button><button className="execute" onClick={() => { cancel(); setCloseDialog(false); onClose(); }}>取消並關閉</button></div></div></div>}
     </div>
   </div>;

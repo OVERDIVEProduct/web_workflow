@@ -6,6 +6,7 @@ import { ifDefinition } from "./if/definition";
 import { setDefinition } from "./set/definition";
 import { sortDefinition } from "./sort/definition";
 import { limitDefinition } from "./limit/definition";
+import { splitOutDefinition } from "./splitOut/definition";
 import { outputDefinition } from "./output/definition";
 
 export const nodeRegistry: Readonly<Record<ExecutableNodeKind, NodeDefinition>> = Object.freeze({
@@ -16,6 +17,7 @@ export const nodeRegistry: Readonly<Record<ExecutableNodeKind, NodeDefinition>> 
   set: setDefinition,
   sort: sortDefinition,
   limit: limitDefinition,
+  splitOut: splitOutDefinition,
   output: outputDefinition,
 });
 

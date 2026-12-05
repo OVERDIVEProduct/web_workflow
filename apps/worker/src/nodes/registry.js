@@ -5,6 +5,7 @@ import { executeIf } from "./if/execute.js";
 import { executeSet } from "./set/execute.js";
 import { executeSort } from "./sort/execute.js";
 import { executeLimit } from "./limit/execute.js";
+import { executeSplitOut } from "./splitOut/execute.js";
 import { executeOutput } from "./output/execute.js";
 
 function define(execute, inputHandles, outputHandles, invoke) {
@@ -18,13 +19,14 @@ function define(execute, inputHandles, outputHandles, invoke) {
 
 export const nodeRegistry = Object.freeze({
   manualTrigger: define(executeManualTrigger, [], ["main"], ({ config }) => executeManualTrigger(config)),
-  httpRequest: define(executeHttpRequest, ["input"], ["main"], ({ config, inputItems, runId, signal, fetchImpl, reportHttp, allowAnyHost, maxItems }) =>
-    executeHttpRequest(config, inputItems, runId, signal, fetchImpl, reportHttp, allowAnyHost, maxItems)),
-  filter: define(executeFilter, ["input"], ["main", "discarded"], ({ config, inputItems, runId }) => executeFilter(config, inputItems, runId)),
-  if: define(executeIf, ["input"], ["true", "false"], ({ config, inputItems, runId }) => executeIf(config, inputItems, runId)),
-  set: define(executeSet, ["input"], ["main"], ({ config, inputItems, runId }) => executeSet(config, inputItems, runId)),
+  httpRequest: define(executeHttpRequest, ["input"], ["main"], ({ config, inputItems, runId, signal, fetchImpl, reportHttp, allowAnyHost, maxItems, expressionContext }) =>
+    executeHttpRequest(config, inputItems, runId, signal, fetchImpl, reportHttp, allowAnyHost, maxItems, expressionContext)),
+  filter: define(executeFilter, ["input"], ["main", "discarded"], ({ config, inputItems, runId, expressionContext }) => executeFilter(config, inputItems, runId, expressionContext)),
+  if: define(executeIf, ["input"], ["true", "false"], ({ config, inputItems, runId, expressionContext }) => executeIf(config, inputItems, runId, expressionContext)),
+  set: define(executeSet, ["input"], ["main"], ({ config, inputItems, runId, expressionContext }) => executeSet(config, inputItems, runId, expressionContext)),
   sort: define(executeSort, ["input"], ["main"], ({ config, inputItems }) => executeSort(config, inputItems)),
   limit: define(executeLimit, ["input"], ["main"], ({ config, inputItems }) => executeLimit(config, inputItems)),
+  splitOut: define(executeSplitOut, ["input"], ["main"], ({ config, inputItems, maxItems }) => executeSplitOut(config, inputItems, maxItems)),
   output: define(executeOutput, ["input"], [], () => executeOutput()),
 });
 

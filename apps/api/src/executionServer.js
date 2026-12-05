@@ -16,7 +16,7 @@ const owners = new Map();
 const publicRuns = new Map();
 const publicOwners = new Map();
 const publicActive = new Map();
-const publicNodeTypes = new Set(["manualTrigger", "httpRequest", "filter", "set", "sort", "limit", "if", "output", "stickyNote"]);
+const publicNodeTypes = new Set(["manualTrigger", "httpRequest", "filter", "set", "sort", "limit", "if", "output", "splitOut", "stickyNote"]);
 const json = (res, status, value) => {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -101,6 +101,7 @@ const server = createServer(async (req, res) => {
         signal: controller.signal,
         fetchImpl: publicRequest ? publicFetch : fetch,
         allowAnyHost: publicRequest,
+        usePinnedData: !publicRequest,
       }).finally(() => publicActive.delete(stepId));
       if (publicRequest && JSON.stringify(result).length > 8_000_000) {
         return json(res, 413, { error: "公開測試結果超過大小上限。" });
@@ -202,6 +203,7 @@ const server = createServer(async (req, res) => {
         signal: controller.signal,
         fetchImpl: publicRequest ? publicFetch : fetch,
         allowAnyHost: publicRequest,
+        usePinnedData: !publicRequest,
         onEvent: (run) => {
           if (!runStore.has(id)) return;
           if (publicRequest && JSON.stringify(run).length > 8_000_000) {

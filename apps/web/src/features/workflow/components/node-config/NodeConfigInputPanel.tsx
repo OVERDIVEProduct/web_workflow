@@ -65,7 +65,7 @@ export default function NodeConfigInputPanel(props: Props) {
           {ports.length > 1 && <select className="nce-run-select" aria-label="上游輸出端口" value={activePort} onChange={(event) => onSelectPort(event.target.value)}>{ports.map((port) => <option key={port}>{port}</option>)}</select>}
         </>}
       </div>
-      {sourceId && (kind === "filter" || kind === "if") && <p className="ns-source">此處僅供查看；請切回實際 INPUT 以映射欄位。</p>}
+      {sourceId && (kind === "filter" || kind === "if") && <p className="ns-source">此處僅供瀏覽及映射；所選 Run 用於預覽，Expression 執行時會讀取目前 Workflow Run 的關聯資料，不會改變實際執行 INPUT。</p>}
       {!sourceId && currentRun?.sourceEdgeId && <p className="ns-source" title={`Edge ID: ${currentRun.sourceEdgeId}`}>
         來源：{nodeLabels[edges.find((edge) => edge.id === currentRun.sourceEdgeId)?.source || ""] || "上一節點"} · 實際輸入
       </p>}
@@ -77,7 +77,7 @@ export default function NodeConfigInputPanel(props: Props) {
         emptyText="沒有上游執行資料；請先執行 Workflow 或使用測試輸入。"
       />}
       <label className="ns-mock-toggle"><Checkbox checked={mockMode} onChange={(event) => onMockModeChange(event.target.checked)} /> 使用測試輸入（不取代真實上游資料）</label>
-      <div className="nce-footnote">Expression：<code>{"{{$json.field}}"}</code></div>
+      <div className="nce-footnote">Expression：<code>{sourceId ? `{{$node["${sourceId}"].item("${activePort}").json.field}}` : "{{$json.field}}"}</code></div>
     </aside>
   );
 }

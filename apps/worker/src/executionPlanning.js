@@ -33,7 +33,7 @@ export function reusableRuns(snapshot, previousRuns, targetNodeId) {
       if (entry.status !== "success" || changed.has(entry.nodeId) || entry.nodeId === targetNodeId)
         continue;
       const key = JSON.stringify([entry.nodeId, entry.sourceNodeRunId, entry.sourceEdgeId]);
-      cached.set(key, entry);
+      cached.set(key, { ...entry, runId: entry.runId || run.id });
     }
   }
   return cached;

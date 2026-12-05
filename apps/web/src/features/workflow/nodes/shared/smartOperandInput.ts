@@ -24,7 +24,7 @@ export function operandFromMapping(reference: InputFieldReference): OperandDraft
     { kind: 'invalid', source: 'literal', text: '無法表示為 JSON 的資料值' };
 }
 export function mappingHint(reference: InputFieldReference, limit = 160): string {
-  if (!reference.valueSource) return `Expression：${formatFieldExpression(reference.segments)}`.slice(0, limit);
+  if (!reference.valueSource) return `Expression：${formatFieldExpression(reference.segments, reference.source)}`.slice(0, limit);
   const value = reference.valueSource.value;
   const prefix = `Fixed（${valueType(value)}）：`;
   let text: string;

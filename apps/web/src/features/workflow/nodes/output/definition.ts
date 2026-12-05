@@ -9,7 +9,7 @@ export const outputDefinition: NodeDefinition = {
   toolTag: "OUTPUT",
   toolName: "查看輸出",
   toolSummary: "查看工作流程的輸出資料。",
-  toolOrder: 7,
+  toolOrder: 8,
   description: "工作流程的終點，顯示每次接收到的輸入結果。",
   icon: "output",
   creationLabel: "新節點",

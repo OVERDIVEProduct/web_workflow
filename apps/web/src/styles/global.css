@@ -393,6 +393,21 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .execution-panel header button {
   margin-left: auto;
 }
+.execution-history-select {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-bottom: 1px solid #e2e8f0;
+}
+.execution-history-select select {
+  max-width: 100%;
+  padding: 5px 8px;
+  border: 1px solid #d3deeb;
+  border-radius: 6px;
+  font: inherit;
+}
 .execution-columns {
   display: flex;
   min-height: 0;

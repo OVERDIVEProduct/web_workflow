@@ -109,10 +109,21 @@ test("legacy workflow JSON retains nested paths, RHS expressions and branch orde
     ],
   }));
   const result = await runWorkflow(graph, { triggerId: "trigger", runId: "fixed" });
-  const [first, second, third] = initialItems.map((json) => ({ json }));
   assert.equal(result.status, "success");
   assert.deepEqual(result.nodeRuns.map((entry) => entry.nodeId), ["trigger", "filter", "if"]);
-  assert.deepEqual(result.nodeRuns[1].outputItemsByPort, { main: [first, third], discarded: [second] });
-  assert.deepEqual(result.nodeRuns[2].outputItemsByPort, { true: [first], false: [third] });
+  const [triggerRun, filterRun, ifRun] = result.nodeRuns;
+  const triggerItems = triggerRun.outputItemsByPort.main;
+  assert.deepEqual(filterRun.outputItemsByPort.main.map((entry) => entry.json), [initialItems[0], initialItems[2]]);
+  assert.deepEqual(filterRun.outputItemsByPort.discarded.map((entry) => entry.json), [initialItems[1]]);
+  assert.deepEqual(ifRun.outputItemsByPort.true.map((entry) => entry.json), [initialItems[0]]);
+  assert.deepEqual(ifRun.outputItemsByPort.false.map((entry) => entry.json), [initialItems[2]]);
+  assert.deepEqual(filterRun.outputItemsByPort.main.map((entry) => entry.lineage[0].itemId),
+    [triggerItems[0].itemId, triggerItems[2].itemId]);
+  assert.deepEqual(filterRun.outputItemsByPort.discarded.map((entry) => entry.lineage[0].itemId),
+    [triggerItems[1].itemId]);
+  assert.deepEqual(ifRun.outputItemsByPort.true.map((entry) => entry.lineage[0].itemId),
+    [filterRun.outputItemsByPort.main[0].itemId]);
+  assert.deepEqual(ifRun.outputItemsByPort.false.map((entry) => entry.lineage[0].itemId),
+    [filterRun.outputItemsByPort.main[1].itemId]);
   assert.deepEqual(result.snapshot, graph);
 });

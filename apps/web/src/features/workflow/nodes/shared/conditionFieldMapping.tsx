@@ -3,7 +3,15 @@ import { claimInputFieldDrag, INPUT_FIELD_MIME, readInputFieldDrop, type InputFi
 import { mappingHint } from "./smartOperandInput";
 export type { InputFieldReference } from "./inputFieldDrag";
 
-export function useConditionFieldMapping(sourceKey: string, sourceItems: unknown, enabled: boolean) {
+export type ExpressionPreviewContext = {
+  items: unknown;
+  sourceNodeRunId?: string | null;
+  nodeRuns: Array<{ id: string; nodeId: string; outputItemsByPort: Record<string, unknown[]> }>;
+};
+export type MappingSource = { nodeId: string; outputPort: string; label?: string };
+
+export function useConditionFieldMapping(sourceKey: string, sourceItems: unknown, enabled: boolean,
+  previewContext?: ExpressionPreviewContext, source?: MappingSource) {
   const scope = useMemo(() => ({}), [sourceKey, enabled]);
   const [selection, setSelection] = useState<ScopedField>();
   const [drag, setDrag] = useState<ScopedField | null>(null);
@@ -16,6 +24,8 @@ export function useConditionFieldMapping(sourceKey: string, sourceItems: unknown
   return {
     selected: selection?.scope === scope ? selection.field : null,
     sourceItems,
+    previewContext,
+    source,
     select(field: InputFieldReference) { setSelection({ scope, field }); },
     dragging: drag?.scope === scope,
     dragHint,

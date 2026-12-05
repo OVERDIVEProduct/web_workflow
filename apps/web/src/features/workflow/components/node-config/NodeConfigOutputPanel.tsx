@@ -1,3 +1,7 @@
+import { useState } from "react";
+import { Pin, PinOff } from "lucide-react";
+import { createPinnedData } from "../../../../../../../packages/shared/src/pinnedData.js";
+import type { PinnedData } from "../../../../../../../packages/shared/src/pinnedData.js";
 import NodeDataViewer, { type ViewerItem } from "../NodeDataViewer";
 import type { RunEntry } from "./nodeConfigTypes";
 
@@ -17,6 +21,9 @@ type Props = {
   outputHandle: string;
   onSelectOutputHandle: (handle: string) => void;
   items: ViewerItem[] | null;
+  pinnedData?: PinnedData;
+  canPin: boolean;
+  onPinData?: (pinnedData: PinnedData | null) => void;
   panels: { focus: "input" | "output" | null; setFocus: (focus: "input" | "output" | null) => void };
 };
 
@@ -25,7 +32,26 @@ export default function NodeConfigOutputPanel(props: Props) {
     kind, workflowId, nodeId, runs, currentRun, onSelectRun, error,
     executionError, running, executionBusy, targetStatus, outputPort,
     outputHandle, onSelectOutputHandle, items, panels,
+    pinnedData, canPin, onPinData,
   } = props;
+  const [pinError, setPinError] = useState("");
+  const pinCurrentRun = () => {
+    if (!currentRun || currentRun.status !== "success" || !onPinData) return;
+    try {
+      onPinData(createPinnedData(currentRun.outputItemsByPort, currentRun.id));
+      setPinError("");
+    } catch (cause) {
+      setPinError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
+  const unpin = () => {
+    try {
+      onPinData?.(null);
+      setPinError("");
+    } catch (cause) {
+      setPinError(cause instanceof Error ? cause.message : String(cause));
+    }
+  };
   const emptyText = running || executionBusy
     ? "節點正在執行…"
     : error || executionError || currentRun?.status === "failed"
@@ -42,7 +68,14 @@ export default function NodeConfigOutputPanel(props: Props) {
       <div className="nce-column-head">
         OUTPUT {kind === "output" ? "(終點接收資料)" : ""} <span>{currentRun?.durationMs ?? "—"} ms · {currentRun?.status || "未執行"}</span>
         <button type="button" className="nce-panel-action" onClick={() => panels.setFocus(panels.focus === "output" ? null : "output")}>{panels.focus === "output" ? "恢復" : "最大化"}</button>
+        {canPin && <button type="button" className="nce-panel-action nce-pin-data" disabled={running || executionBusy || (!pinnedData && currentRun?.status !== "success")} onClick={pinnedData ? unpin : pinCurrentRun}>
+          {pinnedData ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
+          {pinnedData ? "取消釘選" : "釘選資料"}
+        </button>}
       </div>
+      {canPin && <p className="nce-pin-disclosure">釘選資料會隨 Workflow 儲存並同步給協作者，請確認可共享後再釘選。</p>}
+      {pinnedData && <p className="nce-pin-status" role="status">已釘選輸出；測試執行會使用此資料，正式執行不套用。</p>}
+      {pinError && <p className="nce-pin-error" role="alert">{pinError}</p>}
       {runs.length > 1 && <select className="nce-run-select" aria-label="OUTPUT Run" value={currentRun?.id || ""} onChange={(event) => onSelectRun(event.target.value)}>
         {runs.map((run, index) => <option key={run.id} value={run.id}>{index + 1} of {runs.length} ({run.inputItems.length} input items) · {run.status}</option>)}
       </select>}

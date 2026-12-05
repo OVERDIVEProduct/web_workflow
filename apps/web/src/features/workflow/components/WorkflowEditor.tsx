@@ -56,6 +56,8 @@ import type {
   WorkflowDocument,
 } from "../types/workflow";
 import { fetchWorkflowDocument, saveWorkflowDocument } from "../api/workflowApi";
+import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
+import { validatePinnedData, validatePinnedDataCollection } from "../../../../../../packages/shared/src/pinnedData.js";
 
 const edgeTypes = { overdrive: ArrowEdge };
 const nodeTypes: NodeTypes = {
@@ -293,6 +295,37 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
       publish({ nodes: next, edges: edgesRef.current });
       stopCapture();
       return config;
+    },
+    [ready, setNodes, publish, stopCapture],
+  );
+
+  const updateNodePinnedData = useCallback(
+    (id: string, pinnedData: PinnedData | null) => {
+      if (!ready) throw Error("協作文件尚未載入。");
+      const current = nodesRef.current;
+      const target = current.find((node) => node.id === id);
+      if (!target) throw Error("此節點已被刪除。");
+      if (pinnedData) {
+        const handles = getNodeDefinition(target.type)?.outputHandles ?? [];
+        const error = validatePinnedData(pinnedData, handles);
+        if (error) throw Error(error);
+      }
+      const collectionError = validatePinnedDataCollection(current.map((node) =>
+        node.id === id ? pinnedData ?? undefined : node.data.pinnedData,
+      ));
+      if (collectionError) throw Error(collectionError);
+      const next = current.map((node) => {
+        if (node.id !== id) return node;
+        const data = { ...node.data };
+        if (pinnedData) data.pinnedData = structuredClone(pinnedData);
+        else delete data.pinnedData;
+        return { ...node, data };
+      });
+      nodesRef.current = next;
+      setNodes(next);
+      stopCapture();
+      publish({ nodes: next, edges: edgesRef.current });
+      stopCapture();
     },
     [ready, setNodes, publish, stopCapture],
   );
@@ -928,6 +961,7 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
                 onChange={(changes, defaults) =>
                   updateNodeConfig(editingNode.id, changes, defaults)
                 }
+                onPinnedDataChange={(pinnedData) => updateNodePinnedData(editingNode.id, pinnedData)}
                 onClose={() => setEditingNodeId(null)}
                 onExecuteToHere={() => startWorkflow(editingNode.id)}
                 onCancelExecution={() => void cancelWorkflow()}
@@ -941,7 +975,9 @@ export default function WorkflowEditor({ workflowId }: { workflowId: string }) {
             )}
             {executionOpen && (
               <ExecutionPanel
+                key={activeRunId}
                 run={run}
+                previousRuns={previousRuns}
                 error={runError}
                 onClose={() => setExecutionOpen(false)}
                 onCancel={() => void cancelWorkflow()}

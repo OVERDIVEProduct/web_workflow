@@ -15,16 +15,21 @@ export async function runNodeStep(node, inputItems = [], {
   fetchImpl = publicHttpFetch,
   runId = randomUUID(),
   allowAnyHost = false,
+  usePinnedData = false,
 } = {}) {
   if (!node || !NODE_TYPES.has(node.type)) throw Error("Unsupported step node type");
   if (!validateWorkflowItems(inputItems, MAX_ITEMS)) throw Error("Invalid input items");
   const snapshot = clone(node);
+  const nodeRunId = randomUUID();
   const execution = createExecutionScope(signal, WORKFLOW_TIMEOUT_MS);
   const start = Date.now();
   const httpResponses = [];
   try {
     const outputItemsByPort = await executeNode(snapshot, clone(inputItems), {
       runId,
+      nodeRunId,
+      itemLinking: false,
+      usePinnedData,
       signal: execution.signal,
       fetchImpl,
       allowAnyHost,
@@ -32,7 +37,7 @@ export async function runNodeStep(node, inputItems = [], {
     });
     if (execution.signal.aborted) throw Error("Step cancelled or timed out");
     return {
-      id: randomUUID(),
+      id: nodeRunId,
       nodeId: node.id,
       status: "success",
       inputItems: clone(inputItems),
@@ -44,7 +49,7 @@ export async function runNodeStep(node, inputItems = [], {
     };
   } catch (error) {
     return {
-      id: randomUUID(),
+      id: nodeRunId,
       nodeId: node.id,
       status: execution.signal.aborted ? "cancelled" : "failed",
       inputItems: clone(inputItems),

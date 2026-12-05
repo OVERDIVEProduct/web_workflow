@@ -3,6 +3,7 @@ import { Square } from "lucide-react";
 import type { ViewerItem } from "./NodeDataViewer";
 import { ConditionFieldMapping, useConditionFieldMapping } from "../nodes/shared/conditionFieldMapping";
 import type { WorkflowNode } from "../types/workflow";
+import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
 import { getNodeDefinition } from "../nodes/registry";
 import "./nodeConfigEditor.css";
 import { useResizablePanels } from "./data-viewer/useResizablePanels";
@@ -31,6 +32,7 @@ export default function NodeConfigEditor({
   targetStatus,
   executionError = "",
   stale = false,
+  onPinnedDataChange,
 }: {
   node: WorkflowNode;
   onChange: (changes: ConfigChange[], defaults: Config) => Config;
@@ -52,6 +54,7 @@ export default function NodeConfigEditor({
   targetStatus?: string;
   executionError?: string;
   stale?: boolean;
+  onPinnedDataChange?: (pinnedData: PinnedData | null) => void;
 }) {
   const panels = useResizablePanels();
   const [tab, setTab] = useState<"Parameters" | "Settings">("Parameters");
@@ -108,7 +111,7 @@ export default function NodeConfigEditor({
   const [sourceRunId, setSourceRunId] = useState("");
   const sourceRuns = allNodeRuns.filter(r => r.nodeId === sourceId);
   const sourceRun = sourceRuns.find(r => r.id === sourceRunId) || sourceRuns.at(-1);
-  const ports = Object.keys(sourceRun?.outputItemsByPort || {}).filter(p => p !== "discarded");
+  const ports = Object.keys(sourceRun?.outputItemsByPort || {});
   const [sourcePort, setSourcePort] = useState("main");
   const activePort = ports.includes(sourcePort) ? sourcePort : ports[0] || "main";
   const directRun = allNodeRuns.filter(r => upstream.some(e => e.source === r.nodeId)).at(-1);
@@ -119,8 +122,14 @@ export default function NodeConfigEditor({
   const inputViewKey = JSON.stringify([sourceId, sourceRun?.id, activePort, currentRun?.id, directRun?.id]);
   const conditionMapping = useConditionFieldMapping(
     inputViewKey, inputItems,
-    (kind === "filter" || kind === "if") && !sourceId &&
+    (kind === "filter" || kind === "if") &&
       !mockMode && !jsonMode && tab === "Parameters",
+    {
+      items: currentRun?.inputItems,
+      sourceNodeRunId: currentRun?.sourceNodeRunId,
+      nodeRuns: allNodeRuns,
+    },
+    sourceId ? { nodeId: sourceId, outputPort: activePort, label: nodeLabels[sourceId] } : undefined,
   );
   const outputPort = currentRun?.outputItemsByPort || {};
   const outputItems = currentRun
@@ -279,6 +288,9 @@ export default function NodeConfigEditor({
             outputHandle={outputHandle}
             onSelectOutputHandle={setOutputHandle}
             items={showingOutput}
+            pinnedData={node.data.pinnedData}
+            canPin={Boolean(definition?.outputHandles.length)}
+            onPinData={onPinnedDataChange}
             panels={panels}
           />
         </div>

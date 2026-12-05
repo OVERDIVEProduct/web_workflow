@@ -38,6 +38,93 @@ async function withServer(t, handler) {
     fetch(`http://127.0.0.1:${port}${url.pathname}${url.search}`, options);
 }
 
+test("real HTTP response reaches Split Out with lineage, while pinned execution skips the transport", async (t) => {
+  let requests = 0;
+  const transport = await withServer(t, (req, res) => {
+    assert.equal(req.method, "GET");
+    requests++;
+    res.writeHead(200, { "content-type": "application/json" });
+    res.end(JSON.stringify([{ group: "live", values: [4, 7] }, { group: "other", values: [9] }]));
+  });
+  const workflow = graph({ responseFormat: "json" });
+  workflow.nodes[2] = n("f", "splitOut", { fieldPath: "values" });
+  workflow.nodes[1].data.pinnedData = {
+    version: 1,
+    outputItemsByPort: { main: [{ json: { group: "pinned", values: [12] } }] },
+  };
+
+  const live = await runWorkflow(workflow, { triggerId: "t", fetchImpl: transport });
+  assert.equal(live.status, "success");
+  const [trigger, http, split, output] = live.nodeRuns;
+  assert.equal(http.httpResponses[0].statusCode, 200);
+  const httpRows = http.outputItemsByPort.main;
+  assert.equal(httpRows.length, 2);
+  for (const row of httpRows) {
+    assert.equal(row.lineage[0].itemId, trigger.outputItemsByPort.main[0].itemId);
+  }
+  assert.deepEqual(split.inputItems, httpRows);
+  const rows = split.outputItemsByPort.main;
+  assert.deepEqual(rows.map(row => row.json.values), [4, 7, 9]);
+  assert.deepEqual(rows.map(row => row.lineage[0].itemId), [httpRows[0].itemId, httpRows[0].itemId, httpRows[1].itemId]);
+  assert.deepEqual(output.inputItems, rows);
+
+  const pinned = await runWorkflow(workflow, { triggerId: "t", fetchImpl: transport, usePinnedData: true });
+  assert.equal(pinned.status, "success");
+  assert.deepEqual(pinned.nodeRuns.at(-1).inputItems.map(row => row.json.values), [12]);
+  assert.equal(requests, 1);
+});
+
+test("active HTTP cancellation, ordinary HTTP failure, timeout and late cancellation have distinct outcomes", { timeout: 15000 }, async (t) => {
+  const requests = [];
+  const transport = await withServer(t, (req, res) => {
+    if (req.url === "/failure") {
+      res.writeHead(503);
+      res.end();
+      return;
+    }
+    if (req.url === "/complete") {
+      res.setHeader("content-type", "application/json");
+      res.end('[{"price":300}]');
+      return;
+    }
+    requests.shift()(once(res, "close"));
+  });
+  const execute = (path, signal, timeout = 5000) => runWorkflow(
+    graph({ url: `https://httpbin.org${path}`, timeout }),
+    { triggerId: "t", fetchImpl: transport, signal },
+  );
+
+  for (let attempt = 0; attempt < 5; attempt++) {
+    const controller = new AbortController();
+    const reached = new Promise(resolve => requests.push((closed) => resolve({ closed })));
+    const pending = execute("/hold", controller.signal);
+    const { closed } = await reached;
+    controller.abort();
+    const result = await pending;
+    await closed;
+    assert.equal(result.status, "cancelled");
+    assert.deepEqual(result.nodeRuns.map(run => run.nodeId), ["t", "h"]);
+  }
+
+  const failure = await execute("/failure");
+  assert.equal(failure.status, "failed");
+  assert.match(failure.error, /503/);
+
+  const reached = new Promise(resolve => requests.push((closed) => resolve({ closed })));
+  const pending = execute("/hold", undefined, 1000);
+  const { closed } = await reached;
+  const timeout = await pending;
+  await closed;
+  assert.equal(timeout.status, "failed");
+  assert.match(timeout.error, /timed out/);
+
+  const late = new AbortController();
+  const completed = await execute("/complete", late.signal);
+  late.abort();
+  assert.equal(completed.status, "success");
+  assert.equal(completed.nodeRuns.at(-1).nodeId, "o");
+});
+
 test("real HTTP transport -> JSON array -> Filter -> Output, checks every handoff", async (t) => {
   const transport = await withServer(t, (req, res) => {
     res.writeHead(200, { "content-type": "application/json" });

@@ -2,14 +2,14 @@ import { resolve } from "./expression.js";
 import { validateConditionConfig } from "../../../../../packages/shared/src/conditionConfig.js";
 import { matchesTyped } from "./typedConditions.js";
 
-export function prepareTypedConditions(config, runId) {
+export function prepareTypedConditions(config, runId, expressionContext = {}) {
   if (!Object.hasOwn(config, "conditionVersion")) return null;
   const error = validateConditionConfig(config);
   if (error) throw Error(error);
-  return (json, itemIndex) => matchesTyped(json, config, runId, itemIndex);
+  return (item, itemIndex) => matchesTyped(item.json, config, runId, itemIndex, { ...expressionContext, item });
 }
 
-function condition(json, rule, runId) {
+function condition(json, rule, runId, expressionContext = {}) {
   // Users may enter the field as `price`, `$json.price`, or `{{$json.price}}`.
   // Normalize these equivalent forms without interpreting arbitrary JavaScript.
   const rawPath = String(rule.field ?? "value").trim();
@@ -25,8 +25,9 @@ function condition(json, rule, runId) {
         : `{{$json.${path}}}`,
     json,
     runId,
+    expressionContext,
   );
-  const right = resolve(rule.value, json, runId);
+  const right = resolve(rule.value, json, runId, expressionContext);
   switch (rule.operator) {
     case "eq":
       return left === right;
@@ -51,7 +52,7 @@ function condition(json, rule, runId) {
   }
 }
 
-export function matches(json, config, runId) {
+export function matches(json, config, runId, expressionContext = {}) {
   const rules = config.conditions?.length
     ? config.conditions
     : [
@@ -62,6 +63,6 @@ export function matches(json, config, runId) {
         },
       ];
   return (config.combine === "or" ? rules.some : rules.every).call(rules, (r) =>
-    condition(json, r, runId),
+    condition(json, r, runId, expressionContext),
   );
 }

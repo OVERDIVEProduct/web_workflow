@@ -1,6 +1,8 @@
 export type InputFieldReference = {
   segments: (string | number)[];
   types: string[];
+  /** Set only when the viewer is browsing an upstream node output. */
+  source?: { nodeId: string; outputPort: string; label?: string };
   /** Absent for a Key (dynamic path). Present for a Value, including 0, false and null. */
   valueSource?: { value: unknown };
 };

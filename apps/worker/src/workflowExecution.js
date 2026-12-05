@@ -6,6 +6,7 @@ import { createExecutionScope } from "./executionCancellation.js";
 import { scheduleWorkflow } from "./scheduler.js";
 import { executeNode } from "./nodeExecution.js";
 import { WORKFLOW_TIMEOUT_MS } from "./executionLimits.js";
+import { validatePinnedDataCollection } from "../../../packages/shared/src/pinnedData.js";
 
 const clone = (value) => structuredClone(value);
 
@@ -16,10 +17,15 @@ export async function runWorkflow(graph, {
   signal,
   fetchImpl = publicHttpFetch,
   allowAnyHost = false,
+  usePinnedData = false,
   onEvent = () => {},
   runId = randomUUID(),
 } = {}) {
   const snapshot = clone(graph);
+  if (usePinnedData) {
+    const pinError = validatePinnedDataCollection(snapshot.nodes.map((node) => node.data?.pinnedData));
+    if (pinError) throw Error(pinError);
+  }
   const validation = validateGraph(snapshot, triggerId);
   if (validation.length) throw Error(validation.join("; "));
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
@@ -51,8 +57,12 @@ export async function runWorkflow(graph, {
       cached,
       signal: execution.signal,
       notify,
-      execute: (node, inputItems, reportHttp) => executeNode(node, inputItems, {
+      execute: (node, inputItems, reportHttp, nodeContext) => executeNode(node, inputItems, {
+        workflowId: run.workflowId,
         runId,
+        ...nodeContext,
+        nodeRuns: run.nodeRuns,
+        usePinnedData,
         signal: execution.signal,
         fetchImpl,
         reportHttp,
