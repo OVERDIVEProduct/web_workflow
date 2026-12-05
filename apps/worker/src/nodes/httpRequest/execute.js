@@ -1,23 +1,25 @@
 import { normalizeItems } from "../../../../../packages/shared/src/workflowData.js";
+import { markItemOutputSource } from "../../itemLineage.js";
 import { validatePublicUrl } from "../../publicHttp.js";
 import { resolve } from "../shared/expression.js";
 
-function normalizeHttpRows(rows, json, runId) {
+function normalizeHttpRows(rows, json, runId, expressionContext) {
   if (Array.isArray(rows))
     return Object.fromEntries(
       rows
         .filter((r) => r.enabled !== false && r.name)
-        .map((r) => [r.name, String(resolve(r.value, json, runId) ?? "")]),
+        .map((r) => [r.name, String(resolve(r.value, json, runId, expressionContext) ?? "")]),
     );
   return Object.fromEntries(
     Object.entries(rows || {}).map(([key, v]) => [
       key,
-      String(resolve(v, json, runId) ?? ""),
+      String(resolve(v, json, runId, expressionContext) ?? ""),
     ]),
   );
 }
-async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allowAnyHost = false) {
-  const url = new URL(String(resolve(config.url || "", item.json, runId)));
+async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allowAnyHost = false, expressionContext = {}) {
+  const context = { ...expressionContext, item };
+  const url = new URL(String(resolve(config.url || "", item.json, runId, context)));
   const allow = (
     process.env.HTTP_ALLOWED_HOSTS ||
     "jsonplaceholder.typicode.com,httpbin.org,tcgbusfs.blob.core.windows.net,fakerapi.it"
@@ -27,15 +29,15 @@ async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allo
   if (!allowAnyHost && !allow.includes(url.hostname.toLowerCase()))
     throw Error(`Host is not in HTTP_ALLOWED_HOSTS: ${url.hostname}`);
   validatePublicUrl(url);
-  const query = normalizeHttpRows(config.query, item.json, runId);
+  const query = normalizeHttpRows(config.query, item.json, runId, context);
   for (const [k, v] of Object.entries(query)) url.searchParams.append(k, v);
   const method = String(config.method || "GET").toUpperCase();
   if (!["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"].includes(method))
     throw Error("Invalid HTTP method");
-  const headers = normalizeHttpRows(config.headers, item.json, runId);
+  const headers = normalizeHttpRows(config.headers, item.json, runId, context);
   let body;
   if (config.bodyEnabled && method !== "GET" && method !== "HEAD") {
-    const resolved = resolve(config.body ?? "", item.json, runId);
+    const resolved = resolve(config.body ?? "", item.json, runId, context);
     body = typeof resolved === "string" ? resolved : JSON.stringify(resolved);
     if (body) {
       JSON.parse(body);
@@ -146,6 +148,7 @@ export async function executeHttpRequest(
   reportHttp,
   allowAnyHost,
   maxItems,
+  expressionContext = {},
 ) {
   const values = [];
   for (const [index, item] of input.entries()) {
@@ -160,7 +163,8 @@ export async function executeHttpRequest(
           httpFetch,
           reportHttp,
           allowAnyHost,
-        )),
+          expressionContext,
+        )).map((outputItem) => markItemOutputSource(outputItem, item.itemId)),
       );
     } catch (error) {
       throw Error(

@@ -7,7 +7,11 @@ function stable(value) {
 }
 
 export function nodeExecutionKey(node) {
-  return JSON.stringify([node.type, stable(node.data?.config ?? {})]);
+  return JSON.stringify([
+    node.type,
+    stable(node.data?.config ?? {}),
+    stable(node.data?.pinnedData ?? null),
+  ]);
 }
 
 function edgeExecutionKey(edge) {

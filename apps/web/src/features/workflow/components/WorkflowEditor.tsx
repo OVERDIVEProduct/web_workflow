@@ -31,12 +31,13 @@ import WorkflowNodeCard, {
   NodeExecutionStates,
   type NodeExecutionState,
 } from "../nodes/WorkflowNodeCard";
+import { executableNodeKinds, getNodeDefinition, getTriggerDefinition, isTriggerNode } from "../nodes/registry";
 import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./AnnotationPanel";
 import ArrowPanel from "./ArrowPanel";
 import { fixedAspectShapeIndexes } from "./shapeOptions";
 import ArrowEdge from "./ArrowEdge";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
-import { newConditionConfig } from "../nodes/shared/typedConditionForm";
+import { createStarterGraph, createWorkflowNode } from "../nodes/workflowNodeFactory";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
 import { changedExecutionNodes } from "../../../../../../packages/shared/src/executionGraph.js";
 import {
@@ -72,6 +73,8 @@ import type {
   TemplateGroup,
 } from "../types/workflow";
 import { fetchWorkflowDocument, saveWorkflowDocument } from "../api/workflowApi";
+import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
+import { validatePinnedData, validatePinnedDataCollection } from "../../../../../../packages/shared/src/pinnedData.js";
 
 function WorkflowArrowEdge(props: EdgeProps) {
   const routing = props.data?.flowRouting as { offset?: unknown; stepPosition?: unknown } | undefined;
@@ -83,46 +86,9 @@ function WorkflowArrowEdge(props: EdgeProps) {
 
 const edgeTypes = { overdrive: WorkflowArrowEdge };
 const nodeTypes: NodeTypes = {
-  manualTrigger: WorkflowNodeCard,
-  httpRequest: WorkflowNodeCard,
-  filter: WorkflowNodeCard,
-  set: WorkflowNodeCard,
-  sort: WorkflowNodeCard,
-  limit: WorkflowNodeCard,
-  if: WorkflowNodeCard,
-  output: WorkflowNodeCard,
+  ...Object.fromEntries(executableNodeKinds.map((kind) => [kind, WorkflowNodeCard])) as NodeTypes,
   stickyNote: StickyNoteNode,
 };
-const initialNodes: WorkflowNode[] = [
-  {
-    id: "trigger-1",
-    type: "manualTrigger",
-    position: { x: 80, y: 160 },
-    data: { label: "Manual Trigger" },
-  },
-  {
-    id: "http-1",
-    type: "httpRequest",
-    position: { x: 390, y: 160 },
-    data: {
-      label: "HTTP Request",
-      config: {
-        method: "GET",
-        url: "https://jsonplaceholder.typicode.com/todos",
-      },
-    },
-  },
-  {
-    id: "output-1",
-    type: "output",
-    position: { x: 700, y: 160 },
-    data: { label: "Output" },
-  },
-];
-const initialEdges: WorkflowEdge[] = [
-  { id: "e1", source: "trigger-1", target: "http-1" },
-  { id: "e2", source: "http-1", target: "output-1" },
-];
 const clone = <T,>(value: T): T => structuredClone(value);
 
 function documentKey(id: string, templateTest: boolean) {
@@ -156,7 +122,7 @@ function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
-const demoGraph = { nodes: initialNodes, edges: initialEdges };
+const demoGraph = createStarterGraph();
 const emptyGraph: Graph = { nodes: [], edges: [] };
 const API_BASE = import.meta.env.VITE_EXEC_API_URL || "/api";
 const groupResizeDirections = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
@@ -576,7 +542,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const [runError, setRunError] = useState("");
   const [canvasError, setCanvasError] = useState("");
-  const hasTrigger = nodes.some((node) => node.type === "manualTrigger");
+  const hasTrigger = nodes.some((node) => isTriggerNode(node.type));
   useEffect(() => {
     if (!hasTrigger) setCanvasError("");
   }, [hasTrigger]);
@@ -684,18 +650,46 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [ready, updateGraph, stopCapture],
   );
 
+  const updateNodePinnedData = useCallback(
+    (id: string, pinnedData: PinnedData | null) => {
+      if (!ready) throw Error("協作文件尚未載入。");
+      const current = nodesRef.current;
+      const target = current.find((node) => node.id === id);
+      if (!target) throw Error("此節點已被刪除。");
+      if (pinnedData) {
+        const handles = getNodeDefinition(target.type)?.outputHandles ?? [];
+        const error = validatePinnedData(pinnedData, handles);
+        if (error) throw Error(error);
+      }
+      const collectionError = validatePinnedDataCollection(current.map((node) =>
+        node.id === id ? pinnedData ?? undefined : node.data.pinnedData,
+      ));
+      if (collectionError) throw Error(collectionError);
+      const next = current.map((node) => {
+        if (node.id !== id) return node;
+        const data = { ...node.data };
+        if (pinnedData) data.pinnedData = structuredClone(pinnedData);
+        else delete data.pinnedData;
+        return { ...node, data };
+      });
+      stopCapture();
+      updateGraph({ nodes: next, edges: edgesRef.current });
+      stopCapture();
+    },
+    [ready, updateGraph, stopCapture],
+  );
+
   const startWorkflow = useCallback(
     async (targetNodeId?: string) => {
       if (templateTest || executing) return;
       setStartingRun(true);
       setRunError("");
       try {
-        const triggers = nodesRef.current.filter(
-          (n) => n.type === "manualTrigger",
-        );
-        if (!triggers.length) throw Error("請先新增 Manual Trigger");
+        const triggerDefinition = getTriggerDefinition();
+        const triggers = nodesRef.current.filter((node) => isTriggerNode(node.type));
+        if (!triggers.length) throw Error(triggerDefinition?.missingTriggerError ?? "請先新增觸發節點");
         if (triggers.length > 1)
-          throw Error("請先修正重複的 Manual Trigger，只保留一個。");
+          throw Error(triggerDefinition?.maxInstancesError ?? "請先修正重複的觸發節點。");
         const current = { nodes: nodesRef.current, edges: edgesRef.current };
         const graph = { id: workflowId, ...(localTemplates ? splitTemplateTestGraph(current).shared : current) };
         const submit = async (confirmWrites: boolean) => {
@@ -882,23 +876,21 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         });
         return;
       }
+      const sourceDefinition = getNodeDefinition(source?.type);
+      const targetDefinition = getNodeDefinition(target?.type);
       if (
         !ready ||
         !source ||
         !target ||
-        source.type === "output" ||
         source.type === "stickyNote" ||
-        target.type === "manualTrigger" ||
-        target.type === "stickyNote"
+        target.type === "stickyNote" ||
+        !sourceDefinition?.outputHandles.length ||
+        !targetDefinition?.inputHandles.length
       )
         return;
       const port = connection.sourceHandle || "main";
-      if (
-        source.type === "if"
-          ? !["true", "false"].includes(port)
-          : port !== "main"
-      )
-        return;
+      if (!sourceDefinition.outputHandles.includes(port)) return;
+      if (connection.targetHandle && !targetDefinition.inputHandles.includes(connection.targetHandle)) return;
       if (
         edgesRef.current.some(
           (e) =>
@@ -939,11 +931,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       const offlineShape = !ready && templateTest && type === "stickyNote" && annotationKind === "shape";
       if ((!ready && !offlineShape) || !canvas || !flow) return;
       const current = nodesRef.current;
-      if (
-        type === "manualTrigger" &&
-        current.some((node) => node.type === "manualTrigger")
-      ) {
-        setCanvasError("每個 Workflow 最多只能有一個 Manual Trigger。");
+      const definition = getNodeDefinition(type);
+      if (definition?.maxInstances !== undefined &&
+          current.filter((node) => node.type === type).length >= definition.maxInstances) {
+        setCanvasError(definition.maxInstancesError ?? `此 Workflow 的 ${definition.displayName} 節點已達數量上限。`);
         return;
       }
       setCanvasError("");
@@ -991,28 +982,25 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           ? { x: middle.x + 18, y: middle.y + 18 }
           : middle);
       const newId = `${type}-${crypto.randomUUID()}`;
+      const node = definition
+        ? createWorkflowNode(type, newId, at ?? position)
+        : {
+            id: newId,
+            type,
+            position: at ?? position,
+            selected: true,
+            ...(offlineShape ? { style: { width, height }, draggable: true, connectable: true } : {}),
+            data: {
+              config: { ...draftStyles[annotationKind], kind: annotationKind },
+              ...(offlineShape ? { templateGeometry: { width, height } } : {}),
+              label: { sticky: "雙擊編輯便條紙", text: "輸入文字", shape: "形狀" }[annotationKind],
+            },
+          };
       const next: WorkflowNode[] = [
         ...current.map((node) =>
           node.selected ? { ...node, selected: false } : node,
         ),
-        {
-          id: newId,
-          type,
-          position: at ?? position,
-          selected: true,
-          ...(offlineShape ? { style: { width, height }, draggable: true, connectable: true } : {}),
-          data: {
-            ...(type === "stickyNote" ? { config: { ...draftStyles[annotationKind], kind: annotationKind } } : {}),
-            ...(type === "filter" || type === "if" ? { config: newConditionConfig() } : {}),
-            ...(offlineShape ? { templateGeometry: { width, height } } : {}),
-            label:
-              type === "stickyNote"
-                ? { sticky: "雙擊編輯便條紙", text: "輸入文字", shape: "形狀" }[annotationKind]
-                : type === "httpRequest"
-                  ? "請在後續設定欄位"
-                  : "新節點",
-          },
-        },
+        node,
       ];
       doAction({
         nodes: next,
@@ -1208,16 +1196,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     if (!clipboard.current?.nodes.length) return;
     const localOnly = localTemplates && clipboard.current.nodes.every(node => node.data.templateGeometry);
     if (!ready && !localOnly) return;
-    const copiedTriggers = clipboard.current.nodes.filter(
-      (node) => node.type === "manualTrigger",
-    ).length;
-    if (
-      copiedTriggers &&
-      nodesRef.current.filter((node) => node.type === "manualTrigger").length +
-        copiedTriggers >
-        1
-    ) {
-      setCanvasError("無法貼上。每個 Workflow 最多只能有一個 Manual Trigger。");
+    const triggerDefinition = getTriggerDefinition();
+    const copiedTriggers = clipboard.current.nodes.filter((node) => isTriggerNode(node.type)).length;
+    const existingTriggers = nodesRef.current.filter((node) => isTriggerNode(node.type)).length;
+    if (triggerDefinition?.maxInstances !== undefined && copiedTriggers && existingTriggers + copiedTriggers > triggerDefinition.maxInstances) {
+      setCanvasError(`無法貼上。${triggerDefinition.maxInstancesError ?? "觸發節點已達數量上限。"}`);
       return;
     }
     setCanvasError("");
@@ -2134,9 +2117,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 edges={edges}
                 nodeLabels={Object.fromEntries(
                   nodes.map((n) => {
-                    const names: Record<string,string> = { manualTrigger: "Manual Trigger", httpRequest: "HTTP Request", filter: "Filter", set: "Edit Fields", sort: "Sort", limit: "Limit", if: "IF", output: "Output" };
                     const index = nodes.filter(other => other.type === n.type).findIndex(other => other.id === n.id);
-                    return [n.id, `${names[n.type || ""] || n.data.label}${index > 0 ? ` ${index + 1}` : ""}`];
+                    return [n.id, `${getNodeDefinition(n.type)?.runLabel || n.data.label}${index > 0 ? ` ${index + 1}` : ""}`];
                   }),
                 )}
                 apiBase={API_BASE}
@@ -2144,6 +2126,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 onChange={(changes, defaults) =>
                   updateNodeConfig(editingNode.id, changes, defaults)
                 }
+                onPinnedDataChange={(pinnedData) => updateNodePinnedData(editingNode.id, pinnedData)}
                 onClose={() => setEditingNodeId(null)}
                 onExecuteToHere={() => startWorkflow(editingNode.id)}
                 onCancelExecution={() => void cancelWorkflow()}
@@ -2157,7 +2140,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             )}
             {executionOpen && (
               <ExecutionPanel
+                key={activeRunId}
                 run={run}
+                previousRuns={previousRuns}
                 error={runError}
                 onClose={() => setExecutionOpen(false)}
                 onCancel={() => void cancelWorkflow()}

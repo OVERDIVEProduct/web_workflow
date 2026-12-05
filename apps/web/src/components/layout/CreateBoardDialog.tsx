@@ -1,7 +1,20 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { saveBoard, type Board } from "../../features/workflow/boards";
+import { createTemplateBoardSnapshot } from "../../features/workflow/collaboration/useCollaborativeWorkflow";
+import { boardTemplates } from "../../features/workflow/templates/catalog";
+import { instantiateTemplate, ungroupTemplateNodes } from "../../features/workflow/templates/instantiate";
+import { TemplateCards } from "../../features/workflow/templates/TemplateCards";
+import { accountNameKey } from "../../features/profile/api/registrationApi";
+import "../../features/workflow/components/editorChrome.css";
 
-const modes = ["n8n", "白板", "心智圖", "流程圖", "便利貼", "範本選擇"];
+const modes = ["n8n", "白板", "心智圖", "流程圖", "便利貼", "範本選擇"] as const;
+const templateModes = ["心智圖", "流程圖", "範本選擇"] as const;
+const directTemplates = { 心智圖: "mind-map", 流程圖: "flowchart" };
+const dimensionFields = [
+  { name: "height", label: "長度", min: "1" },
+  { name: "width", label: "寬度", min: "1" },
+  { name: "pixelRatio", label: "像素", min: "0.01", step: "any" },
+] as const;
 
 export default function CreateBoardDialog({
   onClose,
@@ -106,11 +119,20 @@ export default function CreateBoardDialog({
       name,
       owner: "self",
       createdAt: Date.now(),
-      width: Number(data.get("width")) || undefined,
-      height: Number(data.get("height")) || undefined,
-      pixelRatio: Number(data.get("pixelRatio")) || undefined,
+      ...(projectId ? { projectId } : {}),
+      ...values,
     };
+    let cancelInitialSnapshot: (() => void) | undefined;
     try {
+      board.ownerName = localStorage.getItem(accountNameKey)?.trim() || "我";
+      if (template && instance) {
+        const fit = instance.frameSize;
+        cancelInitialSnapshot = createTemplateBoardSnapshot(
+          board.id,
+          { nodes: ungroupTemplateNodes(instance.group, instance.nodes), edges: instance.edges, groups: [] },
+          { templateId: template.id, ...values, fitBounds: fit && { x: -fit.width / 2, y: -fit.height / 2, ...fit } },
+        );
+      }
       saveBoard(board);
     } catch {
       try {

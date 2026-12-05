@@ -1,15 +1,7 @@
-<<<<<<< Updated upstream
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router';
-import { MoreHorizontal } from 'lucide-react';
-import BoardViewToggle from '../components/ui/BoardViewToggle';
-import { ROUTES } from '../app/routes';
-=======
 import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { MoreHorizontal, ChevronDown, ChevronRight } from 'lucide-react';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
->>>>>>> Stashed changes
 import PageTitle from '../components/ui/PageTitle';
 import TeamDialog, { MemberQueue } from '../features/teams/TeamDialog';
 import { makeTeamId, readTeamData, writeTeamData, type Team, type Project } from '../features/teams/teamStore';
@@ -69,7 +61,6 @@ export default function TeamsPage() {
     <PageTitle title="團隊管理" subtitle="管理團隊與所屬專案。" actions={<div className="team-toolbar"><button className="team-secondary" onClick={() => setDialog({ kind: 'project' })}>新增專案</button><button className="primary-button" onClick={() => { setInviteEmails([]); setDialog({ kind: 'team' }); }}>新增團隊</button></div>} />
     <p className="notice team-preview-note">目前為本機預覽，變更僅保存在此瀏覽器。</p>
     <section aria-label="團隊與專案">
-<<<<<<< Updated upstream
       <div className="team-toolbar team-filters">
         <select className="field-control" aria-label="選擇團隊" value={teamId} onChange={event => setTeamId(event.target.value)}>
           <option value="">預設總覽</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}
@@ -81,15 +72,7 @@ export default function TeamsPage() {
           <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option>
           <option value="az">名稱 A–Z</option><option value="za">名稱 Z–A</option>
         </select>
-        <div className="team-toolbar">
-          <button className="icon-control" aria-label="卡片檢視" aria-pressed={!list} onClick={() => setList(false)}><LayoutGrid size={19} /></button>
-          <button className="icon-control" aria-label="列表檢視" aria-pressed={list} onClick={() => setList(true)}><List size={19} /></button>
-        </div>
-=======
-      <div className="team-toolbar team-filters"><select className="field-control" aria-label="選擇團隊" value={teamId} onChange={event => setTeamId(event.target.value)}><option value="">所有團隊</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select><select className="field-control" aria-label="擁有者" value={owner} onChange={event => setOwner(event.target.value)}><option value="">所有擁有者</option>{owners.map(item => <option key={item}>{item}</option>)}</select>
-        <select className="field-control" aria-label="排序" value={sort} onChange={event => setSort(event.target.value)}><option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option><option value="az">名稱 A–Z</option><option value="za">名稱 Z–A</option></select>
         <BoardViewToggle list={list} onChange={setList} label="團隊檢視方式" />
->>>>>>> Stashed changes
       </div>
       {teams.length || hasUnassignedProjects ? <ul className={`team-overview-list${list ? ' team-overview-list-rows' : ''}`}>
         {teams.map(team => {

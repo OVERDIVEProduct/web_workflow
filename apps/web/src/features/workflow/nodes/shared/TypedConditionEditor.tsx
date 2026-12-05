@@ -8,7 +8,7 @@ import {
 } from "../../../../../../../packages/shared/src/conditionConfig.js";
 import type { ConditionDraft, ConditionForm, OperandDraft } from "./typedConditionForm";
 import { ConditionFieldMapping, type InputFieldReference } from "./conditionFieldMapping";
-import { chooseConditionOperator, defaultLiteral, emptyOperandHistory, formatFieldExpression, mapConditionLeft, parseConditionExpression, parseFixedValue, rememberOperand, sampleOperand, travelOperandHistory } from "./conditionInput";
+import { chooseConditionOperator, defaultLiteral, emptyOperandHistory, formatFieldExpression, mapConditionLeft, operandFromFieldReference, parseConditionExpression, parseFixedValue, rememberOperand, sampleOperand, travelOperandHistory } from "./conditionInput";
 
 import { literalMatches, operandFromMapping, parsePastedOperand, valueType } from "./smartOperandInput";
 
@@ -103,7 +103,7 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
     edit(fixed ? fixedValue("") : parseConditionExpression(""), "");
     inputRef.current?.focus();
   };
-  const sample = sampleOperand(operand, mapping?.sourceItems);
+  const sample = sampleOperand(operand, mapping?.sourceItems, mapping?.previewContext);
   const sampleText = sample.value === undefined ? "欄位不存在" : JSON.stringify(sample.value);
   const sampleType = sample.value === null ? "null" : Array.isArray(sample.value) ? "array" : typeof sample.value;
   const literalMismatch = operand.kind === "literal" && !literalMatches(operand.value, expected);
@@ -202,7 +202,7 @@ export function TypedConditionEditor({ config, onChange }: {
               </div>
               {expected && rule.right && <OperandInput label={`條件 ${index + 1} 右值`} operand={rule.right}
                 expected={expected} onChange={(right) => changeRule(index, { ...rule, right })}
-                onReference={reference => changeRule(index, { ...rule, right: { kind: "path", segments: reference.segments } })} />}
+                onReference={reference => changeRule(index, { ...rule, right: operandFromFieldReference(reference) })} />}
             </div>
           </div>
         );
