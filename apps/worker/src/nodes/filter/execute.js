@@ -1,10 +1,10 @@
 import { matches, prepareTypedConditions } from "../shared/conditions.js";
 
-export function executeFilter(config, input, runId) {
+export function executeFilter(config, input, runId, expressionContext = {}) {
   const main = [], discarded = [];
-  const test = prepareTypedConditions(config, runId) ??
-    ((json) => matches(json, config, runId));
+  const typedTest = prepareTypedConditions(config, runId, expressionContext);
   for (const [index, item] of input.entries())
-    (test(item.json, index) ? main : discarded).push(item);
+    ((typedTest ? typedTest(item, index) : matches(item.json, config, runId, { ...expressionContext, item }))
+      ? main : discarded).push(item);
   return { main, discarded };
 }

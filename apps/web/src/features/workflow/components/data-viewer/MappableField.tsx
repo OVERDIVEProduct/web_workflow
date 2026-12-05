@@ -10,11 +10,15 @@ export default function MappableField({ name, reference, children }: {
 }) {
   const mapping = useContext(ConditionFieldMapping);
   if (!mapping || !reference) return <>{children}</>;
-  const field = reference();
+  const getField = () => {
+    const rawField = reference();
+    return rawField.valueSource || !mapping.source ? rawField : { ...rawField, source: mapping.source };
+  };
+  const field = getField();
   return <button type="button" className="dv-field-key" aria-label={`${field.valueSource ? "選取值" : "選取欄位"} ${name}`}
     data-mapping-source={field.valueSource ? "value" : "key"}
-    title={field.valueSource ? "Value → Fixed：拖曳固定資料值，或選取後套用" : `Key → Expression：${formatFieldExpression(field.segments)}，拖曳或選取後套用`}
-    draggable onClick={() => mapping.select(reference())}
-    onDragStart={event => mapping.start(event, reference())}
+    title={field.valueSource ? "Value → Fixed：拖曳固定資料值，或選取後套用" : `Key → Expression：${formatFieldExpression(field.segments, field.source)}，拖曳或選取後套用`}
+    draggable onClick={() => mapping.select(getField())}
+    onDragStart={event => mapping.start(event, getField())}
     onDragEnd={mapping.end}>{children}</button>;
 }

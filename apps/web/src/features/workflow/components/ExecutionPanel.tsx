@@ -23,35 +23,67 @@ export type WorkflowRun = {
 };
 export default function ExecutionPanel({
   run,
+  previousRuns,
   error,
   onClose,
   onCancel,
   staleNodeIds,
 }: {
   run: WorkflowRun | null;
+  previousRuns: readonly WorkflowRun[];
   error: string;
   onClose: () => void;
   onCancel: () => void;
   staleNodeIds: ReadonlySet<string>;
 }) {
+  const [selectedRunId, setSelectedRunId] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
+  const earlierRuns = previousRuns
+    .filter((entry) => !entry.targetNodeId && entry.id !== run?.id)
+    .reverse();
+  const historicalRun = earlierRuns.find((entry) => entry.id === selectedRunId);
+  const displayedRun = historicalRun ?? run;
+  const displayedError = historicalRun ? "" : error;
   const current =
-    run?.nodeRuns.find((n) => n.id === selected) || run?.nodeRuns.at(-1);
+    displayedRun?.nodeRuns.find((n) => n.id === selected) || displayedRun?.nodeRuns.at(-1);
   return (
     <div className="execution-panel">
       <header>
         <strong>Workflow Execution</strong>
-        <span>{error ? "執行失敗" : run?.status || "啟動中"}</span>
-        <button onClick={onCancel} disabled={!run || run.status !== "running"}>
+        <span>{displayedError ? "執行失敗" : displayedRun?.status || "啟動中"}</span>
+        <button onClick={onCancel} disabled={Boolean(historicalRun) || run?.status !== "running"}>
           Stop
         </button>
         <button onClick={onClose}>關閉</button>
       </header>
-      {error && <p style={{ color: "crimson" }}>{error}</p>}
-      {run?.error && <p style={{ color: "crimson" }}>{run.error}</p>}
+      {earlierRuns.length > 0 && (
+        <label className="execution-history-select">
+          歷史執行
+          <select
+            value={historicalRun?.id ?? ""}
+            onChange={(event) => {
+              setSelectedRunId(event.target.value);
+              setSelected(null);
+            }}
+          >
+            <option value="">最新執行</option>
+            {earlierRuns.map((entry) => (
+              <option key={entry.id} value={entry.id}>
+                {entry.id.slice(0, 8)} · {entry.status}
+              </option>
+            ))}
+          </select>
+        </label>
+      )}
+      {error && (
+        <p role="alert" style={{ color: "crimson" }}>
+          {historicalRun ? `最新執行：${error}` : error}
+        </p>
+      )}
+      {displayedRun?.error && <p style={{ color: "crimson" }}>{displayedRun.error}</p>}
       <div className="execution-columns">
         <aside>
-          {run?.nodeRuns.map((n, i) => (
+          {displayedRun?.nodeRuns.map((n, i) => (
             <button
               key={n.id}
               className={n.id === current?.id ? "active" : ""}
@@ -59,7 +91,7 @@ export default function ExecutionPanel({
             >
               {i + 1}. {n.nodeId} · {n.status}
               {n.reused ? " · 沿用上游結果" : ""}
-              {staleNodeIds.has(n.nodeId) ? " · 待重新測試" : ""}
+              {!historicalRun && staleNodeIds.has(n.nodeId) ? " · 待重新測試" : ""}
             </button>
           ))}
         </aside>
@@ -94,9 +126,9 @@ export default function ExecutionPanel({
           )}
         </div>
       </div>
-      {run?.status === "success" &&
-        run.targetNodeId &&
-        !run.nodeRuns.some((node) => node.nodeId === run.targetNodeId) && (
+      {displayedRun?.status === "success" &&
+        displayedRun.targetNodeId &&
+        !displayedRun.nodeRuns.some((node) => node.nodeId === displayedRun.targetNodeId) && (
           <p role="status">
             此次沒有資料抵達目標節點。請檢查上游條件與分支輸出。
           </p>

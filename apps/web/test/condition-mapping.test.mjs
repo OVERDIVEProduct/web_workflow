@@ -4,6 +4,7 @@ import { jsonMappingTokens } from '../src/features/workflow/components/data-view
 import { buildSchema } from '../src/features/workflow/components/data-viewer/dataViewerUtils.ts';
 import { claimInputFieldDrag, readInputFieldDrop, INPUT_FIELD_MIME } from '../src/features/workflow/nodes/shared/inputFieldDrag.ts';
 import { formatFieldExpression, parseFieldExpression, mapConditionLeft, sampleOperand, emptyOperandHistory, rememberOperand, travelOperandHistory } from '../src/features/workflow/nodes/shared/conditionInput.ts';
+import { operandFromMapping } from '../src/features/workflow/nodes/shared/smartOperandInput.ts';
 import { runNodeStep } from '../../worker/src/engine.js';
 
 const rows = [{json:{id:1, price:50, nested:{'order.total':[{'總 金額':7}]}, active:false, '0':'numeric key', empty:null, list:[], obj:{}}},
@@ -89,6 +90,17 @@ test('repeated mappings replace blank, fixed, path and hand-edited expression wh
   for(const left of [{kind:'literal',value:5},{kind:'expression',value:'{{ $json.price }}'},path('id'),{kind:'invalid',source:'path',text:''}]) {
     assert.deepEqual(mapConditionLeft({...rule,left},second).left,path(...second.segments));
   }
+});
+
+test('upstream Key mapping creates a node and port expression; Value mapping stays Fixed', () => {
+  const source = { nodeId: 'upstream-id', outputPort: 'true', label: 'IF 1' };
+  const key = { segments: ['nested', 'order.total', 0, '總 金額'], types: ['number'], source };
+  const value = { ...key, valueSource: { value: 12 } };
+  const expression = formatFieldExpression(key.segments, source);
+  assert.equal(expression, '{{ $node["upstream-id"].item("true").json.nested["order.total"][0]["總 金額"] }}');
+  assert.deepEqual(mapConditionLeft({ type: 'number', operator: 'gt', left: path(), right: { kind: 'literal', value: 0 } }, key).left,
+    { kind: 'expression', value: expression });
+  assert.deepEqual(operandFromMapping(value), { kind: 'literal', value: 12 });
 });
 
 test('mapped nested paths execute through Filter and IF with independent left/right references', async () => {

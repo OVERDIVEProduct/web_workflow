@@ -104,8 +104,37 @@ try {
       const c = JSON.parse(document.querySelector('#saved-config').textContent);
       return c.conditions[0].left.segments?.[0] === 'stock' && c.conditions[0].right.segments?.[0] === 'price';
     });
+    await page.getByLabel('上游節點').selectOption('branch');
+    await page.getByLabel('上游 Run').selectOption('branch-run-1');
+    await page.getByLabel('上游輸出端口').selectOption('false');
+    await drag(src('price'), left);
+    const upstreamExpression = '{{ $node["branch"].item("false").json.price }}';
+    await expectValue(left, upstreamExpression, 'Expression');
+    await page.waitForFunction((expected) => {
+      const c = JSON.parse(document.querySelector('#saved-config').textContent);
+      return c.conditions[0].left.kind === 'expression' && c.conditions[0].left.value === expected;
+    }, upstreamExpression);
+    const actualInputBeforePin = await page.locator('#actual-input').textContent();
+    assert.equal(actualInputBeforePin, JSON.stringify([
+      { json: { price: 50, stock: 8, name: 'A', identifier: '00123', template: '{{ $json.stock }}', active: false, nested: { 'order.total': [{ '總 金額': 7 }] } } },
+      { json: { price: 150, stock: 12, name: 'B', identifier: '00888', template: 'plain', active: true, nested: { 'order.total': [{ '總 金額': 12 }] } } },
+      { json: { price: 300, stock: 30, name: 'C', identifier: '00007', template: 'ordinary', active: true, nested: { 'order.total': [{ '總 金額': 30 }] } } },
+    ]));
+    await page.getByRole('button', { name: '釘選資料', exact: true }).click();
+    await page.getByRole('status').filter({ hasText: '已釘選輸出' }).waitFor();
+    const pinned = JSON.parse(await page.locator('#pinned-data').textContent());
+    assert.equal(pinned.version, 1);
+    assert.equal(pinned.sourceRunId, 'target-run');
+    const expectedPinPort = kind === 'if' ? 'true' : 'main';
+    assert.deepEqual(pinned.outputItemsByPort[expectedPinPort], JSON.parse(actualInputBeforePin));
+    if (kind === 'if') assert.deepEqual(pinned.outputItemsByPort.false, []);
+    await page.getByRole('button', { name: '取消釘選', exact: true }).click();
+    await page.waitForFunction(() => document.querySelector('#pinned-data')?.textContent === 'null');
+    assert.equal(await page.locator('#actual-input').textContent(), actualInputBeforePin);
+    await page.getByLabel('上游節點').selectOption('');
+    await expectValue(left, upstreamExpression, 'Expression');
     assert.equal(await page.locator('.nce-output [draggable="true"]').count(), 0);
-    console.log(`PASS ${kind}: Schema/Table/JSON Key→Expression, Value→Fixed, real clipboard mode switching, boolean, literal template, left/right, undo/redo, autosave`);
+    console.log(`PASS ${kind}: Schema/Table/JSON and upstream Key→Expression mapping, Value→Fixed, clipboard modes, undo/redo, autosave, pin/unpin preserves actual input`);
   }
   assert.deepEqual(errors, []);
 } finally { await browser.close(); }

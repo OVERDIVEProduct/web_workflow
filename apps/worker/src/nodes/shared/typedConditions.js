@@ -64,7 +64,7 @@ function normalize(value, type, loose) {
   throw Error(loose ? "value cannot be converted" : "value has the wrong type");
 }
 
-function readOperand(operand, json, runId, context) {
+function readOperand(operand, json, runId, context, expressionContext = {}) {
   if (operand.kind === "literal") return operand.value;
   if (operand.kind === "path") {
     return operand.segments.reduce((value, segment) =>
@@ -73,7 +73,7 @@ function readOperand(operand, json, runId, context) {
         ? value[segment] : undefined, json);
   }
   try {
-    return resolve(operand.value, json, runId);
+    return resolve(operand.value, json, runId, expressionContext);
   } catch (error) {
     throw Error(`${context}: ${error.message}`);
   }
@@ -99,13 +99,13 @@ const dateComparison = { before: "lt", beforeOrEqual: "lte", after: "gt", afterO
 const fold = (value, ignoreCase) =>
   ignoreCase && typeof value === "string" ? value.toLowerCase() : value;
 
-function evaluate(rule, json, runId, itemIndex, index, { typeValidation, ignoreCase }) {
+function evaluate(rule, json, runId, itemIndex, index, { typeValidation, ignoreCase }, expressionContext) {
   const { type, operator } = rule;
   const rightType = conditionOperators[type][operator];
   const label = `Item ${itemIndex + 1}, condition ${index + 1}`;
   const leftLabel = `${label}, left (expected ${type})`;
   const rightLabel = `${label}, right (expected ${rightType})`;
-  const left = readOperand(rule.left, json, runId, leftLabel);
+  const left = readOperand(rule.left, json, runId, leftLabel, expressionContext);
   if (operator === "exists") return left != null;
   if (operator === "notExists") return left == null;
 
@@ -134,7 +134,7 @@ function evaluate(rule, json, runId, itemIndex, index, { typeValidation, ignoreC
     return convert(left, type, leftLabel) === (operator === "isTrue");
   }
 
-  const right = readOperand(rule.right, json, runId, rightLabel);
+  const right = readOperand(rule.right, json, runId, rightLabel, expressionContext);
   if (left == null || right == null) return false;
   const a = convert(left, type, leftLabel);
   const b = convert(right, rightType, rightLabel);
@@ -153,7 +153,7 @@ function evaluate(rule, json, runId, itemIndex, index, { typeValidation, ignoreC
   return compare(Object.hasOwn(dateComparison, operator) ? dateComparison[operator] : operator, a, b);
 }
 
-export function matchesTyped(json, config, runId, itemIndex) {
-  const check = (rule, index) => evaluate(rule, json, runId, itemIndex, index, config);
+export function matchesTyped(json, config, runId, itemIndex, expressionContext = {}) {
+  const check = (rule, index) => evaluate(rule, json, runId, itemIndex, index, config, expressionContext);
   return config.combine === "or" ? config.conditions.some(check) : config.conditions.every(check);
 }

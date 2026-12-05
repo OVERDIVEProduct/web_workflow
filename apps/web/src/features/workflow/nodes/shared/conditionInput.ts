@@ -3,10 +3,19 @@ import type { JsonValue } from "../../../../../../../packages/shared/src/workflo
 import type { InputFieldReference } from "./inputFieldDrag.ts";
 import type { ConditionDraft, OperandDraft } from "./typedConditionForm.ts";
 
-export function formatFieldExpression(segments: (string | number)[]): string {
+export function formatFieldExpression(segments: (string | number)[], source?: { nodeId: string; outputPort: string }): string {
   if (!segments.length) return "";
-  return "{{ $json" + segments.map(segment => typeof segment === "number" ? `[${segment}]` :
+  const root = source
+    ? `$node[${JSON.stringify(source.nodeId)}].item(${JSON.stringify(source.outputPort)}).json`
+    : "$json";
+  return "{{ " + root + segments.map(segment => typeof segment === "number" ? `[${segment}]` :
     /^[$a-zA-Z_][\w$]*$/.test(segment) ? `.${segment}` : `[${JSON.stringify(segment)}]`).join("") + " }}";
+}
+
+export function operandFromFieldReference(reference: InputFieldReference): OperandDraft {
+  return reference.source
+    ? { kind: "expression", value: formatFieldExpression(reference.segments, reference.source) }
+    : { kind: "path", segments: reference.segments };
 }
 
 // Decode only data-path syntax, never evaluate user-entered JavaScript. Keep
@@ -37,8 +46,15 @@ export function parseConditionExpression(text: string): OperandDraft {
   // Preserve the existing worker's root, run ID and simple interpolation syntax.
   // Reject incomplete braces, arbitrary code and unsupported cross-node syntax.
   const supported = /^(?:\$run\.id|\$json(?:\.[$a-zA-Z_][\w$]*(?:\.[$a-zA-Z_][\w$]*|\[\d+\])*)?)$/;
+  const nodeReference = /^\$node\[("(?:[^"\\]|\\.)+")\]\.(?:item(?:\((?:"(?:[^"\\]|\\.)*")?\))?\.json|(?:first|last|all)(?:\((?:"(?:[^"\\]|\\.)*")?\))?\.json)(?:\.(?:[$a-zA-Z_][\w$]*)|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*$/;
   const tokens = [...text.matchAll(/{{\s*([^{}]+?)\s*}}/g)];
-  if (!tokens.length || tokens.some(token => !supported.test(token[1].trim())) ||
+  if (!tokens.length || tokens.some(token => {
+    const expression = token[1].trim();
+    if (supported.test(expression)) return false;
+    if (!nodeReference.test(expression)) return true;
+    const path = expression.split(".json")[1] ?? "";
+    return /(?:^|\.|\[")(__proto__|prototype|constructor)(?:\]|"|\.|$)/.test(path);
+  }) ||
       /[{}]/.test(text.replace(/{{\s*([^{}]+?)\s*}}/g, ""))) return invalid;
   return { kind: "expression", value: text };
 }
@@ -94,12 +110,75 @@ export function readSamplePath(json: unknown, segments: (string | number)[]): un
 
 // Preview only the simple current-item expressions supported by the existing worker.
 // Mapped paths preserve arbitrary keys via segments, not executable JavaScript.
-export function sampleOperand(operand: OperandDraft, items: unknown): { available: boolean; value?: unknown } {
+function sampleCrossNodeExpression(expression: string, context: {
+  items: unknown;
+  sourceNodeRunId?: string | null;
+  nodeRuns: Array<{ id: string; nodeId: string; outputItemsByPort: Record<string, unknown[]> }>;
+} | undefined): { available: boolean; value?: unknown } {
+  const parsed = /^\s*{{\s*\$node\[("(?:[^"\\]|\\.)+")\]\.(item|first|last|all)(?:\(("(?:[^"\\]|\\.)*")?\))?\.json((?:\.[a-zA-Z_$][\w$]*|\[\d+\]|\["(?:[^"\\]|\\.)*"\])*)\s*}}\s*$/.exec(expression);
+  if (!parsed || !context || !Array.isArray(context.items) || !context.items.length) return { available: false };
+  const [, nodeIdText, selector, portText, path = ""] = parsed;
+  const nodeId = JSON.parse(nodeIdText) as string;
+  const port = portText ? JSON.parse(portText) as string : "";
+  const input = context.items[0] as { itemId?: string; lineage?: Array<{ nodeRunId: string; nodeId: string; outputPort: string; itemId: string }> };
+  if (!input?.itemId || !context.sourceNodeRunId) return { available: false };
+  const runs = new Map(context.nodeRuns.map((entry) => [entry.id, entry]));
+  const sourceRun = runs.get(context.sourceNodeRunId);
+  if (!sourceRun) return { available: false };
+  const sourcePorts = Object.entries(sourceRun.outputItemsByPort)
+    .filter(([, items]) => items.some((entry) => (entry as { itemId?: string }).itemId === input.itemId))
+    .map(([outputPort]) => ({ nodeRunId: sourceRun.id, nodeId: sourceRun.nodeId, outputPort, itemId: input.itemId! }));
+  const queue = [...sourcePorts];
+  const seen = new Set<string>();
+  let found: { nodeRun: (typeof context.nodeRuns)[number]; reference: (typeof queue)[number] } | undefined;
+  while (queue.length) {
+    const reference = queue.shift()!;
+    if (seen.has(reference.nodeRunId)) continue;
+    seen.add(reference.nodeRunId);
+    const nodeRun = runs.get(reference.nodeRunId);
+    if (!nodeRun) continue;
+    if (nodeRun.nodeId === nodeId) { found = { nodeRun, reference }; break; }
+    const outputs = nodeRun.outputItemsByPort[reference.outputPort] || [];
+    const parent = outputs.find((entry) => (entry as { itemId?: string }).itemId === reference.itemId) as { lineage?: typeof queue } | undefined;
+    queue.push(...(parent?.lineage || []));
+  }
+  if (!found) return { available: false };
+  let values: unknown[];
+  if (selector === "item") {
+    const reference = found.reference;
+    if (port && port !== reference.outputPort) return { available: false };
+    const item = (found.nodeRun.outputItemsByPort[reference.outputPort] || []).find((entry) =>
+      (entry as { itemId?: string }).itemId === reference.itemId) as { json?: unknown } | undefined;
+    if (!item || !("json" in item)) return { available: false };
+    values = [item.json];
+  } else {
+    const outputs = found.nodeRun.outputItemsByPort;
+    const ports = Object.keys(outputs);
+    const selectedPort = port || (ports.length === 1 ? ports[0] : "");
+    if (!selectedPort || !Object.hasOwn(outputs, selectedPort)) return { available: false };
+    values = outputs[selectedPort].map((entry) => (entry as { json?: unknown }).json);
+    if (selector === "first") values = values.length ? [values[0]] : [];
+    if (selector === "last") values = values.length ? [values.at(-1)] : [];
+  }
+  if (path) {
+    const segments = [...path.matchAll(/\.([$a-zA-Z_][\w$]*)|\[(\d+)\]|\[("(?:[^"\\]|\\.)*")\]/g)]
+      .map((match) => match[1] ?? (match[2] === undefined ? JSON.parse(match[3]) as string : Number(match[2])));
+    values = values.map((value) => readSamplePath(value, segments));
+  }
+  return { available: true, value: selector === "all" ? values : values[0] };
+}
+
+export function sampleOperand(operand: OperandDraft, items: unknown, previewContext?: {
+  items: unknown;
+  sourceNodeRunId?: string | null;
+  nodeRuns: Array<{ id: string; nodeId: string; outputItemsByPort: Record<string, unknown[]> }>;
+}): { available: boolean; value?: unknown } {
   if (!Array.isArray(items) || !items.length || !items[0] || typeof items[0] !== "object" || !("json" in items[0])) return { available: false };
   const json: unknown = items[0].json;
   if (operand.kind === "literal") return { available: true, value: operand.value };
   if (operand.kind === "path" && operand.segments.length) return { available: true, value: readSamplePath(json, operand.segments) };
   if (operand.kind === "expression") {
+    if (/^\s*{{\s*\$node\[/.test(operand.value)) return sampleCrossNodeExpression(operand.value, previewContext);
     const expr = operand.value.match(/^\s*{{\s*\$json((?:\.[$a-zA-Z_][\w$]*(?:\.[$a-zA-Z_][\w$]*|\[\d+\])*)?)\s*}}\s*$/);
     if (expr) {
       const segments = [...expr[1].matchAll(/\.([$a-zA-Z_][\w$]*)|\[(\d+)\]/g)].map(m => m[1] ?? Number(m[2]));
@@ -126,7 +205,7 @@ export function chooseConditionOperator(rule: ConditionDraft, type: ConditionTyp
 
 export function mapConditionLeft(rule: ConditionDraft, reference: InputFieldReference): ConditionDraft {
   const inferred = inferFieldType(reference.types);
-  const left: OperandDraft = { kind: "path", segments: reference.segments };
+  const left = operandFromFieldReference(reference);
   const blank = rule.left.kind === "path" && rule.left.segments.length === 0;
   // Infer only for new/untyped conditions; never silently replace an established
   // comparison (e.g. DateTime is represented as a string in the input JSON).

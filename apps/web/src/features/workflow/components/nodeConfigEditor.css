@@ -835,6 +835,11 @@
 .nce-output-messages .ns-http-response { margin:0; padding:5px 9px; font-size:12px; overflow-wrap:anywhere; }
 .nce-output-messages .nce-error-banner { margin:4px 8px; padding:6px; }
 .nce-panel-action { font:inherit; font-size:11px; letter-spacing:0; border:1px solid #e8e8e9; border-radius:4px; background:transparent; cursor:pointer; color:inherit; padding:3px 5px; }
+.nce-pin-data { display:inline-flex; align-items:center; gap:4px; }
+.nce-pin-data:disabled { opacity:.5; cursor:not-allowed; }
+.nce-pin-disclosure,.nce-pin-status,.nce-pin-error { margin:0; padding:4px 9px; font-size:10px; line-height:1.45; color:#8793a6; }
+.nce-pin-status { color:#6e6225; }
+.nce-pin-error { color:#b42318; }
 .nce-panel-divider { cursor:col-resize; touch-action:none; background:#e8e8e9; min-width:0; }
 .nce-panel-divider:hover,.nce-panel-divider:focus-visible { background:#ede186; }
 .nce-v31.nce-focus-input,.nce-v31.nce-focus-output { display:grid; grid-template-columns:minmax(0,1fr) !important; }

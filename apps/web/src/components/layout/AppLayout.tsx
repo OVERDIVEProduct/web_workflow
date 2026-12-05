@@ -106,23 +106,10 @@ export default function AppLayout() {
     };
   }, []);
 
-<<<<<<< Updated upstream
-=======
   function openCreateForProject(projectId: string) {
     openCreate(projectId);
   }
 
-  useEffect(() => {
-    const refresh = () => setBoards(getBoards());
-    window.addEventListener(boardsChanged, refresh);
-    window.addEventListener('storage', refresh);
-    return () => {
-      window.removeEventListener(boardsChanged, refresh);
-      window.removeEventListener('storage', refresh);
-    };
-  }, []);
-
->>>>>>> Stashed changes
   return (
     <FloatingMenuProvider>
     <div className={`app-shell${isEditor ? ` app-shell-editor${sidebarExpanded ? " sidebar-expanded" : ""}` : ""}`}>

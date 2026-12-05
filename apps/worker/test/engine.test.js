@@ -58,9 +58,13 @@ test("execute to Output reuses a valid HTTP result and reruns changed Filter onl
       ["o", false],
     ],
   );
-  assert.deepEqual(result.nodeRuns.at(-1).inputItems, [
-    { json: { price: 300 } },
-  ]);
+  const reusedInput = result.nodeRuns.at(-1).inputItems[0];
+  assert.deepEqual(reusedInput.json, { price: 300 });
+  assert.ok(reusedInput.itemId);
+  assert.equal(reusedInput.lineage[0].nodeId, "http");
+  assert.equal(reusedInput.lineage[0].runId, first.id);
+  assert.equal(reusedInput.lineage[0].nodeRunId,
+    result.nodeRuns.find((entry) => entry.nodeId === "http").id);
   document.edges = document.edges.filter((edge) => edge.target !== "o");
   await assert.rejects(
     () =>

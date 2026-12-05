@@ -1,23 +1,17 @@
 import { Link, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { ROUTES } from '../../app/routes';
-<<<<<<< Updated upstream
-import type { Board } from '../../features/workflow/boards';
-=======
 import { deleteBoard, renameBoard, type Board } from '../../features/workflow/boards';
 import FloatingMenu from './FloatingMenu';
 import TeamDialog from '../../features/teams/TeamDialog';
->>>>>>> Stashed changes
 
 function BoardCard({ board, list }: { board: Board; list: boolean }) {
+  const navigate = useNavigate();
   const favoriteKey = `overdrive:favorite:${board.id}`;
   const [favorite, setFavorite] = useState(() => localStorage.getItem(favoriteKey) === '1');
-<<<<<<< Updated upstream
-=======
   const [deleting, setDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState('');
->>>>>>> Stashed changes
   const path = ROUTES.workflow(board.id);
   const saved = Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
   const date = saved ? new Date(saved).toLocaleDateString('zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
@@ -34,17 +28,6 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
       <span className="board-visibility">{board.owner === 'demo' ? '公開' : '未設定'}</span>
     </div>
     <div className="board-actions">
-<<<<<<< Updated upstream
-      <button type="button" aria-label={`收藏「${board.name}」`} aria-pressed={favorite} onClick={() => {
-        localStorage.setItem(favoriteKey, favorite ? '0' : '1');
-        setFavorite(!favorite);
-      }}><img width={34} height={34} src="/images/navigation/board-favorite.svg" alt="" /></button>
-      <details><summary aria-label={`「${board.name}」的更多選項`}><img width={24} height={24} src="/images/navigation/board-more.svg" alt="" /></summary>
-        <Link to={path}>開啟白板</Link>
-      </details>
-    </div>
-  </article>;
-=======
       <button type="button" aria-label={`${favorite ? '取消收藏' : '收藏'}「${board.name}」`} aria-pressed={favorite} onClick={() => {
         try {
           localStorage.setItem(favoriteKey, favorite ? '0' : '1');
@@ -53,6 +36,7 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
         } catch { setError('無法儲存收藏狀態，請再試一次。'); }
       }}><img width={34} height={34} src={`/images/navigation/board-favorite${favorite ? '-active' : ''}.svg`} alt="" /></button>
       <FloatingMenu label={`「${board.name}」的更多選項`} items={[
+        { label: '開啟白板', icon: 'edit', onSelect: () => navigate(path) },
         { label: '重新命名', icon: 'rename', onSelect: () => setRenaming(true) },
         { label: '刪除白板', icon: 'trash', onSelect: () => setDeleting(true) },
       ]} />
@@ -69,7 +53,6 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
     <input id={`board-name-${board.id}`} name="name" className="field-control" defaultValue={board.name} required maxLength={80} autoFocus />
   </TeamDialog>}
   </>;
->>>>>>> Stashed changes
 }
 
 export default function BoardCards({ boards, list = false }: { boards: Board[]; list?: boolean }) {

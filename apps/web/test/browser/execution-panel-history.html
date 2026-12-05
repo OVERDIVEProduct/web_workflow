@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <meta charset="utf-8">
+  <title>Workflow execution history regression</title>
+  <div id="root"></div>
+  <output id="test-result" role="status">Running</output>
+  <script type="module">
+    import { createElement } from "react";
+    import { flushSync } from "react-dom";
+    import { createRoot } from "react-dom/client";
+    import ExecutionPanel from "../../src/features/workflow/components/ExecutionPanel.tsx";
+
+    const container = document.querySelector("#root");
+    const result = document.querySelector("#test-result");
+    const root = createRoot(container);
+    const makeRun = (id, nodeId) => ({
+      id,
+      status: "success",
+      nodeRuns: [{
+        id: nodeId,
+        nodeId,
+        status: "success",
+        inputItems: [],
+        outputItemsByPort: {},
+      }],
+    });
+    const oldRun = makeRun("old-run", "old-output");
+    const newRun = makeRun("new-run", "new-output");
+    const render = (error = "") => flushSync(() => {
+      root.render(createElement(ExecutionPanel, {
+        run: newRun,
+        previousRuns: [oldRun, newRun],
+        error,
+        onClose() {},
+        onCancel() {},
+        staleNodeIds: new Set(),
+      }));
+    });
+    const selectRun = (id) => flushSync(() => {
+      const select = container.querySelector(".execution-history-select select");
+      select.value = id;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    const check = (condition, message) => {
+      if (!condition) throw Error(message);
+    };
+
+    try {
+      render();
+      selectRun(oldRun.id);
+      check(container.querySelector(".execution-data b")?.textContent === "old-output", "歷史 Run 未選取");
+      render("啟動請求遭拒");
+      check(container.querySelector('[role="alert"]')?.textContent === "最新執行：啟動請求遭拒", "歷史預覽隱藏了啟動錯誤");
+      check(container.querySelector("header span")?.textContent === "success", "舊 Run 的狀態被新錯誤覆蓋");
+      check(container.querySelector(".execution-data b")?.textContent === "old-output", "舊 Run 的資料被替換");
+      selectRun("");
+      check(container.querySelector(".execution-data b")?.textContent === "new-output", "無法切回最新 Run");
+      render();
+      check(!container.querySelector('[role="alert"]'), "清除新執行錯誤後仍有提示");
+      result.textContent = "PASS: execution history and launch error";
+    } catch (error) {
+      result.textContent = "FAIL: " + error.message;
+      throw error;
+    }
+  </script>
+</html>

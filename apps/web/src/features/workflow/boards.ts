@@ -1,10 +1,7 @@
 const storageKey = 'overdrive:boards';
-<<<<<<< Updated upstream
-=======
 const hiddenKey = 'overdrive:deleted-boards';
 const namesKey = 'overdrive:board-names';
 export const boardsChanged = 'overdrive:boards-changed';
->>>>>>> Stashed changes
 
 export type Board = {
   id: string;
@@ -23,14 +20,10 @@ const demoBoard: Board = { id: 'demo', name: '示範工作流程', owner: 'demo'
 export function getBoards(): Board[] {
   try {
     const boards = JSON.parse(localStorage.getItem(storageKey) ?? '[]') as Board[];
-<<<<<<< Updated upstream
-    return [...boards, demoBoard];
-=======
     const hidden = JSON.parse(localStorage.getItem(hiddenKey) ?? '[]') as string[];
     const names = JSON.parse(localStorage.getItem(namesKey) ?? '{}') as Record<string, string>;
     return [...boards, demoBoard].filter(board => !hidden.includes(board.id))
       .map(board => ({ ...board, name: names[board.id] ?? board.name }));
->>>>>>> Stashed changes
   } catch {
     return [demoBoard];
   }
