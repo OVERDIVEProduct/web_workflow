@@ -135,6 +135,7 @@
 .team-page-number:hover, .team-page-number:focus-visible { background: var(--surface-subtle); }
 .team-page-number.is-current { background: var(--surface-active); font-weight: 700; }
 .team-page-number:focus-visible { outline: 2px solid var(--version-text); outline-offset: 1px; }
+.project-boards-pagination { margin-top: 16px; }
 .project-board-heading { align-items: center; gap: 16px; margin-bottom: 16px; }
 .project-board-heading-main { display: flex; align-items: center; flex: 1 1 auto; min-width: 0; }
 .project-board-heading-main > div { min-width: 0; }
