@@ -26,7 +26,7 @@ export function TemplateThumbnail({ template, placement = false }: { template: B
         const getPath = edge.path === 0 ? getSmoothStepPath : edge.path === 1 ? getBezierPath : getStraightPath;
         const [path, x, y] = getPath(points);
         return <g key={`${edge.source[0]}-${edge.target[0]}`}>
-          <path d={path} fill="none" stroke={templateLineColor} strokeWidth={5} markerEnd={edge.arrow ? `url(#${markerId})` : undefined} />
+          <path d={path} fill="none" stroke={templateLineColor} strokeWidth={2} markerEnd={edge.arrow ? `url(#${markerId})` : undefined} />
           {edge.label && <text x={x} y={y - 10} textAnchor="middle" fontSize={30}>{edge.label}</text>}
         </g>;
       })}
@@ -36,9 +36,10 @@ export function TemplateThumbnail({ template, placement = false }: { template: B
         return <g key={node.id} transform={`translate(${node.x} ${node.y})`}>
           {shape ? <path d={shape[1]} fill={node.fill} transform={`scale(${node.width / 100} ${node.height / 100})`} />
             : <rect width={node.width} height={node.height} rx={6} fill={node.fill} />}
-          <text x={node.width / 2} textAnchor="middle" dominantBaseline="central" fontSize={node.fontSize} fill="#444445">
+          <text x={node.width / 2} textAnchor="middle" dominantBaseline="central" fontSize={node.fontSize}
+            fontFamily="Noto Sans TC, Microsoft JhengHei, sans-serif" fontWeight={400} fill="#444445">
             {lines.map((line, index) => <tspan key={index} x={node.width / 2}
-              y={node.height / 2 + (index - (lines.length - 1) / 2) * node.fontSize * 1.2}>{line}</tspan>)}
+              y={node.height / 2 + (index - (lines.length - 1) / 2) * node.fontSize * 1.5}>{line}</tspan>)}
           </text>
         </g>;
       })}

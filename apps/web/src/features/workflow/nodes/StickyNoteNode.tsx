@@ -1,11 +1,13 @@
-import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { Handle, NodeResizeControl, Position, useInternalNode, type NodeProps } from "@xyflow/react";
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { Handle, NodeResizeControl, Position, useInternalNode, useNodeConnections, type NodeProps } from "@xyflow/react";
 import { useStickyNoteActions } from "./StickyNoteActions";
 import type { WorkflowNode } from "../types/workflow";
 import type { AnnotationStyle } from "../components/AnnotationPanel";
-import { fixedAspectShapeIndexes, resizableShapeIndexes, shapes } from "../components/shapeOptions";
+import { fixedAspectShapeIndexes, getShapeTextLayout, resizableShapeIndexes, shapes } from "../components/shapeOptions";
 import { templateHandleId } from "../templates/instantiate";
+import { getTemplateTextPadding } from "../templates/catalog";
 import MarkdownText from "../components/MarkdownText";
+import { useShapeTextBounds } from "./useShapeTextBounds";
 
 const templatePorts = {
   left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom,
@@ -26,10 +28,16 @@ export default function StickyNoteNode({
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
   const geometry = data.templateGeometry;
+  const connections = useNodeConnections({ id });
+  const connectedHandles = new Set(connections.map(connection =>
+    connection.source === id ? connection.sourceHandle : connection.targetHandle));
+  const templatePortClass = (type: "source" | "target", side: keyof typeof templatePorts) =>
+    `template-annotation-port ${portClass(side) ?? ""}${connectedHandles.has(templateHandleId(type, side)) ? " connected" : ""}`;
   const templateShapeConnectable = Boolean(isConnectable && kind === "shape" && !data.templateGrouped &&
     (!data.learningCell || data.learningCell.order === 0));
   const node = useInternalNode<WorkflowNode>(id);
   const shapeIndex = appearance.shapeIndex ?? (appearance.borderRadius === 80 ? 0 : appearance.borderRadius ? 2 : 1);
+  const shapeLayout = kind === "shape" ? getShapeTextLayout(shapeIndex) : undefined;
   const resizableShape = kind === "shape" && resizableShapeIndexes.has(shapeIndex);
   const autoHeight = !geometry && (kind === "text" || kind === "shape");
   const explicitSize = !geometry && (kind === "sticky" || kind === "text" || resizableShape);
@@ -44,12 +52,30 @@ export default function StickyNoteNode({
     : undefined;
   const portClass = (side: keyof typeof templatePorts) => kind === "shape"
     ? `shape-port shape-port-${side}` : geometry ? undefined : `note-port note-port-${side}`;
+  const templateShape = kind !== "shape" ? (kind === "sticky" ? "note" : "text")
+    : (["ellipse", "rectangle", "rounded", "diamond"] as const)[shapeIndex];
+  const templatePadding = geometry && templateShape
+    ? getTemplateTextPadding(templateShape, data.templateTextScale ?? 1,
+      data.timelineRole === "milestone" || (shapeIndex === 0 && !data.label)) : undefined;
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState(data.label);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
   const displayText = data.label || (geometry ? "" : "雙擊輸入內容...");
   const content = <MarkdownText text={displayText} bullets={appearance.bullets} />;
+  const textBounds = useShapeTextBounds({
+    root: noteRef, index: kind === "shape" ? shapeIndex : undefined,
+    width: geometry?.width ?? Math.max(minimumShapeSize, width ?? minimumShapeSize),
+    height: geometry?.height ?? minimumHeight ?? minimumShapeSize,
+    fixedSize: Boolean(geometry), editing, content: editing ? draft : displayText,
+    fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, bold: appearance.bold,
+    bullets: appearance.bullets,
+    link: appearance.link, strokeWidth: appearance.borderWidth ?? 1,
+    templatePadding,
+  });
+  const wrapText = (body: ReactNode) => shape || geometry
+    ? <div className="shape-text-region nowheel" style={textBounds.regionStyle}>{body}</div>
+    : body;
 
   useEffect(() => {
     if (!editing) setDraft(data.label);
@@ -73,10 +99,10 @@ export default function StickyNoteNode({
 
   useLayoutEffect(() => {
     const input = inputRef.current;
-    if (!autoHeight || !editing || !input) return;
+    if ((!autoHeight && !geometry) || !editing || !input) return;
     input.style.height = "0px";
     input.style.height = `${input.scrollHeight}px`;
-  }, [autoHeight, editing, draft, width, appearance.fontFamily, appearance.fontSize, appearance.bold]);
+  }, [autoHeight, geometry, editing, draft, width, appearance.fontFamily, appearance.fontSize, appearance.bold, shapeIndex]);
 
   useEffect(() => {
     if (!editing) return;
@@ -101,10 +127,15 @@ export default function StickyNoteNode({
       data-shape={shape?.[0]}
       className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}${height === undefined ? "" : " sticky-note-sized"}`}
       style={{ color: appearance.color, backgroundColor: shape ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
-        fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, textAlign: appearance.textAlign ?? (kind === "shape" || (kind === "text" && !geometry) ? "center" : undefined),
+        fontFamily: appearance.fontFamily, fontSize: appearance.fontSize,
+        textAlign: appearance.textAlign ?? shapeLayout?.textAlign ?? (kind === "text" && !geometry ? "center" : undefined),
+        padding: geometry ? 0 : shapeLayout?.padding.map(value => `${value}px`).join(" "),
+        justifyContent: shapeLayout ? (shapeLayout.verticalAlign === "top" ? "flex-start" : "center") : undefined,
+        alignContent: shapeLayout ? (shapeLayout.verticalAlign === "top" ? "start" : "center") : undefined,
         fontWeight: appearance.bold ? 700 : undefined, textDecoration: appearance.strike ? "line-through" : undefined,
         borderRadius: appearance.borderRadius, borderWidth: shape || (geometry && kind !== "shape") ? 0 : appearance.borderWidth, borderColor: appearance.borderColor,
-        width, height, minHeight: minimumHeight }}
+        width: shape ? textBounds.size.width : width,
+        height: shape ? textBounds.size.height : height, minHeight: minimumHeight }}
       onDoubleClick={(event) => {
         event.stopPropagation();
         if (editing) return;
@@ -126,14 +157,14 @@ export default function StickyNoteNode({
         <path d={shape[1]} fill={appearance.backgroundColor ?? "#FFFFFF"} stroke={appearance.borderColor ?? "#444445"} strokeWidth={appearance.borderWidth ?? 1} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>}
       {geometry ? (Object.keys(templatePorts) as (keyof typeof templatePorts)[]).map(side => (
-        <Handle key={side} className={`template-annotation-port ${portClass(side) ?? ""}`} type="target"
+        <Handle key={side} className={templatePortClass("target", side)} type="target"
           isConnectable={templateShapeConnectable && (side === "left" || (side === "top" && !data.learningCell))}
           position={templatePorts[side]} id={templateHandleId("target", side)} />
       )) : <>
         <Handle className={portClass('left')} type="target" position={Position.Left} id="in" />
         <Handle className={portClass('top')} type="target" position={Position.Top} id="in-top" />
       </>}
-      {editing ? (
+      {wrapText(editing ? (
         <textarea
           ref={inputRef}
           aria-label={kind === "sticky" ? "便條紙內容（Markdown）" : kind === "shape" ? "形狀文字內容（Markdown）" : "文字內容（Markdown）"}
@@ -166,9 +197,9 @@ export default function StickyNoteNode({
           {appearance.link && /^https?:\/\//i.test(appearance.link) &&
             <a className="nodrag nopan" href={appearance.link} target="_blank" rel="noopener noreferrer">開啟連結</a>}
         </div>
-      )}
+      ))}
       {geometry ? (Object.keys(templatePorts) as (keyof typeof templatePorts)[]).map(side => (
-        <Handle key={side} className={`template-annotation-port ${portClass(side) ?? ""}`} type="source"
+        <Handle key={side} className={templatePortClass("source", side)} type="source"
           isConnectable={templateShapeConnectable && (side === "right" || (side === "bottom" && !data.learningCell))}
           position={templatePorts[side]} id={templateHandleId("source", side)} />
       )) : <>
@@ -183,6 +214,7 @@ export default function StickyNoteNode({
           minWidth={kind === "text" || resizableShape ? minimumShapeSize : minimumNoteSize}
           minHeight={kind === "text" ? 40 : resizableShape ? minimumShapeSize : minimumNoteSize}
           keepAspectRatio={kind === "shape" && fixedAspectShapeIndexes.has(shapeIndex)}
+          shouldResize={resizableShape ? (_, next) => textBounds.fits(next.width, next.height) : undefined}
           onResizeStart={stopCapture}
           onResizeEnd={stopCapture}
         />

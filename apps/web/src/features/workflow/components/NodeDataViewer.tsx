@@ -1,9 +1,11 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
+import Checkbox from '../../../components/ui/Checkbox';
 import DataValue, { Highlight } from './data-viewer/DataValue';
 import { buildSchema, displayItems, displayValue, getFields, isContainer, pageInfo, readField, searchItems, typeName, type SchemaField, type ViewerItem } from './data-viewer/dataViewerUtils';
 import { ConditionFieldMapping, type InputFieldReference } from '../nodes/shared/conditionFieldMapping';
 import { measureColumns, fitColumns } from './data-viewer/columnSizing';
 import './data-viewer/dataViewer.css';
+import './nodeInputStates.css';
 import { jsonMappingTokens } from './data-viewer/jsonMapping';
 import MappableField from './data-viewer/MappableField';
 export type { ViewerItem } from './data-viewer/dataViewerUtils';
@@ -25,9 +27,12 @@ function SchemaRow({ field, query, depth = 0, onCopy, parentPath }: {
   return <div className="dv-schema-branch">
     <div className="dv-schema-row">
       {field.children.length > 0 && <button type="button" className="dv-toggle" aria-expanded={open} onClick={() => setOpen(!open)}>{open ? '▾' : '▸'}</button>}
-      <strong><FieldKey name={field.name} query={query}
-        reference={segments ? () => ({ segments, types: field.types }) : undefined}/></strong>
-      <span className="dv-type">{field.types.join(' | ')}</span>
+      <span className="dv-schema-label">
+        <span className="dv-schema-name"><FieldKey name={field.name} query={query}
+          reference={segments ? () => ({ segments, types: field.types }) : undefined}/></span>
+        <span className="dv-schema-divider" aria-hidden="true" />
+        <span className="dv-type">{field.types.join(' | ')}</span>
+      </span>
       {(!isContainer(field.example) || !!segments) && <span className="dv-example"><FieldKey name={isContainer(field.example) ? (Array.isArray(field.example) ? `Array (${field.example.length})` : `Object (${Object.keys(field.example).length})`) : displayValue(field.example)} query={query} reference={segments && field.example !== undefined ? () => ({ segments, types: field.types, valueSource: { value: field.example } }) : undefined}/></span>}
       <button type="button" className="dv-copy" onClick={() => onCopy(field.example)}>複製</button>
     </div>
@@ -105,13 +110,13 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
         '拖曳 Key 建立 Expression；拖曳 Value 填入 Fixed。也可選取後套用。'}
     </p>}
     {items && items.length > 0 && <div className="dv-tools">
-      <input type="search" aria-label="搜尋目前 Run 資料" placeholder="搜尋欄位或資料…" value={query} onChange={e => {setQuery(e.target.value); setPage(0);}}/>
+      <input className="nce-field-control" type="search" aria-label="搜尋目前 Run 資料" placeholder="搜尋欄位或資料…" value={query} onChange={e => {setQuery(e.target.value); setPage(0);}}/>
       <button type="button" onClick={() => void copy(displayItems(filtered))}>複製 JSON</button>
       <button type="button" aria-expanded={settings} onClick={()=>setSettings(v=>!v)}>欄位設定</button>
       {feedback && <span role="status" className="dv-feedback">{feedback}</span>}
       {query.trim() && <span>{filtered.length} / {items.length} items 符合</span>}
     </div>}
-    {settings && <div className="dv-settings"><label>列高 <select value={density} onChange={e=>setDensity(e.target.value)}><option value="compact">緊湊</option><option value="normal">標準</option><option value="comfortable">寬鬆</option></select></label><button type="button" onClick={()=>setWidths({})}>重設欄寬</button><button type="button" onClick={()=>setHidden([])}>顯示全部欄位</button><div className="dv-field-settings">{fields.map(f=><label key={f}><input type="checkbox" checked={!hidden.includes(f)} onChange={e=>setHidden(old=>e.target.checked?old.filter(k=>k!==f):[...old,f])}/>{f}</label>)}</div></div>}
+    {settings && <div className="dv-settings"><label>列高 <select className="nce-field-control" value={density} onChange={e=>setDensity(e.target.value)}><option value="compact">緊湊</option><option value="normal">標準</option><option value="comfortable">寬鬆</option></select></label><button type="button" className="dv-settings-action" onClick={()=>setWidths({})}>重設欄寬</button><button type="button" className="dv-settings-action" onClick={()=>setHidden([])}>顯示全部欄位</button><div className="dv-field-settings">{fields.map(f=><label key={f}><Checkbox checked={!hidden.includes(f)} onChange={e=>setHidden(old=>e.target.checked?old.filter(k=>k!==f):[...old,f])}/>{f}</label>)}</div></div>}
     {!items ? <p className="ns-empty">{emptyText}</p> : !items.length ? <p className="ns-empty">沒有資料（0 items）。</p> : !filtered.length ? <p className="ns-empty">沒有符合搜尋條件的資料。</p> : <>
       {view === 'JSON' && <JsonView items={rows} query={query} mappingEnabled={mappingEnabled}/>}
       {view === 'Table' && <div className="ns-table-scroll dv-table" key={`${info.current}:${query}:${pageSize}`}>
@@ -142,7 +147,7 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
         <button type="button" disabled={info.current === 0} onClick={() => setPage(info.current - 1)}>上一頁</button>
         <span>{info.current + 1} / {info.pages} · {info.start + 1}–{info.end} / {filtered.length}</span>
         <button type="button" disabled={info.current + 1 >= info.pages} onClick={() => setPage(info.current + 1)}>下一頁</button>
-        <select aria-label="每頁筆數" value={pageSize} onChange={e => {setPageSize(Number(e.target.value)); setPage(0);}}>{[10,25,50,100].map(n => <option key={n} value={n}>{n} / 頁</option>)}</select>
+        <select className="nce-field-control" aria-label="每頁筆數" value={pageSize} onChange={e => {setPageSize(Number(e.target.value)); setPage(0);}}>{[10,25,50,100].map(n => <option key={n} value={n}>{n} / 頁</option>)}</select>
       </div>}
     </>}
   </div>;

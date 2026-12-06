@@ -1,6 +1,6 @@
 import { getSmoothStepPath, Position } from "@xyflow/react";
 import type { TemplateGroup, WorkflowEdge, WorkflowNode } from "../types/workflow";
-import { boardTemplates, templateLineColor, type BoardTemplate, type Side, type TemplateNode } from "./catalog";
+import { boardTemplates, templateBorderColor, templateLineColor, type BoardTemplate, type Side, type TemplateNode } from "./catalog";
 
 type Point = { x: number; y: number };
 type Size = { width: number; height: number };
@@ -559,7 +559,7 @@ export function addFlowObject(kind: FlowObjectType, location: FlowAddLocation, b
   node.data.label = spec.label;
   node.data.config = {
     kind: "shape", shapeIndex: templateShapeIndex[spec.shape as keyof typeof templateShapeIndex],
-    backgroundColor: spec.fill, borderColor: templateLineColor, borderWidth: 1,
+    backgroundColor: spec.fill, borderColor: templateBorderColor, borderWidth: 1,
     fontSize: spec.fontSize * scale, color: "#444445", textAlign: "center",
   };
   function finish(edges: WorkflowEdge[], removed: string[]) {
@@ -589,7 +589,7 @@ export function addFlowObject(kind: FlowObjectType, location: FlowAddLocation, b
     edge.target === anchor.id && edge.targetHandle === templateHandleId("target", side));
   const link = incoming ? extensionEdge(node, oppositeSide[side], anchor, groupId)
     : extensionEdge(anchor, side, node, groupId);
-  return finish([{ ...link, data: { ...link.data, arrowPath: 0, arrowEnd: 1 } }], []);
+  return finish([{ ...link, data: { ...link.data, arrowPath: 0, arrowEnd: 0 } }], []);
 }
 
 export function timelineRole(node: WorkflowNode) {
@@ -724,7 +724,7 @@ export function extendJourneyGrid(members: WorkflowNode[], id: string, side: Sid
   const source = members.filter(node => node.data.journeyCell?.[axis] === sourceIndex && node.data.config?.kind !== "text");
   const sourceBounds = templateGroupBounds(source);
   const futureBand = members.filter(node => node.data.journeyCell?.[axis] === slot);
-  const gap = horizontal ? 60 : 38;
+  const gap = horizontal ? 60 * sourceBounds.width / 290 : 75.5 * sourceBounds.height / 290;
   const bandStart = futureBand.length ? templateGroupBounds(futureBand)[coordinate]
     : sourceBounds[coordinate] + sourceBounds[dimension] + gap;
   const headers = members.filter(node => node.data.journeyCell?.[axis] === -1);
@@ -995,7 +995,8 @@ export function transformTemplateGroup(nodes: WorkflowNode[], bounds: TemplateBo
         y: anchorY + (node.position.y - anchorY) * scaleY,
       },
       data: proportional && scaleText
-        ? { ...next.data, config: { ...next.data.config, fontSize: fontSizes[index] * scaleX } }
+        ? { ...next.data, templateTextScale: (node.data.templateTextScale ?? 1) * scaleX,
+          config: { ...next.data.config, fontSize: fontSizes[index] * scaleX } }
         : next.data,
     };
   });
@@ -1049,6 +1050,7 @@ export function instantiateTemplate(template: BoardTemplate, center: Point, dime
       data: {
         label: item.label,
         templateGeometry: geometry,
+        templateTextScale: scale,
         ...(template.id === journeyId && { journeyCell: journeyCell(item.id) }),
         ...(template.id === "learning-map" && { learningCell: learningCell(item.id) }),
         ...(template.id === "mind-map" && item.id === "core" && { mindMapRoot: true }),
@@ -1060,7 +1062,7 @@ export function instantiateTemplate(template: BoardTemplate, center: Point, dime
           kind: item.shape === "note" ? "sticky" : item.shape === "text" ? "text" : "shape",
           shapeIndex,
           backgroundColor: item.fill,
-          borderColor: templateLineColor,
+          borderColor: templateBorderColor,
           borderWidth: 1,
           fontSize: item.fontSize * scale,
           color: "#444445",

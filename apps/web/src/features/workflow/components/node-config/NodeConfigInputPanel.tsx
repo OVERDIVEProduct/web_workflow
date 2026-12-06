@@ -51,25 +51,25 @@ export default function NodeConfigInputPanel(props: Props) {
         INPUT <button type="button" className="nce-panel-action" onClick={() => panels.setFocus(panels.focus === "input" ? null : "input")}>{panels.focus === "input" ? "恢復" : "最大化"}</button>
       </div>
       <div className="nce-input-selectors">
-        {runs.length > 1 && <select className="nce-run-select" aria-label="節點執行紀錄" value={currentRun?.id || ""} onChange={(event) => { onSelectRun(event.target.value); onSelectSource(""); onHidePreviousOutputChange(false); }}>
+        {runs.length > 1 && <select className="nce-run-select nce-field-control" aria-label="節點執行紀錄" value={currentRun?.id || ""} onChange={(event) => { onSelectRun(event.target.value); onSelectSource(""); onHidePreviousOutputChange(false); }}>
           {runs.map((run, index) => <option key={run.id} value={run.id}>第 {index + 1} 次 · {run.status}</option>)}
         </select>}
         {ancestors.length > 0 && <>
-          <select className="nce-run-select" aria-label="上游節點" value={sourceId} onChange={(event) => onSelectSource(event.target.value)}>
+          <select className="nce-run-select nce-field-control" aria-label="上游節點" value={sourceId} onChange={(event) => onSelectSource(event.target.value)}>
             <option value="">實際 INPUT（依執行批次）</option>
             {ancestors.map((id) => <option key={id} value={id}>{nodeLabels[id] || id} · {distances.get(id)} node(s) back</option>)}
           </select>
-          {sourceRuns.length > 1 && <select className="nce-run-select" aria-label="上游 Run" value={sourceRun?.id || ""} onChange={(event) => onSelectSourceRun(event.target.value)}>
+          {sourceRuns.length > 1 && <select className="nce-run-select nce-field-control" aria-label="上游 Run" value={sourceRun?.id || ""} onChange={(event) => onSelectSourceRun(event.target.value)}>
             {sourceRuns.map((run, index) => <option key={run.id} value={run.id}>Run {index + 1} of {sourceRuns.length}</option>)}
           </select>}
-          {ports.length > 1 && <select className="nce-run-select" aria-label="上游輸出端口" value={activePort} onChange={(event) => onSelectPort(event.target.value)}>{ports.map((port) => <option key={port}>{port}</option>)}</select>}
+          {ports.length > 1 && <select className="nce-run-select nce-field-control" aria-label="上游輸出端口" value={activePort} onChange={(event) => onSelectPort(event.target.value)}>{ports.map((port) => <option key={port}>{port}</option>)}</select>}
         </>}
       </div>
       {sourceId && (kind === "filter" || kind === "if") && <p className="ns-source">此處僅供瀏覽及映射；所選 Run 用於預覽，Expression 執行時會讀取目前 Workflow Run 的關聯資料，不會改變實際執行 INPUT。</p>}
       {!sourceId && currentRun?.sourceEdgeId && <p className="ns-source" title={`Edge ID: ${currentRun.sourceEdgeId}`}>
         來源：{nodeLabels[edges.find((edge) => edge.id === currentRun.sourceEdgeId)?.source || ""] || "上一節點"} · 實際輸入
       </p>}
-      {mockMode ? <textarea className="ns-mock" spellCheck={false} aria-label="測試輸入 JSON" value={mockText} onChange={(event) => onMockTextChange(event.target.value)} /> : <NodeDataViewer
+      {mockMode ? <textarea className="ns-mock nce-field-control" spellCheck={false} aria-label="測試輸入 JSON" value={mockText} onChange={(event) => onMockTextChange(event.target.value)} /> : <NodeDataViewer
         key={`${sourceId}:${sourceRun?.id}:${activePort}:${currentRun?.id}`}
         preferenceKey={`${workflowId}:${nodeId}:input`}
         allowFieldMapping={allowFieldMapping}

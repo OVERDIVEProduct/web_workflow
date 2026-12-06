@@ -16,6 +16,7 @@ export type WorkflowNodeData = {
   label: string;
   config?: Record<string, unknown>;
   templateGeometry?: { width: number; height: number };
+  templateTextScale?: number;
   templateGrouped?: boolean;
   templateAddedToGroup?: string;
   journeyCell?: { row: number; column: number };

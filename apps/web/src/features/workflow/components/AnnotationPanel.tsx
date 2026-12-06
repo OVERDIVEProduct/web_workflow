@@ -1,7 +1,7 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import ColorEditor from "./ColorEditor";
-import { shapes } from "./shapeOptions";
+import { getShapeTextLayout, shapes } from "./shapeOptions";
 
 export type AnnotationKind = "sticky" | "text" | "shape";
 export type AnnotationStyle = {
@@ -38,6 +38,8 @@ export function AnnotationPanel({ style, onChange }: {
   const stroke = style.borderColor ?? "#444445";
   const opacity = Math.round((style.opacity ?? 1) * 100);
   const currentColor = colorField === "color" ? foreground : colorField === "borderColor" ? stroke : background;
+  const shapeIndex = style.shapeIndex ?? (style.borderRadius === 80 ? 0 : style.borderRadius ? 2 : 1);
+  const textAlign = style.textAlign ?? (style.kind === "shape" ? getShapeTextLayout(shapeIndex).textAlign : style.kind === "text" ? "center" : "left");
   const colors = (field: NonNullable<typeof colorField>, label: string, value: string) =>
     <div className="annotation-color-row"><span>{label}</span><button type="button" onClick={() => setColorField(field)} aria-label={`編輯${label}`}><i style={{ backgroundColor: value }} />＋</button></div>;
   return <aside className="editor-tool-panel annotation-panel" aria-label="樣式修改">
@@ -58,7 +60,7 @@ export function AnnotationPanel({ style, onChange }: {
           </div>
           <div className="shape-options" role="group" aria-label="形狀">
             {shapes.map(([name], index) => <button key={name} type="button" title={name} aria-label={name}
-              aria-pressed={(style.shapeIndex ?? (style.borderRadius === 80 ? 0 : style.borderRadius ? 2 : 1)) === index}
+              aria-pressed={shapeIndex === index}
               onClick={() => onChange({shapeIndex:index})}><img width="23" height="23" src={`/images/editor/shape-${index}.svg`} alt="" /></button>)}
           </div>
           <div className="shape-stroke-controls">
@@ -93,7 +95,7 @@ export function AnnotationPanel({ style, onChange }: {
         {editingLink && <form onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("url") as HTMLInputElement; onChange({link:input.value.trim()}); setEditingLink(false); }}>
           <input aria-label="連結網址" name="url" type="url" pattern="https?://.+" defaultValue={style.link ?? ""} placeholder="https://" autoFocus /><button>套用</button>
         </form>}
-        <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={(style.textAlign ?? (style.kind === "shape" || style.kind === "text" ? "center" : "left")) === value} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
+        <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={textAlign === value} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
       </section>
     </>}
   </aside>;

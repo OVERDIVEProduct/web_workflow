@@ -31,7 +31,13 @@ export type BoardTemplate = Readonly<{
   edges: readonly TemplateEdge[];
 }>;
 
-export const templateLineColor = "#85858d";
+export const templateLineColor = "#B1B1B7";
+export const templateBorderColor = "#85858d";
+export function getTemplateTextPadding(shape: Shape, scale = 1, milestone = false) {
+  const horizontal = shape === "note" || shape === "text" ? 5.5
+    : shape === "diamond" ? 32 : shape === "ellipse" ? (milestone ? 5.4 : 21.75) : 15;
+  return [5.5, horizontal, 5.5, horizontal].map(value => value * scale);
+}
 const blue = "#d8eeff";
 const cyan = "#d9f7f4";
 const green = "#def5e3";
@@ -70,20 +76,20 @@ for (const [i, fill] of [blue, green, pink, cyan].entries()) {
 const flowchart: BoardTemplate = {
   id: "flowchart", name: "流程圖", width: 1200, height: 600,
   nodes: [
-    node("start", "開始", 0, 250, 145, 100, green, "ellipse"),
+    node("start", "開始", 47, 250, 100, 100, green, "ellipse"),
     node("process", "處理流程", 218, 250, 160, 100, blue, "rectangle"),
     node("decision", "條件判斷", 460, 215, 200, 170, yellow, "diamond"),
     node("yes", "處理流程 A", 790, 0, 175, 100, blue, "rectangle"),
     node("no", "處理流程 B", 790, 500, 175, 100, blue, "rectangle"),
-    node("end", "結束", 1055, 250, 145, 100, pink, "ellipse"),
+    node("end", "結束", 1078, 250, 100, 100, pink, "ellipse"),
   ],
   edges: [
-    edge(["start", "right"], ["process", "left"], 0, true),
-    edge(["process", "right"], ["decision", "left"], 0, true),
-    edge(["decision", "top"], ["yes", "left"], 0, true, "是"),
-    edge(["decision", "bottom"], ["no", "left"], 0, true, "否"),
-    edge(["yes", "right"], ["end", "top"], 0, true),
-    edge(["no", "right"], ["end", "bottom"], 0, true),
+    edge(["start", "right"], ["process", "left"], 0),
+    edge(["process", "right"], ["decision", "left"], 0),
+    edge(["decision", "top"], ["yes", "left"], 0, false, "是"),
+    edge(["decision", "bottom"], ["no", "left"], 0, false, "否"),
+    edge(["yes", "right"], ["end", "top"], 0),
+    edge(["no", "right"], ["end", "bottom"], 0),
   ],
 };
 
@@ -130,7 +136,7 @@ for (const [i, title] of ["基礎學習", "實作練習", "進階應用", "成�
       ["#edf7ff", "#edfafa", "#edf9f0", "#fff8e3"][i], "note"));
   }
   learningNodes.push(node(`goal-${i}`, i === 3 ? "最終學習目標" : "階段目標", x, y + 452, 230, 98, fill));
-  if (i > 0) learningEdges.push(edge([`stage-${i - 1}`, "right"], [titleId, "left"], 0, true));
+  if (i > 0) learningEdges.push(edge([`stage-${i - 1}`, "right"], [titleId, "left"], 0));
 }
 
 const journeyRows = [
@@ -138,12 +144,12 @@ const journeyRows = [
   ["想法與需求", "想法與需求", yellow],
   ["痛點", "問題描述", pink], ["改善機會", "改善建議", green],
 ] as const;
-const journeyNodes = journeyRows.map(([title], i) => node(`row-${i}`, title, 0, 138 + i * 187.5, 210, 112, gray));
+const journeyNodes = journeyRows.map(([title], i) => node(`row-${i}`, title, 0, 227 + i * 365.5, 210, 112, gray));
 for (const [i, stage] of ["認識產品", "開始使用", "操作體驗", "使用回饋"].entries()) {
   const x = 260 + i * 350;
   journeyNodes.push(node(`stage-${i}`, stage, x, 0, 290, 100, [blue, cyan, green, yellow][i]));
   for (const [j, [, label, fill]] of journeyRows.entries()) {
-    journeyNodes.push(node(`cell-${i}-${j}`, label, x, 138 + j * 187.5, 290, 112, fill, "note"));
+    journeyNodes.push(node(`cell-${i}-${j}`, label, x, 138 + j * 365.5, 290, 290, fill, "note"));
   }
 }
 
@@ -153,7 +159,7 @@ export const boardTemplates: readonly BoardTemplate[] = Object.freeze([
   { id: "org-chart", name: "組織架構圖", width: 1200, height: 800, nodes: orgNodes, edges: orgEdges },
   { id: "timeline", name: "時間軸", width: 1200, height: 500, nodes: timelineNodes, edges: timelineEdges },
   { id: "learning-map", name: "學習地圖", width: 1400, height: 1000, nodes: learningNodes, edges: learningEdges },
-  { id: "journey-map", name: "使用者旅程圖", width: 1600, height: 1000, nodes: journeyNodes, edges: [] },
+  { id: "journey-map", name: "使用者旅程圖", width: 1600, height: 1890, nodes: journeyNodes, edges: [] },
 ].map(template => Object.freeze({
   ...template,
   nodes: Object.freeze(template.nodes.map(item => Object.freeze(item))),

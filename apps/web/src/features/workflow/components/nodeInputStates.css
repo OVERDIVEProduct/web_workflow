@@ -1,0 +1,43 @@
+/* Figma input 137:4279. Only opt-in text controls, never buttons/checkboxes. */
+:is(.nce-overlay .nce-shell, .dv-viewer) :is(input, select, textarea).nce-field-control {
+  box-sizing: border-box;
+  border: 1px solid var(--surface-subtle, #f5f5f5);
+  border-radius: 8px;
+  padding-inline: 9px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #444445);
+  font: 400 12px/1.45 var(--font-chinese, 'Noto Sans TC', sans-serif);
+  letter-spacing: 0;
+  outline: none;
+  box-shadow: none;
+}
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control::placeholder { color: var(--text-placeholder, #bcbcc9); opacity: 1; }
+:is(.nce-overlay .nce-shell, .dv-viewer) select.nce-field-control:has(option:checked[value=""]):not(:disabled):not([readonly]):not(:focus):not(:hover) { color: var(--text-placeholder, #bcbcc9); }
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:hover:not(:disabled):not([readonly]):not(:is([aria-invalid="true"], .is-error, :user-invalid)) {
+  border-color: var(--accent, #ede186);
+  color: var(--text-primary, #444445);
+}
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:hover:not(:disabled):not([readonly]):not(:is([aria-invalid="true"], .is-error, :user-invalid))::placeholder {
+  color: var(--text-primary, #444445);
+}
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:focus:not(:disabled) {
+  border-color: var(--accent, #ede186);
+  color: var(--text-primary, #444445);
+  outline: none;
+  box-shadow: none;
+}
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:focus::placeholder { color: var(--text-primary, #444445); }
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control[readonly] { border-color: var(--text-primary, #444445); color: var(--text-primary, #444445); }
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:is([aria-invalid="true"], .is-error, :user-invalid):not(:disabled) { border-color: var(--input-border-error, #e05454); }
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control[aria-invalid="true"]::placeholder { color: var(--text-placeholder, #bcbcc9); }
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:disabled {
+  border-color: transparent;
+  background: var(--surface-active, #e8e8e9);
+  color: var(--surface-subtle, #f5f5f5);
+  -webkit-text-fill-color: currentColor;
+  opacity: 1;
+  cursor: not-allowed;
+}
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:disabled::placeholder { color: var(--surface-subtle, #f5f5f5); }
+.nce-overlay .nce-shell textarea.nce-field-control { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; }
+.nce-overlay .nce-shell .nce-control :is(input, select).nce-field-control { min-height: 43px; }
