@@ -9,6 +9,7 @@ import { ROUTES, type TeamRouteState, type TeamOverviewState } from '../app/rout
 import { accountNameKey, getRegisteredAccountDetails } from '../features/profile/api/registrationApi';
 
 type Dialog = { kind: 'team' | 'project' } | { kind: 'editTeam' | 'deleteTeam'; team: Team } | { kind: 'deleteProject'; project: Project };
+const normalizeEmail = (email: string | undefined) => email?.trim().toLocaleLowerCase() ?? '';
 
 export default function TeamsPage() {
   const location = useLocation();
@@ -77,23 +78,39 @@ export default function TeamsPage() {
       {teams.length || hasUnassignedProjects ? <ul className={`team-overview-list${list ? ' team-overview-list-rows' : ''}`}>
         {teams.map(team => {
           const teamMatchesQuery = team.name.toLocaleLowerCase().includes(query);
-          const projects = data.projects.filter(project => data.teams.some(item => item.id === project.teamId) && project.teamId === team.id).filter(project => !query || teamMatchesQuery || `${project.name} ${project.description}`.toLocaleLowerCase().includes(query))
+          const allTeamProjects = data.projects.filter(project => data.teams.some(item => item.id === project.teamId) && project.teamId === team.id)
             .sort((a, b) => sort === 'oldest' ? a.createdAt - b.createdAt : sort === 'az' ? a.name.localeCompare(b.name, 'zh-Hant') : sort === 'za' ? b.name.localeCompare(a.name, 'zh-Hant') : b.createdAt - a.createdAt);
+          const projects = allTeamProjects.filter(project => !query || teamMatchesQuery || `${project.name} ${project.description}`.toLocaleLowerCase().includes(query));
           const isOpen = expanded.includes(team.id);
           const teamMenu = `team-${team.id}`;
+          const projectOwnerLabel = (project: Project) => {
+            if (!project.ownerEmail) return '未指派擁有者';
+            const member = team.members.find(item => normalizeEmail(item.email) === normalizeEmail(project.ownerEmail));
+            return member?.name || project.ownerEmail;
+          };
           return <li className="panel team-overview-group" key={team.id}>
             <header className={`team-overview-header${isOpen ? ' is-expanded' : ''}`}>
-              <button type="button" className="team-disclosure" aria-expanded={isOpen} onClick={() => setExpanded(value => isOpen ? value.filter(id => id !== team.id) : [...value, team.id])}>{isOpen ? <ChevronDown size={19}/> : <ChevronRight size={19}/>}<span><strong>{team.name}</strong><small>{projects.length} 個專案 · {team.owner}</small></span></button>
+              <button type="button" className="team-disclosure" aria-expanded={isOpen} onClick={() => setExpanded(value => isOpen ? value.filter(id => id !== team.id) : [...value, team.id])}>{isOpen ? <ChevronDown size={19}/> : <ChevronRight size={19}/>}<span><strong>{team.name}</strong><small>{allTeamProjects.length} 個專案 · {team.owner}</small></span></button>
               <div className="team-row-actions"><button className="icon-control" aria-label={`${team.name}更多選項`} aria-expanded={menu === teamMenu} onClick={event => { event.stopPropagation(); setMenu(menu === teamMenu ? undefined : teamMenu); }}><MoreHorizontal size={20}/></button>
                 {menu === teamMenu && <div className="team-menu"><button onClick={() => { setDialog({ kind: 'editTeam', team }); setMenu(undefined); }}>重新命名</button><button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteTeam', team }); setMenu(undefined); }}>刪除團隊</button></div>}
               </div>
             </header>
-            {isOpen && <ul className={`team-overview-projects${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>{projects.length ? projects.map(project => <li className="team-overview-project" key={project.id}>
-              <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}><strong>{project.name}</strong><small>{project.description || '尚無專案簡述'}</small><span className="team-result-badges"><span className="privacy-badge">{project.privacy === 'Private' ? '私人' : '公開'}</span>{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span></Link>
+            {isOpen && <><ul className={`team-overview-projects${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>{projects.length ? projects.slice(0, 5).map(project => {
+              const created = project.createdAt > 1_000_000_000_000 ? new Date(project.createdAt).toLocaleDateString('zh-TW') : '';
+              return <li className="team-overview-project" key={project.id}>
+              <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}>
+                <strong>{project.name}</strong>
+                <span className="team-result-badges"><span className="privacy-badge">{project.privacy === 'Private' ? '私人' : '公開'}</span>{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>
+              </Link>
+              <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
+              <div className="team-project-row-meta"><small className="team-project-owner">{projectOwnerLabel(project)}</small>{created && <small className="team-project-created">建立於 {created}</small>}</div>
               <div className="team-row-actions" onClick={event => event.stopPropagation()}><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
                 {menu === project.id && <div className="team-menu"><button onClick={() => { navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>成員管理</button><button onClick={() => { navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>專案編輯</button><button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteProject', project }); setMenu(undefined); }}>刪除專案</button></div>}
               </div>
-            </li>) : <li className="team-overview-empty">{query ? '沒有符合搜尋條件的專案。' : '此團隊目前沒有專案。'}</li>}</ul>}
+            </li>;
+            }) : <li className="team-overview-empty">{query ? '沒有符合搜尋條件的專案。' : '此團隊目前沒有專案。'}</li>}</ul>
+            {allTeamProjects.length > 5 && <Link className="team-view-all-projects" to={ROUTES.teamProjects(team.id)} state={{ teamOverview: overviewState }}>查看全部 {allTeamProjects.length} 個專案</Link>}
+            </>}
           </li>;
         })}
         {(() => {
