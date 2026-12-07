@@ -1,4 +1,4 @@
-import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { ViewportPortal, useViewport } from "@xyflow/react";
 import { ChevronDown, ChevronLeft, ChevronRight, ChevronUp, MessageCircle, MoreHorizontal, X } from "lucide-react";
@@ -45,10 +45,28 @@ export function useBoardComments(store?: CommentStore) {
   return threads;
 }
 
+export const CurrentCommentAvatar = createContext<{ authorId: string; avatar: string | null } | undefined>(undefined);
+
+function AvatarImage({ source }: { source: string }) {
+  const [failed, setFailed] = useState(false);
+  return <img className="board-comment-avatar" src={failed ? participant : source} width={32} height={32} alt=""
+    onError={() => setFailed(true)} />;
+}
+
 export function Avatar({ author }: { author: CommentAuthor }) {
-  const avatar = author.avatar?.startsWith("data:image/jpeg;base64,") ? author.avatar : participant;
-  return <img className="board-comment-avatar" src={avatar} width={32} height={32} alt=""
-    onError={event => { if (!event.currentTarget.src.endsWith(participant)) event.currentTarget.src = participant; }} />;
+  const current = useContext(CurrentCommentAvatar);
+  const avatar = current?.authorId === author.id ? current.avatar : author.avatar;
+  const source = avatar?.startsWith("data:image/jpeg;base64,") ? avatar : participant;
+  return <AvatarImage key={source} source={source} />;
+}
+
+function CommentBubble({ author }: { author: CommentAuthor }) {
+  return <>
+    <svg className="board-comment-bubble" viewBox="0 0 32 32" aria-hidden="true">
+      <path d="M16 1.5C8 1.5 1.5 7.7 1.5 15.4c0 4.1 1.7 7.6 4.5 10.2L4 31.25l8.5-2.25c1.1.2 2.3.3 3.5.3 8 0 14.5-6.2 14.5-13.9S24 1.5 16 1.5Z" />
+    </svg>
+    <Avatar author={author} />
+  </>;
 }
 
 export function CommentMarkers({ threads, selectedId, draft, onOpen }: {
@@ -69,12 +87,12 @@ export function CommentMarkers({ threads, selectedId, draft, onOpen }: {
           onPointerDown={event => event.stopPropagation()}
           onDoubleClick={event => event.stopPropagation()}
           onClick={event => { event.stopPropagation(); onOpen(thread); }}>
-          <Avatar author={thread.root.author} />
+          <CommentBubble author={thread.root.author} />
         </button>
       </div>
     ))}
     {draft && <div className="board-comment-anchor" data-selected="true" style={position(draft.point)}>
-      <span className="board-comment-marker board-comment-draft-marker" aria-hidden="true"><Avatar author={draft.author} /></span>
+      <span className="board-comment-marker board-comment-draft-marker" aria-hidden="true"><CommentBubble author={draft.author} /></span>
     </div>}
   </ViewportPortal>;
 }
@@ -163,10 +181,7 @@ export function CommentOverview({ threads, selectedId, anchor, canvas, panel, co
     <header className="board-comment-heading">
       <h2>白板留言</h2>
       <div className="board-comment-actions">
-        <CommentIconButton label={collapsed ? "展開留言總覽" : "收折留言總覽"} expanded={!collapsed} onClick={() => {
-          if (!collapsed && list.current) savedScroll.current = list.current.scrollTop;
-          onCollapse();
-        }}>
+        <CommentIconButton label={collapsed ? "展開留言總覽" : "收折留言總覽"} expanded={!collapsed} onClick={onCollapse}>
           {collapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
         </CommentIconButton>
         <CommentIconButton label="關閉留言總覽" onClick={onClose}><X size={18} /></CommentIconButton>
@@ -177,7 +192,9 @@ export function CommentOverview({ threads, selectedId, anchor, canvas, panel, co
         {filters.map(name => <button key={name} type="button" aria-pressed={name === filter}
           onClick={() => { setFilter(name); updatePage(0); }}>{name}</button>)}
       </div>
-      <div className="board-comment-list" ref={list}>
+      <div className="board-comment-list" ref={list} onScroll={event => {
+        if (!collapsed) savedScroll.current = event.currentTarget.scrollTop;
+      }}>
         {!filtered.length && <p className="board-comment-empty">{threads.length ? "此狀態沒有留言" : "這張白板尚無留言"}</p>}
         {filtered.slice(current * pageSize, (current + 1) * pageSize).map(thread => (
           <button key={thread.id} type="button" className="board-comment-list-item"

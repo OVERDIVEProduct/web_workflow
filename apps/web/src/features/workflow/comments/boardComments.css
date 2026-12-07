@@ -15,39 +15,47 @@
 
 .board-comment-marker {
   position: absolute;
-  left: -7px;
+  left: -4px;
   top: -32px;
   display: grid;
   width: 32px;
   height: 32px;
   place-items: center;
-  padding: 2px;
-  border: 2px solid var(--accent);
-  border-radius: 50%;
-  background: var(--accent);
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
   pointer-events: auto;
-  transform-origin: 7px 32px;
-  transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease;
+  transform-origin: 4px 32px;
+  transition: transform 170ms ease, filter 170ms ease;
 }
 
-.board-comment-marker::after {
+.board-comment-bubble {
   position: absolute;
-  bottom: -2px;
-  left: 5px;
-  width: 8px;
-  height: 8px;
-  background: var(--accent);
-  clip-path: polygon(0 0, 100% 0, 0 100%);
-  content: "";
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  pointer-events: none;
+  fill: var(--accent);
+  stroke: var(--accent);
+  stroke-width: 1.5;
+  stroke-linejoin: round;
 }
 
-.board-comment-marker .board-comment-avatar { width: 24px; height: 24px; }
-.board-comment-marker:hover { transform: scale(1.1); border-color: var(--accent-hover, #dfd16a); }
+.board-comment-marker .board-comment-avatar {
+  position: relative;
+  top: -1px;
+  width: 24px;
+  height: 24px;
+}
+
+.board-comment-marker:hover { transform: scale(1.1); }
+.board-comment-marker:hover .board-comment-bubble,
+.board-comment-anchor[data-selected="true"] .board-comment-bubble { stroke: var(--accent-hover, #dfd16a); }
 .board-comment-anchor[data-selected="true"] .board-comment-marker {
   transform: scale(1.2);
-  border-color: var(--accent-hover, #dfd16a);
-  box-shadow: 0 0 0 5px #ede18666;
+  filter: drop-shadow(0 0 4px #ede186);
 }
 
 .board-comment-draft-marker { opacity: .82; pointer-events: none; }
@@ -241,4 +249,10 @@
 @media print {
   .board-comment-anchor, .board-comment-placement, .board-comment-panel,
   .board-comment-confirm { display: none !important; }
+}
+
+/* The workspace disables font synthesis, but several CJK fonts ship upright faces only. */
+.board-comment-panel .annotation-markdown em {
+  font-style: italic;
+  font-synthesis: style;
 }

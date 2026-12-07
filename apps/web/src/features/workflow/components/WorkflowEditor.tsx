@@ -1,6 +1,6 @@
 import { CheckCircle, RotateCcw, X } from "lucide-react";
 import {
-  Avatar, CommentDiscussion, CommentFloatingPanel, CommentIconButton, CommentMarkers, CommentOverview, useBoardComments,
+  Avatar, CommentDiscussion, CommentFloatingPanel, CommentIconButton, CommentMarkers, CommentOverview, CurrentCommentAvatar, useBoardComments,
 } from "../comments/BoardComments";
 import { CommentComposer, CommentDrafts } from "../comments/CommentComposer";
 import { CommentConfirm, useCommentConfirm } from "../comments/CommentConfirm";
@@ -537,8 +537,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   );
   const threads = useBoardComments(collab.commentStore);
   const currentParticipant = collab.collaborators.find(participant => participant.isSelf);
-  const { author: commentAuthor, role: commentRole } = useCommentIdentity(
-    workflowId, currentParticipant?.name, currentParticipant?.avatarUrl,
+  const { author: commentAuthor, latestAvatar, role: commentRole } = useCommentIdentity(
+    workflowId, currentParticipant?.name,
   );
   const [commentOverview, setCommentOverview] = useState<"expanded" | "collapsed">();
   const commentOverviewButton = useRef<HTMLButtonElement>(null);
@@ -585,8 +585,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function openComment(thread: CommentThread, locate = false) {
-    if (commentPanel?.kind === "discussion" && commentPanel.id === thread.id && !locate) return;
+    const collapseOverview = () => setCommentOverview(value => value === "expanded" ? "collapsed" : value);
+    if (commentPanel?.kind === "discussion" && commentPanel.id === thread.id && !locate) {
+      collapseOverview();
+      return;
+    }
     const open = () => {
+      collapseOverview();
       const flow = flowRef.current;
       const board = editorRef.current?.getBoundingClientRect();
       if (locate && flow && board) {
@@ -1908,6 +1913,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   return (
+    <CurrentCommentAvatar.Provider value={latestAvatar === undefined ? undefined : { authorId: commentAuthor.id, avatar: latestAvatar }}>
     <CommentDrafts.Provider value={commentConfirm.drafts}>
     <NodeExecutionStates.Provider value={canvasStates}>
       <StickyNoteActionsProvider actions={stickyActions}>
@@ -2371,5 +2377,6 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       </StickyNoteActionsProvider>
     </NodeExecutionStates.Provider>
     </CommentDrafts.Provider>
+    </CurrentCommentAvatar.Provider>
   );
 }
