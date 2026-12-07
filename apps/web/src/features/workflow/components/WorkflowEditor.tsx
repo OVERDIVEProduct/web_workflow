@@ -1,3 +1,6 @@
+import { CommentDiscussion, CommentMarkers, CommentOverview, NewComment, useBoardComments } from "../comments/BoardComments";
+import { createComment, type CommentPoint } from "../comments/commentStore";
+import { useCommentIdentity } from "../comments/useCommentIdentity";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import {
   useCallback,
@@ -527,6 +530,31 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     templateTest,
     localTemplates,
   );
+  const threads = useBoardComments(collab.commentStore);
+  const currentParticipant = collab.collaborators.find(participant => participant.isSelf);
+  const { author: commentAuthor, role: commentRole } = useCommentIdentity(
+    workflowId, currentParticipant?.name, currentParticipant?.avatarUrl,
+  );
+  const [commentPanel, setCommentPanel] = useState<
+    { kind: "overview" | "placing" } | { kind: "draft"; point: CommentPoint } |
+    { kind: "discussion"; id: string }
+  >();
+  const activeComment = commentPanel?.kind === "discussion"
+    ? threads.find(thread => thread.id === commentPanel.id) : undefined;
+  const toggleComments = () => setCommentPanel(panel => panel ? undefined : { kind: "overview" });
+  function startComment() {
+    setPlacementTemplate(undefined);
+    setPlacementPoint(undefined);
+    setDraftKind(undefined);
+    setFlowMenu(undefined);
+    setCommentPanel({ kind: "placing" });
+  }
+  function placeComment(event: ReactMouseEvent<HTMLDivElement>) {
+    event.stopPropagation();
+    if (!flowRef.current) return;
+    const point = flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    setCommentPanel({ kind: "draft", point });
+  }
   const defaultToolPanel = localTemplates && collab.createdFromTemplate === true ? null : "nodes";
   const toolPanel = toolPanelChoice === undefined ? defaultToolPanel : toolPanelChoice;
   const { publish, stopCapture, undo, redo, ready, saveSnapshot } = collab;
@@ -1831,6 +1859,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           if (flowMenu && event.target instanceof Element &&
             !event.target.closest(".template-flow-menu, .template-expand-button")) setFlowMenu(undefined);
         }} onKeyDownCapture={event => {
+          if (commentPanel && event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setCommentPanel(undefined);
+            editorRef.current?.focus({ preventScroll: true });
+            return;
+          }
           if (flowMenu && event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
@@ -1849,6 +1884,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           {workflowHeader &&
             createPortal(
               <>
+                <button type="button" className="icon-control" aria-label="白板留言"
+                  title="白板留言" aria-expanded={Boolean(commentPanel)} onClick={toggleComments}>
+                  <img src="/images/editor/comment.svg" width={24} height={24} alt="" />
+                </button>
                 <EditorHeaderActions
                   connected={collab.connected}
                   ready={ready}
@@ -2011,6 +2050,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               selectionOnDrag={toolMode === "select" && !placing}
               fitView
             >
+              {!templateTest && <CommentMarkers threads={threads}
+                onOpen={thread => setCommentPanel({ kind: "discussion", id: thread.id })} />}
               <Background gap={18} size={1} color="#dbdbe0" />
               <Controls className="editor-canvas-controls" />
               <MiniMap zoomable pannable className="editor-canvas-minimap" />
@@ -2155,20 +2196,65 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   !ready ? "已連線，正在載入測試白板…" : `本機協作已同步 · ${collab.collaborators.length} 人在線`}
               </div>
             )}
+            {commentPanel?.kind === "placing" && <div className="board-comment-placement"
+              aria-hidden="true" onPointerDown={event => event.stopPropagation()} onClick={placeComment} />}
+            {commentPanel && <aside className="board-comment-panel" aria-label="白板留言"
+              onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
+              <header className="board-comment-heading">
+                <h2>{commentPanel.kind === "discussion" ? "留言討論" : "白板留言"}</h2>
+                {commentPanel.kind === "discussion" && <button type="button"
+                  onClick={() => setCommentPanel({ kind: "overview" })}>留言總覽</button>}
+                <button type="button" aria-label="關閉留言面板" onClick={() => setCommentPanel(undefined)}>關閉</button>
+              </header>
+              {commentPanel.kind === "overview" && <CommentOverview threads={threads}
+                canCreate={Boolean(collab.commentStore) && (ready || localTemplates)} onStart={startComment}
+                onLocate={thread => {
+                  const flow = flowRef.current;
+                  if (flow) void flow.setCenter(thread.point.x, thread.point.y, { zoom: flow.getZoom(), duration: 200 });
+                  setCommentPanel({ kind: "discussion", id: thread.id });
+                }} />}
+              {commentPanel.kind === "placing" && <>
+                <p role="status">點擊白板選擇留言位置</p>
+                <button type="button" onClick={() => setCommentPanel({ kind: "overview" })}>取消新增</button>
+              </>}
+              {commentPanel.kind === "draft" && <NewComment
+                onCancel={() => setCommentPanel({ kind: "overview" })}
+                onSubmit={body => {
+                  if (!collab.commentStore) return;
+                  const id = createComment(collab.commentStore, commentAuthor, commentPanel.point, body);
+                  if (id) setCommentPanel({ kind: "discussion", id });
+                }} />}
+              {commentPanel.kind === "discussion" && (activeComment && collab.commentStore
+                ? <CommentDiscussion key={activeComment.id} thread={activeComment} store={collab.commentStore}
+                    author={commentAuthor} canResolve={commentRole !== "檢視者"} />
+                : <p>此留言已刪除</p>)}
+            </aside>}
             <EditorToolbar
               mode={toolMode}
               onMode={mode => {
+                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
                 if (activeStyle) setClosingStyle(activeStyle);
                 setPlacementTemplate(undefined); setPlacementPoint(undefined);
                 setSelectedGroupId(undefined); setDraftKind(undefined); setToolMode(mode);
                 setToolPanel(null); setAnnotationId(null); setEdgePanelId(null);
               }}
               activeAnnotation={activeStyle && (activeStyle.kind ?? "sticky")}
-              onAnnotation={chooseAnnotation}
+              onAnnotation={kind => {
+                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
+                chooseAnnotation(kind);
+              }}
+              commentsOpen={Boolean(commentPanel)}
+              onToggleComments={templateTest ? undefined : toggleComments}
               panelOpen={toolPanel === "nodes"}
-              onTogglePanel={() => toggleToolPanel("nodes")}
+              onTogglePanel={() => {
+                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
+                toggleToolPanel("nodes");
+              }}
               templatePanelOpen={toolPanel === "templates"}
-              onToggleTemplatePanel={localTemplates ? () => toggleToolPanel("templates") : undefined}
+              onToggleTemplatePanel={localTemplates ? () => {
+                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
+                toggleToolPanel("templates");
+              } : undefined}
             />
           </div>
           {canvasError && (
