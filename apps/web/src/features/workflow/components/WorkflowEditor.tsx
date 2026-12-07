@@ -1,5 +1,10 @@
-import { CommentDiscussion, CommentMarkers, CommentOverview, NewComment, useBoardComments } from "../comments/BoardComments";
-import { createComment, type CommentPoint } from "../comments/commentStore";
+import { CheckCircle, RotateCcw, X } from "lucide-react";
+import {
+  Avatar, CommentDiscussion, CommentFloatingPanel, CommentIconButton, CommentMarkers, CommentOverview, useBoardComments,
+} from "../comments/BoardComments";
+import { CommentComposer, CommentDrafts } from "../comments/CommentComposer";
+import { CommentConfirm, useCommentConfirm } from "../comments/CommentConfirm";
+import { createComment, resolveComment, type CommentPoint, type CommentThread } from "../comments/commentStore";
 import { useCommentIdentity } from "../comments/useCommentIdentity";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import {
@@ -535,24 +540,75 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const { author: commentAuthor, role: commentRole } = useCommentIdentity(
     workflowId, currentParticipant?.name, currentParticipant?.avatarUrl,
   );
+  const [commentOverview, setCommentOverview] = useState<"expanded" | "collapsed">();
+  const commentOverviewButton = useRef<HTMLButtonElement>(null);
+  const commentOverviewElement = useRef<HTMLElement>(null);
   const [commentPanel, setCommentPanel] = useState<
-    { kind: "overview" | "placing" } | { kind: "draft"; point: CommentPoint } |
-    { kind: "discussion"; id: string }
+    { kind: "placing" } | { kind: "draft"; point: CommentPoint } | { kind: "discussion"; id: string; showResolved?: boolean }
   >();
+  const commentConfirm = useCommentConfirm();
   const activeComment = commentPanel?.kind === "discussion"
     ? threads.find(thread => thread.id === commentPanel.id) : undefined;
-  const toggleComments = () => setCommentPanel(panel => panel ? undefined : { kind: "overview" });
-  function startComment() {
-    setPlacementTemplate(undefined);
-    setPlacementPoint(undefined);
-    setDraftKind(undefined);
-    setFlowMenu(undefined);
-    setCommentPanel({ kind: "placing" });
+  const lastDiscussion = useRef<CommentThread>(undefined);
+  useEffect(() => {
+    if (activeComment) lastDiscussion.current = activeComment;
+    else if (commentPanel?.kind !== "discussion") lastDiscussion.current = undefined;
+  }, [activeComment, commentPanel]);
+  const removedComment = commentPanel?.kind === "discussion" && !activeComment &&
+    lastDiscussion.current?.id === commentPanel.id ? lastDiscussion.current : undefined;
+  const visibleDiscussion = activeComment ?? (removedComment && {
+    ...removedComment, root: { ...removedComment.root, body: "", deleted: true }, replies: [],
+  });
+  const selectedCommentId = activeComment && (!activeComment.resolved ||
+    (commentPanel?.kind === "discussion" && commentPanel.showResolved)) ? activeComment.id : undefined;
+  const commentDraft = commentPanel?.kind === "draft" ? { point: commentPanel.point, author: commentAuthor } : undefined;
+  const openOverview = () => setCommentOverview(value => value ? undefined : "expanded");
+  const closeComment = () => commentConfirm.guard(() => setCommentPanel(undefined));
+
+  function changeCommentTool(action: () => void) {
+    if (!commentPanel) { action(); return; }
+    commentConfirm.guard(() => { setCommentPanel(undefined); action(); });
   }
-  function placeComment(event: ReactMouseEvent<HTMLDivElement>) {
+
+  function startComment() {
+    changeCommentTool(() => {
+      setPlacementTemplate(undefined);
+      setPlacementPoint(undefined);
+      setDraftKind(undefined);
+      setAnnotationId(null);
+      setEdgePanelId(null);
+      setClosingStyle(undefined);
+      setFlowMenu(undefined);
+      setToolMode("select");
+      setCommentPanel({ kind: "placing" });
+    });
+  }
+
+  function openComment(thread: CommentThread, locate = false) {
+    if (commentPanel?.kind === "discussion" && commentPanel.id === thread.id && !locate) return;
+    const open = () => {
+      const flow = flowRef.current;
+      const board = editorRef.current?.getBoundingClientRect();
+      if (locate && flow && board) {
+        const zoom = flow.getZoom();
+        const overview = commentOverviewElement.current?.getBoundingClientRect();
+        const available = overview && overview.left - board.left > 240 ? overview.left - board.left : board.width;
+        const offset = available * .42 - board.width * .5;
+        void flow.setCenter(thread.point.x - offset / zoom, thread.point.y, { zoom, duration: 180 });
+      }
+      setCommentPanel({ kind: "discussion", id: thread.id, showResolved: locate && thread.resolved });
+    };
+    if (commentPanel?.kind === "discussion" && commentPanel.id === thread.id) open();
+    else commentConfirm.guard(open);
+  }
+
+  function placeComment(event: ReactMouseEvent<HTMLButtonElement>) {
     event.stopPropagation();
     if (!flowRef.current) return;
-    const point = flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY });
+    const bounds = event.currentTarget.getBoundingClientRect();
+    const point = flowRef.current.screenToFlowPosition(event.detail
+      ? { x: event.clientX, y: event.clientY }
+      : { x: bounds.left + bounds.width / 2, y: bounds.top + bounds.height / 2 }, { snapToGrid: false });
     setCommentPanel({ kind: "draft", point });
   }
   const defaultToolPanel = localTemplates && collab.createdFromTemplate === true ? null : "nodes";
@@ -1852,6 +1908,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   return (
+    <CommentDrafts.Provider value={commentConfirm.drafts}>
     <NodeExecutionStates.Provider value={canvasStates}>
       <StickyNoteActionsProvider actions={stickyActions}>
         <TemplateEditRequestContext.Provider value={templateEditRequest}>
@@ -1859,11 +1916,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           if (flowMenu && event.target instanceof Element &&
             !event.target.closest(".template-flow-menu, .template-expand-button")) setFlowMenu(undefined);
         }} onKeyDownCapture={event => {
+          if (commentConfirm.confirmation) return;
           if (commentPanel && event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
-            setCommentPanel(undefined);
-            editorRef.current?.focus({ preventScroll: true });
+            closeComment();
             return;
           }
           if (flowMenu && event.key === "Escape") {
@@ -1884,8 +1941,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           {workflowHeader &&
             createPortal(
               <>
-                <button type="button" className="icon-control" aria-label="白板留言"
-                  title="白板留言" aria-expanded={Boolean(commentPanel)} onClick={toggleComments}>
+                <button ref={commentOverviewButton} type="button" className="icon-control board-comment-overview-toggle"
+                  aria-label="白板留言" title="白板留言" aria-expanded={Boolean(commentOverview)} onClick={openOverview}>
                   <img src="/images/editor/comment.svg" width={24} height={24} alt="" />
                 </button>
                 <EditorHeaderActions
@@ -1986,9 +2043,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 }
               }}
               onPaneClick={event => {
-                if (draftKind && flowRef.current) addNode("stickyNote", draftKind,
-                  flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
-                else if (selectedGroup || selectedExpansionEdge) clearSelection();
+                const position = { x: event.clientX, y: event.clientY };
+                changeCommentTool(() => {
+                  if (draftKind && flowRef.current) addNode("stickyNote", draftKind,
+                    flowRef.current.screenToFlowPosition(position));
+                  else if (selectedGroup || selectedExpansionEdge) clearSelection();
+                });
               }}
               onNodeClick={(_, node) => {
                 setSelectedExpansionEdge(undefined);
@@ -2050,8 +2110,38 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               selectionOnDrag={toolMode === "select" && !placing}
               fitView
             >
-              {!templateTest && <CommentMarkers threads={threads}
-                onOpen={thread => setCommentPanel({ kind: "discussion", id: thread.id })} />}
+              {!templateTest && <CommentMarkers threads={threads} selectedId={selectedCommentId}
+                draft={commentDraft} onOpen={thread => openComment(thread)} />}
+              {commentDraft && collab.commentStore && <CommentFloatingPanel point={commentDraft.point}
+                canvas={editorRef} overview={commentOverviewElement} isOverviewVisible={Boolean(commentOverview)}
+                title="新增留言" actions={<CommentIconButton label="關閉新增留言" onClick={closeComment}><X size={18} /></CommentIconButton>}>
+                <div className="board-comment-composer-author"><Avatar author={commentAuthor} /><strong>{commentAuthor.name}</strong></div>
+                <CommentComposer label="輸入留言內容..." submitLabel="送出留言" onCancel={closeComment}
+                  onSubmit={body => {
+                    if (!collab.commentStore) return false;
+                    const id = createComment(collab.commentStore, commentAuthor, commentDraft.point, body);
+                    if (!id) return false;
+                    setCommentPanel({ kind: "discussion", id });
+                    return true;
+                  }} />
+              </CommentFloatingPanel>}
+              {visibleDiscussion && collab.commentStore && <CommentFloatingPanel key={visibleDiscussion.id} point={visibleDiscussion.point}
+                canvas={editorRef} overview={commentOverviewElement} isOverviewVisible={Boolean(commentOverview)}
+                title="留言討論" actions={<>
+                  {activeComment && commentRole !== "檢視者" && <CommentIconButton
+                    label={activeComment.resolved ? "重新開啟留言" : "標記為已解決"}
+                    onClick={() => {
+                      if (!collab.commentStore) return;
+                      resolveComment(collab.commentStore, activeComment.id, !activeComment.resolved);
+                      setCommentPanel({ kind: "discussion", id: activeComment.id });
+                    }}>
+                    {activeComment.resolved ? <RotateCcw size={18} /> : <CheckCircle size={18} />}
+                  </CommentIconButton>}
+                  <CommentIconButton label="關閉留言討論" onClick={closeComment}><X size={18} /></CommentIconButton>
+                </>}>
+                <CommentDiscussion thread={visibleDiscussion} unavailable={!activeComment} store={collab.commentStore} author={commentAuthor}
+                  guard={commentConfirm.guard} confirmDelete={commentConfirm.confirmDelete} />
+              </CommentFloatingPanel>}
               <Background gap={18} size={1} color="#dbdbe0" />
               <Controls className="editor-canvas-controls" />
               <MiniMap zoomable pannable className="editor-canvas-minimap" />
@@ -2196,65 +2286,30 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   !ready ? "已連線，正在載入測試白板…" : `本機協作已同步 · ${collab.collaborators.length} 人在線`}
               </div>
             )}
-            {commentPanel?.kind === "placing" && <div className="board-comment-placement"
-              aria-hidden="true" onPointerDown={event => event.stopPropagation()} onClick={placeComment} />}
-            {commentPanel && <aside className="board-comment-panel" aria-label="白板留言"
-              onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
-              <header className="board-comment-heading">
-                <h2>{commentPanel.kind === "discussion" ? "留言討論" : "白板留言"}</h2>
-                {commentPanel.kind === "discussion" && <button type="button"
-                  onClick={() => setCommentPanel({ kind: "overview" })}>留言總覽</button>}
-                <button type="button" aria-label="關閉留言面板" onClick={() => setCommentPanel(undefined)}>關閉</button>
-              </header>
-              {commentPanel.kind === "overview" && <CommentOverview threads={threads}
-                canCreate={Boolean(collab.commentStore) && (ready || localTemplates)} onStart={startComment}
-                onLocate={thread => {
-                  const flow = flowRef.current;
-                  if (flow) void flow.setCenter(thread.point.x, thread.point.y, { zoom: flow.getZoom(), duration: 200 });
-                  setCommentPanel({ kind: "discussion", id: thread.id });
-                }} />}
-              {commentPanel.kind === "placing" && <>
-                <p role="status">點擊白板選擇留言位置</p>
-                <button type="button" onClick={() => setCommentPanel({ kind: "overview" })}>取消新增</button>
-              </>}
-              {commentPanel.kind === "draft" && <NewComment
-                onCancel={() => setCommentPanel({ kind: "overview" })}
-                onSubmit={body => {
-                  if (!collab.commentStore) return;
-                  const id = createComment(collab.commentStore, commentAuthor, commentPanel.point, body);
-                  if (id) setCommentPanel({ kind: "discussion", id });
-                }} />}
-              {commentPanel.kind === "discussion" && (activeComment && collab.commentStore
-                ? <CommentDiscussion key={activeComment.id} thread={activeComment} store={collab.commentStore}
-                    author={commentAuthor} canResolve={commentRole !== "檢視者"} />
-                : <p>此留言已刪除</p>)}
-            </aside>}
+            {commentPanel?.kind === "placing" && <button type="button" className="board-comment-placement"
+              aria-label="在白板選擇留言位置" autoFocus onPointerDown={event => event.stopPropagation()} onClick={placeComment} />}
+            {commentOverview && <CommentOverview threads={threads} selectedId={activeComment?.id} anchor={commentOverviewButton}
+              canvas={editorRef} panel={commentOverviewElement} collapsed={commentOverview === "collapsed"}
+              onCollapse={() => setCommentOverview(value => value === "collapsed" ? "expanded" : "collapsed")}
+              onClose={() => setCommentOverview(undefined)} onLocate={thread => openComment(thread, true)} />}
+            {commentConfirm.confirmation && <CommentConfirm kind={commentConfirm.confirmation.kind}
+              onAccept={commentConfirm.accept} onCancel={commentConfirm.cancel} />}
             <EditorToolbar
               mode={toolMode}
-              onMode={mode => {
-                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
+              onMode={mode => changeCommentTool(() => {
                 if (activeStyle) setClosingStyle(activeStyle);
                 setPlacementTemplate(undefined); setPlacementPoint(undefined);
                 setSelectedGroupId(undefined); setDraftKind(undefined); setToolMode(mode);
                 setToolPanel(null); setAnnotationId(null); setEdgePanelId(null);
-              }}
+              })}
               activeAnnotation={activeStyle && (activeStyle.kind ?? "sticky")}
-              onAnnotation={kind => {
-                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
-                chooseAnnotation(kind);
-              }}
-              commentsOpen={Boolean(commentPanel)}
-              onToggleComments={templateTest ? undefined : toggleComments}
+              onAnnotation={kind => changeCommentTool(() => chooseAnnotation(kind))}
+              commentMode={commentPanel?.kind === "placing" || commentPanel?.kind === "draft"}
+              onStartComment={!templateTest && collab.commentStore && (ready || localTemplates) ? startComment : undefined}
               panelOpen={toolPanel === "nodes"}
-              onTogglePanel={() => {
-                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
-                toggleToolPanel("nodes");
-              }}
+              onTogglePanel={() => changeCommentTool(() => toggleToolPanel("nodes"))}
               templatePanelOpen={toolPanel === "templates"}
-              onToggleTemplatePanel={localTemplates ? () => {
-                if (commentPanel?.kind === "placing" || commentPanel?.kind === "draft") setCommentPanel(undefined);
-                toggleToolPanel("templates");
-              } : undefined}
+              onToggleTemplatePanel={localTemplates ? () => changeCommentTool(() => toggleToolPanel("templates")) : undefined}
             />
           </div>
           {canvasError && (
@@ -2315,5 +2370,6 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         </TemplateEditRequestContext.Provider>
       </StickyNoteActionsProvider>
     </NodeExecutionStates.Provider>
+    </CommentDrafts.Provider>
   );
 }

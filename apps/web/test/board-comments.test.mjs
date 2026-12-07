@@ -83,3 +83,21 @@ test("a concurrent edit cannot restore a deleted message", () => {
   first.destroy();
   second.destroy();
 });
+
+test("a stale composer cannot reply after receiving a resolved update", () => {
+  const first = new Y.Doc();
+  const second = new Y.Doc();
+  const comments = getCommentStore(first);
+  const peer = getCommentStore(second);
+  const id = createComment(comments, ada, { x: 10, y: 20 }, "Root");
+  sync(first, second);
+  resolveComment(comments, id, true);
+  sync(first, second);
+  assert.equal(replyToComment(peer, id, lin, "Rejected"), false);
+  assert.equal(readCommentThreads(peer)[0].replies.length, 0);
+  resolveComment(comments, id, false);
+  sync(first, second);
+  assert.equal(replyToComment(peer, id, lin, "Accepted"), true);
+  first.destroy();
+  second.destroy();
+});

@@ -1,54 +1,103 @@
-.board-comment-marker {
-  position: absolute;
-  z-index: 1001;
-  transform: translate(-50%, -50%);
-  display: grid;
-  place-items: center;
-  padding: 3px;
-  pointer-events: auto;
-  border: 2px solid var(--accent);
-  border-radius: 50%;
-  background: var(--surface);
-  cursor: pointer;
+.icon-control.board-comment-overview-toggle[aria-expanded="true"] {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
+.board-comment-anchor {
+  position: absolute;
+  z-index: 1001;
+  transform-origin: 0 0;
+  pointer-events: none;
+}
+
+.board-comment-anchor:hover { z-index: 1002; }
+.board-comment-anchor[data-selected="true"] { z-index: 1004; }
+
+.board-comment-marker {
+  position: absolute;
+  left: -7px;
+  top: -32px;
+  display: grid;
+  width: 32px;
+  height: 32px;
+  place-items: center;
+  padding: 2px;
+  border: 2px solid var(--accent);
+  border-radius: 50%;
+  background: var(--accent);
+  cursor: pointer;
+  pointer-events: auto;
+  transform-origin: 7px 32px;
+  transition: transform 170ms ease, box-shadow 170ms ease, border-color 170ms ease;
+}
+
+.board-comment-marker::after {
+  position: absolute;
+  bottom: -2px;
+  left: 5px;
+  width: 8px;
+  height: 8px;
+  background: var(--accent);
+  clip-path: polygon(0 0, 100% 0, 0 100%);
+  content: "";
+}
+
+.board-comment-marker .board-comment-avatar { width: 24px; height: 24px; }
+.board-comment-marker:hover { transform: scale(1.1); border-color: var(--accent-hover, #dfd16a); }
+.board-comment-anchor[data-selected="true"] .board-comment-marker {
+  transform: scale(1.2);
+  border-color: var(--accent-hover, #dfd16a);
+  box-shadow: 0 0 0 5px #ede18666;
+}
+
+.board-comment-draft-marker { opacity: .82; pointer-events: none; }
+
 .board-comment-avatar {
+  display: block;
   flex-shrink: 0;
   border-radius: 50%;
   object-fit: cover;
-  vertical-align: middle;
 }
 
 .board-comment-placement {
   position: absolute;
   z-index: 4;
   inset: 0;
+  width: 100%;
+  border: 0;
+  background: transparent;
   cursor: crosshair;
   touch-action: none;
+}
+
+.board-comment-panel,
+.board-comment-confirm {
+  gap: 12px;
+  min-height: 0;
+  padding: 16px;
+  border: 1px solid var(--surface-active);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-primary);
+  box-shadow: 0 4px 16px #20223514;
+  font-size: 14px;
 }
 
 .board-comment-panel {
   position: absolute;
   z-index: 8;
-  top: 16px;
-  right: 16px;
-  display: grid;
-  gap: 10px;
-  width: min(320px, calc(100% - 32px));
-  max-height: calc(100% - 112px);
-  padding: 14px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--surface-active);
-  border-radius: 12px;
-  background: var(--surface);
-  color: var(--text-primary);
-  font-size: 14px;
+  display: flex;
+  flex-direction: column;
+  width: min(360px, calc(100% - 24px));
+  min-width: 0;
+  overflow: hidden;
 }
 
-.board-comment-panel h2 { margin: 0; font-size: 16px; }
+.board-comment-overview { z-index: 9; }
+.board-comment-panel [hidden] { display: none !important; }
+.board-comment-panel h2, .board-comment-confirm h2 { margin: 0; font-size: 16px; font-weight: 600; }
 .board-comment-panel p { margin: 0; overflow-wrap: anywhere; }
-.board-comment-panel button {
+.board-comment-panel button, .board-comment-confirm button {
   padding: 5px 9px;
   border: 1px solid var(--surface-active);
   border-radius: 8px;
@@ -58,43 +107,138 @@
   cursor: pointer;
 }
 
-.board-comment-panel button:hover:not(:disabled) { background: var(--surface-subtle); }
+.board-comment-panel button:hover:not(:disabled), .board-comment-confirm button:hover { background: var(--surface-subtle); }
 .board-comment-panel button:disabled { opacity: .55; cursor: default; }
-.board-comment-panel .board-comment-primary,
-.board-comment-panel button[aria-pressed="true"] { background: var(--accent); }
+.board-comment-panel .board-comment-primary, .board-comment-confirm .board-comment-primary,
+.board-comment-filters button[aria-pressed="true"] { background: var(--accent); }
 
-.board-comment-heading,
-.board-comment-actions,
-.board-comment-filters,
-.board-comment-message > header {
+.board-comment-heading, .board-comment-actions, .board-comment-message > header,
+.board-comment-meta, .board-comment-reply-count, .board-comment-form-footer,
+.board-comment-format, .board-comment-pagination {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
   gap: 8px;
 }
 
-.board-comment-heading { justify-content: space-between; }
+.board-comment-heading, .board-comment-form-footer { justify-content: space-between; }
 .board-comment-actions { justify-content: flex-end; }
-.board-comment-message { display: grid; gap: 8px; padding-top: 10px; border-top: 1px solid var(--surface-active); }
-.board-comment-panel small { display: block; color: var(--text-secondary); }
-.board-comment-panel .board-comment-list-item { display: flex; align-items: center; gap: 8px; text-align: left; }
-.board-comment-list-item > span { min-width: 0; }
-.board-comment-summary { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.board-comment-form { display: grid; gap: 8px; }
-.board-comment-form textarea {
+.board-comment-heading, .board-comment-panel > .board-comment-meta { flex-shrink: 0; }
+.board-comment-panel .board-comment-icon-button {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  padding: 0;
+  border: 0;
+}
+
+.board-comment-overview-body { display: flex; flex-direction: column; gap: 12px; min-height: 0; }
+.board-comment-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  flex-shrink: 0;
+  padding: 3px;
+  border-radius: 8px;
+  background: var(--surface-subtle);
+}
+.board-comment-filters button { padding: 6px 2px; border: 0; background: transparent; white-space: nowrap; }
+
+.board-comment-list, .board-comment-messages {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.board-comment-panel .board-comment-list-item {
+  display: flex;
+  align-items: flex-start;
   width: 100%;
+  gap: 8px;
+  padding: 10px 6px;
+  text-align: left;
+  border: 0;
+  border-bottom: 1px solid var(--surface-active);
+  border-radius: 0;
+}
+.board-comment-panel .board-comment-list-item[aria-pressed="true"],
+.board-comment-panel .board-comment-list-item[aria-pressed="true"]:hover { background: #faf5d5; }
+.board-comment-list-text { display: grid; gap: 4px; min-width: 0; }
+.board-comment-list-text strong, .board-comment-message strong { font-weight: 600; overflow-wrap: anywhere; }
+.board-comment-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+.board-comment-meta { flex-wrap: wrap; }
+.board-comment-meta, .board-comment-panel small { color: #66666d; font-size: 12px; }
+.board-comment-status {
+  padding: 2px 7px;
+  border-radius: 12px;
+  background: var(--surface-subtle);
+  color: #66666d;
+  white-space: nowrap;
+}
+.board-comment-status[data-resolved="true"] { background: #e8f1e8; color: #47624d; }
+.board-comment-empty { padding: 14px 4px; color: #66666d; }
+.board-comment-pagination { justify-content: center; flex-shrink: 0; }
+.board-comment-pagination [aria-current] { padding: 3px 9px; background: var(--accent); border-radius: 6px; }
+.board-comment-pagination button { display: grid; place-items: center; }
+
+.board-comment-message { display: grid; gap: 8px; padding: 10px 0; overflow-wrap: anywhere; }
+.board-comment-message + .board-comment-message { border-top: 1px solid var(--surface-active); }
+.board-comment-message small { display: block; }
+.board-comment-menu { position: relative; margin-left: auto; }
+.board-comment-menu-options {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 32px;
+  display: grid;
+  min-width: 104px;
+  padding: 4px;
+  border: 1px solid var(--surface-active);
+  border-radius: 8px;
+  background: var(--surface);
+  box-shadow: 0 4px 12px #20223514;
+}
+.board-comment-menu-options button { border: 0; text-align: left; white-space: nowrap; }
+.board-comment-menu-options .board-comment-delete-option { color: #a82d37; }
+.board-comment-reply { display: flex; align-items: flex-start; gap: 8px; flex-shrink: 0; }
+.board-comment-reply .board-comment-form { flex: 1; min-width: 0; }
+.board-comment-resolved-note { color: #47624d; font-size: 12px; }
+.board-comment-form { display: flex; flex-direction: column; min-height: 0; gap: 8px; }
+.board-comment-format { gap: 4px; flex-wrap: wrap; flex-shrink: 0; }
+.board-comment-format button { display: grid; place-items: center; padding: 4px 6px; }
+.board-comment-format button[aria-pressed="true"] { background: var(--accent); }
+.board-comment-form-footer { flex-shrink: 0; }
+.board-comment-form textarea, .board-comment-preview {
+  width: 100%;
+  min-height: 40px;
+  max-height: min(35vh, 220px);
   padding: 8px;
-  resize: vertical;
+  overflow: auto;
   border: 1px solid var(--surface-active);
   border-radius: 8px;
   font: inherit;
 }
+.board-comment-form textarea { resize: vertical; }
+.board-comment-composer-author + .board-comment-form textarea { min-height: min(120px, 21vh); }
+.board-comment-preview { overflow-wrap: anywhere; }
+.board-comment-composer-author { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+.board-comment-confirm { width: min(350px, calc(100vw - 24px)); }
+.board-comment-confirm::backdrop { background: #20223555; }
+.board-comment-confirm .board-comment-danger { background: #a82d37; color: white; }
+.board-comment-confirm .board-comment-danger:hover { background: #87202a; }
+.board-comment-panel :is(button, textarea):focus-visible, .board-comment-confirm button:focus-visible,
+.board-comment-marker:focus-visible, .board-comment-placement:focus-visible,
+.board-comment-overview-toggle:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 
-.board-comment-panel :is(button, textarea):focus-visible,
-.board-comment-marker:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  .board-comment-marker { transition: none; }
+}
 
 @media print {
-  .board-comment-marker,
-  .board-comment-placement,
-  .board-comment-panel { display: none !important; }
+  .board-comment-anchor, .board-comment-placement, .board-comment-panel,
+  .board-comment-confirm { display: none !important; }
 }

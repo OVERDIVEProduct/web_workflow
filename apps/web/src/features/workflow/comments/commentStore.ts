@@ -74,9 +74,11 @@ export function replyToComment(store: CommentStore, threadId: string, author: Co
   const thread = store.get(threadId);
   const messages = messagesOf(thread);
   const content = body.trim();
-  if (!messages || !content || !Array.from(messages.values()).some(message => !deletionsOf(thread)?.has(message.id))) return;
+  if (thread?.get("resolved") === true || !messages || !content ||
+    !Array.from(messages.values()).some(message => !deletionsOf(thread)?.has(message.id))) return false;
   const reply = newMessage(author, content);
   messages.set(reply.id, reply);
+  return true;
 }
 
 export function editComment(store: CommentStore, threadId: string, messageId: string, authorId: string, body: string) {

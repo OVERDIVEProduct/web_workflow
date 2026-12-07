@@ -90,8 +90,8 @@ export function EditorToolbar({
   onTogglePanel,
   templatePanelOpen,
   onToggleTemplatePanel,
-  commentsOpen,
-  onToggleComments,
+  commentMode,
+  onStartComment,
 }: {
   mode: "select" | "pan";
   onMode: (mode: "select" | "pan") => void;
@@ -101,8 +101,8 @@ export function EditorToolbar({
   onTogglePanel: () => void;
   templatePanelOpen?: boolean;
   onToggleTemplatePanel?: () => void;
-  commentsOpen?: boolean;
-  onToggleComments?: () => void;
+  commentMode?: boolean;
+  onStartComment?: () => void;
 }) {
   return (
     <div className="editor-dock" role="toolbar" aria-label="白板工具">
@@ -110,7 +110,7 @@ export function EditorToolbar({
         type="button"
         title="選取"
         aria-label="選取"
-        aria-pressed={!activeAnnotation && mode === "select"}
+        aria-pressed={!commentMode && !activeAnnotation && mode === "select"}
         onClick={() => onMode("select")}
       >
         <img src={`${assets}/select.svg`} width={24} height={24} alt="" />
@@ -119,7 +119,7 @@ export function EditorToolbar({
         type="button"
         title="移動畫布"
         aria-label="移動畫布"
-        aria-pressed={!activeAnnotation && mode === "pan"}
+        aria-pressed={!commentMode && !activeAnnotation && mode === "pan"}
         onClick={() => onMode("pan")}
       >
         <img src={`${assets}/pan.svg`} width={24} height={24} alt="" />
@@ -129,7 +129,7 @@ export function EditorToolbar({
         type="button"
         title="新增便條紙"
         aria-label="新增便條紙"
-        aria-pressed={activeAnnotation === "sticky"}
+        aria-pressed={!commentMode && activeAnnotation === "sticky"}
         onClick={() => onAnnotation("sticky")}
       >
         <img src={`${assets}/sticky.svg`} width={24} height={24} alt="" />
@@ -138,7 +138,7 @@ export function EditorToolbar({
         <button
           key={icon}
           type="button"
-          aria-pressed={activeAnnotation === icon}
+          aria-pressed={!commentMode && activeAnnotation === icon}
           title={["文字", "圖形"][index]}
           aria-label={["文字", "圖形"][index]}
           onClick={() => onAnnotation(icon)}
@@ -146,8 +146,8 @@ export function EditorToolbar({
           <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
       ))}
-      <button type="button" title="白板留言" aria-label="白板留言"
-        aria-pressed={commentsOpen} disabled={!onToggleComments} onClick={onToggleComments}>
+      <button type="button" title="新增留言" aria-label="新增留言"
+        aria-pressed={commentMode} disabled={!onStartComment} onClick={onStartComment}>
         <img src={`${assets}/comment.svg`} width={24} height={24} alt="" />
       </button>
       <span className="editor-dock-divider" />
