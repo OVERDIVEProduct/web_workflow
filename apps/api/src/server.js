@@ -31,21 +31,15 @@ const pool = mysql.createPool(createMysqlPoolOptions());
 const boardPersistence = createBoardPersistenceService(pool);
 // Personal boards have a narrow owner/guest ACL. Team/project boards remain fail closed pending integration.
 let boardAclAdapter = createPersonalBoardAclAdapter(pool);
-let localAcceptanceOrigin = '';
 let anonymousDevAdapter = null;
 if (process.env.OVERDRIVE_ANONYMOUS_DEV === '1') {
   if (!["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Anonymous development API must bind to loopback behind the trusted proxy.");
-  if (process.env.OVERDRIVE_LOCAL_ACCEPTANCE === '1') throw new Error('Anonymous development and local acceptance modes cannot run together.');
   const anonymousDev = await import('./boardModules/anonymousDevAcl.js');
   anonymousDevAdapter = anonymousDev.createAnonymousDevAclAdapter(pool);
   boardAclAdapter = anonymousDevAdapter;
-} else if (process.env.OVERDRIVE_LOCAL_ACCEPTANCE === '1') {
-  const localAcceptance = await import('./boardModules/localAcceptanceAcl.js');
-  boardAclAdapter = localAcceptance.createLocalAcceptanceAclAdapter(pool, 'api');
-  localAcceptanceOrigin = localAcceptance.localAcceptanceOrigin;
 }
 
-const boardOrigins = new Set([ ...corsOrigin.split(',').map(value=>value.trim()), googleFrontendUrl, localAcceptanceOrigin, ...(process.env.OVERDRIVE_BOARD_ALLOWED_ORIGINS ?? '').split(',').map(value=>value.trim()), ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:5173','http://127.0.0.1:5173'] : []) ].filter(Boolean));
+const boardOrigins = new Set([ ...corsOrigin.split(',').map(value=>value.trim()), googleFrontendUrl, ...(process.env.OVERDRIVE_BOARD_ALLOWED_ORIGINS ?? '').split(',').map(value=>value.trim()), ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:5173','http://127.0.0.1:5173'] : []) ].filter(Boolean));
 function setCorsHeaders(req, res) {
   const requestOrigin = req.headers.origin;
   const allowOrigin = requestOrigin &&
@@ -527,29 +521,20 @@ const collaborationGateway = attachBoardCollaborationGateway(server, {
   aclAdapter: boardAclAdapter,
   anonymousDev: Boolean(anonymousDevAdapter),
   getSession: boardAclAdapter.getSession,
-  allowedOrigins: process.env.OVERDRIVE_LOCAL_ACCEPTANCE === '1'
-    ? [localAcceptanceOrigin]
-    : anonymousDevAdapter
-      ? anonymousDevAdapter.allowedOrigins
-    : [...boardOrigins],
+  allowedOrigins: anonymousDevAdapter ? anonymousDevAdapter.allowedOrigins : [...boardOrigins],
 });
 
-if (process.env.OVERDRIVE_LOCAL_ACCEPTANCE === '1') {
-  // Acceptance mode must not run the application's opportunistic Google-account DDL.
-  await pool.query('SELECT token_hash FROM account_sessions LIMIT 0');
-} else {
-  if (anonymousDevAdapter) {
-    await assertAnonymousSessionSchema(pool);
-    const [creatorColumns] = await pool.query(
-      `SELECT IS_NULLABLE FROM information_schema.COLUMNS
-       WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'boards' AND COLUMN_NAME = 'created_by_user_id'`,
-    );
-    if (creatorColumns[0]?.IS_NULLABLE !== 'YES') {
-      throw new Error('Anonymous development requires mysql/development/anonymous_dev.sql; no automatic database change was made.');
-    }
+if (anonymousDevAdapter) {
+  await assertAnonymousSessionSchema(pool);
+  const [creatorColumns] = await pool.query(
+    `SELECT IS_NULLABLE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'boards' AND COLUMN_NAME = 'created_by_user_id'`,
+  );
+  if (creatorColumns[0]?.IS_NULLABLE !== 'YES') {
+    throw new Error('Anonymous development requires mysql/development/anonymous_dev.sql; no automatic database change was made.');
   }
-  await migrateGoogleAccountSchema();
 }
+await migrateGoogleAccountSchema();
 server.listen(port, host, () => console.log(`API listening at http://${host}:${port}`));
 
 async function shutdown() {

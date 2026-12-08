@@ -27,18 +27,12 @@ const mysqlPool = mysql.createPool(createMysqlPoolOptions());
 const boardPersistence = createBoardPersistenceService(mysqlPool);
 // Personal board ACL only; Team/Project ACL remains a separate integration.
 let boardAclAdapter = createPersonalBoardAclAdapter(mysqlPool);
-let localAcceptanceOrigin = "";
 let anonymousDevAdapter = null;
 if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
   if (!["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Anonymous development API must bind to loopback behind the trusted proxy.");
-  if (process.env.OVERDRIVE_LOCAL_ACCEPTANCE === "1") throw new Error("Anonymous development and local acceptance modes cannot run together.");
   const anonymousDev = await import("./boardModules/anonymousDevAcl.js");
   anonymousDevAdapter = anonymousDev.createAnonymousDevAclAdapter(mysqlPool);
   boardAclAdapter = anonymousDevAdapter;
-} else if (process.env.OVERDRIVE_LOCAL_ACCEPTANCE === "1") {
-  const localAcceptance = await import("./boardModules/localAcceptanceAcl.js");
-  boardAclAdapter = localAcceptance.createLocalAcceptanceAclAdapter(mysqlPool, "execution");
-  localAcceptanceOrigin = localAcceptance.localAcceptanceOrigin;
 }
 
 function watchBoardDeletion(boardId, controller) {
@@ -61,7 +55,7 @@ function watchBoardDeletion(boardId, controller) {
 }
 const boardExecutionOrigins = new Set(anonymousDevAdapter
   ? anonymousDevAdapter.allowedOrigins
-  : localAcceptanceOrigin ? [localAcceptanceOrigin] : [
+  : [
   ...(process.env.EXECUTION_ALLOWED_ORIGINS ?? "").split(",").map(value => value.trim()),
   process.env.GOOGLE_OAUTH_FRONTEND_URL ?? "",
   ...(process.env.OVERDRIVE_BOARD_ALLOWED_ORIGINS ?? "").split(",").map(value => value.trim()),
