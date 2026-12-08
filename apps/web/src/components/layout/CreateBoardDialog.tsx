@@ -1,9 +1,10 @@
+import { getBoardSession, type BoardSession } from "../../features/workflow/api/anonymousSession";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { saveBoard, type Board } from "../../features/workflow/boards";
-import { createTemplateBoardSnapshot } from "../../features/workflow/collaboration/useCollaborativeWorkflow";
+import { saveBoard, createLocalBoard, type Board } from "../../features/workflow/boards";
 import { boardTemplates } from "../../features/workflow/templates/catalog";
 import { instantiateTemplate, ungroupTemplateNodes } from "../../features/workflow/templates/instantiate";
 import { TemplateCards } from "../../features/workflow/templates/TemplateCards";
+import { createBoardOnServer } from "../../features/workflow/api/workflowApi";
 import { accountNameKey } from "../../features/profile/api/registrationApi";
 import "../../features/workflow/components/editorChrome.css";
 
@@ -28,6 +29,13 @@ export default function CreateBoardDialog({
   const ref = useRef<HTMLDialogElement>(null);
   const creatingTemplate = useRef(false);
   const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+  const submitting = useRef(false);
+  const [storage, setStorage] = useState<"server" | "local">("local");
+  const [session, setSession] = useState<BoardSession>();
+  const canServer = Boolean(session?.canCreateServer || session?.devAvailable);
+  const canProject = Boolean(session?.devAvailable || (session?.canCreateServer && !session?.personal));
+  useEffect(() => { let active = true; void getBoardSession().then(value => { if (active) { setSession(value); if (value.canCreateServer || value.devAvailable) setStorage("server"); } }).catch(() => {}); return () => { active = false; }; }, []);
   const [mode, setMode] = useState<(typeof modes)[number]>("n8n");
   const [fields, setFields] = useState({
     name: "",
@@ -59,9 +67,9 @@ export default function CreateBoardDialog({
     }
   }, [choosingTemplate]);
 
-  function submit(event: FormEvent<HTMLFormElement>) {
+  async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (creatingTemplate.current || !enabled(mode)) return;
+    if (submitting.current || creatingTemplate.current || saving || !enabled(mode)) return;
     const name = fields.name.trim();
     if (!name) {
       setError("請輸入白板名稱。");
@@ -72,7 +80,7 @@ export default function CreateBoardDialog({
       height: Number(fields.height) || undefined,
       pixelRatio: Number(fields.pixelRatio) || undefined,
     };
-    if (mode !== "n8n") {
+    {
       const invalid = dimensionFields.find(
         (field) =>
           fields[field.name] !== "" &&
@@ -112,39 +120,45 @@ export default function CreateBoardDialog({
         );
         return;
       }
-      creatingTemplate.current = true;
     }
-    const board: Board = {
-      id: `board-${globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`}`,
-      name,
-      owner: "self",
-      createdAt: Date.now(),
-      ...(projectId ? { projectId } : {}),
-      ...values,
-    };
-    let cancelInitialSnapshot: (() => void) | undefined;
+    const graph = template && instance
+      ? { nodes: ungroupTemplateNodes(instance.group, instance.nodes), edges: instance.edges, groups: [] }
+      : { nodes: [], edges: [], groups: [] };
+    submitting.current = true;
+    creatingTemplate.current = Boolean(template);
+    setSaving(true);
+    setError("");
     try {
-      board.ownerName = localStorage.getItem(accountNameKey)?.trim() || "我";
-      if (template && instance) {
-        const fit = instance.frameSize;
-        cancelInitialSnapshot = createTemplateBoardSnapshot(
-          board.id,
-          { nodes: ungroupTemplateNodes(instance.group, instance.nodes), edges: instance.edges, groups: [] },
-          { templateId: template.id, ...values, fitBounds: fit && { x: -fit.width / 2, y: -fit.height / 2, ...fit } },
-        );
+      if (projectId && !canProject) throw Error("正式專案建立權限尚未整合；可返回白板清單建立個人或本機白板。");
+      if (!projectId && (storage === "local" || !canServer)) {
+        const id = "local-" + crypto.randomUUID();
+        const board: Board = { id, name, owner: "self", storage: "local", createdAt: Date.now(), ...values };
+        await createLocalBoard(board, { id, ...graph });
+        onCreate(board);
+        return;
       }
+      const result = await createBoardOnServer({ projectId, name, metadata: { settings: values }, graph });
+      const board: Board = {
+        id: result.boardId,
+        name,
+        owner: "self",
+        ownerName: result.board?.project_id == null
+          ? "共用開發白板"
+          : localStorage.getItem(accountNameKey)?.trim() || "我",
+        createdAt: Date.now(),
+        projectId: result.board?.project_id ?? undefined,
+        storage: "server",
+        ...values,
+      };
       saveBoard(board);
-    } catch {
-      try {
-        cancelInitialSnapshot?.();
-      } catch {
-        /* Browser storage can become unavailable. */
-      }
+      onCreate(board);
+    } catch (issue) {
       creatingTemplate.current = false;
-      setError("無法在此瀏覽器儲存白板，請再試一次。");
-      return;
+      setError(issue instanceof Error ? issue.message : "伺服器未確認建立白板；沒有建立本機已儲存狀態。請稍後重試。");
+    } finally {
+      submitting.current = false;
+      setSaving(false);
     }
-    onCreate(board);
   }
 
   return (
@@ -152,7 +166,7 @@ export default function CreateBoardDialog({
       ref={ref}
       className="board-dialog"
       aria-labelledby="create-title"
-      onCancel={onClose}
+      onCancel={event => { event.preventDefault(); if (!submitting.current) onClose(); }}
     >
       <div className="section-heading">
         <h2 id="create-title">建立新設計</h2>
@@ -161,6 +175,7 @@ export default function CreateBoardDialog({
           className="icon-control"
           aria-label="關閉"
           onClick={onClose}
+          disabled={saving}
         >
           ×
         </button>
@@ -237,6 +252,13 @@ export default function CreateBoardDialog({
             </fieldset>
           </>
         )}
+        {!choosingTemplate && !projectId && <fieldset disabled={saving}>
+          <legend>儲存位置</legend>
+          <label><input type="radio" name="storage" disabled={!canServer} checked={storage === "server" && canServer} onChange={() => setStorage("server")} /> 伺服器共用白板（MySQL）</label>
+          <label><input type="radio" name="storage" checked={storage === "local" || !canServer} onChange={() => setStorage("local")} /> 本機草稿（不與其他裝置同步）</label>
+        </fieldset>}
+        {!projectId && !canServer && <p className="notice">未確認會員身分時只能建立本機白板。正式訪客須透過邀請連結加入。</p>}
+        {projectId && <p className="notice">{canProject ? "正式專案歸屬仍由伺服器授權決定；匿名開發模式建立的白板不屬於正式專案。" : "正式專案建立權限尚未整合；不會以本機白板冒充正式專案。"}</p>}
         {error && <p role="alert">{error}</p>}
         {choosingTemplate ? (
           <div className="template-create-actions">
@@ -253,14 +275,14 @@ export default function CreateBoardDialog({
             <button
               type="submit"
               className="primary-button"
-              disabled={!selectedId}
+              disabled={!selectedId || saving}
             >
-              建立
+              {saving ? "儲存中…" : "建立"}
             </button>
           </div>
         ) : (
-          <button type="submit" className="primary-button">
-            {mode === "範本選擇" ? "下一步" : "建立"}
+          <button type="submit" className="primary-button" disabled={saving}>
+            {saving ? "儲存中…" : mode === "範本選擇" ? "下一步" : "建立"}
           </button>
         )}
       </form>

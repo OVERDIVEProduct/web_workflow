@@ -891,3 +891,16 @@
 /* S5.9: show the pending drop result without shifting operand positions. */
 .nce-condition-operand[data-field-drop] .nce-condition-drop-surface { display: flex; align-items: center; padding: 4px 8px; background: #fffdf2; border: 1px dashed #b6a63a; border-radius: 8px; color: #444445; font-size: 12px; }
 .nce-condition-drop-surface > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* S8: data provenance and stale status, independent of execution status. */
+.nce-top .nce-workflow-run-select { flex: 0 1 220px; min-width: 100px; max-width: 32%; margin: 0; }
+.nce-viewer-context, .nce-viewer-stale { font-size: 11px; line-height: 1.45; margin: 3px 8px; padding: 4px 8px; flex-shrink: 0; overflow-wrap: anywhere; }
+.nce-viewer-context { color: #59677d; }
+.nce-viewer-stale { color: #86590a; background: #fff8e7; border: 1px solid #efdb9d; border-radius: 5px; }
+
+/* S9 common parameter drop surface; native inputs remain editable otherwise. */
+.nce-parameter-mapping { min-width: 0; }
+.nce-parameter-target { position: relative; min-width: 0; }
+.nce-parameter-mapping[data-field-drop] > .nce-parameter-target > .nce-condition-drop-surface { display: flex; position: absolute; inset: 0; z-index: 2; align-items: center; padding: 4px 8px; background: #fffdf2; border: 1px dashed #b6a63a; border-radius: 8px; color: #444445; font-size: 12px; cursor: copy; }
+.nce-parameter-actions { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 4px; }
+.nce-parameter-actions button { font-size: 11px; padding: 2px 5px; }

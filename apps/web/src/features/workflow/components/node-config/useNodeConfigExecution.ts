@@ -1,5 +1,5 @@
+import { nodeExecutionKey } from "../../../../../../../packages/shared/src/executionGraph.js";
 import { useEffect, useRef, useState } from "react";
-import { fetchExecution, readExecutionJson } from "../../api/executionApi";
 import type { WorkflowNode } from "../../types/workflow";
 import type { ViewerItem } from "../NodeDataViewer";
 import type { StepEntry } from "./nodeConfigTypes";
@@ -14,18 +14,20 @@ export function useNodeConfigExecution({
   node,
   kind,
   upstreamCount,
-  apiBase,
   executionBusy,
   onExecuteToHere,
+  onExecuteStep,
+  executionAllowed,
   flushConfig,
   onOutputHandleChange,
 }: {
   node: WorkflowNode;
   kind: string;
   upstreamCount: number;
-  apiBase: string;
   executionBusy: boolean;
   onExecuteToHere?: () => Promise<void>;
+  onExecuteStep?: (nodeId: string, items: unknown[], signal: AbortSignal) => Promise<StepEntry | null>;
+  executionAllowed: boolean;
   flushConfig: () => Record<string, unknown> | null;
   onOutputHandleChange: (handle: string) => void;
 }) {
@@ -40,7 +42,7 @@ export function useNodeConfigExecution({
   useEffect(() => () => abort.current?.abort(), []);
 
   const executeToHere = async () => {
-    if (running || executionBusy || !onExecuteToHere || !flushConfig()) return;
+    if (!executionAllowed || running || executionBusy || !onExecuteToHere || !flushConfig()) return;
     setError("");
     setSelectedRun("");
     setHidePreviousOutput(true);
@@ -50,11 +52,12 @@ export function useNodeConfigExecution({
       setHidePreviousOutput(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
+      setHidePreviousOutput(false);
     }
   };
 
   const executeStep = async () => {
-    if (running || executionBusy) return;
+    if (!executionAllowed || running || executionBusy || abort.current || !onExecuteStep) return;
     const config = flushConfig();
     if (!config) return;
     let items: ViewerItem[] = [];
@@ -82,15 +85,9 @@ export function useNodeConfigExecution({
     setError("");
     setSelectedRun("");
     try {
-      const response = await fetchExecution(apiBase, "/steps", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ node: { ...node, data: { ...node.data, config } }, inputItems: items }),
-        signal: controller.signal,
-      });
-      const result = await readExecutionJson(response);
-      if (!response.ok) throw Error(result.error || "單節點執行失敗");
-      setStepRuns((old) => [...old, result as StepEntry]);
+      const result = await onExecuteStep(node.id, items, controller.signal);
+      if (!result || controller.signal.aborted) { setHidePreviousOutput(false); return; }
+      setStepRuns((old) => [...old, { ...result, stepConfigKey: nodeExecutionKey({ ...node, data: { ...node.data, config } }) }].slice(-10));
       setSelectedRun(result.id);
       setHidePreviousOutput(false);
       onOutputHandleChange(kind === "if" ? "true" : "main");
@@ -98,6 +95,7 @@ export function useNodeConfigExecution({
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
       else setError("已取消等待單節點執行結果；外部 HTTP 操作可能仍在進行。");
     } finally {
+      setHidePreviousOutput(false);
       setRunning(false);
       abort.current = null;
     }

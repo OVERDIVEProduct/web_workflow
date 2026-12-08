@@ -1,4 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { previewExpression } from "../../../../../../../packages/shared/src/expression.js";
+import { ConditionFieldMapping } from "../shared/conditionFieldMapping";
+import { inferValueMode } from "../shared/parameterMapping";
+import { useContext, useEffect, useMemo, useRef, useState } from "react";
 import { AlertTriangle, Braces, CheckCircle2, Globe2, Play, X } from "lucide-react";
 import HttpRequestInputPanel from "./HttpRequestInputPanel";
 import HttpRequestNodeSettings from "./HttpRequestNodeSettings";
@@ -20,6 +23,7 @@ export default function HttpRequestEditor({ workflowId, nodeId, onClose, initial
   embedded?: boolean;
   activeTab?: "Parameters" | "Settings";
 }) {
+  const mapping = useContext(ConditionFieldMapping);
   const storeKey = storeKeyFor(workflowId, nodeId);
   const [config, setConfig] = useState<Config>(() => initialConfig ? { ...defaults(), ...initialConfig, auth: "None" } as Config : loadConfig(storeKey));
   const [input, setInput] = useState("");
@@ -28,6 +32,7 @@ export default function HttpRequestEditor({ workflowId, nodeId, onClose, initial
   const [saved, setSaved] = useState("Saved");
   const [preview, setPreview] = useState(false);
   const [expression, setExpression] = useState("{{ $json.district }}");
+  const [previewFixed,setPreviewFixed] = useState(false);
   const [closeDialog, setCloseDialog] = useState(false);
   const [pageReset, setPageReset] = useState(0);
   const onConfigChangeRef = useRef(onConfigChange);
@@ -35,9 +40,15 @@ export default function HttpRequestEditor({ workflowId, nodeId, onClose, initial
   const parsed = useMemo(() => parseJson(input), [input]);
   const { result, status, error, run, cancel } = useHttpRequestExecution(config, parsed, () => setPageReset((value) => value + 1));
   const previewValue = useMemo(() => {
+    if (previewFixed) return expression;
+    if (embedded) {
+      const actual = mapping?.previewContext?.items;
+      const result = Array.isArray(actual) && actual.length ? previewExpression(expression, actual[0], mapping?.previewContext) : { available: false };
+      return result.available ? (typeof result.value === "string" ? result.value : JSON.stringify(result.value) ?? "undefined") : "目前沒有有效的實際 INPUT 或來源關聯，請先 Execute To Here。";
+    }
     try { return parsed.error ? parsed.error : evaluate(expression, parsed.value); }
     catch (cause) { return cause instanceof Error ? cause.message : "無法解析"; }
-  }, [parsed, expression]);
+  }, [parsed, expression, embedded, mapping, previewFixed]);
   const context = parsed.value && typeof parsed.value === "object" && !Array.isArray(parsed.value) ? parsed.value as Record<string, unknown> : {};
 
   const update = (patch: Partial<Config>) => setConfig((current) => ({ ...current, ...patch }));
@@ -67,11 +78,11 @@ export default function HttpRequestEditor({ workflowId, nodeId, onClose, initial
           <div className="panel-heading middle"><div className="tabs">{(["Parameters", "Settings"] as const).map((item) => <button key={item} className={tab === item ? "chosen" : ""} onClick={() => setTab(item)}>{item}</button>)}</div>
             <div><button className="execute" disabled={status === "running"} onClick={run}><Play size={14} fill="white" /> Execute step</button>{status === "running" && <button className="cancel" onClick={cancel}>Cancel</button>}</div>
           </div>
-          <div className="config-scroll">{(embedded ? activeTab : tab) === "Parameters" ? <HttpRequestParametersPanel config={config} update={update} embedded={embedded} onExpressionPreview={() => setPreview(true)} /> : <HttpRequestNodeSettings config={config} update={update} />}</div>
+          <div className="config-scroll">{(embedded ? activeTab : tab) === "Parameters" ? <HttpRequestParametersPanel config={config} update={update} embedded={embedded} onExpressionPreview={() => {setExpression(config.url);setPreviewFixed(inferValueMode(config.url,config.urlMode)==="fixed");setPreview(true);}} /> : <HttpRequestNodeSettings config={config} update={update} />}</div>
         </section>
         <HttpRequestResultPanel result={result} status={status} error={error} context={context} resetToken={pageReset} />
       </div>
-      {preview && <div className="modal-mask"><div className="modal"><button className="modal-x" onClick={() => setPreview(false)}><X /></button><h3><Braces size={18} /> Expression Preview</h3><p>預覽支援 $json 欄位與陣列索引，不執行任意 JavaScript；跨節點 Expression 請以工作流程執行結果確認。</p><label>Expression</label><input value={expression} onChange={(event) => setExpression(event.target.value)} /><label>Result</label><pre className="preview-result">{previewValue}</pre><button className="execute" onClick={() => setPreview(false)}>完成</button></div></div>}
+      {preview && <div className="modal-mask"><div className="modal"><button className="modal-x" onClick={() => setPreview(false)}><X /></button><h3><Braces size={18} /> Expression Preview</h3><p>{embedded ? "以實際 INPUT 與 S7 來源關聯預覽；瀏覽其他上游不會改變輸入。" : "以測試 INPUT 預覽，不執行任意 JavaScript。"}</p><label>Expression</label><input value={expression} onChange={(event) => {setExpression(event.target.value);setPreviewFixed(false);}} /><label>Result</label><pre className="preview-result">{previewValue}</pre><button className="execute" onClick={() => setPreview(false)}>完成</button></div></div>}
       {closeDialog && <div className="modal-mask"><div className="modal"><h3><AlertTriangle /> 正在呼叫 API</h3><p>關閉之前先取消等待；外部 API 可能已收到請求。</p><div className="modal-buttons"><button onClick={() => setCloseDialog(false)}>繼續測試</button><button className="execute" onClick={() => { cancel(); setCloseDialog(false); onClose(); }}>取消並關閉</button></div></div></div>}
     </div>
   </div>;

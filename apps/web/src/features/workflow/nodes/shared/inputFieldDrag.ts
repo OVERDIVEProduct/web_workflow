@@ -2,7 +2,7 @@ export type InputFieldReference = {
   segments: (string | number)[];
   types: string[];
   /** Set only when the viewer is browsing an upstream node output. */
-  source?: { nodeId: string; outputPort: string; label?: string };
+  source?: { nodeId: string; outputPort: string; label?: string; directInput?: boolean };
   /** Absent for a Key (dynamic path). Present for a Value, including 0, false and null. */
   valueSource?: { value: unknown };
 };
@@ -34,4 +34,11 @@ export function claimInputFieldDrag(event: MappingDragEvent, active: InputFieldD
 export function readInputFieldDrop(event: MappingDragEvent, active: InputFieldDrag | null, scope: object): InputFieldReference | null {
   if (!claimInputFieldDrag(event, active, scope)) return null;
   return resolveInputFieldDrop(active, scope, event.dataTransfer.getData(INPUT_FIELD_MIME));
+}
+
+/** Key / index carries a dynamic path; Value always keeps its literal payload. */
+export function mappingReference(reference: InputFieldReference, source?: InputFieldReference['source']): InputFieldReference {
+  const { valueSource, ...path } = reference;
+  if (valueSource) return reference;
+  return { ...path, ...(source ? {source} : {}) };
 }

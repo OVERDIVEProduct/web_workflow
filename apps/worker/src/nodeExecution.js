@@ -21,11 +21,11 @@ export async function executeNode(node, inputItems, {
   if (!definition) throw Error(`Unsupported node: ${node.type}`);
   const pinnedData = usePinnedData ? node.data?.pinnedData : undefined;
   if (pinnedData !== undefined) {
-    const error = validatePinnedData(pinnedData, definition.outputHandles, MAX_ITEMS);
+    const error = validatePinnedData(pinnedData, definition.resultPorts, MAX_ITEMS);
     if (error) throw Error(`Pinned Data 無效：${error}`);
     return Object.fromEntries(Object.entries(pinnedData.outputItemsByPort).map(([port, items]) => [
       port,
-      items.map((item) => ({ json: structuredClone(item.json), itemId: item.itemId || randomUUID() })),
+      items.map((item) => ({ json: structuredClone(item.json), itemId: randomUUID() })),
     ]));
   }
   const outputs = await definition.invoke({
@@ -33,7 +33,7 @@ export async function executeNode(node, inputItems, {
     config: node.data?.config || {},
     inputItems,
     runId,
-    expressionContext: { nodeRunMap: new Map(nodeRuns.map((entry) => [entry.id, entry])), sourceContext },
+    expressionContext: { workflowId, itemLookupCache: new Map(), nodeRunMap: new Map(nodeRuns.map((entry) => [entry.id, entry])), sourceContext },
     signal,
     fetchImpl,
     reportHttp,

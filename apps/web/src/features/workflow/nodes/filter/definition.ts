@@ -1,3 +1,4 @@
+import { FILTER_OUTPUT_HANDLES, FILTER_RESULT_PORTS } from "../../../../../../../packages/shared/src/filterPorts.js";
 import FilterSettings from "./FilterSettings";
 import type { NodeDefinition } from "../nodeDefinition";
 import { prepareConditionConfig } from "../shared/conditionConfigValidation";
@@ -16,7 +17,8 @@ export const filterDefinition: NodeDefinition = {
   icon: "filter",
   creationLabel: "新節點",
   inputHandles: ["input"],
-  outputHandles: ["main", "discarded"],
+  outputHandles: [...FILTER_OUTPUT_HANDLES],
+  resultPorts: [...FILTER_RESULT_PORTS],
   defaultConfig: () => ({ conditions: [{ field: "value", operator: "notEmpty", value: "" }], combine: "and" }),
   createConfig: () => newConditionConfig(),
   initializeConfig: (config) => Object.hasOwn(config, "conditionVersion") ? config : {

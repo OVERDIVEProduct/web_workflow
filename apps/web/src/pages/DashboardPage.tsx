@@ -9,7 +9,7 @@ import { accountNameKey } from "../features/profile/api/registrationApi";
 import type { WorkspaceContext } from "../components/layout/AppLayout";
 
 export default function DashboardPage() {
-  const { boards, openCreate } = useOutletContext<WorkspaceContext>();
+  const { boards, boardListError, boardListLoading, openCreate } = useOutletContext<WorkspaceContext>();
   const [list, setList] = useState(true);
   const name = localStorage.getItem(accountNameKey)?.trim();
   return (
@@ -22,6 +22,8 @@ export default function DashboardPage() {
           </button>
         }
       />
+      {boardListLoading && <p className="notice" role="status">正在載入伺服器白板清單…</p>}
+    {boardListError && <p className="notice" role="status">{boardListError}目前僅顯示本機白板。</p>}
       <div className="stat-grid">
         <Link className="panel stat-card" to={ROUTES.workflows} aria-label="前往白板清單">
           <small>白板數量</small>

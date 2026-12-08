@@ -1,4 +1,7 @@
 export type ViewerItem = { json: Record<string, unknown> };
+export function validViewerItems(items: unknown): items is ViewerItem[] {
+  return Array.isArray(items) && items.every(item => item !== null && typeof item === "object" && Object.hasOwn(item, "json") && item.json !== null && typeof item.json === "object" && !Array.isArray(item.json));
+}
 export const typeName = (value: unknown): string =>
   value === null ? 'null' : Array.isArray(value) ? 'array' : typeof value;
 export const isContainer = (value: unknown): value is Record<string, unknown> | unknown[] =>
@@ -45,4 +48,12 @@ export function buildSchema(values: unknown[], depth = 0, explicitIndices = fals
     example: group[0],
     children: buildSchema(group, depth + 1, explicitIndices),
   }));
+}
+
+// All three tabs read the same selected result and search filter. Schema is a
+// bounded overview; Table and JSON share the exact same page of filtered Items.
+export function viewerSlice(items: ViewerItem[], query: string, pageSize: number, page: number) {
+  const filtered = searchItems(items, query);
+  const info = pageInfo(filtered.length, pageSize, page);
+  return { filtered, info, rows: filtered.slice(info.start, info.end), schemaItems: filtered.slice(0, 200) };
 }
