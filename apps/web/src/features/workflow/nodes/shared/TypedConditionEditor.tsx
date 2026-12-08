@@ -123,7 +123,7 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
           <button type="button" aria-pressed={!fixed} onClick={() => changeMode("expression")}>Expression</button>
         </div>
       </div>
-      {fixed && (expected === "scalar" || expected === "any") && <select aria-label={`${label}固定值型別`} value={literalType}
+      {fixed && (expected === "scalar" || expected === "any") && <select className="nce-field-control" aria-label={`${label}固定值型別`} value={literalType}
         onChange={e => edit(defaultLiteral(e.target.value))}>
         <option value="string">文字</option><option value="number">數字</option><option value="boolean">布林</option><option value="json">JSON（進階）</option>
       </select>}
@@ -134,7 +134,7 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
           {mapping?.dragHint && <span>放開：{mapping.dragHint}</span>}
         </span>
         <input ref={inputRef} aria-label={label} aria-invalid={invalid || undefined}
-          className={!fixed ? "nce-condition-expression" : undefined}
+          className={`nce-field-control${!fixed ? " nce-condition-expression" : ""}`}
           inputMode={fixed && literalType === "number" ? "decimal" : undefined}
           list={fixed && literalType === "boolean" ? booleanOptionsId : undefined}
           value={displayed} onChange={e => {
@@ -177,7 +177,7 @@ export function TypedConditionEditor({ config, onChange }: {
         const expected = operators?.[rule.operator];
         return (
           <div className="nce-rule" key={ruleKeys[index] ?? `rule-${index}`}>
-            {index > 0 && <div className="nce-control nce-condition-join"><select aria-label={`條件 ${index + 1} 組合`} value={config.combine}
+            {index > 0 && <div className="nce-control nce-condition-join"><select className="nce-field-control" aria-label={`條件 ${index + 1} 組合`} value={config.combine}
               onChange={e => onChange({ combine: e.target.value as TypedConditionConfig["combine"] })}>
               <option value="and">AND — 全部符合</option><option value="or">OR — 任一符合</option>
             </select></div>}
@@ -189,7 +189,7 @@ export function TypedConditionEditor({ config, onChange }: {
               <div className="nce-row">
                 <div className="nce-control nce-grow">
                   <label>資料型別與比較方式</label>
-                  <select aria-label={`條件 ${index + 1} 比較方式`} value={rule.type && rule.operator && operators && Object.hasOwn(operators, rule.operator) ? `${rule.type}:${rule.operator}` : ""}
+                  <select className="nce-field-control" aria-label={`條件 ${index + 1} 比較方式`} value={rule.type && rule.operator && operators && Object.hasOwn(operators, rule.operator) ? `${rule.type}:${rule.operator}` : ""}
                     onChange={e => { const [type, operator] = e.target.value.split(":"); changeRule(index, chooseConditionOperator(rule, type as ConditionType, operator)); }}>
                     <option value="" disabled>選擇比較方式</option>
                     {Object.entries(labels).map(([type, label]) => <optgroup key={type} label={label}>

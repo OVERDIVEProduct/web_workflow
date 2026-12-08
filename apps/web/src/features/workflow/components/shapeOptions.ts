@@ -14,6 +14,41 @@ export const shapes = [
   ["對話框", "M12 1H88Q99 1 99 12V68Q99 80 88 80H41L17 99V80H12Q1 80 1 68V12Q1 1 12 1Z"],
 ] as const;
 
+type ShapeTextLayout = {
+  /** Figma 內距：上、右、下、左（px）。 */
+  padding: readonly [number, number, number, number];
+  textAlign: "left" | "center" | "right";
+  verticalAlign: "top" | "center";
+};
+
+// 對應 shapes 的順序；2026-12-06 依 Figma 809:8 的實際樣式同步。
+export const shapeTextLayouts = [
+  { padding: [40, 32, 40, 32], textAlign: "center", verticalAlign: "center" }, // 圓形
+  { padding: [15, 15, 20, 15], textAlign: "left", verticalAlign: "top" }, // 方形
+  { padding: [15, 15, 20, 15], textAlign: "left", verticalAlign: "top" }, // 圓角方形
+  { padding: [60, 32, 60, 32], textAlign: "center", verticalAlign: "center" }, // 菱形
+  { padding: [80, 50, 34, 50], textAlign: "center", verticalAlign: "center" }, // 三角形
+  { padding: [34, 50, 80, 50], textAlign: "center", verticalAlign: "center" }, // 倒三角形
+  { padding: [54, 34, 54, 51], textAlign: "right", verticalAlign: "center" }, // 折角形
+  { padding: [15, 15, 39, 15], textAlign: "left", verticalAlign: "top" }, // 文件
+  { padding: [40, 28, 40, 28], textAlign: "center", verticalAlign: "center" }, // 六邊形
+  { padding: [52, 32, 52, 32], textAlign: "center", verticalAlign: "center" }, // 平行四邊形
+  { padding: [52, 32, 52, 32], textAlign: "center", verticalAlign: "center" }, // 反向平行四邊形
+  { padding: [72, 26, 29, 26], textAlign: "center", verticalAlign: "center" }, // 梯形
+  { padding: [15, 15, 64, 15], textAlign: "left", verticalAlign: "top" }, // 倒五邊形
+  { padding: [62, 32, 42, 32], textAlign: "center", verticalAlign: "center" }, // 五邊形
+  { padding: [49, 15, 49, 15], textAlign: "center", verticalAlign: "center" }, // 八邊形
+  { padding: [60, 15, 60, 15], textAlign: "center", verticalAlign: "center" }, // 十字形
+  { padding: [60, 15, 60, 36], textAlign: "center", verticalAlign: "center" }, // 向左箭頭
+  { padding: [60, 36, 60, 15], textAlign: "center", verticalAlign: "center" }, // 向右箭頭
+  { padding: [60, 40, 66, 40], textAlign: "center", verticalAlign: "center" }, // 星形
+  { padding: [15, 15, 43, 15], textAlign: "center", verticalAlign: "center" }, // 對話框
+] as const satisfies readonly ShapeTextLayout[];
+
+export function getShapeTextLayout(index: number) {
+  return shapeTextLayouts[index] ?? shapeTextLayouts[1];
+}
+
 // 十字形、左右箭頭與星形維持目前寬高比例，其餘形狀可自由調整寬高。
 export const fixedAspectShapeIndexes = new Set([15, 16, 17, 18]);
 export const resizableShapeIndexes = new Set([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 19, ...fixedAspectShapeIndexes]);

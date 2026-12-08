@@ -1,14 +1,6 @@
-.app-shell-editor .sidebar { width: 76px; overflow: visible; }
-.app-shell-editor .brand { justify-content: center; padding-inline: 12px; }
-.app-shell-editor .brand > span:last-child,
-.app-shell-editor .nav-item > span { display: none; }
 .app-shell-editor .nav-item.active { background: var(--surface-active); }
 .app-shell-editor .nav-item:hover { background: #f5f5f5; }
 .app-shell-editor .topbar-title { color: #444445; }
-.app-shell-editor.sidebar-expanded .sidebar { width: 200px; }
-.app-shell-editor.sidebar-expanded .brand { justify-content: flex-start; }
-.app-shell-editor.sidebar-expanded .brand > span:last-child,
-.app-shell-editor.sidebar-expanded .nav-item > span { display: inline; }
 .app-shell-editor .page-content { overflow: hidden; }
 .workflow-header-actions { display: flex; align-items: center; gap: 24px; position: relative; }
 .workflow-editor-layout { display: flex; flex: 1; min-height: 0; min-width: 0; }
@@ -99,7 +91,6 @@
   justify-content: center;
   width: 160px;
   min-height: 160px;
-  padding: 15px 15px var(--shape-padding-bottom, 20px);
   background: var(--surface);
   color: var(--text-primary);
   border: 0;
@@ -107,8 +98,40 @@
   text-align: center;
 }
 .annotation-shape .sticky-note-text { width: 100%; }
-.annotation-shape[data-shape="對話框"] { --shape-padding-bottom: 43px; }
+.react-flow__node-stickyNote:has(> .annotation-shape:not(.template-annotation)) {
+  width: auto !important;
+}
+.shape-text-region {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+}
+.annotation-shape .shape-text-region > :is(.sticky-note-text, .sticky-note-input) {
+  flex: 0 0 auto;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.annotation-shape .shape-text-region > .sticky-note-input { overflow: hidden; }
+.annotation-shape .annotation-markdown :is(p, a, code, th, td) { overflow-wrap: anywhere; }
+.annotation-shape .annotation-markdown pre {
+  max-width: 100%;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
 .annotation-shape .sticky-note-input {
+  text-align: inherit;
   display: block;
   min-height: 0;
   padding: 0;
@@ -145,9 +168,6 @@
 .annotation-shape .shape-port:hover::after,
 .annotation-shape .shape-port:focus-visible::after,
 .annotation-shape .shape-port:is(.connectingfrom, .connectingto)::after { opacity: 1; }
-@media (hover: none) {
-  .annotation-shape .shape-port::after { opacity: 1; }
-}
 .sticky-note:is(.annotation-text, .annotation-shape):hover::after,
 .react-flow__node.dragging .sticky-note:is(.annotation-text, .annotation-shape)::after { content: none; }
 .sticky-note-input { font: inherit; text-align: inherit; }
@@ -175,6 +195,11 @@
 .placing-template .react-flow__node,
 .placing-template .react-flow__node .sticky-note,
 .placing-template .react-flow__edge { cursor: crosshair; }
+.react-flow__edge.selected .overdrive-edge-marker,
+.react-flow__edge.selectable:focus .overdrive-edge-marker,
+.react-flow__edge.selectable:focus-visible .overdrive-edge-marker {
+  stroke: var(--xy-edge-stroke-selected, var(--xy-edge-stroke-selected-default, #555555));
+}
 .template-placement-preview {
   position: absolute;
   z-index: 1000;
@@ -395,9 +420,58 @@
 }
 .template-annotation .sticky-note-text { width: 100%; max-height: 100%; overflow: auto; }
 .template-annotation .sticky-note-input { height: 100%; min-height: 0; resize: none; }
-.sticky-note.template-annotation.annotation-shape { padding: 15px 15px var(--shape-padding-bottom, 20px); }
+.sticky-note.template-annotation {
+  font-family: var(--font-chinese);
+  font-weight: 400;
+  line-height: 1.5;
+}
+.template-annotation .shape-text-region { scrollbar-gutter: auto; }
+.template-annotation .shape-text-region > :is(.sticky-note-text, .sticky-note-input) {
+  flex: 0 0 auto;
+  width: 100%;
+  min-height: 0;
+  max-height: none;
+  height: auto;
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  overflow-wrap: anywhere;
+}
+.template-annotation .shape-text-region > .sticky-note-input { overflow: hidden; }
 .template-annotation.annotation-shape .sticky-note-input { overflow: auto; }
-.template-annotation .template-annotation-port:not(.connectable) {
+.editor-wrap .sticky-note.template-annotation .react-flow__handle.template-annotation-port {
+  width: 12px;
+  height: 12px;
+  min-width: 12px;
+  min-height: 12px;
+  background: transparent;
+  border: 0;
+  border-radius: 50%;
+}
+/* Keep the larger hit area out of React Flow's measured connection anchor. */
+.template-annotation .template-annotation-port::before {
+  content: '';
+  position: absolute;
+  inset: -10px;
+  border-radius: 50%;
+}
+.editor-wrap .sticky-note.template-annotation .template-annotation-port::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 12px;
+  height: 12px;
+  box-sizing: border-box;
+  border: 1px solid var(--surface);
+  border-radius: 50%;
+  background: var(--surface-active);
+  opacity: 0;
+  pointer-events: none;
+}
+.editor-wrap .sticky-note.template-annotation .template-annotation-port:is(:hover, :focus-visible, .connectingfrom, .connectingto)::after {
+  opacity: 1;
+}
+.template-annotation .template-annotation-port:not(.connectable):not(.connected) {
   opacity: 0;
   pointer-events: none;
 }

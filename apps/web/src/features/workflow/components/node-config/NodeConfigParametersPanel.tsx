@@ -40,7 +40,7 @@ export default function NodeConfigParametersPanel(props: Props) {
       </div>
       <div className="nce-scroll">
         {kind === "httpRequest" ? <HttpRequestEditor workflowId={workflowId} nodeId={node.id} embedded onClose={() => {}} initialConfig={config} activeTab={tab} onConfigChange={(value: HttpConfig) => onConfigChange(value as unknown as Config, true)} />
-          : jsonMode ? <div className="nce-control"><label>進階設定 JSON</label><textarea className="nce-json" value={raw} spellCheck={false} onChange={(event) => onRawChange(event.target.value)} /></div>
+          : jsonMode ? <div className="nce-control"><label>進階設定 JSON</label><textarea className="nce-json nce-field-control" value={raw} spellCheck={false} onChange={(event) => onRawChange(event.target.value)} /></div>
           : tab === "Settings" ? <div className="nce-message"><CircleHelp size={20} /><div><strong>執行設定</strong><p>此節點使用後端工作流程引擎的預設執行規則。</p></div></div>
           : <>
             <div className="nce-description">{definition?.description || "設定節點參數。"}</div>

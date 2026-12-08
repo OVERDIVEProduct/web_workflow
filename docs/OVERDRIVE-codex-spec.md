@@ -1,7 +1,7 @@
 # OVERDRIVE 給 Codex 的介面實作規格
 
 版本：0.2 草稿  
-更新日期：2026-12-04
+更新日期：2026-12-06
 
 適用對象：依使用者要求實作或維護 OVERDRIVE 介面的 Codex
 
@@ -347,9 +347,19 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 原稿 `finish` 對應 Filled。Filled 是內容狀態，可與 Hover 或 Focus 共存，不應用 filled 樣式覆蓋正在顯示的 Focus。密碼內容預設採密碼欄位語意；原稿中用明文示範不表示正式產品應預設暴露密碼。密碼切換開關外觀尚未完整定義。
 
+### 節點設定輸入框狀態（2026-12-07）
+
+- 狀態樣式集中於 `nodeInputStates.css`，以 `nce-field-control` 明確套用；範圍限定節點設定及資料檢視器，避免影響 checkbox、按鈕及畫布文字編輯。
+- 覆蓋 `TypedConditionEditor` 的條件左右值、固定型別、比較方式及 AND／OR 選單；`NodeConfigInputPanel`／`NodeConfigOutputPanel` 的 Run、來源、端口；`NodeDataViewer` 的搜尋、列高與每頁筆數；測試輸入及進階 JSON。
+- Default／Filled 白底、#F5F5F5 邊框；Hover 依 2026-12-07 確認改為 #EDE186 邊框、#444445 文字（含提示文字及空選項）；Focus #EDE186 且無額外 outline／shadow；`aria-invalid`、`.is-error` 或原生 user-invalid 為紅框 #E05454。Readonly #444445 邊框；Disabled 灰底、淺字，維持邊框佔位但不顯示邊線。Hover 不覆蓋 Error、Readonly、Disabled。
+- 已填內容維持深灰，不因失焦變成 placeholder 色；空選項與提示文字使用 #BCBCC9。錯誤優先 Focus／Hover，Disabled 不受互動狀態覆蓋。不得把 select 誤用 `:read-only`，僅判斷實際 `readonly` 屬性。
+- 保留條件拖放、清除、Fixed／Expression 切換、預覽與驗證行為；移除舊 Expression 綠色外觀。條件單行最小高 43px；其他緊湊列與多行 JSON 保留既有垂直尺寸，JSON 保留等寬字體。
+
 ### 7.1 核取方塊（Checkbox）資料
 
 來源：Figma `checkbox` 元件集，節點 `510:5713`。對照 [樣式規格第 7.1 節](./OVERDRIVE-style-spec.md#71-核取方塊checkbox)。
+
+`NodeDataViewer.tsx` 的欄位設定使用共用 `Checkbox`。`dataViewer.css` 僅以 `.dv-field-settings input.overdrive-checkbox[type="checkbox"]` 覆寫尺寸為 13 × 13px，保留原本外距及排列，圓角與勾號依比例縮放；狀態、Disabled 及高對比模式沿用共用樣式，不更動共用 20px 規格或其他按鈕尺寸。
 
 ```json
 {
@@ -386,10 +396,10 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
         "showCheck": true
       },
       "focus": {
-        "sameAppearanceAs": "checked",
-        "background": "accent",
-        "border": "accent",
-        "showCheck": true,
+        "sameAppearanceAs": "actualCheckedState",
+        "focusVisibleOutline": "2px solid accent",
+        "outlineOffsetPx": 2,
+        "showCheck": "onlyWhenChecked",
         "changesCheckedValue": false
       }
     }
@@ -401,8 +411,8 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 1. 沿用現有 tokens：`surface` = `#FFFFFF`、`surface-active` = `#E8E8E9`、`accent` = `#EDE186`、`text-primary` = `#444445`。
 2. 使用原生 `input[type="checkbox"]` 作為實際表單控制項，保留 `checked`、`onChange`、`name`、`value` 及既有 disabled 行為。若自訂外觀，不得以 `display: none` 移除可操作的 input；以 `label` 或 `htmlFor` 綁定標籤。
-3. **已確認覆寫：Focus 與已勾選外觀相同，包含顯示勾選圖示。** 聚焦不修改 `checked`、表單資料或觸發 `onChange`；點擊及空白鍵才切換實際值，Tab 僅移動焦點。
-4. 未勾選的 Hover 不得覆蓋 Focus；僅在未勾選且未聚焦時套用灰底 Hover。失焦後依實際 `checked` 及滑鼠位置恢復對應外觀。
+3. **2026-12-06 修正：僅 `:checked` 顯示勾號與黃底，不以 `:focus` 模擬勾選。** 聚焦不修改 `checked`、表單資料或觸發 `onChange`；點擊及空白鍵才切換實際值，Tab 僅移動焦點。鍵盤焦點以 `:focus-visible` 的 2px 黃色外框及 2px 外距表示。
+4. 未勾選的 Hover 為灰底，聚焦期間也不顯示假勾號。取消勾選後須立即反映未勾選外觀，與欄位顯示／隱藏狀態一致。
 5. 勾選圖示沿用 Figma 原始 `curved / check-small` 資產，不使用 Unicode 勾號或 emoji。24 × 24px 為圖示框尺寸，不可因此將可見方框放大為 24 × 24px。
 6. Disabled、半選取及已勾選 Hover 的專屬外觀尚未定義，不自行新增為已核定狀態；保留既有語意及操作限制。元件集紫色虛線框不得輸出至網站。
 
@@ -456,6 +466,23 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 展開側欄 200px 與獨立導覽按鈕 206px 的寬度存在差異。不要直接嵌入造成溢位；依專案現有容器配置處理，若需變更核定尺寸則提出具體差異。頂部寬度及面板高度是稿面參考值，響應式斷點與收合條件未核定。
 
+### 節點設定頂欄執行狀態（n8n-state）
+
+- `NodeConfigEditor.tsx` 的 `.ns-status` 以 `data-state` 對應 Figma `510:5814`；統一樣式位於 `nodeConfigEditor.css`，移除原本頂欄一律灰色的覆寫。
+- 顯示對應為：未執行 →「尚未執行」#777777；執行中／`running` → `loading` #81AFDF；`success` → `success` #33B9B2；`failed`／`error` → `error` #E05454。
+- 執行中優先於「待重新測試」；後者保留灰色與完整文字。取消等未定義狀態保留 API 文案，執行紀錄與取消操作不改變。
+- 字體 Noto Sans TC Regular 400、12px／14px，寬 57px、置中、字距 0、無背景／邊框／內距；待重新測試可依內容加寬。
+
+### 資料檢視器欄位設定按鈕
+
+`NodeDataViewer.tsx` 僅將「重設欄寬」「顯示全部欄位」標記為 `.dv-settings-action`，由 `dataViewer.css` 對應 Figma `736:2084` 的預設外觀：白底、1px 灰框、5px 圓角、4px／7px 內距、11px／13px Regular 文字。事件繼續使用 `setWidths({})`、`setHidden([])`；不改其他按鈕樣式。
+
+### Schema 欄位標籤
+
+- `NodeDataViewer.tsx` 的 `SchemaRow` 使用 `.dv-schema-label` 包住欄位名稱、裝飾分隔線及 `.dv-type`，對應 Figma `904:487`。名稱維持 `FieldKey`，可映射時沿用 `MappableField` 的拖放與選取事件。
+- 樣式集中於 `dataViewer.css`：白底、1px #E8E8E9 框、6px 圓角、4px／7px 內距、6px 間距；名稱與型別為 Noto Sans TC Regular 400、11px／13px，分別使用 #444445 與 #BCBCC9。
+- 標籤寬高依內容決定；分隔線為 1 × 11px，標記 `aria-hidden`。不更動 Schema 資料產生、資料值、複製、搜尋或 Table／JSON 的文字樣式。
+
 ### 8.1 畫布、樣式側欄與控制項
 
 `Right Side Style` 的 Tool 變體依序為 `Sticky Note`、`Text`、`Shape`、`Arrow`、`Color`，各為 320 × 660 px。畫布 `board` 的各狀態參考尺寸為 1205 × 660 px。
@@ -476,6 +503,12 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 | ---- | --------- | --------- | --------- | --------- | --------- |
 | 上排 | `#FFFFFF` | `#E6E6E6` | `#FFAFA3` | `#FFD3A8` | `#FFE299` |
 | 下排 | `#B3EFBD` | `#B3F4EF` | `#A8DAFF` | `#D3BDFF` | `#FFA8DB` |
+
+四個工具（Sticky Note、Text、Shape、Arrow）的側欄頂部加入共用 `ColorOpenButton`（2026-12-08）：24 × 24px、透明底、無邊框與圓角；標題列 36px 高、間距 8px。圖示沿用 `color-back.svg`，以 mask 顯示 #DBDBE0，Hover／Focus 為 #444445，鍵盤焦點沿用黃色 2px 外框。`onBack` 在 WorkflowEditor 收起樣式欄、清除目前樣式編輯目標與新增物件模式並返回選取工具，保留物件內容與樣式。顏色編輯器的 `onBack` 維持返回來源工具。
+
+`OpenNavButton` 與 `openNav.css` 由共用 AppLayout 管理（2026-12-08）。適用總覽、白板清單、團隊管理、專案白板、專案成員、專案編輯、設定、帳號資訊及白板工作區；不套用官網與登入註冊。按鈕 24 × 24px、透明底、無邊框與圓角，預設 #E8E8E9，Hover／Focus #444445；側欄展開／收合寬為 200／76px，文字隨之顯示／隱藏。一般桌面頁面預設展開，工作區與小螢幕預設收合；media query 斷點為 650px。保留 aria-controls、動態 aria-expanded 與操作名稱，移除工作區重複的尺寸與按鈕樣式。
+
+三個 BoardCards 頁面的排列同步（2026-12-08）：`.board-grid` 使用 `width:100%` 與 `repeat(auto-fill,minmax(min(100%,304px),1fr))`，移除固定 992px 上限；列表使用 `minmax(0,1fr)`。標題列、操作列與卡片共用頁面內容寬度，切換圖示靠右，小螢幕允許篩選條件換行。最後一列不以 auto-fit 額外放大，保留共用卡片外觀與操作。驗收比較三頁、卡片／列表、兩種側欄狀態及手機寬度的實際右緣與水平捲動。
 
 ## 9 節點卡片資料
 
@@ -571,19 +604,22 @@ Hover 來源為 Components 的 `n8n-card` 元件集（`18:621`）：預設 `18:6
 
 正式互動控制需有可辨識名稱，且可由鍵盤操作。不可為了貼近尚未定義的狀態而移除專案既有的焦點提示、標籤或表單語意。
 
-### 11.1 白板形狀與文字（2026-12-04 已確認）
+### 11.1 白板形狀與文字（2026-12-06 已確認）
 
 - 形狀沿用 `shapeOptions.ts` 的 20 種 SVG 路徑，預設寬度及最小高度均為 160px；白板表面為白色。
 - 預設填色 `surface`（#FFFFFF），可透過既有樣式面板改色或設為透明。面板保留白色色票。
 - 邊框預設為 1px、`text-primary`（#444445）；SVG 使用 `preserveAspectRatio="none"` 及 `vector-effect="non-scaling-stroke"`，輪廓隨尺寸拉伸，線寬維持設定的 px 值。
 - 文字預設 Noto Sans TC Regular 400、14px、自然行高、#444445；保留 Microsoft JhengHei 與 sans-serif 備援。
-- 文字在內容區水平及垂直置中；內距為上／右／下／左 `[15, 15, 20, 15]`。保留面板指定的字體、字級、顏色與水平對齊覆寫。
-- 「對話框」形狀依 Figma `809:85` 的目前樣式，底部內距為 43px（其餘三邊仍為 15px），使文字在框體內容區置中、避開尾角；一般及範本對話框均套用此規則。
+- 20 種形狀依 Figma `809:8` 的內距及文字位置，統一由 `shapeOptions.ts` 的 `shapeTextLayouts` 定義。完整數值見樣式規格 11.1 的逐形狀表格；一般及範本形狀均套用，編輯框繼承同一水平對齊。
+- 文字顯示與輸入均放在 `shape-text-region` 安全文字區，依 160px 基準內距換算比例並隨輪廓尺寸縮放；折角形及星形額外避開凹角，另預留半個線寬加 2px 的邊框距離。安全區以矩形捲動容器限制文字，不裁掉四向連接點或縮放控制點。
+- `useShapeTextBounds.ts` 依排版後內容／原始輸入的實測高度與捲軸寬度計算一般形狀所需尺寸。內容增加時自動增大，刪減後縮回手動尺寸下限；十字形、左右箭頭、星形以同一倍率增大寬高。字級不縮小。大字體無法在原寬度容納時，允許形狀加寬。
+- 縮放控制以 `shouldResize` 檢查候選尺寸能否容納安全區內的現有文字；不足時不接受該次縮小。範本維持指定尺寸，由安全區提供捲動；Markdown、程式碼、長網址及連續英數字在區內換行，窄範本的表格或過大單字元可在區內水平捲動。
+- 方形、圓角方形、文件、倒五邊形預設靠左上；折角形垂直置中、文字靠右；其餘置中。對話框維持下內距 43px。樣式面板的預設對齊與實際形狀一致，保留面板指定的字體、字級、顏色與水平對齊覆寫。
 - 文字保留手動換行，長文字可自動斷行。一般形狀在顯示及編輯時均依內容增減高度，最小 160px；手動縮放高度記錄為 `config.minimumHeight`，作為後續自動高度的下限。範本物件保留既有明確尺寸，內容超出時捲動。
-- 內容增加時維持目前寬度，以自動換行及增加形狀高度容納文字；內容減少時同步縮回，高度下限為 `max(160px, 手動設定高度)`。字級不隨形狀尺寸變動，維持原有內距及水平／垂直置中。
+- 內容增加時，一般形狀優先依目前寬度換行並增高；固定比例形狀及過大單字元依上述安全區規則增大。內容減少時同步縮回，高度下限為 `max(160px, 手動設定高度)`。字級不隨形狀尺寸變動，維持各形狀對齊。編輯中切換形狀後，依新安全區重新計算文字框高度。
 - 自動高度驗收：一般形狀輸入多行文字後增高，刪除後縮回 160px；手動拉高到 240px 後，文字可使高度超過 240px，刪減後縮回 240px。顯示與編輯狀態均適用，連接點及既有連線跟隨實際邊界。
 - 上、下、左、右中央各有一個連接位置；感應範圍 32 × 32px，圓點 12 × 12px、`surface-active`（#E8E8E9）填色、1px 白色外框。
-- 只有游標靠近該連接點、焦點位於該連接點或正在連接時顯示圓點，離開時隱藏；無 hover 的裝置保留可見連接點。位置隨形狀尺寸變動，沿用原有連線 ID 與連接規則。
+- 只有游標靠近該連接點、焦點位於該連接點或正在連接時顯示圓點，操作結束並離開後隱藏；已連線及無 hover 裝置也預設隱藏。位置隨形狀尺寸變動，沿用原有連線 ID 與連接規則。
 - 此規格適用白板形狀，不變更便利貼及純文字的既有樣式；形狀不使用便利貼折角與陰影。
 - 20 種形狀皆支援物件縮放。索引 0–14 與 19 可自由調整寬高；索引 15–18（十字形、向左箭頭、向右箭頭、星形）使用 `keepAspectRatio` 維持目前寬高比例。選取工具下，選取一般形狀後顯示四角縮放控制點，寬高最小為 160px，可放大或縮小回最小尺寸。範本單獨縮放這四種形狀也維持比例且不縮放字級；群組及多選保留既有行為。
 - 拖曳以現有 React Flow 尺寸變更機制寫入節點 width／height 及手動高度下限；協作、儲存與復原／重做沿用既有共享文件與操作歷史。文字不隨物件縮放字級，四向連接點與已連接的線隨邊界重新定位；文字編輯時隱藏縮放控制點。一般形狀依內容增高；範本物件沿用既有範本尺寸、捲動及縮放操作。
@@ -595,7 +631,7 @@ Hover 來源為 Components 的 `n8n-card` 元件集（`18:621`）：預設 `18:6
 - 選取後顯示四角縮放控制點，可自由調整寬高，最小 160 × 40px；編輯時隱藏，完成後恢復。字級維持設定，文字依寬度換行。
 - 顯示及編輯時均依內容自動增減高度，最低 40px；手動縮放高度記錄為 `config.minimumHeight`，作為後續自動高度的下限。範本文字保留原有尺寸與排版。
 - 縮放尺寸沿用既有共享文件儲存及復原／重做；連接點與既有連線隨物件邊界移動。
-- 一般文字物件的四向連接點沿用便利貼 `note-port`：感應範圍 32 × 32px、可見圓點 12 × 12px、#E8E8E9 填色、1px 白框；物件 Hover 顯示，離開隱藏，無 hover 裝置維持可見；圓點 Hover 為 #BCBCC9、連接中為 #F8EEA8。
+- 一般文字物件的四向連接點沿用便利貼 `note-port`：感應範圍 32 × 32px、可見圓點 12 × 12px、#E8E8E9 填色、1px 白框；只在連接點 Hover、鍵盤焦點或連線中顯示，已連線及觸控裝置預設隱藏；圓點 Hover 為 #BCBCC9、連接中為 #F8EEA8。
 - 保留選取時 2px #325FE6 外框及既有懸停／拖曳陰影，不顯示便利貼折角。樣式面板預設選取「置中」。
 
 ### 11.3 文字與形狀的 Markdown 編輯（2026-12-04 已確認）
@@ -606,6 +642,16 @@ Hover 來源為 Components 的 `n8n-card` 元件集（`18:621`）：預設 `18:6
 - 一般文字與形狀顯示時依 Markdown 排版後的內容自動增減高度，編輯時依原始文字調整高度；保留各自最小高度及手動高度下限。範本保留既有尺寸與捲動規則。
 - 四角縮放不更改基礎字級，Markdown 標題依層級以相對字級呈現；保留文字顏色、對齊、內距及既有格式面板。表格使用共用灰色邊框並在儲存格內換行，程式碼區塊可水平捲動。
 - 連結共用既有處理，不將整段 Markdown 包成另一個連結；面板設定的連結另顯示「開啟連結」。沿用忽略 HTML 及不顯示圖片的設定。
+
+### 11.4 範本文字與形狀同步（2026-12-07 已確認）
+
+- 六種範本的內文採 Noto Sans TC Regular 400、基準 22px、1.5 行高、#444445，顯示與編輯皆水平及垂直置中。縮放沿用範本比例。
+- 範本文字內距由 `getTemplateTextPadding` 共用：上下 5.5px，一般形狀左右 15px、便利貼四邊 5.5px、菱形左右 32px、流程圖圓形左右 21.75px、時間軸圓點左右 5.4px。圓形與菱形另保留輪廓內安全矩形；長內容在區內換行及捲動，不擠大物件或移動連接點。
+- 流程圖開始與結束為 100 × 100px 正圓，座標分別為 (47, 250)、(1078, 250)。
+- 旅程圖為 1600 × 1890px；20 張便利貼為 290 × 290px，上方標題維持 290 × 100px，各列標籤維持 210 × 112px 並與便利貼垂直置中。便利貼首列 Y=138、列距 75.5px，新增列沿用同比例間距。
+- 範本預覽沿用相同資料與 1.5 行高；此節不修改連線樣式與一般白板物件的排版。
+
+流程圖預設箭頭同步（2026-12-08）：catalog 的六條流程圖連線設為 `arrow:true`，instantiate 對應 `arrowStart:0`、`arrowEnd:1`，新增流程物件也預設開放末端箭頭。縮圖使用與 ArrowEdge 相同的 12px marker、1.3px 圓角開放箭頭路徑。保留 #B1B1B7／2px 線條、原有路徑種類與標籤，其他範本的箭頭預設不變；已儲存白板不強制覆寫。
 
 ## 12 未決項目與未核定建議
 

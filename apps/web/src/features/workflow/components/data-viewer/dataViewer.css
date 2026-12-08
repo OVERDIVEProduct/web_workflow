@@ -20,6 +20,25 @@
 .dv-toggle { padding:3px 0; text-align:left; color:#64748b; }
 .dv-viewer .dv-schema > div { display:block; padding:4px 10px; }
 .dv-schema-row { display:flex; flex-wrap:wrap; align-items:baseline; gap:6px; padding:5px 0; font-size:12px; overflow-wrap:anywhere; }
+.dv-schema-label {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 1 auto;
+  gap: 6px;
+  min-width: 0;
+  max-width: 100%;
+  padding: 4px 7px;
+  border: 1px solid var(--surface-active);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--text-primary);
+  font: 400 11px/13px var(--font-chinese);
+  letter-spacing: 0;
+  text-align: left;
+}
+.dv-schema-name { min-width: 0; overflow-wrap: anywhere; }
+.dv-schema-divider { flex: 0 0 1px; width: 1px; height: 11px; background: var(--surface-active); }
+.dv-schema-label .dv-type { color: #bcbcc9; font: inherit; white-space: nowrap; }
 .dv-viewer .dv-field-key {
   max-width: 100%;
   padding: 0;
@@ -60,8 +79,38 @@
 .dv-viewer .ns-pagination { padding:5px; gap:4px; flex-shrink:0; }
 .dv-viewer .ns-pagination button { padding:3px 6px; }
 .dv-viewer .dv-settings { flex-shrink:0; padding:6px 8px; font-size:11px; border-bottom:1px solid #e8e8e9; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.dv-viewer .dv-settings .dv-settings-action {
+  appearance: none;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 23px;
+  padding: 4px 7px;
+  border: 1px solid var(--surface-active, #e8e8e9);
+  border-radius: 5px;
+  background: var(--surface, #fff);
+  color: var(--text-primary, #444445);
+  font: 400 11px/13px var(--font-chinese, 'Noto Sans TC', sans-serif);
+  letter-spacing: 0;
+  text-align: center;
+  white-space: nowrap;
+  box-shadow: none;
+  cursor: pointer;
+}
 .dv-field-settings { display:flex; flex-wrap:wrap; gap:5px 10px; max-height:80px; overflow:auto; width:100%; }
 .dv-field-settings label { display:flex; align-items:center; gap:3px; overflow-wrap:anywhere; }
+/* Preserve the original native control's measured 13px size and spacing. */
+.dv-field-settings input.overdrive-checkbox[type="checkbox"] {
+  flex: 0 0 13px;
+  width: 13px;
+  height: 13px;
+  min-width: 13px;
+  min-height: 13px;
+  margin: 3px 3px 3px 4px;
+  border-radius: 2.6px;
+  background-size: 15.6px 15.6px;
+}
 .dv-feedback { font-size:10px; }
 @media (hover:none) { .dv-viewer .dv-cell-copy,.dv-viewer .dv-child-label .dv-copy { opacity:1; } }
 /* Preserve JSON syntax highlighting and inline layout for mappable tokens. */

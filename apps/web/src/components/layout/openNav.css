@@ -1,0 +1,29 @@
+.app-shell.sidebar-collapsed .sidebar { width: 76px; overflow-x: hidden; }
+.app-shell.sidebar-collapsed .brand { justify-content: center; padding-inline: 0; }
+.app-shell.sidebar-collapsed .brand > span:last-child,
+.app-shell.sidebar-collapsed .nav-item > span { display: none; }
+.app-shell.sidebar-expanded .sidebar { width: 200px; }
+.app-shell.sidebar-expanded .brand { justify-content: flex-start; padding-inline: 12px 0; }
+.app-shell.sidebar-expanded .brand > span:last-child,
+.app-shell.sidebar-expanded .nav-item > span { display: inline; }
+.open-nav {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--surface-active, #E8E8E9);
+  cursor: pointer;
+}
+.open-nav-icon {
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: url('/images/navigation/open-nav.svg') center / 24px 24px no-repeat;
+}
+.open-nav:is(:hover, :active, :focus-visible) { color: var(--text-primary, #444445); }
+.open-nav:focus-visible { outline: 2px solid var(--accent, #EDE186); outline-offset: 2px; }

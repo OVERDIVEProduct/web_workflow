@@ -76,7 +76,7 @@ export default function NodeConfigOutputPanel(props: Props) {
       {canPin && <p className="nce-pin-disclosure">釘選資料會隨 Workflow 儲存並同步給協作者，請確認可共享後再釘選。</p>}
       {pinnedData && <p className="nce-pin-status" role="status">已釘選輸出；測試執行會使用此資料，正式執行不套用。</p>}
       {pinError && <p className="nce-pin-error" role="alert">{pinError}</p>}
-      {runs.length > 1 && <select className="nce-run-select" aria-label="OUTPUT Run" value={currentRun?.id || ""} onChange={(event) => onSelectRun(event.target.value)}>
+      {runs.length > 1 && <select className="nce-run-select nce-field-control" aria-label="OUTPUT Run" value={currentRun?.id || ""} onChange={(event) => onSelectRun(event.target.value)}>
         {runs.map((run, index) => <option key={run.id} value={run.id}>{index + 1} of {runs.length} ({run.inputItems.length} input items) · {run.status}</option>)}
       </select>}
       <div className="nce-output-messages">

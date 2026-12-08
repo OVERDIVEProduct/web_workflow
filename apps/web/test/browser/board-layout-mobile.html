@@ -1,0 +1,13 @@
+<!doctype html>
+<html><head><meta charset="UTF-8"><title>Mobile board card alignment</title></head>
+<body><iframe src="/test/browser/board-layout.html" width="390" height="740"></iframe><pre id="result">PENDING</pre>
+<script>
+const frame = document.querySelector('iframe');
+const timer = setInterval(() => {
+  const result = frame.contentDocument?.getElementById('result')?.textContent;
+  if (result && result !== 'PENDING') {
+    document.getElementById('result').textContent = result;
+    clearInterval(timer);
+  }
+}, 80);
+</script></body></html>

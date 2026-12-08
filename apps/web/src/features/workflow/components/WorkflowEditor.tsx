@@ -1159,6 +1159,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setToolMode("select");
     setDraftKind(kind);
   }
+  function closeStylePanel() {
+    if (activeStyle) setClosingStyle(activeStyle);
+    setDraftKind(undefined);
+    setAnnotationId(null);
+    setEdgePanelId(null);
+    setToolMode("select");
+  }
   function changeEdge(change: Partial<WorkflowEdge>) {
     if (!styledEdge || (!ready && !nodesRef.current.some(node => node.data.templateGeometry &&
       (node.id === styledEdge.source || node.id === styledEdge.target)))) return;
@@ -2350,7 +2357,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           )}
           {(activeStyle || closingStyle) && !toolPanel && !selectedGroup && <div className={`annotation-drawer${activeStyle ? "" : " closing"}`}
             inert={!activeStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !activeStyle) setClosingStyle(undefined); }}>
-            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(activeStyle ?? closingStyle)!} onChange={changeAnnotation} />
+            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(activeStyle ?? closingStyle)!} onChange={changeAnnotation} onBack={closeStylePanel} />
             {activeStyle && !draftKind && annotation?.data.templateGeometry && (
               <fieldset className="template-object-size" key={annotation.id}>
                 <legend>物件尺寸（px）</legend>
@@ -2371,7 +2378,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               </fieldset>
             )}
           </div>}
-          {styledEdge && !toolPanel && !selectedGroup && <ArrowPanel key={styledEdge.id} edge={styledEdge} onChange={changeEdge} />}
+          {styledEdge && !toolPanel && !selectedGroup && <ArrowPanel key={styledEdge.id} edge={styledEdge} onChange={changeEdge} onBack={closeStylePanel} />}
         </div>
         </TemplateEditRequestContext.Provider>
       </StickyNoteActionsProvider>

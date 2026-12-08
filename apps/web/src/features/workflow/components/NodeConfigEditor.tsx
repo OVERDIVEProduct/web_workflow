@@ -6,6 +6,7 @@ import type { WorkflowNode } from "../types/workflow";
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
 import { getNodeDefinition } from "../nodes/registry";
 import "./nodeConfigEditor.css";
+import "./nodeInputStates.css";
 import { useResizablePanels } from "./data-viewer/useResizablePanels";
 import NodeConfigInputPanel from "./node-config/NodeConfigInputPanel";
 import NodeConfigOutputPanel from "./node-config/NodeConfigOutputPanel";
@@ -95,6 +96,20 @@ export default function NodeConfigEditor({
       : allRuns.find((r) => r.id === selectedRun) ||
         nodeRuns.at(-1) ||
         (!targetStatus ? stepRuns.at(-1) : undefined);
+  // Figma n8n-state uses presentation names; execution records keep their API statuses.
+  const statusState = running || executionBusy || currentRun?.status === "running"
+    ? "loading"
+    : stale || (currentRun && draftChanged)
+      ? "stale"
+      : currentRun?.status === "success"
+        ? "success"
+        : currentRun?.status === "failed" || currentRun?.status === "error"
+          ? "error"
+          : "idle";
+  const statusLabel = statusState === "loading" ? "loading"
+    : statusState === "stale" ? "待重新測試"
+      : statusState === "error" ? "error"
+        : currentRun?.status || "尚未執行";
   // Browse every reachable ancestor, without changing execution inputs.
   const distances = new Map<string, number>([[node.id, 0]]);
   const queue = [node.id];
@@ -183,12 +198,8 @@ export default function NodeConfigEditor({
             </span>
           </div>
           <div className="nce-top-actions">
-          <span className="ns-status" aria-live="polite">
-            {running || executionBusy
-              ? "執行中…"
-              : stale || (currentRun && draftChanged)
-                ? "待重新測試"
-                : currentRun?.status || "尚未執行"}
+          <span className="ns-status" data-state={statusState} aria-live="polite">
+            {statusLabel}
           </span>
           {running || executionBusy ? (
             <button
