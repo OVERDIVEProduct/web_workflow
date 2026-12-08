@@ -2,6 +2,7 @@ import { accountAvatarVersionKey, accountNameKey } from "../../profile/api/regis
 import { apiBaseUrl } from "../../profile/api/apiBase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
+import { getCommentStore, type CommentStore } from "../comments/commentStore";
 import { WebsocketProvider } from "y-websocket";
 import type { TemplateGroup, WorkflowEdge, WorkflowNode } from "../types/workflow";
 
@@ -273,6 +274,7 @@ export function useCollaborativeWorkflow(
   callbackRef.current = onRemoteGraph;
   initialRef.current = initial;
   canInitializeRef.current = enabled;
+  const [commentStore, setCommentStore] = useState<CommentStore>();
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
   const [createdFromTemplate, setCreatedFromTemplate] = useState<boolean>();
@@ -282,6 +284,7 @@ export function useCollaborativeWorkflow(
   useEffect(() => {
     if (!active) {
       sessionRef.current = null;
+      setCommentStore(undefined);
       setReady(false);
       setConnected(false);
       setCollaborators([]);
@@ -322,6 +325,7 @@ export function useCollaborativeWorkflow(
     });
     const serverUrl = collaborationUrl(templateTest, templatesEnabled);
     const room = templateTest ? `overdrive-template-test:${workflowId}` : `overdrive-${workflowId}`;
+    const comments = getCommentStore(doc);
     const provider = new WebsocketProvider(
       serverUrl,
       room,
@@ -339,6 +343,7 @@ export function useCollaborativeWorkflow(
       synced: false,
     };
     sessionRef.current = session;
+    setCommentStore(comments);
     setReady(false);
     setConnected(false);
     setCollaborators([]);
@@ -402,7 +407,10 @@ export function useCollaborativeWorkflow(
       if (templateTest && status !== "connected") setReady(false);
     });
 
-    const onDocUpdate = (_: Uint8Array, origin: unknown) => {
+    const onDocUpdate = (_: Uint8Array, origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
+      const changes: ReadonlyMap<unknown, unknown> = transaction.changedParentTypes;
+      if (changes.has(comments) && !changes.has(nodes) && !changes.has(edges) &&
+        !(groups && changes.has(groups)) && !changes.has(metadata)) return;
       if (origin === localOrigin || origin === "bootstrap") return;
       if (!templatesEnabled && !session.synced) return;
       if (!session.synced && provider.synced) {
@@ -538,6 +546,7 @@ export function useCollaborativeWorkflow(
 
   return {
     ready,
+    commentStore,
     connected,
     createdFromTemplate,
     snapshotError,
