@@ -1,19 +1,36 @@
 import { useParams, useOutletContext, Link, useNavigate } from 'react-router';
-import { useMemo } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import BoardCards from '../components/ui/BoardCards';
 import type { WorkspaceContext } from '../components/layout/AppLayout';
 import { readTeamData } from '../features/teams/teamStore';
 import { ROUTES } from '../app/routes';
 
+const PROJECT_BOARDS_PAGE_SIZE = 15;
+
 export default function ProjectBoardsPage() {
   const { projectId = '' } = useParams();
   const navigate = useNavigate();
   const { boards, openCreateForProject } = useOutletContext<WorkspaceContext>();
+  const [page, setPage] = useState(1);
   const data = readTeamData();
   const project = data.projects.find(item => item.id === projectId);
   const team = data.teams.find(item => item.id === project?.teamId);
   const projectBoards = useMemo(() => boards.filter(board => board.projectId === projectId), [boards, projectId]);
+  const totalPages = Math.max(1, Math.ceil(projectBoards.length / PROJECT_BOARDS_PAGE_SIZE));
+  const currentPage = Math.min(page, totalPages);
+  const pageBoards = useMemo(
+    () => projectBoards.slice((currentPage - 1) * PROJECT_BOARDS_PAGE_SIZE, currentPage * PROJECT_BOARDS_PAGE_SIZE),
+    [currentPage, projectBoards],
+  );
+
+  useEffect(() => {
+    setPage(1);
+  }, [projectId]);
+
+  useEffect(() => {
+    if (page !== currentPage) setPage(currentPage);
+  }, [currentPage, page]);
   if (!project) return <div className="page-container"><p className="panel">找不到此專案。</p><Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link></div>;
   function goBack() {
     const historyIndex = (window.history.state as { idx?: unknown } | null)?.idx;
@@ -29,6 +46,14 @@ export default function ProjectBoardsPage() {
       <button className="primary-button" onClick={() => openCreateForProject(project.id)}>建立白板</button>
     </div>
     <p className="notice team-preview-note">白板沿用此專案的成員與權限。白板與專案關聯儲存在此瀏覽器。</p>
-    <BoardCards boards={projectBoards} />
+    <BoardCards boards={pageBoards} />
+    {projectBoards.length > PROJECT_BOARDS_PAGE_SIZE && <footer className="team-pagination project-boards-pagination">
+      <span>第 {currentPage} 頁，共 {totalPages} 頁</span>
+      <nav aria-label="白板分頁" className="team-pagination-controls">
+        <button type="button" className="team-secondary" disabled={currentPage === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>上一頁</button>
+        {Array.from({ length: totalPages }, (_, index) => index + 1).map(pageNumber => <button type="button" key={pageNumber} className={`team-page-number${pageNumber === currentPage ? ' is-current' : ''}`} aria-current={pageNumber === currentPage ? 'page' : undefined} onClick={() => setPage(pageNumber)}>{pageNumber}</button>)}
+        <button type="button" className="team-secondary" disabled={currentPage === totalPages} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一頁</button>
+      </nav>
+    </footer>}
   </div>;
 }

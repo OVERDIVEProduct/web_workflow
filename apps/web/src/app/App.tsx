@@ -9,6 +9,7 @@ import ProfilePage from "../pages/ProfilePage";
 import RegisterPage from "../pages/RegisterPage";
 import LandingPage from "../pages/LandingPage";
 import TeamsPage from "../pages/TeamsPage";
+import TeamProjectsPage from "../pages/TeamProjectsPage";
 import ProjectBoardsPage from "../pages/ProjectBoardsPage";
 import ProjectMembersPage from "../pages/ProjectMembersPage";
 import ProjectEditPage from "../pages/ProjectEditPage";
@@ -23,6 +24,7 @@ export default function App() {
       <Route path={ROUTES.login} element={<RegisterPage key="login" signIn />} />
       <Route element={<AppLayout />}>
         <Route path={ROUTES.teams} element={<TeamsPage />} />
+        <Route path="/teams/:teamId/projects" element={<TeamProjectsPage />} />
         <Route path="/projects/:projectId/boards" element={<ProjectBoardsPage />} />
         <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
         <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
