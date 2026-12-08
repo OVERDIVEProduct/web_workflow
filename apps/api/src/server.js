@@ -18,12 +18,27 @@ const googleCookieSecure = process.env.GOOGLE_COOKIE_SECURE === 'true';
 const googleOauth = new OAuth2Client(googleClientId, googleClientSecret, googleRedirectUri);
 const pool = mysql.createPool(createMysqlPoolOptions());
 
+const corsOrigins = corsOrigin.split(',').map(value => value.trim()).filter(Boolean);
+
+function setCorsHeaders(req, res) {
+  const requestOrigin = req.headers.origin;
+  const allowOrigin = requestOrigin &&
+    (corsOrigins.includes('*') || corsOrigins.includes(requestOrigin) ||
+      (!corsOrigins.length && requestOrigin === googleFrontendUrl))
+    ? requestOrigin
+    : null;
+
+  if (allowOrigin) {
+    res.setHeader('Access-Control-Allow-Origin', allowOrigin);
+    res.setHeader('Vary', 'Origin');
+    res.setHeader('Access-Control-Allow-Credentials', 'true');
+  }
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+}
+
 function sendJson(res, status, body) {
   res.writeHead(status, {
-    'Access-Control-Allow-Origin': corsOrigin || googleFrontendUrl || '*',
-    'Access-Control-Allow-Headers': 'Content-Type',
-    'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
-    'Access-Control-Allow-Credentials': 'true',
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
   });
@@ -102,6 +117,7 @@ function isGraph(value) {
 }
 
 const server = http.createServer(async (req, res) => {
+  setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') return sendJson(res, 204, {});
 
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
