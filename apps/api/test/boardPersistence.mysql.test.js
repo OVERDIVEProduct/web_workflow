@@ -13,7 +13,8 @@ const freshDatabase = process.env.MYSQL_TEST_DATABASE ?? "";
 const upgradeDatabase = process.env.MYSQL_TEST_UPGRADE_DATABASE ?? "";
 const username = process.env.MYSQL_USER ?? "";
 const hasPassword = Boolean(process.env.MYSQL_PASSWORD || process.env.MYSQL_PASSWORD_FILE);
-const safeTestConfig = host === "127.0.0.1" && port === 3306 && username === "overdrive_v41_test" && hasPassword &&
+const safeTestConfig = host === "127.0.0.1" && Number.isInteger(port) && port >= 1 && port <= 65535 &&
+  username === "overdrive_v41_test" && hasPassword &&
   freshDatabase === "overdrive_v41_test" && upgradeDatabase === "overdrive_v41_upgrade_test" &&
   ALLOWED_SCHEMAS.has(freshDatabase) && ALLOWED_SCHEMAS.has(upgradeDatabase);
 const root = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
@@ -143,7 +144,7 @@ function getRowValue(row) { return row[Object.keys(row)[0]]; }
 async function assertSafeConnection(connection, schema, username) {
   const [[identity]] = await connection.query("SELECT DATABASE() AS schemaName, @@port AS serverPort, CURRENT_USER() AS currentUser");
   assert.equal(identity.schemaName, schema);
-  assert.equal(Number(identity.serverPort), 3306);
+  assert.equal(Number(identity.serverPort), port);
   assert.equal(identity.currentUser, `${username}@127.0.0.1`);
   const [[visibleSchemas]] = await connection.query(
     "SELECT COUNT(*) AS count FROM information_schema.SCHEMATA WHERE SCHEMA_NAME IN (?, ?)",
