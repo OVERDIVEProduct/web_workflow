@@ -1,4 +1,4 @@
-import { Bell, UsersRound } from "lucide-react";
+import { Bell, ChevronLeft, ChevronRight, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   NavLink,
@@ -44,13 +44,17 @@ export default function AppLayout() {
   const [boards, setBoards] = useState(getBoards);
   const [creating, setCreating] = useState(false);
   const [creatingProjectId, setCreatingProjectId] = useState<string>();
-  const [sidebarExpanded, setSidebarExpanded] = useState(false);
+  const [sidebarExpanded, setSidebarExpanded] = useState(!isEditor);
   const [query, setQuery] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
       ?.label ?? (isProjectPage ? "專案管理" : "找不到頁面");
+
+  useEffect(() => {
+    setSidebarExpanded(!isEditor);
+  }, [isEditor]);
 
   useEffect(() => {
     setQuery(
@@ -112,80 +116,80 @@ export default function AppLayout() {
 
   return (
     <FloatingMenuProvider>
-    <div className={`app-shell${isEditor ? ` app-shell-editor${sidebarExpanded ? " sidebar-expanded" : ""}` : ""}`}>
+    <div className={`app-shell${isEditor ? " app-shell-editor" : ""}${sidebarExpanded ? " sidebar-expanded" : ""}`}>
       <aside className="sidebar" id="app-sidebar">
-        <NavLink
-          to={ROUTES.dashboard}
-          className="brand"
-          aria-label="LooGoo 首頁"
-        >
-          <span className="brand-mark">
-            <img src={`${iconRoot}/zap.svg`} width={18} height={18} alt="" />
-          </span>
-          <span>LooGoo</span>
-        </NavLink>
-        <nav className="nav-list" aria-label="主要導覽">
-          {nav.map(({ to, label, icon }, index) => (
-            <div
-              className={index === nav.length - 1 ? "nav-account" : undefined}
-              key={to}
-            >
-              <NavLink
-                to={to}
-                aria-label={label}
-                title={label}
-                className={({ isActive }) =>
-                  `nav-item${isActive || (to === ROUTES.teams && isProjectPage) ? " active" : ""}`
-                }
+        <div className="sidebar-content">
+          <NavLink
+            to={ROUTES.dashboard}
+            className="brand"
+            aria-label="LooGoo 首頁"
+          >
+            <span className="brand-mark">
+              <img src={`${iconRoot}/zap.svg`} width={18} height={18} alt="" />
+            </span>
+            <span>LooGoo</span>
+          </NavLink>
+          <nav className="nav-list" aria-label="主要導覽">
+            {nav.map(({ to, label, icon }, index) => (
+              <div
+                className={index === nav.length - 1 ? "nav-account" : undefined}
+                key={to}
               >
-                {icon === "team" ? (
-                  <UsersRound size={20} aria-hidden="true" />
-                ) : (
-                  <img
-                    src={`${iconRoot}/${icon}.svg`}
-                    width={20}
-                    height={20}
-                    alt=""
-                  />
-                )}
-                <span>{label}</span>
-              </NavLink>
-              {to === ROUTES.workflows && (
-                <button
-                  type="button"
-                  className="nav-item nav-create"
-                  onClick={() => openCreate()}
-                  aria-label="建立白板"
-                  title="建立白板"
+                <NavLink
+                  to={to}
+                  aria-label={label}
+                  title={label}
+                  className={({ isActive }) =>
+                    `nav-item${isActive || (to === ROUTES.teams && isProjectPage) ? " active" : ""}`
+                  }
                 >
-                  <img
-                    src={`${iconRoot}/board-add.svg`}
-                    width={20}
-                    height={20}
-                    alt=""
-                  />
-                  <span>建立白板</span>
-                </button>
-              )}
-            </div>
-          ))}
-        </nav>
+                  {icon === "team" ? (
+                    <UsersRound size={20} aria-hidden="true" />
+                  ) : (
+                    <img
+                      src={`${iconRoot}/${icon}.svg`}
+                      width={20}
+                      height={20}
+                      alt=""
+                    />
+                  )}
+                  <span>{label}</span>
+                </NavLink>
+                {to === ROUTES.workflows && (
+                  <button
+                    type="button"
+                    className="nav-item nav-create"
+                    onClick={() => openCreate()}
+                    aria-label="建立白板"
+                    title="建立白板"
+                  >
+                    <img
+                      src={`${iconRoot}/board-add.svg`}
+                      width={20}
+                      height={20}
+                      alt=""
+                    />
+                    <span>建立白板</span>
+                  </button>
+                )}
+              </div>
+            ))}
+          </nav>
+        </div>
+        <button
+          type="button"
+          className="sidebar-toggle"
+          aria-label={sidebarExpanded ? "收合側邊欄" : "展開側邊欄"}
+          aria-expanded={sidebarExpanded}
+          aria-controls="app-sidebar"
+          title={sidebarExpanded ? "收合側邊欄" : "展開側邊欄"}
+          onClick={() => setSidebarExpanded(value => !value)}
+        >
+          {sidebarExpanded ? <ChevronLeft size={20} aria-hidden="true" /> : <ChevronRight size={20} aria-hidden="true" />}
+        </button>
       </aside>
       <div className="main-area">
         <header className={`topbar${isBoardList ? " board-list-topbar" : ""}`}>
-          {isEditor && (
-            <button
-              type="button"
-              className="editor-open-nav"
-              aria-label={sidebarExpanded ? "收合側欄" : "展開側欄"}
-              aria-expanded={sidebarExpanded}
-              aria-controls="app-sidebar"
-              title={sidebarExpanded ? "收合側欄" : "展開側欄"}
-              onClick={() => setSidebarExpanded(value => !value)}
-            >
-              <img src="/images/navigation/open-nav.svg" width={24} height={24} alt="" />
-            </button>
-          )}
           <span className="topbar-title">
             {isEditor
               ? (boards.find((board) => board.id === editorRoute?.params.id)
