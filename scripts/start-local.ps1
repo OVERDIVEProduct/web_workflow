@@ -35,10 +35,31 @@ function Wait-ForPort([string]$HostName, [int]$Port, [int]$TimeoutSeconds = 30) 
 }
 
 function Write-FrontendEnv([string]$WebSocketUrl, [string]$ApiUrl) {
-  $content = "VITE_COLLAB_WS_URL={0}{1}VITE_API_BASE_URL={2}{1}" -f $WebSocketUrl, [Environment]::NewLine, $ApiUrl
+  $generatedLines = @(
+    "VITE_COLLAB_WS_URL=$WebSocketUrl"
+    "VITE_API_BASE_URL=$ApiUrl"
+  )
   $utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
-  [System.IO.File]::WriteAllText($rootEnvPath, $content, $utf8WithoutBom)
-  [System.IO.File]::WriteAllText($webEnvPath, $content, $utf8WithoutBom)
+  foreach ($path in @($rootEnvPath, $webEnvPath)) {
+    $existingLines = if (Test-Path $path) {
+      @(Get-Content $path | Where-Object { $_ -notmatch '^\s*VITE_(?:COLLAB_WS_URL|API_BASE_URL)=' })
+    } else { @() }
+    $content = (@($existingLines) + $generatedLines) -join [Environment]::NewLine
+    [System.IO.File]::WriteAllText($path, $content + [Environment]::NewLine, $utf8WithoutBom)
+  }
+}
+
+function Read-EnvFile([string]$Path) {
+  if (-not (Test-Path $Path)) { return }
+  foreach ($line in Get-Content $Path) {
+    if ($line -match '^\s*#' -or $line -notmatch '^\s*([A-Za-z_][A-Za-z0-9_]*)\s*=\s*(.*)\s*$') { continue }
+    $name = $Matches[1]
+    $value = $Matches[2].Trim()
+    if ($value.Length -ge 2 -and (($value.StartsWith('"') -and $value.EndsWith('"')) -or ($value.StartsWith("'") -and $value.EndsWith("'")))) {
+      $value = $value.Substring(1, $value.Length - 2)
+    }
+    [Environment]::SetEnvironmentVariable($name, $value, 'Process')
+  }
 }
 
 function Read-MySqlPassword {
@@ -77,6 +98,8 @@ function Wait-ForExecution([int]$Port, [int]$TimeoutSeconds = 30) {
 
 Require-Command 'npm'
 New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot '.tmp\dev') | Out-Null
+Read-EnvFile (Join-Path $repoRoot '.env')
+Read-EnvFile (Join-Path $repoRoot '.env.local')
 Write-FrontendEnv -WebSocketUrl "ws://localhost:$CollabPort" -ApiUrl "http://127.0.0.1:$ApiPort"
 
 if (-not (Test-Port $MySqlHost $MySqlPort)) {
@@ -91,6 +114,12 @@ if (-not $apiAlreadyRunning) {
   $env:MYSQL_USER = $MySqlUser
   $env:PORT = [string]$ApiPort
   $env:API_CORS_ORIGIN = '*'
+  if (-not $env:GOOGLE_OAUTH_REDIRECT_URI) {
+    $env:GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:$ApiPort/auth/google/callback"
+  }
+  if (-not $env:GOOGLE_OAUTH_FRONTEND_URL) {
+    $env:GOOGLE_OAUTH_FRONTEND_URL = "http://127.0.0.1:$WebPort"
+  }
   $env:MYSQL_PASSWORD = Read-MySqlPassword
 
   Write-Host 'Starting API and checking the database connection...' -ForegroundColor Cyan
