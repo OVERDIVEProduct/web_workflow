@@ -96,7 +96,7 @@
 .team-overview-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .team-overview-list:not(.team-overview-list-rows) { grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); }
 .team-overview-group { overflow: visible; padding: 16px; border: 1px solid var(--surface-active); }
-.team-overview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.team-overview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; cursor: pointer; }
 .team-overview-header:has(+ .team-overview-projects) { padding-bottom: 12px; border-bottom: 1px solid var(--surface-active); }
 .team-overview-header.is-expanded { margin-bottom: 2px; }
 .team-overview-header h2 { margin: 0; font-size: 17px; }

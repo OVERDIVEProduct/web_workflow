@@ -90,6 +90,8 @@ export function EditorToolbar({
   onTogglePanel,
   templatePanelOpen,
   onToggleTemplatePanel,
+  commentMode,
+  onStartComment,
 }: {
   mode: "select" | "pan";
   onMode: (mode: "select" | "pan") => void;
@@ -99,6 +101,8 @@ export function EditorToolbar({
   onTogglePanel: () => void;
   templatePanelOpen?: boolean;
   onToggleTemplatePanel?: () => void;
+  commentMode?: boolean;
+  onStartComment?: () => void;
 }) {
   return (
     <div className="editor-dock" role="toolbar" aria-label="白板工具">
@@ -106,7 +110,7 @@ export function EditorToolbar({
         type="button"
         title="選取"
         aria-label="選取"
-        aria-pressed={!activeAnnotation && mode === "select"}
+        aria-pressed={!commentMode && !activeAnnotation && mode === "select"}
         onClick={() => onMode("select")}
       >
         <img src={`${assets}/select.svg`} width={24} height={24} alt="" />
@@ -115,7 +119,7 @@ export function EditorToolbar({
         type="button"
         title="移動畫布"
         aria-label="移動畫布"
-        aria-pressed={!activeAnnotation && mode === "pan"}
+        aria-pressed={!commentMode && !activeAnnotation && mode === "pan"}
         onClick={() => onMode("pan")}
       >
         <img src={`${assets}/pan.svg`} width={24} height={24} alt="" />
@@ -125,24 +129,27 @@ export function EditorToolbar({
         type="button"
         title="新增便條紙"
         aria-label="新增便條紙"
-        aria-pressed={activeAnnotation === "sticky"}
+        aria-pressed={!commentMode && activeAnnotation === "sticky"}
         onClick={() => onAnnotation("sticky")}
       >
         <img src={`${assets}/sticky.svg`} width={24} height={24} alt="" />
       </button>
-      {(["text", "shape", "comment"] as const).map((icon, index) => (
+      {(["text", "shape"] as const).map((icon, index) => (
         <button
           key={icon}
           type="button"
-          disabled={icon === "comment"}
-          aria-pressed={icon === "comment" ? undefined : activeAnnotation === icon}
-          title={["文字", "圖形", "留言（尚未開放）"][index]}
-          aria-label={["文字", "圖形", "留言（尚未開放）"][index]}
-          onClick={() => { if (icon !== "comment") onAnnotation(icon); }}
+          aria-pressed={!commentMode && activeAnnotation === icon}
+          title={["文字", "圖形"][index]}
+          aria-label={["文字", "圖形"][index]}
+          onClick={() => onAnnotation(icon)}
         >
           <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
       ))}
+      <button type="button" title="新增留言" aria-label="新增留言"
+        aria-pressed={commentMode} disabled={!onStartComment} onClick={onStartComment}>
+        <img src={`${assets}/comment.svg`} width={24} height={24} alt="" />
+      </button>
       <span className="editor-dock-divider" />
       <button
         type="button"
