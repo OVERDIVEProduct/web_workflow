@@ -100,6 +100,12 @@ SELECT COUNT(*) AS accounts FROM user_accounts;
 
 Google OAuth Client Secret 僅放在本機 `.env`；此檔已排除於 Git。開發模式中的 Google 測試帳號需列入 OAuth 同意畫面的測試使用者名單。
 
+### 本地 OAuth 測試
+
+本地測試請開啟 `http://127.0.0.1:5173/login`，不要從 ngrok 網頁進入本地流程。`npm run dev:local` 會強制將 API 的 OAuth 回呼切換為 `http://127.0.0.1:8787/auth/google/callback`，不會沿用 `.env` 裡的 ngrok 回呼網址；因此需在 Google Cloud Console 另外加入這個 Authorized redirect URI。Google 規定回呼網址必須完全符合已授權 URI，但 localhost/loopback 位址可使用 HTTP。[Google OAuth 回呼規則](https://developers.google.com/identity/protocols/oauth2/web-server)
+
+若 API 已經在 8787 埠執行，請先停止舊 API，再重新執行 `npm run dev:local`，讓新的本地 OAuth 環境變數生效。這個方式只能繞過 ngrok 的網域存取限制；若 Google OAuth 同意畫面仍在測試狀態，五位組員的 Gmail 仍需加入 Google Cloud Console 的 Test users。
+
 登入後前往 **帳號資訊** 可更新暱稱、修改密碼及上傳頭像。頭像限制為 PNG、JPG 或 WebP，最多 2 MB，圖片存於 MySQL `user_accounts.avatar_data`。修改現有密碼需輸入目前密碼；Google 專用帳號可在此新增網站密碼。登入狀態使用 HttpOnly Cookie，30 天後到期；密碼更新後會撤銷此帳號其他登入工作階段。
 
 ## 3. 申請 ngrok 網域與設定登入

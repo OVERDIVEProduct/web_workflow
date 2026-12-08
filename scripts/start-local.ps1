@@ -14,6 +14,8 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $rootEnvPath = Join-Path $repoRoot '.env.local'
 $webEnvPath = Join-Path $repoRoot 'apps\web\.env.local'
+$localFrontendUrl = "http://127.0.0.1:$WebPort"
+$localApiUrl = "http://127.0.0.1:$ApiPort"
 
 function Require-Command([string]$Name) {
   if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
@@ -114,12 +116,10 @@ if (-not $apiAlreadyRunning) {
   $env:MYSQL_USER = $MySqlUser
   $env:PORT = [string]$ApiPort
   $env:API_CORS_ORIGIN = '*'
-  if (-not $env:GOOGLE_OAUTH_REDIRECT_URI) {
-    $env:GOOGLE_OAUTH_REDIRECT_URI = "http://127.0.0.1:$ApiPort/auth/google/callback"
-  }
-  if (-not $env:GOOGLE_OAUTH_FRONTEND_URL) {
-    $env:GOOGLE_OAUTH_FRONTEND_URL = "http://127.0.0.1:$WebPort"
-  }
+  # Local mode must never inherit the ngrok OAuth callback from .env.
+  # Register this exact localhost callback in Google Cloud Console as well.
+  $env:GOOGLE_OAUTH_REDIRECT_URI = "$localApiUrl/auth/google/callback"
+  $env:GOOGLE_OAUTH_FRONTEND_URL = $localFrontendUrl
   $env:MYSQL_PASSWORD = Read-MySqlPassword
 
   Write-Host 'Starting API and checking the database connection...' -ForegroundColor Cyan
@@ -130,7 +130,8 @@ if (-not $apiAlreadyRunning) {
   $env:MYSQL_PASSWORD = $null
 } else {
   $apiHealth = Wait-ForApi $ApiPort
-  Write-Host 'API is already running; skipping the MySQL password prompt.' -ForegroundColor Yellow
+  Write-Host 'API is already running; skipping the MySQL password prompt and retaining its existing OAuth environment.' -ForegroundColor Yellow
+  Write-Host 'Stop the existing API process before restarting local mode if its OAuth callback is not localhost.' -ForegroundColor Yellow
 }
 
 if (-not (Test-Port '127.0.0.1' $ExecutionPort)) {
