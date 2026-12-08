@@ -76,6 +76,18 @@ export async function completeGoogleSignIn() {
   saveAccountDetails(payload as { id: string; displayName: string; email: string });
 }
 
+export async function getGoogleVerification() {
+  return accountRequest<{ email: string; expiresAt: string }>('/api/auth/google/verification');
+}
+
+export async function verifyGoogleCode(code: string) {
+  const payload = await accountRequest<{ id: string; email: string; displayName: string }>(
+    '/api/auth/google/verification', 'POST', { code },
+  );
+  saveAccountDetails(payload);
+  return payload;
+}
+
 async function accountRequest<T>(path: string, method = 'GET', body?: unknown): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, {
     method,

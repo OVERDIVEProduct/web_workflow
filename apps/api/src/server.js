@@ -1,11 +1,12 @@
 import http from 'node:http';
-import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { URL } from 'node:url';
 import mysql from 'mysql2/promise';
 import { OAuth2Client } from 'google-auth-library';
 import { accountSessionCookie, accountSessionMaxAge, createAccountSession, getAccountSession, getCookie } from './accountSessions.js';
 import { registerAccount, updateAccountPassword, upsertGoogleAccount, verifyAccount } from './registerAccount.js';
 import { createMysqlPoolOptions } from './mysqlConfig.js';
+import { isEmailConfigured, sendLoginVerificationEmail } from './verificationEmail.js';
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.API_BIND_HOST ?? '127.0.0.1';
@@ -15,6 +16,9 @@ const googleClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET ?? '';
 const googleRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI ?? '';
 const googleFrontendUrl = process.env.GOOGLE_OAUTH_FRONTEND_URL ?? '';
 const googleCookieSecure = process.env.GOOGLE_COOKIE_SECURE === 'true';
+const verificationCodeTtlMs = 10 * 60_000;
+const verificationCodeMaxAttempts = 5;
+const verificationCodeCharset = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const googleOauth = new OAuth2Client(googleClientId, googleClientSecret, googleRedirectUri);
 const pool = mysql.createPool(createMysqlPoolOptions());
 
@@ -57,6 +61,34 @@ function sessionSignature(payload) {
   return createHmac('sha256', googleClientSecret).update(payload).digest('base64url');
 }
 
+function generateVerificationCode() {
+  const bytes = randomBytes(8);
+  return Array.from(bytes, byte => verificationCodeCharset[byte % verificationCodeCharset.length]).join('');
+}
+
+function hashVerificationCode(code) {
+  return createHash('sha256').update(code).digest();
+}
+
+function signedHandoff(payload) {
+  return `${payload}.${sessionSignature(payload)}`;
+}
+
+function readVerificationHandoff(req) {
+  const raw = getCookie(req, 'google_verification_handoff');
+  const [payload, signature, extra] = raw.split('.');
+  if (!payload || !signature || extra || !googleClientSecret) return null;
+  const expectedSignature = sessionSignature(payload);
+  if (signature.length !== expectedSignature.length ||
+      !timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature))) return null;
+  try {
+    const handoff = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
+    return handoff.id && Number.isFinite(handoff.exp) && handoff.exp >= Date.now() ? handoff : null;
+  } catch {
+    return null;
+  }
+}
+
 async function migrateGoogleAccountSchema() {
   const [columns] = await pool.query(
     `SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS
@@ -89,6 +121,22 @@ async function migrateGoogleAccountSchema() {
       PRIMARY KEY (token_hash),
       KEY ix_account_sessions_user_expiry (user_account_id, expires_at),
       CONSTRAINT fk_account_sessions_user
+        FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE
+    ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS account_login_verifications (
+      id CHAR(36) NOT NULL,
+      user_account_id CHAR(36) NOT NULL,
+      email VARCHAR(254) NOT NULL,
+      code_hash BINARY(32) NOT NULL,
+      attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
+      expires_at DATETIME NOT NULL,
+      consumed_at DATETIME NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      KEY ix_login_verifications_user_expiry (user_account_id, expires_at),
+      CONSTRAINT fk_login_verifications_user
         FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
   `);
@@ -167,19 +215,100 @@ const server = http.createServer(async (req, res) => {
           email: identity.email,
           displayName: identity.name ?? '',
         });
-        const sessionPayload = Buffer.from(JSON.stringify({ id: account.id, exp: Date.now() + 5 * 60_000 })).toString('base64url');
-        const session = `${sessionPayload}.${sessionSignature(sessionPayload)}`;
+        if (!isEmailConfigured()) throw new Error('SMTP email service is not configured');
+        const verificationId = randomUUID();
+        const verificationCode = generateVerificationCode();
+        const verificationExpiresAt = new Date(Date.now() + verificationCodeTtlMs);
+        await pool.execute(
+          `INSERT INTO account_login_verifications
+             (id, user_account_id, email, code_hash, expires_at)
+           VALUES (?, ?, ?, ?, ?)`,
+          [verificationId, account.id, account.email, hashVerificationCode(verificationCode), verificationExpiresAt],
+        );
+        try {
+          await sendLoginVerificationEmail({ to: account.email, code: verificationCode, expiresMinutes: 10 });
+        } catch (emailError) {
+          await pool.execute('DELETE FROM account_login_verifications WHERE id = ?', [verificationId]);
+          throw emailError;
+        }
+        const handoffPayload = Buffer.from(JSON.stringify({ id: verificationId, exp: Date.now() + 5 * 60_000 })).toString('base64url');
         res.setHeader('Set-Cookie', [
           `google_oauth_state=; ${cookieOptions(0)}`,
-          `google_login_handoff=${encodeURIComponent(session)}; ${cookieOptions(300)}`,
+          `google_verification_handoff=${encodeURIComponent(signedHandoff(handoffPayload))}; ${cookieOptions(300)}`,
         ]);
-        loginUrl.searchParams.set('google', 'complete');
+        loginUrl.searchParams.set('google', 'verify');
       } catch (error) {
         console.error('[google-oauth]', error);
         loginUrl.searchParams.set('google_error', 'failed');
       }
       res.writeHead(302, { Location: loginUrl.toString(), 'Cache-Control': 'no-store' });
       return res.end();
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/auth/google/verification') {
+      const handoff = readVerificationHandoff(req);
+      if (!handoff) return sendJson(res, 401, { error: '驗證流程已逾期，請重新使用 Google 登入。' });
+      const [rows] = await pool.execute(
+        `SELECT email, expires_at FROM account_login_verifications
+         WHERE id = ? AND consumed_at IS NULL AND expires_at > NOW()`,
+        [handoff.id],
+      );
+      if (!rows.length) return sendJson(res, 401, { error: '驗證碼已失效，請重新使用 Google 登入。' });
+      return sendJson(res, 200, { email: rows[0].email, expiresAt: rows[0].expires_at });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/auth/google/verification') {
+      const handoff = readVerificationHandoff(req);
+      if (!handoff) return sendJson(res, 401, { error: '驗證流程已逾期，請重新使用 Google 登入。' });
+      let body;
+      try { body = await readJson(req, 4096); } catch { return sendJson(res, 400, { error: '驗證碼格式無效。' }); }
+      const code = typeof body?.code === 'string' ? body.code.trim().toUpperCase() : '';
+      if (!new RegExp(`^[${verificationCodeCharset}]{8}$`).test(code)) {
+        return sendJson(res, 400, { error: '請輸入 8 碼英數驗證碼。' });
+      }
+      const connection = await pool.getConnection();
+      try {
+        await connection.beginTransaction();
+        const [rows] = await connection.execute(
+          `SELECT id, user_account_id, code_hash, attempts, expires_at
+           FROM account_login_verifications
+           WHERE id = ? AND consumed_at IS NULL FOR UPDATE`,
+          [handoff.id],
+        );
+        const verification = rows[0];
+        if (!verification || new Date(verification.expires_at).getTime() <= Date.now()) {
+          await connection.rollback();
+          return sendJson(res, 401, { error: '驗證碼已失效，請重新使用 Google 登入。' });
+        }
+        const expectedHash = Buffer.from(verification.code_hash);
+        const codeMatches = expectedHash.length === 32 && timingSafeEqual(expectedHash, hashVerificationCode(code));
+        if (!codeMatches) {
+          const attempts = verification.attempts + 1;
+          await connection.execute(
+            `UPDATE account_login_verifications
+             SET attempts = ?, consumed_at = IF(? >= ?, CURRENT_TIMESTAMP, consumed_at)
+             WHERE id = ?`,
+            [attempts, attempts, verificationCodeMaxAttempts, handoff.id],
+          );
+          await connection.commit();
+          return sendJson(res, 401, { error: attempts >= verificationCodeMaxAttempts ? '驗證碼錯誤次數過多，請重新使用 Google 登入。' : '驗證碼不正確，請再試一次。' });
+        }
+        await connection.execute('UPDATE account_login_verifications SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?', [handoff.id]);
+        const [accounts] = await connection.execute('SELECT id, email, display_name FROM user_accounts WHERE id = ?', [verification.user_account_id]);
+        if (!accounts.length) {
+          await connection.rollback();
+          return sendJson(res, 401, { error: '找不到 Google 帳號，請重新登入。' });
+        }
+        await connection.commit();
+        const accountSession = await createAccountSession(pool, accounts[0].id);
+        res.setHeader('Set-Cookie', [
+          `google_verification_handoff=; ${cookieOptions(0)}`,
+          `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? '; Secure' : ''}`,
+        ]);
+        return sendJson(res, 200, { id: accounts[0].id, email: accounts[0].email, displayName: accounts[0].display_name });
+      } finally {
+        connection.release();
+      }
     }
 
     if (req.method === 'GET' && url.pathname === '/api/auth/google/session') {
