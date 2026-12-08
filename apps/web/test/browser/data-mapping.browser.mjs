@@ -113,7 +113,8 @@ try {
  await input.getByRole('button',{name:'複製 JSON',exact:true}).click();
  await input.getByText('已複製',{exact:true}).waitFor();
  const copied=await page.evaluate(()=>navigator.clipboard.readText());
- assert.equal(await input.locator("pre.ns-json").textContent(),copied);
+ // Windows Chromium exposes clipboard line endings as CRLF.
+ assert.equal(copied.replace(/\r\n/g, '\n'), await input.locator("pre.ns-json").textContent());
  assert.deepEqual(JSON.parse(copied),JSON.parse(await page.locator('#actual-input').textContent()).map(i=>i.json));
  assert.equal(await page.locator('.nce-output [data-mapping-source]').count(),0);
  assert.deepEqual(errors,[]);console.log('PASS S9.1: explicit index/key and value drag, keyboard selection, raw JSON copy');
