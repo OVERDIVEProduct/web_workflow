@@ -88,7 +88,7 @@ SELECT COUNT(*) AS accounts FROM user_accounts;
    docker compose --env-file .env -f infra/compose.yaml --profile ngrok up --build -d --wait
    ```
 
-   API 啟動時會自動為既有 `user_accounts` 表新增 `google_sub` 唯一欄位，並將 `password_hash` 改為可空值；不會刪除或重建既有資料。之後在 `/login` 或 `/register` 點 **Google**，同意授權後，已驗證的 Gmail 與 Google 名稱會新增或更新到 `user_accounts.email`、`user_accounts.display_name`。如果 Email 已有密碼帳號，Google 驗證成功後會連結到該帳號並保留原密碼。
+   API 啟動時會自動為既有 `user_accounts` 表新增 `google_sub` 唯一欄位、登入驗證資料表，並將 `password_hash` 改為可空值；不會刪除或重建既有資料。之後在 `/login` 或 `/register` 點 **Google**，同意授權後，系統會寄出 8 碼繁體中文登入驗證信，輸入正確驗證碼後才建立登入 session。已驗證的 Gmail 與 Google 名稱會新增或更新到 `user_accounts.email`、`user_accounts.display_name`。如果 Email 已有密碼帳號，Google 驗證成功後會連結到該帳號並保留原密碼。
 
    可在 Workbench 查看結果：
 
@@ -105,6 +105,8 @@ Google OAuth Client Secret 僅放在本機 `.env`；此檔已排除於 Git。開
 本地測試請開啟 `http://127.0.0.1:5173/login`，不要從 ngrok 網頁進入本地流程。`npm run dev:local` 會強制將 API 的 OAuth 回呼切換為 `http://127.0.0.1:8787/auth/google/callback`，不會沿用 `.env` 裡的 ngrok 回呼網址；因此需在 Google Cloud Console 另外加入這個 Authorized redirect URI。Google 規定回呼網址必須完全符合已授權 URI，但 localhost/loopback 位址可使用 HTTP。[Google OAuth 回呼規則](https://developers.google.com/identity/protocols/oauth2/web-server)
 
 若 API 已經在 8787 埠執行，請先停止舊 API，再重新執行 `npm run dev:local`，讓新的本地 OAuth 環境變數生效。這個方式只能繞過 ngrok 的網域存取限制；若 Google OAuth 同意畫面仍在測試狀態，五位組員的 Gmail 仍需加入 Google Cloud Console 的 Test users。
+
+Google 登入驗證信需要在 `.env` 填入 `SMTP_HOST`、`SMTP_PORT`、`SMTP_SECURE`、`SMTP_USER`、`SMTP_PASSWORD` 與 `SMTP_FROM`。`SMTP_SECURE=true` 用於直接 TLS（通常是 465），`false` 會使用 STARTTLS（通常是 587）；SMTP 未設定時，Google OAuth 會拒絕完成登入，不會假裝寄信成功。
 
 登入後前往 **帳號資訊** 可更新暱稱、修改密碼及上傳頭像。頭像限制為 PNG、JPG 或 WebP，最多 2 MB，圖片存於 MySQL `user_accounts.avatar_data`。修改現有密碼需輸入目前密碼；Google 專用帳號可在此新增網站密碼。登入狀態使用 HttpOnly Cookie，30 天後到期；密碼更新後會撤銷此帳號其他登入工作階段。
 

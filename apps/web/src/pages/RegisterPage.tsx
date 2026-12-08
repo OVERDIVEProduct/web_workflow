@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Eye, EyeOff } from 'lucide-react';
 import { ROUTES } from '../app/routes';
-import { completeGoogleSignIn, createAccount, verifyRegisteredAccount } from '../features/profile/api/registrationApi';
+import { completeGoogleSignIn, createAccount, getGoogleVerification, verifyGoogleCode, verifyRegisteredAccount } from '../features/profile/api/registrationApi';
 import { apiBaseUrl } from '../features/profile/api/apiBase';
 
 function isValidRegistrationEmail(email: string) {
@@ -26,10 +26,18 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
   const [pending, setPending] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
+  const [googleVerification, setGoogleVerification] = useState<{ email: string; expiresAt: string } | null>(null);
+  const [verificationCode, setVerificationCode] = useState('');
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    if (params.get('google') === 'complete') {
+    if (params.get('google') === 'verify') {
+      window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
+      setPending(true);
+      getGoogleVerification().then(setGoogleVerification).catch(failure => {
+        setError(failure instanceof Error ? failure.message : '無法載入驗證流程，請重新使用 Google 登入。');
+      }).finally(() => setPending(false));
+    } else if (params.get('google') === 'complete') {
       window.history.replaceState({}, '', `${window.location.pathname}${window.location.hash}`);
       setPending(true);
       completeGoogleSignIn().then(() => setSuccess(true)).catch(failure => {
@@ -81,6 +89,25 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
     }
   }
 
+  async function submitGoogleVerification(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const code = verificationCode.toUpperCase();
+    if (!/^[ABCDEFGHJKLMNPQRSTUVWXYZ23456789]{8}$/.test(code)) {
+      setError('請輸入 8 碼英數驗證碼。');
+      return;
+    }
+    setError('');
+    setPending(true);
+    try {
+      await verifyGoogleCode(code);
+      setSuccess(true);
+    } catch (failure) {
+      setError(failure instanceof Error ? failure.message : '驗證失敗，請稍後再試。');
+    } finally {
+      setPending(false);
+    }
+  }
+
   return <div className="registration-page">
     <header className="registration-bar">
       <Link className="brand" to={ROUTES.home}>
@@ -90,10 +117,25 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
     </header>
     <main className="registration-main">
       <section className="registration-card" aria-labelledby="registration-title">
-        <h1 id="registration-title">{success ? '帳號已套用' : signIn ? '登入' : '註冊'}</h1>
+        <h1 id="registration-title">{success ? (googleVerification ? '登入成功' : '帳號已套用') : signIn ? '登入' : '註冊'}</h1>
         {success ? <>
-          <p role="status">重新進入白板後，協作者名單會顯示你的註冊暱稱。</p>
+          <p role="status">{googleVerification ? 'Google 帳號已完成驗證，現在可以進入白板。' : '重新進入白板後，協作者名單會顯示你的註冊暱稱。'}</p>
           <Link className="button-link" to={ROUTES.profile}>查看帳號資訊</Link>
+        </> : googleVerification ? <>
+          <p>我們已將 8 碼驗證碼寄到<br /><strong>{googleVerification.email}</strong></p>
+          <form className="registration-form verification-form" onSubmit={submitGoogleVerification} aria-busy={pending}>
+            <label htmlFor="google-verification-code">登入驗證碼</label>
+            <input className="field-control verification-code-input" id="google-verification-code" name="code"
+              value={verificationCode} onChange={event => setVerificationCode(event.target.value.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8))}
+              inputMode="text" autoComplete="one-time-code" autoCapitalize="characters" maxLength={8}
+              placeholder="XXXXXXXX" aria-describedby="google-verification-hint" required autoFocus />
+            <small id="google-verification-hint">驗證碼有效期限為 10 分鐘，請留意英文字母與數字的大小寫。</small>
+            {error && <p className="registration-error" role="alert">{error}</p>}
+            <button className="primary-button registration-action-login" type="submit" disabled={pending || verificationCode.length !== 8}>
+              {pending ? '驗證中…' : '驗證並登入'}
+            </button>
+          </form>
+          <Link className="verification-back-link" to={ROUTES.login}>返回登入</Link>
         </> : <>
           <p>{signIn ? '驗證帳號以在白板顯示註冊暱稱' : '建立您的新帳號'}</p>
           <form className="registration-form" onSubmit={submit} aria-busy={pending}>
