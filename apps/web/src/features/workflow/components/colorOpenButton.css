@@ -1,0 +1,37 @@
+.style-panel-heading {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  height: 36px;
+  flex-shrink: 0;
+}
+.annotation-panel button.color-open {
+  display: grid;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  min-height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--input-border-hover, #DBDBE0);
+  cursor: pointer;
+}
+.color-open-icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+  background: currentColor;
+  mask: url('/images/editor/color-back.svg') center / 24px 24px no-repeat;
+}
+.annotation-panel button.color-open:is(:hover, :active, :focus-visible) {
+  background: transparent;
+  color: var(--text-primary, #444445);
+}
+.annotation-panel button.color-open:focus-visible {
+  outline: 2px solid var(--accent, #EDE186);
+  outline-offset: 2px;
+}

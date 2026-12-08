@@ -1,4 +1,4 @@
-import { Bell, ChevronLeft, ChevronRight, UsersRound } from "lucide-react";
+import { Bell, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   NavLink,
@@ -11,7 +11,9 @@ import { ROUTES } from "../../app/routes";
 import { boardsChanged, getBoards, type Board } from "../../features/workflow/boards";
 import { FloatingMenuProvider } from "../ui/FloatingMenu";
 import CreateBoardDialog from "./CreateBoardDialog";
+import OpenNavButton from "./OpenNavButton";
 import "./boardTopbar.css";
+import "./openNav.css";
 
 const iconRoot = "/images/navigation";
 const nav = [
@@ -44,7 +46,9 @@ export default function AppLayout() {
   const [boards, setBoards] = useState(getBoards);
   const [creating, setCreating] = useState(false);
   const [creatingProjectId, setCreatingProjectId] = useState<string>();
-  const [sidebarExpanded, setSidebarExpanded] = useState(!isEditor);
+  const [sidebarOverride, setSidebarOverride] = useState<boolean>();
+  const [compactViewport, setCompactViewport] = useState(() => window.matchMedia('(max-width: 650px)').matches);
+  const sidebarExpanded = sidebarOverride ?? (!isEditor && !compactViewport);
   const [query, setQuery] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const accountMenuRef = useRef<HTMLDivElement>(null);
@@ -53,7 +57,7 @@ export default function AppLayout() {
       ?.label ?? (isProjectPage ? "專案管理" : "找不到頁面");
 
   useEffect(() => {
-    setSidebarExpanded(!isEditor);
+    setSidebarOverride(undefined);
   }, [isEditor]);
 
   useEffect(() => {
@@ -67,6 +71,16 @@ export default function AppLayout() {
   useEffect(() => {
     setAccountMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    const media = window.matchMedia('(max-width: 650px)');
+    const update = () => {
+      setCompactViewport(media.matches);
+      setSidebarOverride(undefined);
+    };
+    media.addEventListener('change', update);
+    return () => media.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     if (!accountMenuOpen) return;
@@ -116,7 +130,7 @@ export default function AppLayout() {
 
   return (
     <FloatingMenuProvider>
-    <div className={`app-shell${isEditor ? " app-shell-editor" : ""}${sidebarExpanded ? " sidebar-expanded" : ""}`}>
+    <div className={`app-shell${isEditor ? " app-shell-editor" : ""} ${sidebarExpanded ? "sidebar-expanded" : "sidebar-collapsed"}`}>
       <aside className="sidebar" id="app-sidebar">
         <div className="sidebar-content">
           <NavLink
@@ -176,20 +190,10 @@ export default function AppLayout() {
             ))}
           </nav>
         </div>
-        <button
-          type="button"
-          className="sidebar-toggle"
-          aria-label={sidebarExpanded ? "收合側邊欄" : "展開側邊欄"}
-          aria-expanded={sidebarExpanded}
-          aria-controls="app-sidebar"
-          title={sidebarExpanded ? "收合側邊欄" : "展開側邊欄"}
-          onClick={() => setSidebarExpanded(value => !value)}
-        >
-          {sidebarExpanded ? <ChevronLeft size={20} aria-hidden="true" /> : <ChevronRight size={20} aria-hidden="true" />}
-        </button>
       </aside>
       <div className="main-area">
         <header className={`topbar${isBoardList ? " board-list-topbar" : ""}`}>
+          <OpenNavButton expanded={sidebarExpanded} onToggle={() => setSidebarOverride(!sidebarExpanded)} />
           <span className="topbar-title">
             {isEditor
               ? (boards.find((board) => board.id === editorRoute?.params.id)

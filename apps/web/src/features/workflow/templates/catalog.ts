@@ -84,12 +84,12 @@ const flowchart: BoardTemplate = {
     node("end", "結束", 1078, 250, 100, 100, pink, "ellipse"),
   ],
   edges: [
-    edge(["start", "right"], ["process", "left"], 0),
-    edge(["process", "right"], ["decision", "left"], 0),
-    edge(["decision", "top"], ["yes", "left"], 0, false, "是"),
-    edge(["decision", "bottom"], ["no", "left"], 0, false, "否"),
-    edge(["yes", "right"], ["end", "top"], 0),
-    edge(["no", "right"], ["end", "bottom"], 0),
+    edge(["start", "right"], ["process", "left"], 0, true),
+    edge(["process", "right"], ["decision", "left"], 0, true),
+    edge(["decision", "top"], ["yes", "left"], 0, true, "是"),
+    edge(["decision", "bottom"], ["no", "left"], 0, true, "否"),
+    edge(["yes", "right"], ["end", "top"], 0, true),
+    edge(["no", "right"], ["end", "bottom"], 0, true),
   ],
 };
 

@@ -91,7 +91,11 @@ function inspect(allowScroll: boolean, count = 40) {
       check(Math.abs(rect.width - 12) < 1 && Math.abs(rect.height - 12) < 1, "Connection anchor must match the 12px dot");
       check(Math.hypot(point.x - expected.x, point.y - expected.y) < 2,
         `Connection misses dot: ${handleId}, actual=${point.x},${point.y}, expected=${expected.x},${expected.y}`);
-      check(getComputedStyle(port, "::after").opacity === "1", "Connected dot must stay visible");
+      check(getComputedStyle(port, "::after").opacity === "0", "Connected dot must remain hidden when idle");
+      port.classList.add(type === 'source' ? 'connectingfrom' : 'connectingto');
+      check(getComputedStyle(port, "::after").opacity === "1", "Connecting dot must be visible");
+      port.classList.remove('connectingfrom', 'connectingto');
+      check(getComputedStyle(port, "::after").opacity === "0", "Dot must hide after connecting");
       check(getComputedStyle(port, "::before").left === "-10px", "Keep 32px hit area around dot");
     }
   }

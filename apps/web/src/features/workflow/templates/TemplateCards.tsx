@@ -14,8 +14,8 @@ export function TemplateThumbnail({ template, placement = false }: { template: B
   return (
     <svg className={placement ? "template-placement-art" : "template-thumbnail"} viewBox={viewBox} aria-hidden="true">
       <defs>
-        <marker id={markerId} markerWidth="4" markerHeight="4" refX="4" refY="2" orient="auto" viewBox="0 0 4 4">
-          <path d="M0 0L4 2L0 4" fill="none" stroke={templateLineColor} />
+        <marker id={markerId} markerWidth="12" markerHeight="12" refX="11" refY="6" orient="auto" markerUnits="userSpaceOnUse" viewBox="0 0 12 12">
+          <path d="M5 2L11 6L5 10" fill="none" stroke={templateLineColor} strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
         </marker>
       </defs>
       {template.edges.map(edge => {

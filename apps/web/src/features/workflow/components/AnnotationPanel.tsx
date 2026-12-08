@@ -1,6 +1,7 @@
 import { useState } from "react";
 import type { CSSProperties } from "react";
 import ColorEditor from "./ColorEditor";
+import ColorOpenButton from "./ColorOpenButton";
 import { getShapeTextLayout, shapes } from "./shapeOptions";
 
 export type AnnotationKind = "sticky" | "text" | "shape";
@@ -27,9 +28,10 @@ const palette = ["#FFFFFF", "#E6E6E6", "#FFAFA3", "#FFD3A8", "#FFE299",
   "#B3EFBD", "#B3F4EF", "#A8DAFF", "#D3BDFF", "#FFA8DB"];
 const alignments = [["left", "靠左"], ["center", "置中"], ["right", "靠右"], ["justify", "左右對齊（末行靠左）"]] as const;
 
-export function AnnotationPanel({ style, onChange }: {
+export function AnnotationPanel({ style, onChange, onBack }: {
   style: AnnotationStyle;
   onChange: (change: AnnotationStyle) => void;
+  onBack: () => void;
 }) {
   const [colorField, setColorField] = useState<"backgroundColor" | "color" | "borderColor" | null>(null);
   const [editingLink, setEditingLink] = useState(false);
@@ -46,8 +48,11 @@ export function AnnotationPanel({ style, onChange }: {
     {colorField ? <ColorEditor color={currentColor === "transparent" ? "#FFFFFF" : currentColor} opacity={opacity} palette={palette}
       onBack={() => setColorField(null)} onColor={color => onChange({ [colorField]: color })}
       onOpacity={value => onChange({ opacity: value / 100 })} /> : <>
+      <div className="style-panel-heading">
+        <ColorOpenButton onBack={onBack} />
+        <h2>{style.kind === "text" ? "文字編輯" : style.kind === "shape" ? "圖形編輯" : "便利貼"}</h2>
+      </div>
       {style.kind !== "text" && <>
-        <h2>{style.kind === "shape" ? "圖形樣式" : "便利貼"}</h2>
         {style.kind !== "shape" && <>{colors("backgroundColor", "填滿顏色", background)}
         <div className="annotation-palette">{palette.map(color => <button key={color} type="button" aria-label={color} aria-pressed={color === background} style={{ backgroundColor: color }} onClick={() => onChange({ backgroundColor: color })} />)}</div>
         </>}

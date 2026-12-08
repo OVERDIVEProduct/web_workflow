@@ -2,9 +2,10 @@ import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ReactFlow } from "@xyflow/react";
 import StickyNoteNode from "../../src/features/workflow/nodes/StickyNoteNode";
+import ArrowEdge from "../../src/features/workflow/components/ArrowEdge";
 import { StickyNoteActionsProvider } from "../../src/features/workflow/nodes/StickyNoteActions";
 import { boardTemplates } from "../../src/features/workflow/templates/catalog";
-import { instantiateTemplate } from "../../src/features/workflow/templates/instantiate";
+import { addFlowObject, instantiateTemplate } from "../../src/features/workflow/templates/instantiate";
 import "../../src/styles/global.css";
 import "../../src/features/workflow/components/editorChrome.css";
 import "@xyflow/react/dist/style.css";
@@ -13,12 +14,13 @@ const instances = boardTemplates.map((template, i) => ({ template,
   graph: instantiateTemplate(template, { x: 900, y: i * 2200 + template.height / 2 }) }));
 const initial = instances.flatMap(item => item.graph.nodes);
 const nodeTypes = { stickyNote: StickyNoteNode };
+const edgeTypes = { overdrive: ArrowEdge };
 function Fixture() {
   const [nodes, setNodes] = useState(initial);
   return <div className="editor-wrap" style={{ width: 2200, height: 14000 }}>
     <StickyNoteActionsProvider actions={{ canResize: false, stopCapture() {}, onEditingChange() {},
       commitText(id, label) { setNodes(previous => previous.map(n => n.id === id ? { ...n, data: { ...n.data, label } } : n)); } }}>
-      <ReactFlow nodes={nodes} edges={[]} nodeTypes={nodeTypes} />
+      <ReactFlow nodes={nodes} edges={instances.flatMap(item => item.graph.edges)} nodeTypes={nodeTypes} edgeTypes={edgeTypes} />
     </StickyNoteActionsProvider>
   </div>;
 }
@@ -29,6 +31,20 @@ async function run() {
   for (let attempt = 0; attempt < 80 && document.querySelectorAll('.template-annotation').length !== 86; attempt++) await wait();
   await document.fonts.ready;
   await wait(300);
+  const flow = instances.find(item => item.template.id === 'flowchart')!.graph;
+  check(flow.edges.length === 6 && flow.edges.every(edge => edge.data?.arrowStart === 0 && edge.data?.arrowEnd === 1 &&
+    edge.data?.arrowPath === 0 && edge.style?.stroke === '#B1B1B7' && edge.style?.strokeWidth === 2), 'Flowchart must default to open end arrows');
+  for (const edge of flow.edges) {
+    const root = document.querySelector<SVGGElement>(`[data-id="${edge.id}"]`)!;
+    const path = root.querySelector<SVGPathElement>('.react-flow__edge-path')!;
+    const arrow = root.querySelector<SVGPathElement>('marker path')!;
+    check(path.getAttribute('marker-end') && arrow?.getAttribute('d') === 'M5 2L11 6L5 10', 'Flowchart open arrow did not render');
+    check(getComputedStyle(path).stroke === 'rgb(177, 177, 183)' && getComputedStyle(path).strokeWidth === '2px', 'Flowchart line appearance changed');
+  }
+  const addedFlow = addFlowObject('process', { nodeId: flow.nodes[0].id, side: 'right' }, flow.nodes, flow.edges);
+  check(addedFlow?.edges.every(edge => edge.data?.arrowEnd === 1), 'New flow object must preserve arrow default');
+  check(instances.filter(item => item.template.id !== 'flowchart').every(item =>
+    item.graph.edges.every(edge => edge.data?.arrowEnd === 0)), 'Other template defaults changed');
   for (const node of initial) {
     const root = document.querySelector<HTMLElement>(`[data-id="${node.id}"] .template-annotation`)!;
     check(root, 'Missing template object');

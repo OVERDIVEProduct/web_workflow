@@ -16,6 +16,7 @@ try {
   await server.listen();
   const chrome = process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe';
   const { stdout } = await promisify(execFile)(chrome, ['--headless=new', '--no-sandbox', '--disable-gpu',
+    `--window-size=${process.env.CHROME_WINDOW_SIZE || '1280,900'}`,
     '--no-first-run', '--disable-background-networking', `--user-data-dir=${profile}`,
     '--virtual-time-budget=15000', '--dump-dom', `http://127.0.0.1:5199/test/browser/${fixture}`],
   { timeout: 30000, maxBuffer: 12 * 1024 * 1024, windowsHide: true });

@@ -589,7 +589,7 @@ export function addFlowObject(kind: FlowObjectType, location: FlowAddLocation, b
     edge.target === anchor.id && edge.targetHandle === templateHandleId("target", side));
   const link = incoming ? extensionEdge(node, oppositeSide[side], anchor, groupId)
     : extensionEdge(anchor, side, node, groupId);
-  return finish([{ ...link, data: { ...link.data, arrowPath: 0, arrowEnd: 0 } }], []);
+  return finish([{ ...link, data: { ...link.data, arrowPath: 0, arrowEnd: 1 } }], []);
 }
 
 export function timelineRole(node: WorkflowNode) {
