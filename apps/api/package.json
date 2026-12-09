@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "node src/dev.js",
+    "dev": "node --env-file-if-exists=../../.env src/dev.js",
     "start": "node src/server.js",
-    "dev:execution": "node --watch src/executionServer.js",
+    "dev:execution": "node --env-file-if-exists=../../.env --watch src/executionServer.js",
     "test": "node --test test/*.test.js ../worker/test/*.test.js"
   },
   "dependencies": {
