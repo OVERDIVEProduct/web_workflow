@@ -9,6 +9,7 @@ import {
 } from "react-router";
 import { ROUTES } from "../../app/routes";
 import { boardsChanged, getBoards, type Board } from "../../features/workflow/boards";
+import { accountChanged, getRegisteredAccountDetails, getRegisteredAccountId, loadCurrentAccount, signOutAccount } from "../../features/profile/api/registrationApi";
 import { FloatingMenuProvider } from "../ui/FloatingMenu";
 import CreateBoardDialog from "./CreateBoardDialog";
 import OpenNavButton from "./OpenNavButton";
@@ -44,6 +45,8 @@ export default function AppLayout() {
     null,
   );
   const [boards, setBoards] = useState(getBoards);
+  const [accountId, setAccountId] = useState(getRegisteredAccountId);
+  const [authReady, setAuthReady] = useState(false);
   const [creating, setCreating] = useState(false);
   const [creatingProjectId, setCreatingProjectId] = useState<string>();
   const [sidebarOverride, setSidebarOverride] = useState<boolean>();
@@ -55,6 +58,23 @@ export default function AppLayout() {
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
       ?.label ?? (isProjectPage ? "專案管理" : "找不到頁面");
+  const account = getRegisteredAccountDetails();
+
+  useEffect(() => {
+    let active = true;
+    void loadCurrentAccount()
+      .then(profile => {
+        if (active) setAccountId(profile?.id ?? null);
+      })
+      .catch(() => {
+        // 允許 API 尚未啟動時繼續使用目前的本機訪客／帳號工作區。
+        if (active) setAccountId(getRegisteredAccountId());
+      })
+      .finally(() => {
+        if (active) setAuthReady(true);
+      });
+    return () => { active = false; };
+  }, []);
 
   useEffect(() => {
     setSidebarOverride(undefined);
@@ -116,17 +136,29 @@ export default function AppLayout() {
 
   useEffect(() => {
     const refresh = () => setBoards(getBoards());
+    const refreshAccount = () => {
+      setAccountId(getRegisteredAccountId());
+      setBoards(getBoards());
+    };
     window.addEventListener(boardsChanged, refresh);
     window.addEventListener('storage', refresh);
+    window.addEventListener(accountChanged, refreshAccount);
     return () => {
       window.removeEventListener(boardsChanged, refresh);
       window.removeEventListener('storage', refresh);
+      window.removeEventListener(accountChanged, refreshAccount);
     };
   }, []);
+
+  useEffect(() => {
+    if (authReady) setBoards(getBoards());
+  }, [accountId, authReady]);
 
   function openCreateForProject(projectId: string) {
     openCreate(projectId);
   }
+
+  if (!authReady) return <main className="page-content"><p className="panel">正在載入工作區…</p></main>;
 
   return (
     <FloatingMenuProvider>
@@ -263,15 +295,31 @@ export default function AppLayout() {
                 </button>
                 {accountMenuOpen && (
                   <div className="topbar-account-card-list" role="menu" aria-label="使用者選單">
-                    <NavLink
-                      to={ROUTES.profile}
+                    {account ? <NavLink
+                        to={ROUTES.profile}
+                        className="topbar-account-card"
+                        role="menuitem"
+                        onClick={() => setAccountMenuOpen(false)}
+                      >
+                        <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
+                        <span>{account.displayName}的帳號資訊</span>
+                      </NavLink> : <NavLink
+                        to={ROUTES.login}
+                        className="topbar-account-card"
+                        role="menuitem"
+                        onClick={() => setAccountMenuOpen(false)}
+                      >
+                        <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
+                        <span>登入帳號</span>
+                      </NavLink>}
+                    {account && <button
+                      type="button"
                       className="topbar-account-card"
                       role="menuitem"
-                      onClick={() => setAccountMenuOpen(false)}
+                      onClick={() => { void signOutAccount().finally(() => navigate(ROUTES.login)); }}
                     >
-                      <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
-                      <span>使用者帳號資訊</span>
-                    </NavLink>
+                      <span>登出</span>
+                    </button>}
                     <NavLink
                       to={ROUTES.login}
                       className="topbar-account-card topbar-account-switch"

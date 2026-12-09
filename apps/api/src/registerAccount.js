@@ -138,7 +138,7 @@ export async function upsertGoogleAccount(pool, { googleSub, email: rawEmail, di
   try {
     await connection.beginTransaction();
     const [googleRows] = await connection.execute(
-      'SELECT id FROM user_accounts WHERE google_sub = ? FOR UPDATE', [googleSub],
+      'SELECT id, google_verified_at FROM user_accounts WHERE google_sub = ? FOR UPDATE', [googleSub],
     );
     let account = googleRows[0];
     if (account) {
@@ -148,7 +148,7 @@ export async function upsertGoogleAccount(pool, { googleSub, email: rawEmail, di
       );
     } else {
       const [emailRows] = await connection.execute(
-        'SELECT id, google_sub FROM user_accounts WHERE email = ? FOR UPDATE', [email],
+        'SELECT id, google_sub, google_verified_at FROM user_accounts WHERE email = ? FOR UPDATE', [email],
       );
       account = emailRows[0];
       if (account) {
@@ -168,7 +168,7 @@ export async function upsertGoogleAccount(pool, { googleSub, email: rawEmail, di
       }
     }
     await connection.commit();
-    return { id: account.id, email, displayName };
+    return { id: account.id, email, displayName, googleVerifiedAt: account.google_verified_at ?? null };
   } catch (error) {
     await connection.rollback();
     throw error;

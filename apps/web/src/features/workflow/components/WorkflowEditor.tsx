@@ -7,6 +7,7 @@ import { CommentConfirm, useCommentConfirm } from "../comments/CommentConfirm";
 import { createComment, resolveComment, type CommentPoint, type CommentThread } from "../comments/commentStore";
 import { useCommentIdentity } from "../comments/useCommentIdentity";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
+import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import {
   useCallback,
   useEffect,
@@ -100,7 +101,9 @@ const nodeTypes: NodeTypes = {
 const clone = <T,>(value: T): T => structuredClone(value);
 
 function documentKey(id: string, templateTest: boolean) {
-  return `${templateTest ? "overdrive:template-test" : "overdrive"}:workflow:${id}`;
+  if (templateTest) return `overdrive:template-test:workflow:${id}`;
+  const accountId = getRegisteredAccountId();
+  return `${accountId ? `overdrive:account:${accountId}` : "overdrive"}:workflow:${id}`;
 }
 
 function loadDocument(id: string, templateTest: boolean): WorkflowDocument | undefined {
@@ -466,7 +469,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const initialization = readWorkflowInitialization(workflowId, templateTest);
   const savedDocument = initialization === "empty" ? emptyGraph : remoteSaved ?? localSaved;
   const saved = localTemplates && savedDocument ? splitTemplateTestGraph(savedDocument).shared : savedDocument;
-  const defaultGraph = !templateTest && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
+  const defaultGraph = !templateTest && !getRegisteredAccountId() && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
   const [nodes, setNodes] = useNodesState<WorkflowNode>(
     saved?.nodes ?? defaultGraph.nodes,
   );

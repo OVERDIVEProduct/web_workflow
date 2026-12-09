@@ -112,6 +112,31 @@ async function migrateGoogleAccountSchema() {
   if (!byName.has('avatar_mime_type')) {
     await pool.query('ALTER TABLE user_accounts ADD COLUMN avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL');
   }
+  if (!byName.has('google_verified_at')) {
+    await pool.query('ALTER TABLE user_accounts ADD COLUMN google_verified_at DATETIME NULL');
+  }
+  const [workflowColumns] = await pool.query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND COLUMN_NAME = 'owner_account_id'`,
+  );
+  if (workflowColumns.length === 0) {
+    await pool.query('ALTER TABLE workflows ADD COLUMN owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL AFTER id');
+  }
+  await pool.query('ALTER TABLE workflows MODIFY owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL');
+  const [workflowIndexes] = await pool.query(
+    `SELECT INDEX_NAME FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND INDEX_NAME = 'ix_workflows_owner'`,
+  );
+  if (workflowIndexes.length === 0) {
+    await pool.query('ALTER TABLE workflows ADD KEY ix_workflows_owner (owner_account_id)');
+  }
+  const [workflowForeignKeys] = await pool.query(
+    `SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS
+     WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND CONSTRAINT_NAME = 'fk_workflows_owner'`,
+  );
+  if (workflowForeignKeys.length === 0) {
+    await pool.query('ALTER TABLE workflows ADD CONSTRAINT fk_workflows_owner FOREIGN KEY (owner_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE');
+  }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS account_sessions (
       token_hash BINARY(32) NOT NULL,
@@ -139,6 +164,17 @@ async function migrateGoogleAccountSchema() {
       CONSTRAINT fk_login_verifications_user
         FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
+  `);
+  await pool.query(`
+    UPDATE user_accounts ua
+    JOIN (
+      SELECT user_account_id, MIN(consumed_at) AS verified_at
+      FROM account_login_verifications
+      WHERE consumed_at IS NOT NULL
+      GROUP BY user_account_id
+    ) verified ON verified.user_account_id = ua.id
+    SET ua.google_verified_at = COALESCE(ua.google_verified_at, verified.verified_at)
+    WHERE ua.google_verified_at IS NULL
   `);
 }
 
@@ -215,28 +251,38 @@ const server = http.createServer(async (req, res) => {
           email: identity.email,
           displayName: identity.name ?? '',
         });
-        if (!isEmailConfigured()) throw new Error('SMTP email service is not configured');
-        const verificationId = randomUUID();
-        const verificationCode = generateVerificationCode();
-        const verificationExpiresAt = new Date(Date.now() + verificationCodeTtlMs);
-        await pool.execute(
-          `INSERT INTO account_login_verifications
-             (id, user_account_id, email, code_hash, expires_at)
-           VALUES (?, ?, ?, ?, ?)`,
-          [verificationId, account.id, account.email, hashVerificationCode(verificationCode), verificationExpiresAt],
-        );
-        try {
-          await sendLoginVerificationEmail({ to: account.email, code: verificationCode, expiresMinutes: 10 });
-        } catch (emailError) {
-          await pool.execute('DELETE FROM account_login_verifications WHERE id = ?', [verificationId]);
-          throw emailError;
+        if (account.googleVerifiedAt) {
+          const accountSession = await createAccountSession(pool, account.id);
+          res.setHeader('Set-Cookie', [
+            `google_oauth_state=; ${cookieOptions(0)}`,
+            `google_verification_handoff=; ${cookieOptions(0)}`,
+            `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? '; Secure' : ''}`,
+          ]);
+          loginUrl.searchParams.set('google', 'complete');
+        } else {
+          if (!isEmailConfigured()) throw new Error('SMTP email service is not configured');
+          const verificationId = randomUUID();
+          const verificationCode = generateVerificationCode();
+          const verificationExpiresAt = new Date(Date.now() + verificationCodeTtlMs);
+          await pool.execute(
+            `INSERT INTO account_login_verifications
+               (id, user_account_id, email, code_hash, expires_at)
+             VALUES (?, ?, ?, ?, ?)`,
+            [verificationId, account.id, account.email, hashVerificationCode(verificationCode), verificationExpiresAt],
+          );
+          try {
+            await sendLoginVerificationEmail({ to: account.email, code: verificationCode, expiresMinutes: 10 });
+          } catch (emailError) {
+            await pool.execute('DELETE FROM account_login_verifications WHERE id = ?', [verificationId]);
+            throw emailError;
+          }
+          const handoffPayload = Buffer.from(JSON.stringify({ id: verificationId, exp: Date.now() + 5 * 60_000 })).toString('base64url');
+          res.setHeader('Set-Cookie', [
+            `google_oauth_state=; ${cookieOptions(0)}`,
+            `google_verification_handoff=${encodeURIComponent(signedHandoff(handoffPayload))}; ${cookieOptions(300)}`,
+          ]);
+          loginUrl.searchParams.set('google', 'verify');
         }
-        const handoffPayload = Buffer.from(JSON.stringify({ id: verificationId, exp: Date.now() + 5 * 60_000 })).toString('base64url');
-        res.setHeader('Set-Cookie', [
-          `google_oauth_state=; ${cookieOptions(0)}`,
-          `google_verification_handoff=${encodeURIComponent(signedHandoff(handoffPayload))}; ${cookieOptions(300)}`,
-        ]);
-        loginUrl.searchParams.set('google', 'verify');
       } catch (error) {
         console.error('[google-oauth]', error);
         loginUrl.searchParams.set('google_error', 'failed');
@@ -294,6 +340,7 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 401, { error: attempts >= verificationCodeMaxAttempts ? '驗證碼錯誤次數過多，請重新使用 Google 登入。' : '驗證碼不正確，請再試一次。' });
         }
         await connection.execute('UPDATE account_login_verifications SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?', [handoff.id]);
+        await connection.execute('UPDATE user_accounts SET google_verified_at = CURRENT_TIMESTAMP WHERE id = ?', [verification.user_account_id]);
         const [accounts] = await connection.execute('SELECT id, email, display_name FROM user_accounts WHERE id = ?', [verification.user_account_id]);
         if (!accounts.length) {
           await connection.rollback();
@@ -333,6 +380,23 @@ const server = http.createServer(async (req, res) => {
         `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? '; Secure' : ''}`,
       ]);
       return sendJson(res, 200, { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/account/session') {
+      const session = await getAccountSession(pool, req);
+      if (!session) return sendJson(res, 401, { error: '尚未登入。' });
+      return sendJson(res, 200, {
+        id: session.id,
+        email: session.email,
+        displayName: session.display_name,
+        hasPassword: Boolean(session.password_hash),
+        hasAvatar: Boolean(session.has_avatar),
+      });
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/account/logout') {
+      res.setHeader('Set-Cookie', `${accountSessionCookie}=; ${cookieOptions(0)}`);
+      return sendJson(res, 200, { ok: true });
     }
 
     if (url.pathname === '/api/account/profile' || url.pathname === '/api/account/password' || url.pathname === '/api/account/avatar') {
@@ -472,10 +536,16 @@ const server = http.createServer(async (req, res) => {
     const id = decodeURIComponent(match[1]);
 
     if (req.method === 'GET') {
-      const [rows] = await pool.execute(
-        'SELECT id, name, graph_json, created_at, updated_at FROM workflows WHERE id = ?',
-        [id],
-      );
+      const session = await getAccountSession(pool, req);
+      const [rows] = session
+        ? await pool.execute(
+          'SELECT id, name, graph_json, created_at, updated_at FROM workflows WHERE id = ? AND owner_account_id = ?',
+          [id, session.id],
+        )
+        : await pool.execute(
+          'SELECT id, name, graph_json, created_at, updated_at FROM workflows WHERE id = ? AND owner_account_id IS NULL',
+          [id],
+        );
       if (rows.length === 0) return sendJson(res, 404, { error: 'Workflow not found' });
       const row = rows[0];
       return sendJson(res, 200, {
@@ -491,11 +561,17 @@ const server = http.createServer(async (req, res) => {
       const body = await readJson(req);
       if (!isGraph(body.graph)) return sendJson(res, 400, { error: 'graph.nodes and graph.edges are required' });
       const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : '未命名工作流程';
+      const session = await getAccountSession(pool, req);
+      const ownerAccountId = session?.id ?? null;
+      const [existing] = await pool.execute('SELECT owner_account_id FROM workflows WHERE id = ?', [id]);
+      if (existing.length && existing[0].owner_account_id !== ownerAccountId) {
+        return sendJson(res, 404, { error: 'Workflow not found' });
+      }
       await pool.execute(
-        `INSERT INTO workflows (id, name, graph_json)
-         VALUES (?, ?, ?)
+        `INSERT INTO workflows (id, owner_account_id, name, graph_json)
+         VALUES (?, ?, ?, ?)
          ON DUPLICATE KEY UPDATE name = VALUES(name), graph_json = VALUES(graph_json), updated_at = CURRENT_TIMESTAMP`,
-        [id, name, JSON.stringify(body.graph)],
+        [id, ownerAccountId, name, JSON.stringify(body.graph)],
       );
       return sendJson(res, 200, { ok: true, id, name });
     }
