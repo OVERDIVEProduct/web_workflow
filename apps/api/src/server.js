@@ -7,6 +7,10 @@ import { accountSessionCookie, accountSessionMaxAge, createAccountSession, getAc
 import { registerAccount, updateAccountPassword, upsertGoogleAccount, verifyAccount } from './registerAccount.js';
 import { createMysqlPoolOptions } from './mysqlConfig.js';
 import { isEmailConfigured, sendLoginVerificationEmail } from './verificationEmail.js';
+import { readPaymentConfig } from './payments/ecpay.js';
+import { MysqlPaymentStore } from './payments/store.js';
+import { createPaymentHandler } from './payments/routes.js';
+import { startReconciliation } from './payments/reconciliation.js';
 
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.API_BIND_HOST ?? '127.0.0.1';
@@ -21,6 +25,9 @@ const verificationCodeMaxAttempts = 5;
 const verificationCodeCharset = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const googleOauth = new OAuth2Client(googleClientId, googleClientSecret, googleRedirectUri);
 const pool = mysql.createPool(createMysqlPoolOptions());
+const paymentConfig = readPaymentConfig();
+const paymentStore = new MysqlPaymentStore(pool);
+const handlePayments = createPaymentHandler({ store: paymentStore, config: paymentConfig, pool });
 
 const corsOrigins = corsOrigin.split(',').map(value => value.trim()).filter(Boolean);
 
@@ -37,7 +44,7 @@ function setCorsHeaders(req, res) {
     res.setHeader('Vary', 'Origin');
     res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Idempotency-Key');
   res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
 }
 
@@ -171,6 +178,7 @@ const server = http.createServer(async (req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
 
   try {
+    if (await handlePayments(req, res, url)) return;
     if (req.method === 'GET' && url.pathname === '/auth/google') {
       if (!googleConfigured()) return sendJson(res, 503, { error: 'Google 登入尚未設定，請先完成 OAuth 設定。' });
       const state = randomBytes(32).toString('base64url');
@@ -508,9 +516,12 @@ const server = http.createServer(async (req, res) => {
 });
 
 await migrateGoogleAccountSchema();
+if (paymentConfig) await paymentStore.checkSchema();
+const stopPayments = paymentConfig ? startReconciliation(paymentStore, paymentConfig) : async () => {};
 server.listen(port, host, () => console.log(`API listening at http://${host}:${port}`));
 
 async function shutdown() {
+  await stopPayments();
   await pool.end();
   server.close(() => process.exit(0));
 }

@@ -54,7 +54,7 @@ export default function AppLayout() {
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
-      ?.label ?? (isProjectPage ? "專案管理" : "找不到頁面");
+      ?.label ?? (pathname === ROUTES.paymentTest ? "測試付款" : pathname.startsWith('/orders/') ? "訂單狀態" : isProjectPage ? "專案管理" : "找不到頁面");
 
   useEffect(() => {
     setSidebarOverride(undefined);

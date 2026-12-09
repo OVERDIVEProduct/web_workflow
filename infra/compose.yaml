@@ -54,7 +54,7 @@ services:
         NGROK_AUTHTOKEN=$$(cat /run/secrets/ngrok_authtoken)
         test -n "$$NGROK_AUTHTOKEN"
         export NGROK_AUTHTOKEN
-        exec /bin/ngrok start overdrive --config /run/secrets/ngrok_endpoint
+        exec /bin/ngrok start --all --config /run/secrets/ngrok_endpoint
     secrets:
       - ngrok_authtoken
       - ngrok_endpoint
@@ -87,6 +87,13 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:-}
+      ECPAY_ENABLED: ${ECPAY_ENABLED:-false}
+      ECPAY_ENV: ${ECPAY_ENV:-stage}
+      ECPAY_MERCHANT_ID: ${ECPAY_MERCHANT_ID:-3002607}
+      ECPAY_HASH_KEY: ${ECPAY_HASH_KEY:-}
+      ECPAY_HASH_IV: ${ECPAY_HASH_IV:-}
+      ECPAY_RETURN_URL: ${ECPAY_RETURN_URL:-}
+      APP_PUBLIC_URL: ${APP_PUBLIC_URL:-}
     secrets:
       - mysql_app_password
     depends_on:
@@ -150,6 +157,12 @@ services:
       - type: bind
         source: ../mysql/建立註冊帳號資料表.sql
         target: /docker-entrypoint-initdb.d/20-accounts.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/建立金流訂單資料表.sql
+        target: /docker-entrypoint-initdb.d/30-payments.sql
         read_only: true
         bind:
           create_host_path: false
