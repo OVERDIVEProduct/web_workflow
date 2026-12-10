@@ -1,4 +1,4 @@
-import { resolve } from "../shared/expression.js";
+import { resolveMappedParameter } from "../../../../../packages/shared/src/expression.js";
 
 export function executeSet(config, input, runId, expressionContext = {}) {
     return {
@@ -7,7 +7,8 @@ export function executeSet(config, input, runId, expressionContext = {}) {
         for (const f of config.fields || []) {
           if (!f.name) continue;
           if (f.remove) delete json[f.name];
-          else json[f.name] = resolve(f.value, i.json, runId, { ...expressionContext, item: i });
+          else Object.defineProperty(json, f.name, { enumerable: true, configurable: true, writable: true,
+            value: structuredClone(resolveMappedParameter(f.value, f.valueMode, i.json, runId, { ...expressionContext, item: i })) });
         }
         return { ...i, json };
       }),

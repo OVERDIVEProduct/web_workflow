@@ -1,9 +1,12 @@
+import { useState } from "react";
+import MappingTarget from "../shared/MappingTarget";
+import { inferValueMode, type ValueMode } from "../shared/parameterMapping";
 import { Plus, Trash2 } from "lucide-react";
 import Checkbox from "../../../../components/ui/Checkbox";
 import { FieldValue } from "../shared/FieldValue";
 
 type Config = Record<string, unknown>;
-type FieldRow = { name: string; value: unknown; remove?: boolean };
+type FieldRow = { name: string; value: unknown; remove?: boolean; valueMode?: ValueMode };
 
 const emptyField = (): FieldRow => ({ name: "", value: "" });
 
@@ -14,6 +17,7 @@ export default function SetSettings({
   config: Config;
   onChange: (p: Config) => void;
 }) {
+  const [rowEpoch, setRowEpoch] = useState(0);
   const fields: FieldRow[] = Array.isArray(config.fields)
     ? (config.fields as FieldRow[])
     : [];
@@ -27,15 +31,17 @@ export default function SetSettings({
         <span>依序處理每個項目</span>
       </div>
       {fields.map((f, i) => (
-        <div className="nce-rule" key={i}>
+        <div className="nce-rule" key={`${rowEpoch}:${i}`}>
           <div className="nce-row">
             <div className="nce-control nce-grow">
               <label>欄位名稱</label>
+              <MappingTarget label="欄位名稱" kind="name" clearValue={()=>""} value={f.name} fromMapping={m=>String(m.value)} onChange={name=>modify(i,{name})}>
               <input
-                placeholder="例如 total"
+                aria-label="欄位名稱" placeholder="例如 total"
                 value={f.name}
                 onChange={(e) => modify(i, { name: e.target.value })}
               />
+              </MappingTarget>
             </div>
             <div className="nce-control">
               <label>動作</label>
@@ -52,17 +58,19 @@ export default function SetSettings({
             <button
               className="nce-icon-button"
               aria-label="刪除此列"
-              onClick={() => setFields(fields.filter((_, j) => i !== j))}
+              onClick={() => {setRowEpoch(v=>v+1);setFields(fields.filter((_, j) => i !== j));}}
             >
               <Trash2 size={16} />
             </button>
           </div>
           {!f.remove && (
-            <FieldValue
-              label="欄位值"
-              value={f.value}
-              onChange={(v) => modify(i, { value: v })}
-            />
+            <MappingTarget<Pick<FieldRow,"value"|"valueMode">> label="欄位值" kind="value" clearValue={()=>({value:"",valueMode:"fixed"})} value={{value:f.value,valueMode:f.valueMode}} fromMapping={m=>({value:m.value,valueMode:m.mode})} onChange={patch=>modify(i,patch)}>
+              <div className="nce-condition-modes" role="group" aria-label="欄位值模式">
+                <button type="button" aria-pressed={inferValueMode(f.value,f.valueMode)==="fixed"} onClick={()=>modify(i,{valueMode:"fixed"})}>Fixed</button>
+                <button type="button" aria-pressed={inferValueMode(f.value,f.valueMode)==="expression"} onClick={()=>modify(i,{valueMode:"expression",value:typeof f.value==="string"?f.value:""})}>Expression</button>
+              </div>
+              <FieldValue label="欄位值" value={f.value} onChange={v=>modify(i,{value:v})} />
+            </MappingTarget>
           )}
         </div>
       ))}

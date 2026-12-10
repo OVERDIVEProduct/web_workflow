@@ -1,3 +1,4 @@
+import { getBoardSession, logoutBoardAccount } from "../../features/workflow/api/anonymousSession";
 import { Bell, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -8,8 +9,8 @@ import {
   matchPath,
 } from "react-router";
 import { ROUTES } from "../../app/routes";
-import { boardsChanged, getBoards, type Board } from "../../features/workflow/boards";
-import { accountChanged, getRegisteredAccountDetails, getRegisteredAccountId, loadCurrentAccount, signOutAccount } from "../../features/profile/api/registrationApi";
+import { boardsChanged, boardStorageChanged, getBoards, refreshBoardsFromServer, resetServerBoards, type Board } from "../../features/workflow/boards";
+import { accountChanged, getRegisteredAccountDetails, getRegisteredAccountId, loadCurrentAccount } from "../../features/profile/api/registrationApi";
 import { FloatingMenuProvider } from "../ui/FloatingMenu";
 import CreateBoardDialog from "./CreateBoardDialog";
 import OpenNavButton from "./OpenNavButton";
@@ -28,6 +29,8 @@ const nav = [
 export type WorkspaceContext = {
   workflowHeader: HTMLDivElement | null;
   boards: Board[];
+  boardListError: string;
+  boardListLoading: boolean;
   openCreate: () => void;
   openCreateForProject: (projectId: string) => void;
 };
@@ -47,6 +50,8 @@ export default function AppLayout() {
   const [boards, setBoards] = useState(getBoards);
   const [accountId, setAccountId] = useState(getRegisteredAccountId);
   const [authReady, setAuthReady] = useState(false);
+  const [boardListError, setBoardListError] = useState("");
+  const [boardListLoading, setBoardListLoading] = useState(true);
   const [creating, setCreating] = useState(false);
   const [creatingProjectId, setCreatingProjectId] = useState<string>();
   const [sidebarOverride, setSidebarOverride] = useState<boolean>();
@@ -54,6 +59,9 @@ export default function AppLayout() {
   const sidebarExpanded = sidebarOverride ?? (!isEditor && !compactViewport);
   const [query, setQuery] = useState("");
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
+  const [member, setMember] = useState(false);
+  const [logoutError, setLogoutError] = useState("");
+  useEffect(() => { if(accountMenuOpen) void getBoardSession().then(value=>setMember(value.kind === "member")).catch(()=>setMember(false)); }, [accountMenuOpen]);
   const accountMenuRef = useRef<HTMLDivElement>(null);
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
@@ -71,7 +79,7 @@ export default function AppLayout() {
         if (active) setAccountId(getRegisteredAccountId());
       })
       .finally(() => {
-        if (active) setAuthReady(true);
+        if (active) { resetServerBoards(); setBoards(getBoards()); setAuthReady(true); }
       });
     return () => { active = false; };
   }, []);
@@ -130,25 +138,49 @@ export default function AppLayout() {
   }
 
   function openCreate(projectId?: string) {
-    setCreatingProjectId(projectId);
+    const activeBoardId = editorRoute?.params.id;
+    const activeBoardProjectId = activeBoardId
+      ? sessionStorage.getItem("overdrive:board-project:" + activeBoardId) ?? getBoards().find(board => board.id === activeBoardId)?.projectId
+      : undefined;
+    setCreatingProjectId(projectId ?? activeBoardProjectId ?? undefined);
     setCreating(true);
   }
 
   useEffect(() => {
-    const refresh = () => setBoards(getBoards());
-    const refreshAccount = () => {
-      setAccountId(getRegisteredAccountId());
-      setBoards(getBoards());
+    if (!authReady) return;
+    let active = true;
+    const refreshLocal = () => setBoards(getBoards());
+    let requestNumber = 0;
+    const refreshRemote = async (force = false) => {
+      const number = ++requestNumber;
+      try { await refreshBoardsFromServer(force); if (active && number === requestNumber) setBoardListError(""); }
+      catch (error) { if (active && number === requestNumber) setBoardListError(error instanceof Error ? error.message : "無法更新伺服器白板清單。"); }
+      finally { if (active && number === requestNumber) setBoardListLoading(false); }
     };
-    window.addEventListener(boardsChanged, refresh);
-    window.addEventListener('storage', refresh);
+    const refreshAccount = () => { resetServerBoards(); setAccountId(getRegisteredAccountId()); refreshLocal(); setBoardListLoading(true); void refreshRemote(true); };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === null || ["overdrive:boards", "overdrive:deleted-boards", "overdrive:board-names"].some(key => event.key === key || event.key?.startsWith(key + ":account:"))) refreshLocal();
+      if (event.key === null || event.key === "overdrive:registered-account-id") refreshAccount();
+      else if (event.key === boardStorageChanged) void refreshRemote(true);
+    };
+    const onFocus = () => { if (document.visibilityState === "visible") void refreshRemote(); };
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refreshRemote(); }, 15000);
     window.addEventListener(accountChanged, refreshAccount);
+    window.addEventListener(boardsChanged, refreshLocal);
+    window.addEventListener('storage', onStorage);
+    document.addEventListener("visibilitychange", onFocus);
+    window.addEventListener("focus", onFocus);
+    refreshAccount();
     return () => {
-      window.removeEventListener(boardsChanged, refresh);
-      window.removeEventListener('storage', refresh);
+      active = false;
+      window.clearInterval(timer);
       window.removeEventListener(accountChanged, refreshAccount);
+      window.removeEventListener(boardsChanged, refreshLocal);
+      window.removeEventListener('storage', onStorage);
+      document.removeEventListener("visibilitychange", onFocus);
+      window.removeEventListener("focus", onFocus);
     };
-  }, []);
+  }, [authReady]);
 
   useEffect(() => {
     if (authReady) setBoards(getBoards());
@@ -312,14 +344,6 @@ export default function AppLayout() {
                         <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
                         <span>登入帳號</span>
                       </NavLink>}
-                    {account && <button
-                      type="button"
-                      className="topbar-account-card"
-                      role="menuitem"
-                      onClick={() => { void signOutAccount().finally(() => navigate(ROUTES.login)); }}
-                    >
-                      <span>登出</span>
-                    </button>}
                     <NavLink
                       to={ROUTES.login}
                       className="topbar-account-card topbar-account-switch"
@@ -328,6 +352,8 @@ export default function AppLayout() {
                     >
                       <span>切換帳號</span>
                     </NavLink>
+                    {(member || account) && <button type="button" className="topbar-account-card" role="menuitem" onClick={async () => { try { await logoutBoardAccount(); await loadCurrentAccount(); window.location.assign(ROUTES.login); } catch(error){ setLogoutError(error instanceof Error ? error.message : "登出失敗。"); } }}>登出（保留本機白板）</button>}
+                    {logoutError && <p role="alert">{logoutError}</p>}
                     <div className="topbar-account-card topbar-account-card-placeholder" aria-hidden="true" />
                   </div>
                 )}
@@ -336,9 +362,9 @@ export default function AppLayout() {
           )}
         </header>
         <main className="page-content">
-          <Outlet
+          <Outlet key={accountId ?? "guest"}
             context={
-              { workflowHeader, boards, openCreate: () => openCreate(), openCreateForProject } satisfies WorkspaceContext
+              { workflowHeader, boards, boardListError, boardListLoading, openCreate: () => openCreate(), openCreateForProject } satisfies WorkspaceContext
             }
           />
         </main>

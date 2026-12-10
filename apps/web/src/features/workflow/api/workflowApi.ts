@@ -1,27 +1,81 @@
+import { fetchBoard } from "./anonymousSession.ts";
 import type { WorkflowDocument } from "../types/workflow";
+import type { BoardExportDocument } from "./boardTransfer";
+import { normalizeServerBoard, type Board } from "../boardState.ts";
 
-const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL || "http://127.0.0.1:8787").replace(/\/$/, "");
+const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "/backend").replace(/\/$/, "");
 
-export async function fetchWorkflowDocument(id: string): Promise<WorkflowDocument | null> {
-  const response = await fetch(`${apiBaseUrl}/api/workflows/${encodeURIComponent(id)}`, { credentials: 'include' });
+export async function createBoardOnServer(input: {
+  projectId?: string;
+  name: string;
+  metadata?: Record<string, unknown>;
+  graph?: Omit<WorkflowDocument, "id">;
+}): Promise<{ boardId: string; moduleRevisions: Record<string, number>; board?: { project_id?: string | null } }> {
+  const response = await fetchBoard(`${apiBaseUrl}/api/boards`, {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+  if (!response.ok) throw new Error(`伺服器建立白板失敗（HTTP ${response.status}）；沒有建立本機冒充的已儲存白板。`);
+  const result = await response.json();
+  if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new Error("伺服器建立回應缺少有效 Board ID；請重新整理清單確認結果，不要直接重試。");
+  return result;
+}
+
+export async function fetchWorkflowDocument(id: string): Promise<{ document: WorkflowDocument; moduleRevisions: Record<string, number>; projectId: string | null; board: Board } | null> {
+  const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}`, { credentials: "include" });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Workflow API GET failed: ${response.status}`);
-  const payload = (await response.json()) as { id: string; name: string; graph: WorkflowDocument };
+  const payload = (await response.json()) as {
+    graph: WorkflowDocument;
+    moduleRevisions: Record<string, number>;
+    board: Record<string, unknown>;
+  };
   if (!payload.graph || !Array.isArray(payload.graph.nodes) || !Array.isArray(payload.graph.edges)) {
     throw new Error("Workflow API returned an invalid graph");
   }
-  return { id: payload.id, nodes: payload.graph.nodes, edges: payload.graph.edges };
+  if (!payload.moduleRevisions || typeof payload.moduleRevisions !== "object" || ["canvas", "workflow"].some(key => !Number.isInteger(payload.moduleRevisions[key]) || payload.moduleRevisions[key] < 0)) throw new Error("Workflow API returned invalid module revisions");
+  if (payload.board?.id !== id) throw new Error("Workflow API returned a mismatched board");
+  return {
+    document: { id, nodes: payload.graph.nodes, edges: payload.graph.edges, groups: payload.graph.groups ?? [] },
+    moduleRevisions: payload.moduleRevisions,
+    board: normalizeServerBoard(payload.board),
+    projectId: typeof payload.board?.projectId === "string" ? payload.board.projectId
+      : typeof payload.board?.project_id === "string" ? payload.board.project_id : null,
+  };
 }
 
-export async function saveWorkflowDocument(document: WorkflowDocument): Promise<void> {
-  const response = await fetch(`${apiBaseUrl}/api/workflows/${encodeURIComponent(document.id)}`, {
+export async function saveWorkflowDocument(document: WorkflowDocument, moduleRevisions: Record<string, number>): Promise<Record<string, number>> {
+  const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(document.id)}`, {
     method: "PUT",
-    credentials: 'include',
+    credentials: "include",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
-      name: document.id,
-      graph: { nodes: document.nodes, edges: document.edges },
+      graph: { nodes: document.nodes, edges: document.edges, groups: document.groups ?? [] },
+      moduleRevisions,
     }),
   });
-  if (!response.ok) throw new Error(`Workflow API PUT failed: ${response.status}`);
+  if (!response.ok) {
+    const error = new Error(`Workflow API PUT failed: ${response.status}`) as Error & { status?: number };
+    error.status = response.status;
+    throw error;
+  }
+  const result = await response.json() as { moduleRevisions: Record<string, number> };
+  return result.moduleRevisions;
+}
+
+export async function exportBoardJsonFromServer(id: string, includePinnedData: boolean): Promise<BoardExportDocument> {
+  const query = includePinnedData ? "?includePinnedData=true" : "";
+  const response = await fetchBoard(apiBaseUrl + "/api/boards/" + encodeURIComponent(id) + "/export" + query, { credentials: "include" });
+  if (!response.ok) throw new Error("伺服器匯出失敗（HTTP " + response.status + "）；沒有下載未確認的資料。");
+  return await response.json() as BoardExportDocument;
+}
+export async function importBoardJsonToServer(targetProjectId: string | undefined, document: BoardExportDocument): Promise<{ boardId: string; board?: { project_id?: string | null } }> {
+  const response = await fetchBoard(apiBaseUrl + "/api/boards/import", {
+    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ targetProjectId: targetProjectId ?? null, document }),
+  });
+  if (!response.ok) throw new Error("伺服器匯入失敗（HTTP " + response.status + "）；沒有建立不完整白板。");
+  const result = await response.json();
+  if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new Error("伺服器匯入回應缺少有效 Board ID；請重新整理清單確認結果，不要直接重試。");
+  return result;
 }

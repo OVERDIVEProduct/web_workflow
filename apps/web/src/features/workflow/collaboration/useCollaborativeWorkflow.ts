@@ -1,7 +1,12 @@
+import { awaitExecutionVersion } from "../api/executionSnapshot";
+import { currentAnonymousIdentity } from "../api/anonymousSession";
 import { accountAvatarVersionKey, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
 import { apiBaseUrl } from "../../profile/api/apiBase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
+import { DurabilityTracker, YJS_DURABILITY_MESSAGE, YJS_DURABILITY_TIMEOUT_MS, projectYjsGraph, type DurabilityReceipt } from "../../../../../../packages/shared/src/yjsDurability.js";
 import { getCommentStore, type CommentStore } from "../comments/commentStore";
 import { WebsocketProvider } from "y-websocket";
 import type { TemplateGroup, WorkflowEdge, WorkflowNode } from "../types/workflow";
@@ -54,6 +59,8 @@ type Session = {
   synced: boolean;
   persistSnapshot?: () => boolean;
   completeSync?: () => void;
+  tracker?: DurabilityTracker;
+  requestConfirmation?: () => void;
 };
 
 // selected / dragging 等互動狀態只存在各自瀏覽器，不寫進共用文件。
@@ -93,62 +100,7 @@ function writeNode(record: NodeEntry, node: WorkflowNode, before?: WorkflowNode,
   }
 }
 function readGraph(session: Session): Graph {
-  const nodes: WorkflowNode[] = [];
-  session.nodes.forEach((record, id) => {
-    const base = JSON.parse(String(record.get("base") ?? "{}")) as WorkflowNode;
-    nodes.push({
-      ...base,
-      id,
-      position: {
-        x: Number(record.get("x") ?? 0),
-        y: Number(record.get("y") ?? 0),
-      },
-      data: { ...base.data, label: String(record.get("label") ?? "") },
-    });
-  });
-  const edges: WorkflowEdge[] = [];
-  session.edges.forEach(value => {
-    const edge = JSON.parse(value) as WorkflowEdge;
-    if (!session.groups || (session.nodes.has(edge.source) && session.nodes.has(edge.target))) edges.push(edge);
-  });
-  if (!session.groups) return { nodes, edges };
-
-  const groups: TemplateGroup[] = [];
-  const addedMembers = new Map<string, string[]>();
-  const addedEdges = new Map<string, string[]>();
-  for (const node of nodes) {
-    const id = node.data.templateAddedToGroup;
-    if (id) addedMembers.set(id, [...addedMembers.get(id) ?? [], node.id]);
-  }
-  for (const edge of edges) {
-    const id = edge.data?.templateAddedToGroup;
-    if (typeof id === "string") addedEdges.set(id, [...addedEdges.get(id) ?? [], edge.id]);
-  }
-  const visibleEdges = new Set(edges.map(edge => edge.id));
-  session.groups.forEach(value => {
-    const group = JSON.parse(value) as TemplateGroup;
-    const nodeIds = [...new Set([...group.nodeIds, ...addedMembers.get(group.id) ?? []])]
-      .filter(id => session.nodes.has(id));
-    if (!nodeIds.length) return;
-    const edgeIds = [...new Set([...group.edgeIds, ...addedEdges.get(group.id) ?? []])]
-      .filter(id => visibleEdges.has(id));
-    groups.push({ ...group, nodeIds, edgeIds });
-  });
-  const groupedIds = new Set(groups.flatMap(group => group.nodeIds));
-  return {
-    nodes: nodes.map(node => {
-      if (!node.data.templateGeometry) return node;
-      if (groupedIds.has(node.id)) {
-        return { ...node, draggable: false, data: { ...node.data, templateGrouped: true } };
-      }
-      if (!node.data.templateGrouped) return node;
-      const data = { ...node.data };
-      delete data.templateGrouped;
-      return { ...node, draggable: true, connectable: true, data };
-    }),
-    edges,
-    groups,
-  };
+  return projectYjsGraph(session.doc, Boolean(session.groups)) as Graph;
 }
 
 function patchRecords<T extends { id: string }>(
@@ -212,6 +164,19 @@ function encodeSnapshot(doc: Y.Doc, concurrent?: Uint8Array) {
 const snapshotStorageKey = (workflowId: string, templateTest: boolean) =>
   `${templateTest ? "overdrive:template-test" : workspaceScope()}:yjs:${workflowId}`;
 
+// Legacy template snapshots were written to localStorage before S4.1. Only
+// read them for migration when no Graph exists; never merge them with IndexedDB.
+export function recoverLegacyLocalSnapshot(workflowId: string) {
+  const encoded = localStorage.getItem(snapshotStorageKey(workflowId, false));
+  if (encoded === null) return undefined;
+  const doc = new Y.Doc();
+  try {
+    Y.applyUpdate(doc, decodeSnapshot(encoded));
+    if (doc.store.pendingStructs || doc.store.pendingDs || !doc.getMap("workflowMetadata").get("initialized")) throw Error("舊版 Yjs 本機備份不完整，未覆蓋原始資料。");
+    return {id:workflowId, ...projectYjsGraph(doc, true) as Graph};
+  } finally {doc.destroy();}
+}
+
 type TemplateBoardSettings = {
   templateId: string;
   width?: number;
@@ -245,23 +210,23 @@ export function createTemplateBoardSnapshot(id: string, graph: Graph, settings: 
   };
 }
 
-function collaborationUrl(templateTest: boolean, templatesEnabled: boolean) {
-  if (templateTest) return "ws://127.0.0.1:1234";
+function collaborationUrl() {
   const configured = import.meta.env.VITE_COLLAB_WS_URL;
-  if (!templatesEnabled) return resolveCollaborationUrl(configured || "ws://localhost:1234");
   if (configured) {
     try {
-      const url = new URL(configured);
-      if (["ws:", "wss:"].includes(url.protocol) &&
-        ["localhost", "127.0.0.1", "[::1]"].includes(url.hostname)) return configured;
-    } catch {
-      // Use the local collaboration service when the configured URL is invalid.
-    }
+      const url = new URL(configured, window.location.origin);
+      const sameHost = url.hostname === window.location.hostname;
+      const validProtocol = ["ws:", "wss:", "http:", "https:"].includes(url.protocol);
+      const sameCollaborationPath = url.pathname.replace(/\/$/, "").endsWith("/collab");
+      const insecureForPage = window.location.protocol === "https:" && ["http:", "ws:"].includes(url.protocol);
+      if (sameHost && sameCollaborationPath && validProtocol && !insecureForPage) return resolveCollaborationUrl(url.href);
+    } catch { /* Use the same-origin route for invalid configuration. */ }
   }
-  return "ws://localhost:1234";
+  return resolveCollaborationUrl("/collab");
 }
 
-export type Collaborator = { clientId: number; name: string; isSelf: boolean; avatarUrl?: string };
+export type Collaborator = { clientId: number; name: string; isSelf: boolean; avatarUrl?: string; color?: string; cursor?: { x: number; y: number } };
+type CollaborationConnectionStatus = "connecting" | "connected" | "disconnected" | "error" | "disabled";
 
 export function useCollaborativeWorkflow(
   workflowId: string,
@@ -270,8 +235,11 @@ export function useCollaborativeWorkflow(
   enabled = true,
   templateTest = false,
   templatesEnabled = false,
+  localOnly = false,
 ) {
-  const active = enabled || templatesEnabled;
+  const serverBoard = !localOnly && !templateTest;
+  const active = templateTest ? enabled || templatesEnabled : enabled;
+  const roomId = localOnly ? "" : templateTest ? "overdrive-template-test:" + workflowId : "overdrive-" + workflowId;
   const sessionRef = useRef<Session | null>(null);
   const initialRef = useRef(initial);
   const canInitializeRef = useRef(enabled);
@@ -282,9 +250,13 @@ export function useCollaborativeWorkflow(
   const [commentStore, setCommentStore] = useState<CommentStore>();
   const [ready, setReady] = useState(false);
   const [connected, setConnected] = useState(false);
+  const [connectionStatus, setConnectionStatus] = useState<CollaborationConnectionStatus>("connecting");
+  const [connectionError, setConnectionError] = useState("");
   const [createdFromTemplate, setCreatedFromTemplate] = useState<boolean>();
   const [snapshotError, setSnapshotError] = useState(false);
+  const [boardDeleted, setBoardDeleted] = useState(false);
   const [collaborators, setCollaborators] = useState<Collaborator[]>([]);
+  const [durability, setDurability] = useState<{ synced: boolean; saved: boolean; dirty: boolean; receipt: DurabilityReceipt | null }>({ synced: false, saved: false, dirty: false, receipt: null });
 
   useEffect(() => {
     if (!active) {
@@ -292,13 +264,17 @@ export function useCollaborativeWorkflow(
       setCommentStore(undefined);
       setReady(false);
       setConnected(false);
+      setConnectionStatus("disabled");
+      setConnectionError("");
       setCollaborators([]);
+      setDurability({ synced: false, saved: false, dirty: false, receipt: null });
       return;
     }
     const doc = new Y.Doc();
     const nodes = doc.getMap<NodeEntry>("nodes");
     const edges = doc.getMap<string>("edges");
-    const groups = templatesEnabled ? doc.getMap<string>("templateGroups") : undefined;
+    const groups = templatesEnabled || localOnly || serverBoard
+      ? doc.getMap<string>("templateGroups") : undefined;
     const templateSettings = templatesEnabled ? doc.getMap<string>("templateBoardSettings") : undefined;
     const metadata = doc.getMap<boolean>("workflowMetadata");
     const snapshotKey = snapshotStorageKey(workflowId, templateTest);
@@ -307,7 +283,8 @@ export function useCollaborativeWorkflow(
     let lastStoredSnapshot: string | null = null;
     let concurrentSnapshot: Uint8Array | undefined;
     setSnapshotError(false);
-    if (templatesEnabled) {
+    setBoardDeleted(false);
+    if (templatesEnabled && templateTest) {
       try {
         lastStoredSnapshot = localStorage.getItem(snapshotKey);
         if (lastStoredSnapshot) {
@@ -328,17 +305,14 @@ export function useCollaborativeWorkflow(
       // 所有一次性操作會在前後 stopCapturing，拖曳則合併為一筆。
       captureTimeout: 1_000_000,
     });
-    const serverUrl = collaborationUrl(templateTest, templatesEnabled);
-    const accountId = getRegisteredAccountId();
-    const room = templateTest
-      ? `overdrive-template-test:${workflowId}`
-      : accountId ? `overdrive-account:${accountId}:${workflowId}` : `overdrive-${workflowId}`;
+    const serverUrl = collaborationUrl();
+    const room = roomId;
     const comments = getCommentStore(doc);
     const provider = new WebsocketProvider(
       serverUrl,
       room,
       doc,
-      { disableBc: templateTest, connect: !templatesEnabled },
+      { disableBc: true, connect: false },
     );
     const session: Session = {
       doc,
@@ -351,14 +325,72 @@ export function useCollaborativeWorkflow(
       synced: false,
     };
     sessionRef.current = session;
+    const tracker = serverBoard ? new DurabilityTracker() : undefined;
+    session.tracker = tracker;
+    let confirmTimer: ReturnType<typeof setTimeout> | undefined;
+    let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    let disposed = false;
+    const refreshDurability = () => {
+      if (tracker && !disposed) setDurability({ synced: tracker.online, saved: tracker.saved, dirty: tracker.dirty, receipt: tracker.receipt });
+    };
+    const clearConfirmationTimers = () => { clearTimeout(confirmTimer); clearTimeout(timeoutTimer); };
+    const requestConfirmation = () => {
+      if (!tracker || disposed || !provider.synced || !provider.wsconnected || provider.ws?.readyState !== WebSocket.OPEN) return;
+      clearTimeout(confirmTimer);
+      const request = tracker.begin();
+      if (!request) return;
+      refreshDurability();
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, YJS_DURABILITY_MESSAGE);
+      encoding.writeVarUint(encoder, request.id);
+      try { provider.ws.send(encoding.toUint8Array(encoder)); }
+      catch { tracker.reconnect(); refreshDurability(); provider.ws?.close(); return; }
+      timeoutTimer = setTimeout(() => {
+        if (!disposed && tracker.inflight?.id === request.id) provider.ws?.close(4000, "Persistence confirmation timeout");
+      }, YJS_DURABILITY_TIMEOUT_MS);
+    };
+    session.requestConfirmation = requestConfirmation;
+    if (tracker) {
+      refreshDurability();
+      provider.messageHandlers[YJS_DURABILITY_MESSAGE] = (_encoder, decoder, _provider, emitSynced) => {
+        if (!emitSynced || disposed) return;
+        try {
+          if (!tracker.acknowledge(JSON.parse(decoding.readVarString(decoder)))) return;
+          clearTimeout(timeoutTimer);
+          refreshDurability();
+          if (tracker.dirty) requestConfirmation();
+        } catch { /* malformed receipts are never treated as a durable write */ }
+      };
+    }
+    const resetConfirmation = () => {
+      clearConfirmationTimers(); tracker?.reconnect(); refreshDurability();
+    };
+    const warnBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (tracker?.dirty) { event.preventDefault(); event.returnValue = ""; }
+    };
+    const guardNavigation = (event: MouseEvent) => {
+      if (!tracker?.dirty || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+      const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
+      if (!anchor || anchor.target && anchor.target !== "_self" || anchor.hasAttribute("download")) return;
+      const target = new URL(anchor.href, window.location.href);
+      if (target.origin === window.location.origin && target.pathname !== window.location.pathname && !window.confirm("目前仍有未確認的修改。離開可能遺失資料，請先下載備份。確定離開？")) {
+        event.preventDefault(); event.stopPropagation();
+      }
+    };
+    if (tracker) {
+      window.addEventListener("beforeunload", warnBeforeUnload);
+      document.addEventListener("click", guardNavigation, true);
+    }
     setCommentStore(comments);
     setReady(false);
     setConnected(false);
+    setConnectionStatus("connecting");
+    setConnectionError("");
     setCollaborators([]);
     if (restored) callbackRef.current(readGraph(session));
 
     const persistSnapshot = () => {
-      if (!templatesEnabled) return false;
+      if (!templatesEnabled || !templateTest) return false;
       try {
         const stored = localStorage.getItem(snapshotKey);
         if (stored && stored !== lastStoredSnapshot) concurrentSnapshot = decodeSnapshot(stored);
@@ -372,33 +404,38 @@ export function useCollaborativeWorkflow(
         return false;
       }
     };
-    if (templatesEnabled) {
+    if (templatesEnabled && templateTest) {
       session.persistSnapshot = persistSnapshot;
       doc.on("update", persistSnapshot);
     }
 
+    const anonymous = !templateTest && !localOnly ? currentAnonymousIdentity() : null;
     const guestName = (clientId: number) => `訪客-${String(clientId).slice(-4)}`;
     const updatePresence = () => {
       const participants = Array.from(provider.awareness.getStates(), ([clientId, state]) => ({
         clientId,
-        name: (typeof state.user?.name === "string" ? state.user.name.trim().slice(0, 40) : "") || guestName(clientId),
+        name: (clientId === doc.clientID && anonymous ? anonymous.displayName : undefined) || (typeof state.user?.name === "string" ? state.user.name.trim().slice(0, 40) : "") || guestName(clientId),
         isSelf: clientId === doc.clientID,
+        color: clientId === doc.clientID && anonymous ? anonymous.color : typeof state.user?.color === "string" && /^#[0-9a-f]{6}$/i.test(state.user.color) ? state.user.color : undefined,
+        cursor: state.cursor && Number.isFinite(state.cursor.x) && Number.isFinite(state.cursor.y)
+          && Math.abs(state.cursor.x) < 1e7 && Math.abs(state.cursor.y) < 1e7 ? { x: Number(state.cursor.x), y: Number(state.cursor.y) } : undefined,
         avatarUrl: clientId === doc.clientID && typeof state.user?.avatarUrl === "string" ? state.user.avatarUrl : undefined,
       }));
       participants.sort((a, b) => Number(b.isSelf) - Number(a.isSelf) || a.clientId - b.clientId);
       setCollaborators(participants);
     };
     const publishDisplayName = () => {
-      const avatarVersion = !templateTest ? localStorage.getItem(accountAvatarVersionKey) : null;
+      const avatarVersion = !templateTest && !anonymous ? localStorage.getItem(accountAvatarVersionKey) : null;
       provider.awareness.setLocalStateField("user", {
-        name: (!templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
+        name: anonymous?.displayName || (!templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
+        color: anonymous?.color,
         avatarUrl: avatarVersion ? `${apiBaseUrl}/api/account/avatar?v=${encodeURIComponent(avatarVersion)}` : undefined,
       });
     };
     const snapshotOrigin = {};
     const onStorageChange = (event: StorageEvent) => {
       if (event.key === accountNameKey || event.key === accountAvatarVersionKey || event.key === null) publishDisplayName();
-      if (!templatesEnabled || event.key !== snapshotKey || !event.newValue) return;
+      if (!templatesEnabled || !templateTest || event.key !== snapshotKey || !event.newValue) return;
       try {
         Y.applyUpdate(doc, decodeSnapshot(event.newValue), snapshotOrigin);
       } catch {
@@ -409,30 +446,132 @@ export function useCollaborativeWorkflow(
     window.addEventListener("storage", onStorageChange);
     provider.awareness.on("change", updatePresence);
     updatePresence();
+    const connectionErrorMessage = "WebSocket \u9023\u7dda\u5931\u6557\u3002\u8acb\u78ba\u8a8d\u767b\u5165 Session\u3001ACL\u3001Origin \u5141\u8a31\u6e05\u55ae\u53ca /collab \u4ee3\u7406\uff1b\u700f\u89bd\u5668\u4e0d\u6703\u63d0\u4f9b\u63e1\u624b HTTP \u72c0\u614b\u78bc\u3002";
+    let offlineBootstrapStarted = false;
+    const bootstrapOfflineDocument = () => {
+      if (offlineBootstrapStarted || session.synced || !localOnly) return;
+      offlineBootstrapStarted = true;
+      provider.disconnect();
+      doc.transact(() => {
+        if (!metadata.get("initialized")) {
+          for (const node of initialRef.current.nodes) {
+            if (nodes.has(node.id)) continue;
+            const record = new Y.Map<unknown>();
+            nodes.set(node.id, record);
+            writeNode(record, node, undefined, templatesEnabled);
+          }
+          for (const edge of initialRef.current.edges) {
+            if (!edges.has(edge.id)) edges.set(edge.id, stripEdge(edge));
+          }
+          if (groups && initialRef.current.groups) {
+            for (const group of initialRef.current.groups) groups.set(group.id, JSON.stringify(group));
+          }
+          metadata.set("initialized", true);
+        }
+      }, "bootstrap");
+      session.synced = true;
+      const graph = readGraph(session);
+      if (!localOnly || templateTest) rememberWorkflowInitialization(workflowId, graph, templateTest);
+      callbackRef.current(graph);
+      setReady(true);
+      updatePresence();
+    };
+    const onConnectionError = () => {
+      resetConfirmation();
+      setConnectionStatus("error");
+      setConnectionError(connectionErrorMessage);
+      bootstrapOfflineDocument();
+    };
+    let terminalClose = false;
+    const onConnectionClose = (event: CloseEvent | null) => {
+      terminalClose = Boolean(event && event.code >= 4400 && event.code < 4500);
+      resetConfirmation();
+      if (event?.code === 4409) {
+        session.synced = false;
+        setConnected(false); setReady(false); setConnectionStatus("error");
+        setConnectionError("MySQL Graph 與 Yjs 歷史不一致；已停止載入及寫入，請管理者先備份並檢查資料，不要直接重建快照。");
+        return;
+      }
+      if (event?.code === 4403 || event?.code === 4422) {
+        session.synced = false;
+        setConnected(false); setReady(false); setConnectionStatus("error");
+        setConnectionError("伺服器拒絕更新或權限已失效；未確認編輯仍在目前頁面。請先匯出備份，再重新載入。");
+        return;
+      }
+      if (event?.code === 4401) {
+        session.synced = false;
+        offlineBootstrapStarted = true;
+        setConnected(false);
+        setReady(false);
+        setConnectionStatus("error");
+        setConnectionError("登入或訪客工作階段已失效，請重新載入網頁。");
+        return;
+      }
+      if (event?.code === 4404) {
+        session.synced = false;
+        setBoardDeleted(true);
+        setReady(false);
+        setConnectionStatus("error");
+        setConnectionError("此共用白板已被刪除；目前已停止協作與儲存。請返回白板清單。");
+        return;
+      }
+      const wasClean = event?.wasClean ?? false;
+      setConnectionStatus(wasClean ? "disconnected" : "error");
+      if (!wasClean) setConnectionError(connectionErrorMessage + (event ? " (" + event.code + ")" : ""));
+      bootstrapOfflineDocument();
+    };
     provider.on("status", ({ status }: { status: string }) => {
-      console.log("[Yjs] WebSocket 狀態:", status);
+      // y-websocket emits disconnected after connection-close. Do not erase
+      // the terminal access/recovery error shown by that earlier event.
+      if (terminalClose && status !== "connected") return;
+      if (status === "connected") terminalClose = false;
+      console.log("[Yjs] WebSocket status:", status, "Room:", roomId);
       setConnected(status === "connected");
+      setConnectionStatus(status as CollaborationConnectionStatus);
+      if (status === "connected") setConnectionError("");
+      else if (serverBoard) resetConfirmation();
       if (templateTest && status !== "connected") setReady(false);
+      if (status === "error" || status === "disconnected") bootstrapOfflineDocument();
     });
+    provider.on("connection-error", onConnectionError);
+    provider.on("connection-close", onConnectionClose);
 
     const onDocUpdate = (_: Uint8Array, origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) => {
+      if (tracker && origin !== "bootstrap" && (origin !== provider || session.synced)) {
+        tracker.change(); refreshDurability();
+        clearTimeout(confirmTimer);
+        confirmTimer = setTimeout(requestConfirmation, 120);
+      }
       const changes: ReadonlyMap<unknown, unknown> = transaction.changedParentTypes;
       if (changes.has(comments) && !changes.has(nodes) && !changes.has(edges) &&
         !(groups && changes.has(groups)) && !changes.has(metadata)) return;
       if (origin === localOrigin || origin === "bootstrap") return;
+      if (serverBoard && !session.synced) return;
       if (!templatesEnabled && !session.synced) return;
       if (!session.synced && provider.synced) {
         completeSync();
         if (session.synced) return;
       }
       const graph = readGraph(session);
-      if (session.synced) rememberWorkflowInitialization(workflowId, graph, templateTest);
+      if (session.synced && (!localOnly || templateTest)) rememberWorkflowInitialization(workflowId, graph, templateTest);
       callbackRef.current(graph);
     };
     doc.on("update", onDocUpdate);
 
     const completeSync = () => {
       if (!provider.synced) return;
+      if (serverBoard) {
+        if (!metadata.get("initialized")) {
+          setConnectionError("伺服器協作文件尚未初始化；為保護資料，已停止編輯。");
+          setReady(false); return;
+        }
+        session.synced = true;
+        tracker?.synced(); refreshDurability();
+        callbackRef.current(readGraph(session));
+        setReady(true); updatePresence();
+        queueMicrotask(requestConfirmation);
+        return;
+      }
       if (session.synced) {
         if (templateTest || templatesEnabled) setReady(true);
         return;
@@ -462,7 +601,7 @@ export function useCollaborativeWorkflow(
         }, "bootstrap");
       }
       const graph = readGraph(session);
-      rememberWorkflowInitialization(workflowId, graph, templateTest);
+      if (!localOnly || templateTest) rememberWorkflowInitialization(workflowId, graph, templateTest);
       callbackRef.current(graph);
       if (!templatesEnabled) undoManager.clear();
       persistSnapshot();
@@ -472,14 +611,24 @@ export function useCollaborativeWorkflow(
     session.completeSync = completeSync;
     const onSync = (isSynced: boolean) => { if (isSynced) completeSync(); };
     provider.on('sync', onSync);
-    if (templatesEnabled) provider.connect();
+    if (!localOnly) provider.connect();
+    if (localOnly) {
+      setConnectionStatus("disabled");
+      setConnectionError("");
+      bootstrapOfflineDocument();
+    }
     completeSync();
 
     return () => {
+      disposed = true; clearConfirmationTimers();
+      window.removeEventListener("beforeunload", warnBeforeUnload);
+      document.removeEventListener("click", guardNavigation, true);
       sessionRef.current = null;
       window.removeEventListener("storage", onStorageChange);
       provider.awareness.off("change", updatePresence);
       provider.off("sync", onSync);
+      provider.off("connection-error", onConnectionError);
+      provider.off("connection-close", onConnectionClose);
       doc.off("update", onDocUpdate);
       provider.destroy();
       undoManager.destroy();
@@ -487,7 +636,7 @@ export function useCollaborativeWorkflow(
       templateSettings?.unobserve(updateTemplateOrigin);
       doc.destroy();
     };
-  }, [active, templateTest, templatesEnabled, workflowId]);
+  }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard]);
 
   useEffect(() => {
     if (templatesEnabled && enabled) sessionRef.current?.completeSync?.();
@@ -496,7 +645,8 @@ export function useCollaborativeWorkflow(
   const publish = useCallback(
     (next: Graph, previous?: Graph) => {
       const session = sessionRef.current;
-      if (session && templatesEnabled && previous) {
+      if (session && (serverBoard || templatesEnabled || localOnly) && previous) {
+        if (serverBoard && !session.synced) return;
         session.doc.transact(() => patchGraph(session, previous, next), session.localOrigin);
         return;
       }
@@ -527,9 +677,9 @@ export function useCollaborativeWorkflow(
           if (edges.get(edge.id) !== serialized) edges.set(edge.id, serialized);
         }
       }, localOrigin);
-      rememberWorkflowInitialization(workflowId, next, templateTest);
+      if (!localOnly || templateTest) rememberWorkflowInitialization(workflowId, next, templateTest);
     },
-    [templateTest, templatesEnabled, workflowId],
+    [templateTest, templatesEnabled, workflowId, localOnly, serverBoard],
   );
 
   const stopCapture = useCallback(
@@ -537,29 +687,55 @@ export function useCollaborativeWorkflow(
     [],
   );
   const undo = useCallback(() => {
-    const manager = sessionRef.current?.undoManager;
-    if (!manager) return;
+    const session = sessionRef.current;
+    if (!session?.synced) return;
+    const manager = session.undoManager;
     manager.stopCapturing();
     manager.undo();
     manager.stopCapturing();
   }, []);
   const redo = useCallback(() => {
-    const manager = sessionRef.current?.undoManager;
-    if (!manager) return;
+    const session = sessionRef.current;
+    if (!session?.synced) return;
+    const manager = session.undoManager;
     manager.stopCapturing();
     manager.redo();
     manager.stopCapturing();
   }, []);
+  const lastCursor = useRef(0);
+  const publishCursor = useCallback((cursor: { x: number; y: number } | null) => {
+    const session = sessionRef.current;
+    if (!session?.provider.wsconnected || localOnly || templateTest) return;
+    if (cursor && Date.now() - lastCursor.current < 70) return;
+    lastCursor.current = Date.now();
+    session.provider.awareness.setLocalStateField("cursor", cursor);
+  }, [localOnly, templateTest]);
   const saveSnapshot = useCallback(() => sessionRef.current?.persistSnapshot?.() ?? false, []);
 
+  const requestConfirmation = useCallback(() => sessionRef.current?.requestConfirmation?.(), []);
+  const isDurablySaved = useCallback(() => sessionRef.current?.tracker?.saved ?? false, []);
+  const getExecutionVersion = useCallback(async (signal?: AbortSignal) => {
+    const session = sessionRef.current;
+    if (!session?.tracker || !session.synced) throw Error("協作文件尚未完成同步，未啟動執行。");
+    return awaitExecutionVersion({ tracker: session.tracker, requestConfirmation: () => session.requestConfirmation?.(), isCurrent: () => sessionRef.current === session, signal });
+  }, []);
   return {
+    durability,
+    getExecutionVersion,
+    requestConfirmation,
+    isDurablySaved,
     ready,
+    boardDeleted,
     commentStore,
     connected,
+    connectionStatus,
+    connectionError,
+    roomId,
     createdFromTemplate,
     snapshotError,
     saveSnapshot,
     collaborators,
+    publishCursor,
     publish,
     stopCapture,
     undo,
