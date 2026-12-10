@@ -6,6 +6,7 @@ CREATE TABLE IF NOT EXISTS user_accounts (
   display_name VARCHAR(40) NOT NULL,
   password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
   google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,
+  google_verified_at DATETIME NULL,
   avatar_data MEDIUMBLOB NULL,
   avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,

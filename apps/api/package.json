@@ -4,13 +4,17 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "node --watch src/server.js",
+    "dev": "node --env-file-if-exists=../../.env src/dev.js",
     "start": "node src/server.js",
-    "dev:execution": "node --watch src/executionServer.js",
+    "dev:execution": "node --env-file-if-exists=../../.env --watch src/executionServer.js",
     "test": "node --test test/*.test.js ../worker/test/*.test.js"
   },
   "dependencies": {
     "google-auth-library": "^11.3.4",
-    "mysql2": "^3.26.0"
+    "lib0": "0.2.120",
+    "mysql2": "^3.26.0",
+    "ws": "6.2.7",
+    "y-protocols": "1.0.7",
+    "yjs": "13.6.33"
   }
 }

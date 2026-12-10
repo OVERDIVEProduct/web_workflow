@@ -1,3 +1,9 @@
+import { readJsonBody } from "./readJsonBody.js";
+import { RunStore, validExecutionSession } from "./runStore.js";
+import { requiresWriteConfirmation } from "./boardModules/executionSnapshot.js";
+import { createPersonalBoardAclAdapter } from "./boardModules/personalBoardAcl.js";
+import { assertAnonymousSessionSchema } from "./anonymousSessions.js";
+import { createBoardRunHandler } from "./boardModules/boardRunHandler.js";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import {
@@ -7,16 +13,54 @@ import {
   runNodeStep,
 } from "../../worker/src/engine.js";
 import { publicHttpFetch } from "../../worker/src/publicHttp.js";
+import mysql from "mysql2/promise";
+import { createMysqlPoolOptions } from "./mysqlConfig.js";
+import { createBoardPersistenceService } from "./boardModules/index.js";
 
-const runs = new Map();
-const active = new Map();
+const runs = new RunStore();
+const boardRuns = new RunStore();
+const publicRuns = new RunStore({ ttlMs: 5 * 60_000, maxRuns: 8, maxActive: 2, maxBytes: 16_000_000 });
 const port = Number(process.env.API_PORT || 3001);
 const host = process.env.EXECUTION_BIND_HOST ?? "127.0.0.1";
-const owners = new Map();
-const publicRuns = new Map();
-const publicOwners = new Map();
-const publicActive = new Map();
 const publicNodeTypes = new Set(["manualTrigger", "httpRequest", "filter", "set", "sort", "limit", "if", "output", "splitOut", "stickyNote"]);
+const mysqlPool = mysql.createPool(createMysqlPoolOptions());
+const boardPersistence = createBoardPersistenceService(mysqlPool);
+// Personal board ACL only; Team/Project ACL remains a separate integration.
+let boardAclAdapter = createPersonalBoardAclAdapter(mysqlPool);
+let anonymousDevAdapter = null;
+if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
+  if (!["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Anonymous development API must bind to loopback behind the trusted proxy.");
+  const anonymousDev = await import("./boardModules/anonymousDevAcl.js");
+  anonymousDevAdapter = anonymousDev.createAnonymousDevAclAdapter(mysqlPool);
+  boardAclAdapter = anonymousDevAdapter;
+}
+
+function watchBoardDeletion(boardId, controller) {
+  let checking = false;
+  const check = async () => {
+    if (checking || controller.signal.aborted) return;
+    checking = true;
+    try {
+      const [rows] = await mysqlPool.execute("SELECT deleted_at FROM boards WHERE id = ? LIMIT 1", [boardId]);
+      if (!rows.length || rows[0].deleted_at) controller.abort();
+    } catch {
+      // A run may continue only while the server can confirm its Board remains active.
+      controller.abort();
+    } finally { checking = false; }
+  };
+  void check();
+  const timer = setInterval(() => { void check(); }, 1500);
+  timer.unref?.();
+  return () => clearInterval(timer);
+}
+const boardExecutionOrigins = new Set(anonymousDevAdapter
+  ? anonymousDevAdapter.allowedOrigins
+  : [
+  ...(process.env.EXECUTION_ALLOWED_ORIGINS ?? "").split(",").map(value => value.trim()),
+  process.env.GOOGLE_OAUTH_FRONTEND_URL ?? "",
+  ...(process.env.OVERDRIVE_BOARD_ALLOWED_ORIGINS ?? "").split(",").map(value => value.trim()),
+  ...(process.env.NODE_ENV !== "production" ? ["http://localhost:5173", "http://127.0.0.1:5173"] : []),
+].filter(Boolean));
 const json = (res, status, value) => {
   res.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
@@ -24,6 +68,10 @@ const json = (res, status, value) => {
   });
   res.end(JSON.stringify(value));
 };
+const handleBoardRun = createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAdapter, anonymousDevAdapter,
+  boardExecutionOrigins, runStore: boardRuns, watchBoardDeletion, json });
+const pruneTimer = setInterval(() => { for (const store of [runs, publicRuns, boardRuns]) store.prune(); }, 30_000);
+pruneTimer.unref();
 function publicNode(node) {
   if (!node || !publicNodeTypes.has(node.type)) throw Error("公開白板不支援此節點類型。");
   const config = node.data?.config ?? {};
@@ -34,7 +82,8 @@ function publicNode(node) {
   }
   if (node.type !== "httpRequest") return node;
   const headers = config.headers ?? [];
-  if (config.method !== "GET" || config.bodyEnabled || !Array.isArray(headers)) {
+  // Match the Worker default and case normalization without admitting write methods.
+  if (String(config.method || "GET").toUpperCase() !== "GET" || config.bodyEnabled || !Array.isArray(headers)) {
     throw Error("公開 HTTP Request 支援任意 HTTP(S) 網址的 GET 請求，不支援 Request Body。");
   }
   return node;
@@ -45,18 +94,21 @@ async function publicFetch(url, init) {
 }
 
 const server = createServer(async (req, res) => {
-  const publicRequest = /^\/api\/public\/(?:steps|runs(?:\/[a-z0-9-]+(?:\/cancel)?)?)$/i.test(req.url ?? "");
+  let url;
+  try { url = new URL(req.url ?? "/", "http://localhost"); }
+  catch { return json(res, 400, { error: "Invalid request URL" }); }
+  const publicRequest = /^\/api\/public\/(?:steps|runs(?:\/[a-z0-9-]+(?:\/cancel)?)?)$/i.test(url.pathname);
+  const boardRunRequest = /^\/api\/boards\/[^/]+\/(?:steps|runs(?:\/[^/]+(?:\/cancel)?)?)$/i.test(url.pathname);
   const runStore = publicRequest ? publicRuns : runs;
-  const ownerStore = publicRequest ? publicOwners : owners;
-  const activeStore = publicRequest ? publicActive : active;
+  const sessionKey = req.headers["x-execution-session"];
+  const owner = validExecutionSession(sessionKey) ? { kind: publicRequest ? "public" : "local", id: sessionKey } : null;
   const localHost = /^(?:localhost|127\.0\.0\.1)(?::\d+)?$/i;
   const { host, origin } = req.headers;
-  if (!publicRequest && (!localHost.test(host ?? "") ||
+  if (!publicRequest && !boardRunRequest && (!localHost.test(host ?? "") ||
       (origin && !/^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?$/i.test(origin)) ||
       req.headers["cf-ray"] || req.headers["x-forwarded-host"])) {
     return json(res, 403, { error: "Execution is available from the local workspace only" });
   }
-  const url = new URL(req.url, "http://localhost");
   const pathname = publicRequest ? url.pathname.replace("/api/public/", "/api/") : url.pathname;
   if (req.method === "OPTIONS") {
     res.writeHead(204, {
@@ -67,77 +119,71 @@ const server = createServer(async (req, res) => {
     return res.end();
   }
   if (url.pathname === "/health") return json(res, 200, { ok: true });
+  const boardRunMatch = url.pathname.match(/^\/api\/boards\/([^/]+)\/runs(?:\/([^/]+)(\/cancel)?)?$/);
+  if (boardRunMatch) return handleBoardRun(req, res, boardRunMatch);
+  const boardStepMatch = url.pathname.match(/^\/api\/boards\/([^/]+)\/steps$/);
+  if (boardStepMatch) return handleBoardRun(req, res, boardStepMatch, { step: true });
   // This demo API is intentionally loopback-only, not production authentication.
+  if (pathname === "/api/runs/history" && req.method === "GET") {
+    const workflowId = url.searchParams.get("workflowId");
+    if (!owner || !workflowId) return json(res, 400, { code: "INVALID_EXECUTION_SESSION", error: "Invalid execution session or workflow" });
+    return json(res, 200, { runs: runStore.history(owner, workflowId) });
+  }
   const found = pathname.match(/^\/api\/runs\/([a-z0-9-]+)(\/cancel)?$/i);
   if (found) {
-    const run = runStore.get(found[1]);
-    if (!run) return json(res, 404, { error: "Run not found" });
-    const owner = ownerStore.get(found[1]);
-    if (owner && owner !== req.headers["x-execution-session"])
-      return json(res, 404, { error: "Run not found" });
+    const run = runStore.get(found[1], owner);
+    if (!run) return json(res, 404, { code: "RUN_NOT_FOUND", error: "Run not found" });
     if (req.method === "GET" && !found[2]) return json(res, 200, run);
     if (req.method === "POST" && found[2]) {
-      activeStore.get(found[1])?.abort();
-      return json(res, 202, { cancelling: true });
+      return json(res, 202, runStore.cancel(found[1], owner));
     }
   }
   if (req.method === "POST" && pathname === "/api/steps") {
     try {
-      let raw = "";
-      for await (const part of req) {
-        raw += part;
-        if (raw.length > (publicRequest ? 128_000 : 1_000_000)) throw Error("Step payload too large");
-      }
-      const { node, inputItems } = JSON.parse(raw);
+      const { node, inputItems, confirmWrites } = await readJsonBody(req, publicRequest ? 128_000 : 1_000_000, { tooLarge: "Step payload too large", empty: " " });
       const controller = new AbortController();
       res.once("close", () => controller.abort());
-      if (publicRequest && publicActive.size >= 2) {
-        return json(res, 429, { error: "公開執行忙碌中，請稍後再試。" });
+      if (runStore.active.size >= runStore.maxActive) {
+        return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
       }
       const stepNode = publicRequest ? publicNode(node) : node;
+      if (requiresWriteConfirmation([stepNode]) && confirmWrites !== true) return json(res, 409, { code: "CONFIRM_WRITES", error: "這次測試可能會發送修改外部資料的 HTTP 請求，是否繼續？" });
       const stepId = randomUUID();
-      if (publicRequest) publicActive.set(stepId, controller);
+      if (!runStore.reserveStep(stepId, controller)) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
       const result = await runNodeStep(stepNode, inputItems, {
         signal: controller.signal,
-        fetchImpl: publicRequest ? publicFetch : fetch,
+        fetchImpl: publicFetch,
         allowAnyHost: publicRequest,
         usePinnedData: !publicRequest,
-      }).finally(() => publicActive.delete(stepId));
-      if (publicRequest && JSON.stringify(result).length > 8_000_000) {
-        return json(res, 413, { error: "公開測試結果超過大小上限。" });
+      }).finally(() => runStore.finish(stepId));
+      if (Buffer.byteLength(JSON.stringify(result)) > runStore.maxRunBytes) {
+        return json(res, 413, { code: "RUN_RESULT_LIMIT", error: "單節點結果超過大小上限。" });
       }
       if (!res.destroyed) return json(res, 200, result);
     } catch (e) {
       if (res.destroyed) return;
-      return json(res, 400, {
+      return json(res, e.status === 413 ? 413 : 400, {
+        ...(e.code ? { code: e.code } : {}),
         error: e instanceof Error ? e.message : String(e),
       });
     }
   }
   if (req.method === "POST" && pathname === "/api/runs") {
     try {
-      let raw = "";
-      for await (const part of req) {
-        raw += part;
-        if (raw.length > (publicRequest ? 128_000 : 1_000_000)) throw Error("Workflow payload too large");
-      }
-      const payload = JSON.parse(raw);
+      const payload = await readJsonBody(req, publicRequest ? 128_000 : 1_000_000, { tooLarge: "Workflow payload too large", empty: " " });
       if (publicRequest) {
         if (!Array.isArray(payload.graph?.nodes) || payload.graph.nodes.length > 12 ||
             !Array.isArray(payload.graph?.edges) || payload.graph.edges.length > 24) {
           return json(res, 400, { error: "公開流程上限為 12 個節點與 24 條連線。" });
         }
-        if (publicActive.size >= 2) return json(res, 429, { error: "公開執行忙碌中，請稍後再試。" });
+        if (runStore.active.size >= runStore.maxActive) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
         payload.graph.nodes = payload.graph.nodes.map(publicNode);
       }
       const errors = validateGraph(payload.graph, payload.triggerId);
       if (errors.length) return json(res, 400, { errors });
-      const { targetNodeId, sessionKey } = payload;
-      if (
-        (publicRequest || sessionKey !== undefined) &&
-        (typeof sessionKey !== "string" || !/^[a-f0-9-]{36}$/i.test(sessionKey))
-      ) {
-        return json(res, 400, { error: "Invalid execution session" });
+      const { targetNodeId } = payload;
+      if (!owner || payload.sessionKey !== sessionKey || typeof payload.graph.id !== "string" || !payload.graph.id || payload.graph.id.length > 256) {
+        return json(res, 400, { code: "INVALID_EXECUTION_SESSION", error: "Invalid execution session or workflow" });
       }
       let previousRuns = [];
       if (targetNodeId !== undefined) {
@@ -151,16 +197,7 @@ const server = createServer(async (req, res) => {
           payload.triggerId,
           targetNodeId,
         );
-        previousRuns = [...runStore.values()]
-          .reverse()
-          .filter(
-            (run) =>
-              ownerStore.get(run.id) === sessionKey &&
-              run.workflowId === payload.graph.id &&
-              run.status === "success",
-          )
-          .slice(0, 10)
-          .reverse();
+        previousRuns = runStore.history(owner, payload.graph.id, { successfulOnly: true });
         const writes = payload.graph.nodes.filter(
           (node) =>
             scope.has(node.id) &&
@@ -176,62 +213,49 @@ const server = createServer(async (req, res) => {
           });
         }
       }
+      if (targetNodeId === undefined && requiresWriteConfirmation(payload.graph.nodes) && payload.confirmWrites !== true) return json(res, 409, { code: "CONFIRM_WRITES", error: "這次執行可能會發送修改外部資料的 HTTP 請求，是否繼續？" });
       const id = randomUUID();
       const controller = new AbortController();
-      if (publicRequest) {
-        for (const key of publicRuns.keys()) {
-          if (publicRuns.size < 8) break;
-          if (publicActive.has(key)) continue;
-          publicRuns.delete(key);
-          publicOwners.delete(key);
-        }
-        setTimeout(() => {
-          publicActive.get(id)?.abort();
-          publicRuns.delete(id);
-          publicOwners.delete(id);
-        }, 5 * 60_000).unref();
-      }
-      if (sessionKey) ownerStore.set(id, sessionKey);
-      const placeholder = { id, status: "queued", nodeRuns: [] };
-      runStore.set(id, placeholder);
-      activeStore.set(id, controller);
+      if (!runStore.begin({ id, owner, workflowId: payload.graph.id, targetNodeId, controller })) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
       void runWorkflow(payload.graph, {
         triggerId: payload.triggerId,
         targetNodeId,
         previousRuns,
         runId: id,
         signal: controller.signal,
-        fetchImpl: publicRequest ? publicFetch : fetch,
+        fetchImpl: publicFetch,
         allowAnyHost: publicRequest,
         usePinnedData: !publicRequest,
-        onEvent: (run) => {
-          if (!runStore.has(id)) return;
-          if (publicRequest && JSON.stringify(run).length > 8_000_000) {
-            controller.abort();
-            runStore.set(id, { ...placeholder, status: "failed", error: "公開流程結果超過大小上限。" });
-            return;
-          }
-          if (!(publicRequest && controller.signal.aborted && runStore.get(id)?.status === "failed")) {
-            runStore.set(id, run);
-          }
-        },
-      })
-        .catch((error) => {
-          if (!runStore.has(id)) return;
-          runStore.set(id, {
-            ...runStore.get(id),
-            status: "failed",
-            error: error.message,
-          });
-        })
-        .finally(() => activeStore.delete(id));
+        onEvent: run => runStore.update(id, run),
+      }).catch(error => runStore.fail(id, error)).finally(() => runStore.finish(id));
       return json(res, 202, { runId: id });
     } catch (e) {
-      return json(res, 400, { error: e.message });
+      return json(res, e.status === 413 ? 413 : 400, { error: e.message, ...(e.code ? { code: e.code } : {}) });
     }
   }
   json(res, 404, { error: "Not found" });
 });
+if (anonymousDevAdapter) {
+  await assertAnonymousSessionSchema(mysqlPool);
+  const [creatorColumns] = await mysqlPool.query(
+    `SELECT IS_NULLABLE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'boards' AND COLUMN_NAME = 'created_by_user_id'`,
+  );
+  if (creatorColumns[0]?.IS_NULLABLE !== 'YES') {
+    throw new Error("Anonymous development requires mysql/development/anonymous_dev.sql; no automatic database change was made.");
+  }
+}
 server.listen(port, host, () =>
   console.log(`Execution API http://${host}:${port}`),
 );
+
+async function shutdown() {
+  clearInterval(pruneTimer);
+  for (const store of [runs, publicRuns, boardRuns]) store.abortAll();
+  server.close(async () => {
+    await mysqlPool.end();
+    process.exit(0);
+  });
+}
+process.on("SIGINT", shutdown);
+process.on("SIGTERM", shutdown);

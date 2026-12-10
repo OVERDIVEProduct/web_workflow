@@ -115,3 +115,16 @@
 @media (hover:none) { .dv-viewer .dv-cell-copy,.dv-viewer .dv-child-label .dv-copy { opacity:1; } }
 /* Preserve JSON syntax highlighting and inline layout for mappable tokens. */
 .dv-viewer .dv-json .dv-field-key { color: inherit; font: inherit; padding: 0; margin: 0; border: 0; background: transparent; display: inline; white-space: pre; }
+
+/* S9.1: visible, separate Key/index and Value drag handles, no modifier keys. */
+.dv-mapping-guide { flex-shrink:0; padding:5px 8px; border-bottom:1px solid #e8e8e9; font-size:11px; }
+.dv-mapping-legend { display:flex; flex-wrap:wrap; gap:4px 12px; font-weight:600; }
+.dv-mapping-guide .ns-limit { margin:3px 0 0; padding:0; overflow-wrap:anywhere; }
+.dv-mapping-guide small { display:block; color:#64748b; margin-top:3px; }
+.dv-viewer .dv-field-key[data-mapping-source="key"],.dv-map-path { color:#2457b8; }
+.dv-viewer .dv-field-key[data-mapping-source="value"],.dv-map-value { color:#087c4a; }
+.dv-mapping-grip { display:inline-block; vertical-align:-2px; margin-right:2px; flex-shrink:0; }
+.dv-viewer .dv-field-key:active { cursor:grabbing; }
+.dv-viewer .dv-json-index { display:inline-block; margin-right:5px; border:1px solid #e8e8e9; border-radius:3px; padding:0 2px; user-select:none; }
+.dv-viewer .dv-json-index .dv-field-key { font-size:10px; }
+.dv-json-index-label::after { content:attr(data-index-label); }

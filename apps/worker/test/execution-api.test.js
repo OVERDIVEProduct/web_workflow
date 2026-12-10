@@ -3,7 +3,11 @@ import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
-import { createServer as createHttpServer } from "node:http";
+import http, { createServer as createHttpServer } from "node:http";
+import https from "node:https";
+import { chain, products, outRows, expectedRows } from "./support/workflow-fixture.js";
+import { createBoardRunHandler } from "../../api/src/boardModules/boardRunHandler.js";
+import { BoardPersistenceError } from "../../api/src/boardModules/errors.js";
 import { createServer } from "node:net";
 import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
@@ -16,12 +20,14 @@ async function startApi(t, fixturePort) {
   await new Promise((resolve, reject) => reservation.close(error => error ? reject(error) : resolve()));
   // Route only the synthetic HTTP node URL to the fixture in the test process.
   const transport = fixturePort ? `
-    const originalFetch = globalThis.fetch;
-    globalThis.fetch = (url, options) => {
-      if (url.hostname === "httpbin.org" && url.pathname === "/s86-hold") {
-        return originalFetch("http://127.0.0.1:${fixturePort}/hold", options);
+    import http from "node:http";
+    import https from "node:https";
+    const originalRequest = https.request;
+    https.request = (url, options, callback) => {
+      if (url.hostname === "httpbin.org" && ["/s86-hold", "/s10-products"].includes(url.pathname)) {
+        return http.request(new URL("http://127.0.0.1:${fixturePort}" + (url.pathname === "/s86-hold" ? "/hold" : url.pathname + url.search)), { ...options, lookup: undefined }, callback);
       }
-      return originalFetch(url, options);
+      return originalRequest(url, options, callback);
     };
   ` : "";
   const child = spawn(process.execPath, [
@@ -46,10 +52,10 @@ async function startApi(t, fixturePort) {
   const sessionKey = randomUUID();
   return {
     sessionKey,
-    async request(path, payload) {
+    async request(path, payload, token = sessionKey) {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, {
         method: payload === undefined ? "GET" : "POST",
-        headers: { "content-type": "application/json", "x-execution-session": sessionKey },
+        headers: { "content-type": "application/json", ...(token ? { "x-execution-session": token } : {}) },
         body: payload === undefined ? undefined : JSON.stringify(payload),
         signal: AbortSignal.timeout(5000),
       });
@@ -198,4 +204,95 @@ test("local cancel API aborts an active HTTP socket and records a cancelled work
     assert.equal(result.status, "cancelled");
     assert.deepEqual(result.nodeRuns.map(run => run.nodeId), ["trigger", "http"]);
   }
+});
+
+
+test("S6: HTTP Run history, lookup, cancellation and cache require the correct session and mode", async t => {
+  const { request, sessionKey } = await startApi(t);
+  const graph = { id: "s6-history", nodes: [node("trigger", "manualTrigger", { initialItems: [{ value: 1 }] }), node("output", "output")], edges: [{id:"edge",source:"trigger",target:"output"}] };
+  const body = {graph, triggerId:"trigger", sessionKey};
+  const other = randomUUID();
+  assert.equal((await request("/api/runs",body,other)).status,400);
+  assert.equal((await request("/api/runs",body,null)).status,400);
+  const started=await request("/api/runs",body);assert.equal(started.status,202);
+  const path=`/api/runs/${started.body.runId}`;const run=await getTerminalRun(request,path);
+  assert.ok(run.createdAt);assert.ok(run.finishedAt);assert.equal(run.status,"success");
+  assert.equal((await request(path,undefined,other)).status,404);
+  assert.equal((await request(path+"/cancel",{},other)).status,404);
+  assert.equal((await request(path,undefined,null)).status,404);
+  assert.equal((await request(path+"/cancel",{})).body.cancelling,false);
+  const history="/api/runs/history?workflowId=s6-history";
+  assert.deepEqual((await request(history)).body.runs.map(r=>r.id),[run.id]);
+  assert.deepEqual((await request(history,undefined,other)).body.runs,[]);
+  assert.equal((await request(history,undefined,null)).status,400);
+  assert.deepEqual((await request("/api/runs/history?workflowId=other")).body.runs,[]);
+  assert.deepEqual((await request("/api/public/runs/history?workflowId=s6-history")).body.runs,[]);
+  const pub=await request("/api/public/runs",body);assert.equal(pub.status,202);
+  await getTerminalRun(request,`/api/public/runs/${pub.body.runId}`);
+  assert.deepEqual((await request("/api/public/runs/history?workflowId=s6-history")).body.runs.map(r=>r.id),[pub.body.runId]);
+  assert.deepEqual((await request(history)).body.runs.map(r=>r.id),[run.id]);
+});
+
+// HTTP boundary parity: use a deterministic loopback fixture ONLY in tests. The
+// production URL policy remains active; no test calls an external API.
+test('S10 all nine nodes through local, public and revision-checked board API', {timeout:15000}, async t=>{
+  let requests=0;
+  const fixture=createHttpServer((req,res)=>{requests++;assert.equal(req.method,'GET');res.setHeader('content-type','application/json');res.end(JSON.stringify(products(new URL(req.url,'http://localhost').searchParams.get('batch'))));}).listen(0,'127.0.0.1');
+  await once(fixture,'listening');t.after(()=>{fixture.close();fixture.closeAllConnections();});
+  const fixturePort=fixture.address().port;
+  const {request,sessionKey}=await startApi(t,fixturePort);
+  const graph=chain();
+  for(const base of ['/api','/api/public']){
+    const before=requests;const started=await request(`${base}/runs`,{graph,triggerId:'t',sessionKey});assert.equal(started.status,202,JSON.stringify(started.body));
+    const run=await getTerminalRun(request,`${base}/runs/${started.body.runId}`);assert.equal(run.status,'success',run.error);assert.deepEqual(outRows(run),expectedRows);assert.equal(new Set(run.nodeRuns.map(n=>n.nodeId)).size,9);
+    assert.equal(requests-before,2);
+    const partial=await request(`${base}/runs`,{graph,triggerId:'t',targetNodeId:'limit',sessionKey});assert.equal(partial.status,202);const result=await getTerminalRun(request,`${base}/runs/${partial.body.runId}`);assert.equal(result.status,'success',result.error);assert.deepEqual(outRows(result,'limit'),expectedRows);assert.equal(requests-before,2);
+    const step=await request(`${base}/steps`,{node:graph.nodes.find(n=>n.id==='limit'),inputItems:expectedRows.map(json=>({json}))});assert.equal(step.status,200);assert.deepEqual(step.body.outputItemsByPort.main.map(i=>i.json),expectedRows.slice(0,1));
+    const httpNode=structuredClone(graph.nodes.find(n=>n.id==='h'));httpNode.data.config.method='get';
+    const lowercase=await request(`${base}/steps`,{node:httpNode,inputItems:[{json:{batch:'A'}}]});assert.equal(lowercase.status,200);assert.equal(lowercase.body.status,'success',lowercase.body.error);assert.deepEqual(lowercase.body.outputItemsByPort.main[0].json,products('A'));
+    if(base==='/api/public'){httpNode.data.config.method='post';assert.equal((await request(`${base}/steps`,{node:httpNode,inputItems:[{json:{batch:'A'}}]})).status,400);}
+    const pinned=structuredClone(graph.nodes.find(n=>n.id==='h'));pinned.data.pinnedData={version:1,outputItemsByPort:{main:[{json:{products:[{price:999,active:true}]}}]}};
+    const pinBefore=requests;const pinStep=await request(`${base}/steps`,{node:pinned,inputItems:[{json:{batch:'A'}}]});assert.equal(pinStep.status,200);assert.equal(pinStep.body.status,'success',pinStep.body.error);assert.deepEqual(pinStep.body.outputItemsByPort.main[0].json,base==='/api'?pinned.data.pinnedData.outputItemsByPort.main[0].json:products('A'));assert.equal(requests-pinBefore,base==='/api'?0:1);
+  }
+  // Formal board persistence and account ACL are test doubles, actual HTTP handler and worker.
+  const version={boardRevision:10,workflowRevision:5};
+  const original=https.request;
+  https.request=(url,options,callback)=>url.hostname==='httpbin.org'&&url.pathname==='/s10-products'?http.request(new URL(`http://127.0.0.1:${fixturePort}${url.pathname}${url.search}`),{...options,lookup:undefined},callback):original(url,options,callback);
+  t.after(()=>{https.request=original;});
+  const acl={getSession:async(_,req)=>req.headers['x-test-actor']==='guest'?{id:null,anonymousGuest:true}:{id:req.headers['x-test-actor']??'owner'},authorizeBoard:async(_,{userId,boardId})=>userId==='owner'&&boardId==='s10-board'};
+  const verify=async(id,actor)=>{if(!await actor.authorizeBoard({},id,'workflow:execute'))throw new BoardPersistenceError('BOARD_FORBIDDEN','forbidden',403);};
+  const persistence={assertWorkflowExecutionAccess:verify,async loadWorkflowExecutionSnapshot(id,actor){await verify(id,actor);return {workflowId:graph.id,graph:structuredClone(graph),...version};}};
+  const json=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body));};
+  const handler=createBoardRunHandler({mysqlPool:{},boardPersistence:persistence,boardAclAdapter:acl,boardExecutionOrigins:new Set(),watchBoardDeletion:()=>()=>{},json});
+  const server=createHttpServer((req,res)=>{const step=req.url.match(/^\/api\/boards\/([^/]+)\/steps$/);const run=req.url.match(/^\/api\/boards\/([^/]+)\/runs(?:\/([^/]+)(\/cancel)?)?$/);if(step||run)void handler(req,res,step||run,{step:!!step});else json(res,404,{});}).listen(0,'127.0.0.1');
+  await once(server,'listening');t.after(()=>{server.close();server.closeAllConnections();});
+  const board=async(path,payload,actor='owner')=>{const r=await fetch(`http://127.0.0.1:${server.address().port}/api/boards/s10-board${path}`,{method:payload===undefined?'GET':'POST',headers:{'content-type':'application/json','x-test-actor':actor},...(payload===undefined?{}:{body:JSON.stringify(payload)}),signal:AbortSignal.timeout(5000)});return {status:r.status,body:await r.json()};};
+  const before=requests;const started=await board('/runs',{triggerId:'t',expectedVersion:version});assert.equal(started.status,202,JSON.stringify(started.body));
+  const run=await getTerminalRun(board,`/runs/${started.body.runId}`);assert.equal(run.status,'success',run.error);assert.deepEqual(outRows(run),expectedRows);assert.deepEqual(run.snapshotVersion,version);assert.equal(requests-before,2);
+  const partial=await board('/runs',{triggerId:'t',targetNodeId:'limit',expectedVersion:version});assert.equal(partial.status,202);const result=await getTerminalRun(board,`/runs/${partial.body.runId}`);assert.equal(result.status,'success',result.error);assert.deepEqual(outRows(result,'limit'),expectedRows);assert.equal(requests-before,2);
+  const step=await board('/steps',{nodeId:'limit',expectedVersion:version,inputItems:expectedRows.map(json=>({json}))});assert.equal(step.status,200);assert.deepEqual(step.body.outputItemsByPort.main.map(i=>i.json),expectedRows.slice(0,1));
+  graph.nodes.find(n=>n.id==='h').data.pinnedData={version:1,outputItemsByPort:{main:[{json:{products:[{price:999,active:true}]}}]}};version.workflowRevision++;
+  const pinBefore=requests;const pinnedStep=await board('/steps',{nodeId:'h',expectedVersion:version,inputItems:[{json:{batch:'A'}}]});assert.equal(pinnedStep.status,200);assert.equal(pinnedStep.body.status,'success');assert.deepEqual(pinnedStep.body.outputItemsByPort.main[0].json,{products:[{price:999,active:true}]});assert.equal(requests,pinBefore);
+  assert.equal((await board('/runs',{triggerId:'t',expectedVersion:version},'guest')).status,403);assert.equal((await board(`/runs/${started.body.runId}`,undefined,'other')).status,403);assert.equal((await board('/runs',{triggerId:'t',expectedVersion:{...version,workflowRevision:4}})).status,409);
+});
+
+test('S13: actual public Step and Run APIs enforce UTF-8 byte budgets', async t => {
+  const { request, sessionKey } = await startApi(t);
+  const data = { text: '繁體中文🚀' };
+  const stepNode = node('t', 'manualTrigger', { initialItems: [data] });
+  const step = await request('/api/public/steps', { node: stepNode });
+  assert.equal(step.status, 200);
+  assert.deepEqual(step.body.outputItemsByPort.main[0].json, data);
+  const large = node('t', 'manualTrigger', { initialItems: [{ text: '中'.repeat(45_000) }] });
+  for (const [path, payload] of [
+    ['/api/public/steps', { node: large }],
+    ['/api/public/runs', { graph: { id: 'byte-budget', nodes: [large], edges: [] }, triggerId: 't', sessionKey }],
+  ]) {
+    assert.ok(JSON.stringify(payload).length < 128_000);
+    assert.ok(Buffer.byteLength(JSON.stringify(payload)) > 128_000);
+    const reply = await request(path, payload);
+    assert.equal(reply.status, 413);
+    assert.equal(reply.body.code, 'REQUEST_TOO_LARGE');
+  }
+  assert.equal((await request('/api/public/steps', { node: stepNode })).status, 200);
 });

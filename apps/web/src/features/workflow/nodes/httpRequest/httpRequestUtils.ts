@@ -1,3 +1,5 @@
+import { resolveMappedParameter } from "../../../../../../../packages/shared/src/expression.js";
+import type { ValueMode } from "../shared/parameterMapping";
 import type { Config, HttpRow } from "./httpRequestTypes";
 
 const DEFAULT_HTTP_URL = "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json";
@@ -58,18 +60,10 @@ export function asRows(value: unknown): Record<string, unknown>[] {
   return value === null ? [] : [{ value }];
 }
 
-export function evaluate(raw: string, context: unknown): string {
-  return raw.replace(/{{\s*([^{}]+)\s*}}/g, (_whole, expression: string) => {
-    const matched = expression.trim().match(/^\$json((?:\.[a-zA-Z_$][\w$]*|\[\d+\])*)$/);
-    if (!matched)
-      throw new Error("示範版 Expression 僅支援 {{$json.欄位}} 與陣列索引，不執行任意 JavaScript。");
-    const path = matched[1].match(/[a-zA-Z_$][\w$]*|\d+/g) || [];
-    let cursor: unknown = context;
-    for (const key of path) {
-      if (cursor === null || typeof cursor !== "object" || !(key in (cursor as Record<string, unknown>)))
-        throw new Error(`INPUT 沒有欄位：${key}`);
-      cursor = (cursor as Record<string, unknown>)[key];
-    }
-    return valueText(cursor);
-  });
+export function evaluate(raw: string, context: unknown, mode?: ValueMode): string {
+  return String(resolveMappedParameter(raw, mode, context) ?? "");
+}
+export function evaluateBody(raw: string, context: unknown, mode?: ValueMode): string | undefined {
+  const value = resolveMappedParameter(raw, mode, context);
+  return typeof value === "string" ? value : JSON.stringify(value);
 }

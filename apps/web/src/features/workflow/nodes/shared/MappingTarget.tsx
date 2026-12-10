@@ -1,0 +1,48 @@
+import { useContext, useEffect, useRef, useState, type ReactNode } from 'react';
+import { ConditionFieldMapping } from './conditionFieldMapping';
+import type { InputFieldReference } from './inputFieldDrag';
+import { mapParameter, type MappingTargetKind, type MappedValue } from './parameterMapping';
+const signature = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => typeof item === 'symbol' ? String(item) : item);
+
+/** Common drop/click target. History is field-local and stores the mode with the value. */
+export default function MappingTarget<T>({ label, kind, value, onChange, fromMapping, clearValue, children }: {
+  label: string; kind: MappingTargetKind; value: T; onChange: (next: T) => void;
+  fromMapping: (mapped: MappedValue) => T; clearValue?: () => T; children: ReactNode;
+}) {
+  const mapping = useContext(ConditionFieldMapping);
+  const [error, setError] = useState('');
+  const [past, setPast] = useState<T[]>([]);
+  const [future, setFuture] = useState<T[]>([]);
+  const valueKey = signature(value);
+  const expected = useRef(valueKey);
+  // Manual edits or an external config change start a new history. Never undo into a different field value.
+  useEffect(() => {
+    if (expected.current !== valueKey) { expected.current = valueKey; setPast([]); setFuture([]); setError(''); }
+  }, [valueKey]);
+  const commit = (next: T) => {
+    setError('');
+    if (signature(next) === valueKey) return;
+    expected.current = signature(next); setPast(old => [...old.slice(-49), value]); setFuture([]); onChange(next);
+  };
+  const apply = (reference: InputFieldReference) => {
+    const result = mapParameter(reference, kind);
+    if (!result.ok) { setError(result.error); return; }
+    commit(fromMapping(result.mapped));
+  };
+  const undo = () => { if (!past.length) return; const next=past.at(-1)!; expected.current=signature(next); setFuture(old => [value, ...old]); setPast(old => old.slice(0,-1)); onChange(next); setError(''); };
+  const redo = () => { if (!future.length) return; const next=future[0]; expected.current=signature(next); setPast(old => [...old, value]); setFuture(old => old.slice(1)); onChange(next); setError(''); };
+  return <div className="nce-parameter-mapping" data-field-drop={mapping?.dragging || undefined}
+    onDragEnterCapture={mapping?.over} onDragOverCapture={mapping?.over}
+    onDropCapture={mapping ? event => { const field = mapping.drop(event); if (field) apply(field); } : undefined}>
+    <div className="nce-parameter-target">{children}
+      <span className="nce-condition-drop-surface" aria-hidden={!mapping?.dragging}>{mapping?.dragHint && <span>{label}：{mapping.dragHint}</span>}</span>
+    </div>
+    {(mapping?.selected || past.length > 0 || future.length > 0 || clearValue) && <div className="nce-parameter-actions">
+      {mapping?.selected && <button type="button" onClick={() => mapping.selected && apply(mapping.selected)} aria-label={`套用選取欄位至${label}`}>套用選取欄位</button>}
+      {clearValue && <button type="button" onClick={()=>commit(clearValue())} aria-label={`清除${label}`}>清除</button>}
+      {past.length > 0 && <button type="button" onClick={undo} aria-label={`復原${label}映射`}>Undo</button>}
+      {future.length > 0 && <button type="button" onClick={redo} aria-label={`重做${label}映射`}>Redo</button>}
+    </div>}
+    {error && <small className="nce-error" role="alert">{error}</small>}
+  </div>;
+}

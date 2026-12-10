@@ -1,51 +1,104 @@
+import { getRegisteredAccountId } from "../profile/api/registrationApi";
+import { addLocalDocument, removeLocalDocument } from "./localBoardStore.ts";
+import { fetchBoard } from "./api/anonymousSession.ts";
+import { boardMode, normalizeServerBoard, ServerBoardCatalogue, visibleLocalBoards, type Board } from './boardState.ts';
+import type { WorkflowDocument } from './types/workflow';
+export type { Board } from './boardState.ts';
 const storageKey = 'overdrive:boards';
+const legacyServerKey = 'overdrive:server-boards';
+const knownServerKey = 'overdrive:known-server-board-ids';
+const serverDeletedKey = 'overdrive:server-deleted-boards';
 const hiddenKey = 'overdrive:deleted-boards';
 const namesKey = 'overdrive:board-names';
 export const boardsChanged = 'overdrive:boards-changed';
-
-export type Board = {
-  id: string;
-  name: string;
-  owner: 'demo' | 'self';
-  ownerName?: string;
-  createdAt: number;
-  width?: number;
-  height?: number;
-  pixelRatio?: number;
-  projectId?: string;
-};
-
-const demoBoard: Board = { id: 'demo', name: '示範工作流程', owner: 'demo', ownerName: 'Connor', createdAt: 0 };
-
+export const boardStorageChanged = 'overdrive:server-board-change';
+const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || '/backend').replace(/\/$/, '');
+const demoBoard: Board = { id: 'demo', name: '示範工作流程', owner: 'demo', ownerName: 'Connor', createdAt: 0, storage: 'demo' };
+const server = new ServerBoardCatalogue();
+const known = new Set<string>();
+let pending: Promise<Board[]> | null = null;
+function scopedKey(key: string) {
+  const accountId = getRegisteredAccountId();
+  return accountId && [storageKey, hiddenKey, namesKey].includes(key) ? key + ":account:" + accountId : key;
+}
+function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(scopedKey(key)) ?? 'null') ?? fallback; } catch { return fallback; } }
+function readArray<T>(key: string): T[] { const value = read<unknown>(key, []); return Array.isArray(value) ? value as T[] : []; }
+function names() { const value = read<unknown>(namesKey, {}); return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, string> : {}; }
+function emit() { window.dispatchEvent(new Event(boardsChanged)); }
+function knownServerIds() {
+  for (const id of [...readArray<string>(knownServerKey), ...readArray<string>(serverDeletedKey)]) if (typeof id === 'string') known.add(id);
+  for (const row of readArray<Board>(legacyServerKey)) if (typeof row?.id === 'string') known.add(row.id);
+  for (const row of readArray<Board>(storageKey)) if (typeof row?.id === 'string' && (row.storage === 'server' || row.id.startsWith('board-'))) known.add(row.id);
+  return known;
+}
+function rememberServerIds(ids: string[]) {
+  knownServerIds(); for (const id of ids) known.add(id);
+  // Cache identity only, not an old authorized list. Cache failure cannot undo a server commit.
+  try { const value = JSON.stringify([...known].sort()); if (localStorage.getItem(knownServerKey) !== value) localStorage.setItem(knownServerKey, value); localStorage.removeItem(legacyServerKey); } catch { /* server remains authoritative */ }
+}
+function notifyServerMutation() { try { localStorage.setItem(boardStorageChanged, crypto.randomUUID()); } catch { /* other tabs poll */ } emit(); }
 export function getBoards(): Board[] {
-  try {
-    const boards = JSON.parse(localStorage.getItem(storageKey) ?? '[]') as Board[];
-    const hidden = JSON.parse(localStorage.getItem(hiddenKey) ?? '[]') as string[];
-    const names = JSON.parse(localStorage.getItem(namesKey) ?? '{}') as Record<string, string>;
-    return [...boards, demoBoard].filter(board => !hidden.includes(board.id))
-      .map(board => ({ ...board, name: names[board.id] ?? board.name }));
-  } catch {
-    return [demoBoard];
-  }
+  const rows = server.current(); const knownIds = knownServerIds();
+  const hidden = new Set(readArray<string>(hiddenKey)); const localNames = names();
+  return [...rows, ...visibleLocalBoards(readArray<Board>(storageKey), knownIds, hidden, localNames), ...(!getRegisteredAccountId() && !hidden.has('demo') ? [{ ...demoBoard, name: typeof localNames.demo === "string" ? localNames.demo : demoBoard.name }] : [])];
 }
-
+export function resetServerBoards() { server.resolve(server.begin(), []); pending = null; emit(); }
+export async function refreshBoardsFromServer(force = false): Promise<Board[]> {
+  if (force) { server.begin(); pending = null; }
+  if (pending) return pending;
+  const epoch = server.begin();
+  const request = (async () => {
+    try {
+      const response = await fetchBoard(`${apiBaseUrl}/api/boards`, { credentials: 'include', cache: 'no-store' });
+      if (!response.ok) throw new Error(`無法載入伺服器白板清單（HTTP ${response.status}）。`);
+      const payload = await response.json() as { boards?: Array<Record<string, unknown>> };
+      if (!Array.isArray(payload.boards)) throw new Error('伺服器回傳的白板清單格式無效。');
+      const boards = payload.boards.map(normalizeServerBoard);
+      if (new Set(boards.map(board => board.id)).size !== boards.length) throw new Error('伺服器白板清單含重複 ID。');
+      if (server.resolve(epoch, boards)) { rememberServerIds(boards.map(b => b.id)); emit(); }
+      return server.current();
+    } catch (error) {
+      if (server.fail(epoch)) { emit(); throw error; }
+      return server.current(); // superseded by a confirmed write
+    }
+  })();
+  pending = request;
+  try { return await request; } finally { if (pending === request) pending = null; }
+}
 export function saveBoard(board: Board) {
-  localStorage.setItem(storageKey, JSON.stringify([board, ...getBoards().filter(item => item.owner === 'self' && item.id !== board.id)]));
-  window.dispatchEvent(new Event(boardsChanged));
+  if (board.storage === 'server') { if (!board.id.startsWith('board-')) throw new Error('伺服器白板 ID 無效。'); rememberServerIds([board.id]); server.upsert(board); pending = null; notifyServerMutation(); return; }
+  if (boardMode(board.id, { ...board, storage: 'local' }) !== 'local' || knownServerIds().has(board.id)) throw new Error('不可將伺服器或 Demo 白板改成草稿。');
+  localStorage.setItem(scopedKey(storageKey), JSON.stringify([{ ...board, storage: 'local' }, ...readArray<Board>(storageKey).filter(item => item?.id !== board.id)])); emit();
 }
-
-export function deleteBoard(id: string) {
-  const hidden = JSON.parse(localStorage.getItem(hiddenKey) ?? '[]') as string[];
-  localStorage.setItem(hiddenKey, JSON.stringify([...new Set([...hidden, id])]));
-  window.dispatchEvent(new Event(boardsChanged));
+// Publish metadata only after the IndexedDB transaction commits. On failure, leave no visible draft.
+export async function createLocalBoard(board: Board, document: WorkflowDocument, notice?: string) {
+  if (board.id !== document.id || board.storage !== 'local' || !board.id.startsWith('local-') || knownServerIds().has(board.id)) throw new Error('本機草稿 ID 無效。');
+  if (readArray<Board>(storageKey).some(item => item?.id === board.id) || readArray<string>(hiddenKey).includes(board.id)) throw new Error("本機白板 ID 已存在，不可覆蓋。");
+  const accountScope = scopedKey(storageKey);
+  await addLocalDocument(document);
+  try {
+    if (scopedKey(storageKey) !== accountScope) throw new Error("帳號已切換，未建立本機白板。");
+    saveBoard(board);
+  }
+  catch (error) { await removeLocalDocument(board.id).catch(() => {}); throw error; }
+  try { localStorage.setItem(`overdrive:board-updated:${board.id}`, String(Date.now())); if (notice) localStorage.setItem(`overdrive:board-import-notice:${board.id}`, notice); } catch { /* optional metadata */ }
 }
-
-export function renameBoard(id: string, name: string) {
-  const board = getBoards().find(item => item.id === id);
-  if (!board) throw new Error('找不到此白板。');
+export async function deleteBoard(board: Board) {
+  if (boardMode(board.id, board) === 'server') {
+    const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(board.id)}`, { method: 'DELETE' });
+    if (!response.ok) throw new Error(`伺服器刪除失敗（HTTP ${response.status}）；白板仍保留在清單中。`);
+    rememberServerIds([board.id]); server.remove(board.id); pending = null; notifyServerMutation(); return;
+  }
+  localStorage.setItem(scopedKey(hiddenKey), JSON.stringify([...new Set([...readArray<string>(hiddenKey), board.id])])); emit();
+}
+export async function renameBoard(board: Board, name: string) {
   const normalizedName = name.trim();
-  if (!normalizedName) throw new Error('白板名稱不可空白。');
-  const names = JSON.parse(localStorage.getItem(namesKey) ?? '{}') as Record<string, string>;
-  localStorage.setItem(namesKey, JSON.stringify({ ...names, [id]: normalizedName }));
-  window.dispatchEvent(new Event(boardsChanged));
+  if (!normalizedName || normalizedName.length > 120) throw new Error('白板名稱須為 1 至 120 字。');
+  if (boardMode(board.id, board) === 'server') {
+    const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(board.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: normalizedName }) });
+    if (!response.ok) throw new Error(`伺服器重新命名失敗（HTTP ${response.status}）；原名稱已保留。`);
+    // The server normalizes the same name. Never claim a new revision from local cache.
+    rememberServerIds([board.id]); server.upsert({ ...board, name: normalizedName, updatedAt: Date.now(), storage: 'server' }); pending = null; notifyServerMutation(); return;
+  }
+  localStorage.setItem(scopedKey(namesKey), JSON.stringify({ ...names(), [board.id]: normalizedName })); emit();
 }

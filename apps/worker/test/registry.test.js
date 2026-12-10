@@ -23,7 +23,8 @@ test("node registry contains the nine workflow executors and port contracts", ()
   }
   assert.deepEqual(nodeRegistry.manualTrigger.inputHandles, []);
   assert.deepEqual(nodeRegistry.if.outputHandles, ["true", "false"]);
-  assert.deepEqual(nodeRegistry.filter.outputHandles, ["main", "discarded"]);
+  assert.deepEqual(nodeRegistry.filter.outputHandles, ["main"]);
+  assert.deepEqual(nodeRegistry.filter.resultPorts, ["main", "discarded"]);
   assert.deepEqual(nodeRegistry.output.outputHandles, []);
   assert.deepEqual(nodeRegistry.splitOut.inputHandles, ["input"]);
   assert.deepEqual(nodeRegistry.splitOut.outputHandles, ["main"]);

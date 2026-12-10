@@ -1,3 +1,7 @@
+import { readJsonBody } from "./readJsonBody.js";
+import { createPersonalBoardAclAdapter } from "./boardModules/personalBoardAcl.js";
+import { handleGuestAccess } from "./boardModules/guestAccess.js";
+import { assertAnonymousSessionSchema, handleAnonymousSessionRequest } from "./anonymousSessions.js";
 import http from 'node:http';
 import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { URL } from 'node:url';
@@ -6,6 +10,9 @@ import { OAuth2Client } from 'google-auth-library';
 import { accountSessionCookie, accountSessionMaxAge, createAccountSession, getAccountSession, getCookie } from './accountSessions.js';
 import { registerAccount, updateAccountPassword, upsertGoogleAccount, verifyAccount } from './registerAccount.js';
 import { createMysqlPoolOptions } from './mysqlConfig.js';
+import { createBoardPersistenceService } from './boardModules/index.js';
+import { handleBoardApiRequest } from './boardModules/boardHttpApi.js';
+import { attachBoardCollaborationGateway } from './boardModules/boardCollaboration.js';
 import { isEmailConfigured, sendLoginVerificationEmail } from './verificationEmail.js';
 
 const port = Number(process.env.PORT ?? 8787);
@@ -21,14 +28,22 @@ const verificationCodeMaxAttempts = 5;
 const verificationCodeCharset = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 const googleOauth = new OAuth2Client(googleClientId, googleClientSecret, googleRedirectUri);
 const pool = mysql.createPool(createMysqlPoolOptions());
+const boardPersistence = createBoardPersistenceService(pool);
+// Personal boards have a narrow owner/guest ACL. Team/project boards remain fail closed pending integration.
+let boardAclAdapter = createPersonalBoardAclAdapter(pool);
+let anonymousDevAdapter = null;
+if (process.env.OVERDRIVE_ANONYMOUS_DEV === '1') {
+  if (!["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Anonymous development API must bind to loopback behind the trusted proxy.");
+  const anonymousDev = await import('./boardModules/anonymousDevAcl.js');
+  anonymousDevAdapter = anonymousDev.createAnonymousDevAclAdapter(pool);
+  boardAclAdapter = anonymousDevAdapter;
+}
 
-const corsOrigins = corsOrigin.split(',').map(value => value.trim()).filter(Boolean);
-
+const boardOrigins = new Set([ ...corsOrigin.split(',').map(value=>value.trim()), googleFrontendUrl, ...(process.env.OVERDRIVE_BOARD_ALLOWED_ORIGINS ?? '').split(',').map(value=>value.trim()), ...(process.env.NODE_ENV !== 'production' ? ['http://localhost:5173','http://127.0.0.1:5173'] : []) ].filter(Boolean));
 function setCorsHeaders(req, res) {
   const requestOrigin = req.headers.origin;
   const allowOrigin = requestOrigin &&
-    (corsOrigins.includes('*') || corsOrigins.includes(requestOrigin) ||
-      (!corsOrigins.length && requestOrigin === googleFrontendUrl))
+    boardOrigins.has(requestOrigin)
     ? requestOrigin
     : null;
 
@@ -38,7 +53,7 @@ function setCorsHeaders(req, res) {
     res.setHeader('Access-Control-Allow-Credentials', 'true');
   }
   res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
-  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, OPTIONS');
+  res.setHeader('Access-Control-Allow-Methods', 'GET, POST, PUT, PATCH, DELETE, OPTIONS');
 }
 
 function sendJson(res, status, body) {
@@ -112,6 +127,31 @@ async function migrateGoogleAccountSchema() {
   if (!byName.has('avatar_mime_type')) {
     await pool.query('ALTER TABLE user_accounts ADD COLUMN avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL');
   }
+  if (!byName.has('google_verified_at')) {
+    await pool.query('ALTER TABLE user_accounts ADD COLUMN google_verified_at DATETIME NULL');
+  }
+  const [workflowColumns] = await pool.query(
+    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND COLUMN_NAME = 'owner_account_id'`,
+  );
+  if (workflowColumns.length === 0) {
+    await pool.query('ALTER TABLE workflows ADD COLUMN owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL AFTER id');
+  }
+  await pool.query('ALTER TABLE workflows MODIFY owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL');
+  const [workflowIndexes] = await pool.query(
+    `SELECT INDEX_NAME FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND INDEX_NAME = 'ix_workflows_owner'`,
+  );
+  if (workflowIndexes.length === 0) {
+    await pool.query('ALTER TABLE workflows ADD KEY ix_workflows_owner (owner_account_id)');
+  }
+  const [workflowForeignKeys] = await pool.query(
+    `SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS
+     WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND CONSTRAINT_NAME = 'fk_workflows_owner'`,
+  );
+  if (workflowForeignKeys.length === 0) {
+    await pool.query('ALTER TABLE workflows ADD CONSTRAINT fk_workflows_owner FOREIGN KEY (owner_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE');
+  }
   await pool.query(`
     CREATE TABLE IF NOT EXISTS account_sessions (
       token_hash BINARY(32) NOT NULL,
@@ -140,37 +180,58 @@ async function migrateGoogleAccountSchema() {
         FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE
     ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
   `);
+  await pool.query(`
+    UPDATE user_accounts ua
+    JOIN (
+      SELECT user_account_id, MIN(consumed_at) AS verified_at
+      FROM account_login_verifications
+      WHERE consumed_at IS NOT NULL
+      GROUP BY user_account_id
+    ) verified ON verified.user_account_id = ua.id
+    SET ua.google_verified_at = COALESCE(ua.google_verified_at, verified.verified_at)
+    WHERE ua.google_verified_at IS NULL
+  `);
 }
 
 function setSessionCookie(res, token, maxAge = accountSessionMaxAge) {
   res.setHeader('Set-Cookie', `${accountSessionCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${googleCookieSecure ? '; Secure' : ''}`);
 }
 
-async function readJson(req, limit = 2_000_000) {
-  let body = '';
-  for await (const chunk of req) {
-    body += chunk;
-    if (body.length > limit) throw new Error('Request body is too large');
-  }
-  return JSON.parse(body || '{}');
-}
-
-function parseGraph(value) {
-  if (typeof value === 'string') return JSON.parse(value);
-  return value;
-}
-
-function isGraph(value) {
-  return value && Array.isArray(value.nodes) && Array.isArray(value.edges);
+function readJson(req, limit = 2_000_000) {
+  return readJsonBody(req, limit);
 }
 
 const server = http.createServer(async (req, res) => {
   setCorsHeaders(req, res);
   if (req.method === 'OPTIONS') return sendJson(res, 204, {});
 
-  const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`);
+  let url;
+  try { url = new URL(req.url ?? '/', 'http://localhost'); }
+  catch { return sendJson(res, 400, { error: 'Invalid request URL' }); }
 
   try {
+    if (url.pathname === '/api/auth/board-session' && req.method === 'GET') {
+      const session = await (boardAclAdapter.getSession ?? getAccountSession)(pool, req);
+      return sendJson(res, 200, { kind: session?.anonymousDev ? 'dev' : session?.anonymousGuest ? 'guest' : session ? 'member' : 'local', canCreateServer: Boolean(session && !session.anonymousGuest), devAvailable: Boolean(anonymousDevAdapter), personal: boardAclAdapter.mode === 'personal', principalId: session?.id ?? session?.anonymousSessionId ?? null, displayName: session?.display_name ?? null, ...(session?.anonymousGuest || session?.anonymousDev ? { identity: { id: session.anonymousSessionId, displayName: session.display_name, color: session.color } } : {}) });
+    }
+    if (['/api/auth/logout', '/api/account/logout'].includes(url.pathname) && req.method === 'POST') {
+      if (!req.headers.origin || !boardOrigins.has(req.headers.origin)) return sendJson(res,403,{error:'來源未授權。'});
+      const session = await getAccountSession(pool,req);
+      if (session) { await pool.execute('DELETE FROM account_sessions WHERE token_hash = ?',[session.tokenHash]); collaborationGateway?.rooms.closeAccountSession(session.tokenHash); }
+      setSessionCookie(res,'',0);
+      return sendJson(res,200,{ok:true});
+    }
+    if (await handleGuestAccess({req,res,pathname:url.pathname,pool,service:boardPersistence,adapter:boardAclAdapter,allowedOrigins:boardOrigins,collaborationRooms:collaborationGateway?.rooms})) return;
+    if (boardAclAdapter.mode === 'personal' && url.pathname.startsWith('/api/boards') && !['GET','HEAD'].includes(req.method) && (!req.headers.origin || !boardOrigins.has(req.headers.origin))) return sendJson(res,403,{error:'來源未授權。'});
+    if (url.pathname === '/api/auth/anonymous-session') {
+      return await handleAnonymousSessionRequest(req, res, anonymousDevAdapter);
+    }
+    if (await handleBoardApiRequest({
+      req, res, pathname: url.pathname, pool,
+      service: boardPersistence, collaborationRooms: collaborationGateway?.rooms, aclAdapter: boardAclAdapter,
+      ...(boardAclAdapter.getSession ? { getSession: boardAclAdapter.getSession } : {}),
+    })) return;
+
     if (req.method === 'GET' && url.pathname === '/auth/google') {
       if (!googleConfigured()) return sendJson(res, 503, { error: 'Google 登入尚未設定，請先完成 OAuth 設定。' });
       const state = randomBytes(32).toString('base64url');
@@ -215,28 +276,38 @@ const server = http.createServer(async (req, res) => {
           email: identity.email,
           displayName: identity.name ?? '',
         });
-        if (!isEmailConfigured()) throw new Error('SMTP email service is not configured');
-        const verificationId = randomUUID();
-        const verificationCode = generateVerificationCode();
-        const verificationExpiresAt = new Date(Date.now() + verificationCodeTtlMs);
-        await pool.execute(
-          `INSERT INTO account_login_verifications
-             (id, user_account_id, email, code_hash, expires_at)
-           VALUES (?, ?, ?, ?, ?)`,
-          [verificationId, account.id, account.email, hashVerificationCode(verificationCode), verificationExpiresAt],
-        );
-        try {
-          await sendLoginVerificationEmail({ to: account.email, code: verificationCode, expiresMinutes: 10 });
-        } catch (emailError) {
-          await pool.execute('DELETE FROM account_login_verifications WHERE id = ?', [verificationId]);
-          throw emailError;
+        if (account.googleVerifiedAt) {
+          const accountSession = await createAccountSession(pool, account.id);
+          res.setHeader('Set-Cookie', [
+            `google_oauth_state=; ${cookieOptions(0)}`,
+            `google_verification_handoff=; ${cookieOptions(0)}`,
+            `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? '; Secure' : ''}`,
+          ]);
+          loginUrl.searchParams.set('google', 'complete');
+        } else {
+          if (!isEmailConfigured()) throw new Error('SMTP email service is not configured');
+          const verificationId = randomUUID();
+          const verificationCode = generateVerificationCode();
+          const verificationExpiresAt = new Date(Date.now() + verificationCodeTtlMs);
+          await pool.execute(
+            `INSERT INTO account_login_verifications
+               (id, user_account_id, email, code_hash, expires_at)
+             VALUES (?, ?, ?, ?, ?)`,
+            [verificationId, account.id, account.email, hashVerificationCode(verificationCode), verificationExpiresAt],
+          );
+          try {
+            await sendLoginVerificationEmail({ to: account.email, code: verificationCode, expiresMinutes: 10 });
+          } catch (emailError) {
+            await pool.execute('DELETE FROM account_login_verifications WHERE id = ?', [verificationId]);
+            throw emailError;
+          }
+          const handoffPayload = Buffer.from(JSON.stringify({ id: verificationId, exp: Date.now() + 5 * 60_000 })).toString('base64url');
+          res.setHeader('Set-Cookie', [
+            `google_oauth_state=; ${cookieOptions(0)}`,
+            `google_verification_handoff=${encodeURIComponent(signedHandoff(handoffPayload))}; ${cookieOptions(300)}`,
+          ]);
+          loginUrl.searchParams.set('google', 'verify');
         }
-        const handoffPayload = Buffer.from(JSON.stringify({ id: verificationId, exp: Date.now() + 5 * 60_000 })).toString('base64url');
-        res.setHeader('Set-Cookie', [
-          `google_oauth_state=; ${cookieOptions(0)}`,
-          `google_verification_handoff=${encodeURIComponent(signedHandoff(handoffPayload))}; ${cookieOptions(300)}`,
-        ]);
-        loginUrl.searchParams.set('google', 'verify');
       } catch (error) {
         console.error('[google-oauth]', error);
         loginUrl.searchParams.set('google_error', 'failed');
@@ -258,6 +329,7 @@ const server = http.createServer(async (req, res) => {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/auth/google/verification') {
+      if (!req.headers.origin || !boardOrigins.has(req.headers.origin)) return sendJson(res, 403, { error: '來源未授權。' });
       const handoff = readVerificationHandoff(req);
       if (!handoff) return sendJson(res, 401, { error: '驗證流程已逾期，請重新使用 Google 登入。' });
       let body;
@@ -294,12 +366,15 @@ const server = http.createServer(async (req, res) => {
           return sendJson(res, 401, { error: attempts >= verificationCodeMaxAttempts ? '驗證碼錯誤次數過多，請重新使用 Google 登入。' : '驗證碼不正確，請再試一次。' });
         }
         await connection.execute('UPDATE account_login_verifications SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?', [handoff.id]);
+        await connection.execute('UPDATE user_accounts SET google_verified_at = CURRENT_TIMESTAMP WHERE id = ?', [verification.user_account_id]);
         const [accounts] = await connection.execute('SELECT id, email, display_name FROM user_accounts WHERE id = ?', [verification.user_account_id]);
         if (!accounts.length) {
           await connection.rollback();
           return sendJson(res, 401, { error: '找不到 Google 帳號，請重新登入。' });
         }
         await connection.commit();
+        const previousSession = await getAccountSession(pool, req);
+        if (previousSession) { await pool.execute('DELETE FROM account_sessions WHERE token_hash = ?', [previousSession.tokenHash]); collaborationGateway?.rooms.closeAccountSession(previousSession.tokenHash); }
         const accountSession = await createAccountSession(pool, accounts[0].id);
         res.setHeader('Set-Cookie', [
           `google_verification_handoff=; ${cookieOptions(0)}`,
@@ -327,12 +402,26 @@ const server = http.createServer(async (req, res) => {
       }
       const [rows] = await pool.execute('SELECT id, email, display_name FROM user_accounts WHERE id = ?', [session.id]);
       if (!rows.length) return sendJson(res, 401, { error: '找不到 Google 帳號，請重新登入。' });
+      const previousSession = await getAccountSession(pool, req);
+      if (previousSession) { await pool.execute('DELETE FROM account_sessions WHERE token_hash = ?', [previousSession.tokenHash]); collaborationGateway?.rooms.closeAccountSession(previousSession.tokenHash); }
       const accountSession = await createAccountSession(pool, rows[0].id);
       res.setHeader('Set-Cookie', [
         `google_login_handoff=; ${cookieOptions(0)}`,
         `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? '; Secure' : ''}`,
       ]);
       return sendJson(res, 200, { id: rows[0].id, email: rows[0].email, displayName: rows[0].display_name });
+    }
+
+    if (req.method === 'GET' && url.pathname === '/api/account/session') {
+      const session = await getAccountSession(pool, req);
+      if (!session) return sendJson(res, 401, { error: '尚未登入。' });
+      return sendJson(res, 200, {
+        id: session.id,
+        email: session.email,
+        displayName: session.display_name,
+        hasPassword: Boolean(session.password_hash),
+        hasAvatar: Boolean(session.has_avatar),
+      });
     }
 
     if (url.pathname === '/api/account/profile' || url.pathname === '/api/account/password' || url.pathname === '/api/account/avatar') {
@@ -378,8 +467,6 @@ const server = http.createServer(async (req, res) => {
           'Content-Length': rows[0].avatar_data.length,
           'Cache-Control': 'private, no-store',
           'X-Content-Type-Options': 'nosniff',
-          'Access-Control-Allow-Origin': corsOrigin || googleFrontendUrl || '*',
-          'Access-Control-Allow-Credentials': 'true',
         });
         return res.end(rows[0].avatar_data);
       }
@@ -427,6 +514,8 @@ const server = http.createServer(async (req, res) => {
       const action = url.pathname === '/api/register' ? registerAccount : verifyAccount;
       const result = await action(pool, body);
       if (result.status < 300 && result.body.id) {
+        const previousSession = await getAccountSession(pool, req);
+        if (previousSession) { await pool.execute('DELETE FROM account_sessions WHERE token_hash = ?', [previousSession.tokenHash]); collaborationGateway?.rooms.closeAccountSession(previousSession.tokenHash); }
         const accountSession = await createAccountSession(pool, result.body.id);
         setSessionCookie(res, accountSession.token);
       }
@@ -469,48 +558,46 @@ const server = http.createServer(async (req, res) => {
 
     const match = url.pathname.match(/^\/api\/workflows\/([^/]+)$/);
     if (!match) return sendJson(res, 404, { error: 'Not found' });
-    const id = decodeURIComponent(match[1]);
-
-    if (req.method === 'GET') {
-      const [rows] = await pool.execute(
-        'SELECT id, name, graph_json, created_at, updated_at FROM workflows WHERE id = ?',
-        [id],
-      );
-      if (rows.length === 0) return sendJson(res, 404, { error: 'Workflow not found' });
-      const row = rows[0];
-      return sendJson(res, 200, {
-        id: row.id,
-        name: row.name,
-        graph: parseGraph(row.graph_json),
-        createdAt: row.created_at,
-        updatedAt: row.updated_at,
-      });
-    }
-
-    if (req.method === 'PUT') {
-      const body = await readJson(req);
-      if (!isGraph(body.graph)) return sendJson(res, 400, { error: 'graph.nodes and graph.edges are required' });
-      const name = typeof body.name === 'string' && body.name.trim() ? body.name.trim() : '未命名工作流程';
-      await pool.execute(
-        `INSERT INTO workflows (id, name, graph_json)
-         VALUES (?, ?, ?)
-         ON DUPLICATE KEY UPDATE name = VALUES(name), graph_json = VALUES(graph_json), updated_at = CURRENT_TIMESTAMP`,
-        [id, name, JSON.stringify(body.graph)],
-      );
-      return sendJson(res, 200, { ok: true, id, name });
+    // Team/Project/Board ACL has no server-side contract yet. Keep the legacy
+    // graph_json route closed so it cannot bypass authorization or race the
+    // BoardPersistenceService module writer.
+    if (req.method === 'GET' || req.method === 'PUT') {
+      return sendJson(res, 503, { error: 'Workflow persistence is unavailable until Board ACL integration is configured.' });
     }
 
     return sendJson(res, 405, { error: 'Method not allowed' });
   } catch (error) {
+    if (error.code === 'REQUEST_TOO_LARGE') return sendJson(res, 413, { error: 'Request body is too large' });
+    if (error.status === 400 && error.message === 'Invalid JSON') return sendJson(res, 400, { error: 'Invalid JSON' });
     console.error('[api]', error);
     return sendJson(res, 500, { error: 'Internal server error' });
   }
 });
 
+const collaborationGateway = attachBoardCollaborationGateway(server, {
+  pool,
+  service: boardPersistence,
+  aclAdapter: boardAclAdapter,
+  anonymousDev: Boolean(anonymousDevAdapter),
+  getSession: boardAclAdapter.getSession,
+  allowedOrigins: anonymousDevAdapter ? anonymousDevAdapter.allowedOrigins : [...boardOrigins],
+});
+
+if (anonymousDevAdapter) {
+  await assertAnonymousSessionSchema(pool);
+  const [creatorColumns] = await pool.query(
+    `SELECT IS_NULLABLE FROM information_schema.COLUMNS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'boards' AND COLUMN_NAME = 'created_by_user_id'`,
+  );
+  if (creatorColumns[0]?.IS_NULLABLE !== 'YES') {
+    throw new Error('Anonymous development requires mysql/development/anonymous_dev.sql; no automatic database change was made.');
+  }
+}
 await migrateGoogleAccountSchema();
 server.listen(port, host, () => console.log(`API listening at http://${host}:${port}`));
 
 async function shutdown() {
+  collaborationGateway.close();
   await pool.end();
   server.close(() => process.exit(0));
 }

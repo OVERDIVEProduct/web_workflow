@@ -70,6 +70,7 @@ services:
     environment:
       API_BIND_HOST: "0.0.0.0"
       API_CORS_ORIGIN: ""
+      OVERDRIVE_BOARD_ALLOWED_ORIGINS: "http://127.0.0.1:${OVERDRIVE_WEB_PORT:-8088},http://localhost:${OVERDRIVE_WEB_PORT:-8088},${OVERDRIVE_BOARD_ALLOWED_ORIGINS:-}"
       MYSQL_HOST: mysql
       MYSQL_DATABASE: overdrive
       MYSQL_USER: overdrive_app
@@ -103,6 +104,19 @@ services:
     command: ["node", "apps/api/src/executionServer.js"]
     environment:
       EXECUTION_BIND_HOST: "0.0.0.0"
+      MYSQL_HOST: mysql
+      MYSQL_DATABASE: overdrive
+      MYSQL_USER: overdrive_app
+      MYSQL_PASSWORD_FILE: /run/secrets/mysql_app_password
+      MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+      GOOGLE_OAUTH_FRONTEND_URL: ${GOOGLE_OAUTH_FRONTEND_URL:-}
+      EXECUTION_ALLOWED_ORIGINS: ${EXECUTION_ALLOWED_ORIGINS:-}
+      OVERDRIVE_BOARD_ALLOWED_ORIGINS: "http://127.0.0.1:${OVERDRIVE_WEB_PORT:-8088},http://localhost:${OVERDRIVE_WEB_PORT:-8088},${OVERDRIVE_BOARD_ALLOWED_ORIGINS:-}"
+    secrets:
+      - mysql_app_password
+    depends_on:
+      mysql:
+        condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => { if (!r.ok) process.exitCode = 1; }).catch(() => { process.exitCode = 1; })"]
       interval: 10s
@@ -113,7 +127,9 @@ services:
     <<: *backend
     command: ["node", "node_modules/@y/websocket-server/src/server.js"]
     environment:
-      HOST: "0.0.0.0"
+      # Stock y-websocket has no account-session/board ACL adapter. Bind it to
+      # container loopback until the authenticated MySQL pipeline replaces it.
+      HOST: "127.0.0.1"
       YPERSISTENCE: /data/collaboration
     volumes:
       - collaboration-data:/data/collaboration
@@ -150,6 +166,24 @@ services:
       - type: bind
         source: ../mysql/建立註冊帳號資料表.sql
         target: /docker-entrypoint-initdb.d/20-accounts.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/001_board_persistence.sql
+        target: /docker-entrypoint-initdb.d/30-v41-board-persistence.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/002_anonymous_sessions.sql
+        target: /docker-entrypoint-initdb.d/40-v411-anonymous-sessions.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/003_board_guest_access.sql
+        target: /docker-entrypoint-initdb.d/50-v411-guest-access.sql
         read_only: true
         bind:
           create_host_path: false

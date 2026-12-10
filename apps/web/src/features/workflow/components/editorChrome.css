@@ -527,8 +527,11 @@
 .editor-session-menu { position: relative; }
 .editor-session-menu summary { list-style: none; cursor: pointer; border-radius: 20px; }
 .editor-session-menu summary::-webkit-details-marker { display: none; }
+.editor-connection-state { margin-left: 12px; color: #55565f; font-size: 11px; white-space: nowrap; }
 .editor-session-popover { position: absolute; z-index: 30; right: 0; top: 44px; width: 260px; padding: 16px; background: white; border: 1px solid #e8e8e9; border-radius: 10px; box-shadow: 0 4px 16px #20223514; }
 .editor-session-popover p { margin: 0 0 12px; font-size: 12px; color: #444445; }
+.editor-room-id { overflow-wrap: anywhere; }
+.editor-room-id code { white-space: normal; }
 .editor-collaborator-list { margin: 0; padding: 0; list-style: none; max-height: 240px; overflow: auto; }
 .editor-collaborator-list li { display: flex; align-items: center; gap: 8px; padding: 7px 0; font-size: 13px; }
 .editor-collaborator-list img { flex-shrink: 0; }
@@ -605,3 +608,42 @@
   cursor: not-allowed;
   background: var(--surface);
 }
+.board-transfer-backdrop { position: fixed; inset: 0; z-index: 120; display: grid; place-items: center; padding: 20px; background: rgba(25, 27, 40, .38); }
+.board-transfer-dialog { width: min(520px, 100%); max-height: min(90vh, 760px); overflow: auto; padding: 22px; border: 1px solid #e7e7ec; border-radius: 14px; background: var(--surface, #fff); color: var(--text-primary, #30323b); box-shadow: 0 16px 48px rgba(20, 20, 35, .2); }
+.board-transfer-dialog header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.board-transfer-dialog h2 { margin: 0; font-size: 20px; font-weight: 600; }
+.board-transfer-dialog p { font-size: 14px; line-height: 1.6; }
+.board-transfer-close { border: 0; background: transparent; font-size: 24px; cursor: pointer; }
+.board-transfer-check, .board-transfer-file { display: flex; align-items: center; gap: 9px; margin: 18px 0; font-size: 14px; }
+.board-transfer-file { align-items: flex-start; flex-direction: column; }
+.board-transfer-note { color: #666; }
+.board-transfer-preview { display: grid; gap: 7px; margin: 14px 0; padding: 14px; border: 1px solid #e7e7ec; border-radius: 9px; font-size: 13px; }
+.board-transfer-primary, .board-transfer-secondary { min-height: 38px; padding: 7px 15px; border-radius: 8px; cursor: pointer; }
+.board-transfer-primary { border: 1px solid var(--accent, #e1d47a); background: var(--accent, #e1d47a); color: #30323b; font-weight: 600; }
+.board-transfer-primary:disabled { opacity: .5; cursor: not-allowed; }
+.board-transfer-secondary { margin-left: 8px; border: 1px solid #d9d9df; background: #fff; }
+.board-transfer-error { color: #a32727; }
+.board-transfer-success { color: #286944; }
+
+.board-import-local-notice { position: absolute; z-index: 20; top: 16px; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; max-width: min(720px, calc(100% - 32px)); padding: 10px 14px; border: 1px solid #e7d98b; border-radius: 9px; background: #fffdf1; color: #494528; font-size: 13px; box-shadow: 0 3px 12px rgba(32,34,53,.1); }
+.board-import-local-notice button { border: 0; background: transparent; color: inherit; font-weight: 600; cursor: pointer; }
+
+.editor-legacy-filter-warning { width: min(560px, calc(100% - 32px)); max-height: min(320px, 40vh); overflow: auto; overflow-wrap: anywhere; }
+.editor-legacy-filter-warning ul { margin: 6px 0; padding-left: 18px; }
+.editor-legacy-filter-warning button { border: 1px solid var(--surface-active); border-radius: 8px; padding: 5px 10px; background: var(--surface); color: var(--text-primary); }
+.editor-legacy-filter-warning button:disabled { opacity: .5; }
+
+/* S2: transient awareness only, never part of the persisted graph. */
+.editor-remote-cursor { position: absolute; pointer-events: none; z-index: 1000; display: flex; align-items: flex-start; gap: 2px; white-space: nowrap; }
+.editor-remote-cursor span { color: #fff; font-size: 12px; line-height: 18px; padding: 0 5px; border-radius: 4px; }
+.editor-anonymous-color { display: inline-block; width: 9px; height: 9px; flex: 0 0 9px; border-radius: 50%; }
+
+/* Server durability is separate from the WebSocket online indicator. */
+.editor-durability-status {
+  position: absolute; z-index: 12; bottom: 94px; left: 50%; transform: translateX(-50%);
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
+  max-width: calc(100% - 40px); padding: 6px 10px; border-radius: 8px;
+  border: 1px solid #a16207; background: #fff8e1; color: #854d0e; font-size: 12px;
+}
+.editor-durability-status[data-saved="true"] { background: #ecfdf5; border-color: #86efac; color: #166534; }
+.editor-durability-status button { cursor: pointer; border: 1px solid currentColor; border-radius: 4px; padding: 3px 6px; color: inherit; background: transparent; }
