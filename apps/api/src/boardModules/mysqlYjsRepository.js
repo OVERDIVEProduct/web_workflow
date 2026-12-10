@@ -1,0 +1,107 @@
+import { createHash } from "node:crypto";
+import { invalidBoardId } from "./errors.js";
+import { isBoardId } from "./mysqlBoardRepository.js";
+
+function asBuffer(update) {
+  if (!(update instanceof Uint8Array) || update.byteLength === 0) throw new TypeError("Yjs update must be a non-empty Uint8Array.");
+  if (update.byteLength > 8 * 1024 * 1024) throw new TypeError("Yjs update exceeds the 8 MB persistence limit.");
+  return Buffer.from(update.buffer, update.byteOffset, update.byteLength);
+}
+
+export class MysqlYjsRepository {
+  async findUpdate(connection, boardId, update) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const bytes = asBuffer(update);
+    const hash = createHash("sha256").update(bytes).digest();
+    const [rows] = await connection.execute(
+      "SELECT update_seq AS updateSeq FROM board_yjs_updates WHERE board_id = ? AND update_hash = ?",
+      [boardId, hash],
+    );
+    return rows[0] ? { updateSeq: rows[0].updateSeq, duplicate: true } : null;
+  }
+
+  async appendUpdate(connection, boardId, update) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const bytes = asBuffer(update);
+    const hash = createHash("sha256").update(bytes).digest();
+    const [insertResult] = await connection.execute(
+      "INSERT IGNORE INTO board_yjs_updates (board_id, update_hash, update_data) VALUES (?, ?, ?)",
+      [boardId, hash, bytes],
+    );
+    const [rows] = await connection.execute(
+      "SELECT update_seq AS updateSeq FROM board_yjs_updates WHERE board_id = ? AND update_hash = ?",
+      [boardId, hash],
+    );
+    return { updateSeq: rows[0]?.updateSeq, duplicate: insertResult.affectedRows === 0 };
+  }
+
+  async listUpdatesAfter(connection, boardId, updateSeq = 0, limit = 1000) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    if (!Number.isSafeInteger(updateSeq) || updateSeq < 0 || !Number.isInteger(limit) || limit < 1 || limit > 10_000) {
+      throw new TypeError("Invalid Yjs update cursor or page size.");
+    }
+    const [rows] = await connection.execute(
+      "SELECT update_seq AS updateSeq, update_data AS updateData FROM board_yjs_updates WHERE board_id = ? AND update_seq > ? ORDER BY update_seq LIMIT ?",
+      [boardId, updateSeq, limit],
+    );
+    return rows;
+  }
+
+  async loadSnapshot(connection, boardId) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const [rows] = await connection.execute(
+      "SELECT revision, through_update_seq AS throughUpdateSeq, state_update AS stateUpdate, state_vector AS stateVector FROM board_yjs_snapshots WHERE board_id = ?",
+      [boardId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async saveSnapshot(connection, { boardId, stateUpdate, stateVector, expectedRevision, throughUpdateSeq }) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const update = asBuffer(stateUpdate);
+    if (!(stateVector instanceof Uint8Array)) throw new TypeError("Yjs state vector must be a Uint8Array.");
+    if (stateVector.byteLength > 4 * 1024 * 1024) throw new TypeError("Yjs state vector exceeds the 4 MB persistence limit.");
+    if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError("Invalid snapshot revision.");
+    if (!Number.isSafeInteger(throughUpdateSeq) || throughUpdateSeq < 0) throw new TypeError("Invalid Yjs update sequence.");
+    const current = await this.loadSnapshot(connection, boardId);
+    const revision = Number(current?.revision ?? 0);
+    if (revision !== expectedRevision) {
+      const error = new Error("Yjs snapshot revision conflict.");
+      error.code = "REVISION_CONFLICT";
+      error.status = 409;
+      throw error;
+    }
+    if (throughUpdateSeq < Number(current?.throughUpdateSeq ?? 0)) {
+      const error = new Error("Yjs snapshot cannot move behind an existing snapshot.");
+      error.code = "REVISION_CONFLICT";
+      error.status = 409;
+      throw error;
+    }
+    const [sequenceRows] = await connection.execute(
+      "SELECT COALESCE(MAX(update_seq), 0) AS maxUpdateSeq FROM board_yjs_updates WHERE board_id = ?",
+      [boardId],
+    );
+    if (throughUpdateSeq > Number(sequenceRows[0]?.maxUpdateSeq ?? 0)) {
+      throw new TypeError("Yjs snapshot includes updates that have not been durably journaled.");
+    }
+    const nextRevision = revision + 1;
+    if (current) {
+      const [result] = await connection.execute(
+        "UPDATE board_yjs_snapshots SET through_update_seq = ?, state_update = ?, state_vector = ?, revision = ? WHERE board_id = ? AND revision = ?",
+        [throughUpdateSeq, update, Buffer.from(stateVector), nextRevision, boardId, revision],
+      );
+      if (result.affectedRows !== 1) {
+        const error = new Error("Yjs snapshot revision conflict.");
+        error.code = "REVISION_CONFLICT";
+        error.status = 409;
+        throw error;
+      }
+    } else {
+      await connection.execute(
+        "INSERT INTO board_yjs_snapshots (board_id, revision, through_update_seq, state_update, state_vector) VALUES (?, ?, ?, ?, ?)",
+        [boardId, nextRevision, throughUpdateSeq, update, Buffer.from(stateVector)],
+      );
+    }
+    return nextRevision;
+  }
+}

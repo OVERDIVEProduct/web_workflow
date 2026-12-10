@@ -1,0 +1,1 @@
+export function remapBoardGraphIds<T extends {nodes: Array<{id: string}>; edges: Array<{id: string; source: string; target: string}>; groups?: Array<{id: string; nodeIds: string[]; edgeIds: string[]}>}>(graph: T, createId?: () => string): T;
