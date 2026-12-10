@@ -23,12 +23,11 @@ export async function scheduleWorkflow({ run, nodes, edges, queued, cached, sign
     const node = nodes.get(task.nodeId);
     const reused = cached.get(JSON.stringify([node.id, task.sourceNodeRunId, task.sourceEdgeId]));
     if (reused) {
-      const reusedNodeRun = {
-        ...reused,
-        outputItemsByPort: Object.fromEntries(Object.entries(reused.outputItemsByPort || {})
-          .map(([port, items]) => [port, ensureWorkflowItemIds(items)])),
-        reused: true,
-      };
+      // A partial Run must own its data, even when keeping the original lineage IDs.
+      const reusedNodeRun = structuredClone(reused);
+      reusedNodeRun.outputItemsByPort = Object.fromEntries(Object.entries(reusedNodeRun.outputItemsByPort || {})
+        .map(([port, items]) => [port, ensureWorkflowItemIds(items)]));
+      reusedNodeRun.reused = true;
       run.nodeRuns.push(reusedNodeRun);
       for (const edge of edges.filter((candidate) => candidate.source === node.id)) {
         const outputPort = edge.sourceHandle || "main";
@@ -70,6 +69,7 @@ export async function scheduleWorkflow({ run, nodes, edges, queued, cached, sign
       if (httpResponses.length) nodeRun.httpResponses = httpResponses;
       if (signal.aborted) {
         nodeRun.status = "cancelled";
+        nodeRun.durationMs = Date.now() - Date.parse(nodeRun.startedAt);
         run.status = "cancelled";
         break;
       }
@@ -89,7 +89,8 @@ export async function scheduleWorkflow({ run, nodes, edges, queued, cached, sign
       }
     } catch (error) {
       if (httpResponses.length) nodeRun.httpResponses = httpResponses;
-      nodeRun.status = "failed";
+      nodeRun.status = signal.aborted ? "cancelled" : "failed";
+      nodeRun.durationMs = Date.now() - Date.parse(nodeRun.startedAt);
       nodeRun.error = error instanceof Error ? error.message : String(error);
       run.status = signal.aborted ? "cancelled" : "failed";
       run.error = nodeRun.error;

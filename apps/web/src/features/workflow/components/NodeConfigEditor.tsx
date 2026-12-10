@@ -1,6 +1,9 @@
+import { supportsParameterMapping } from "../nodes/shared/parameterMapping";
+import { nodeExecutionKey } from "../../../../../../packages/shared/src/executionGraph.js";
+import { actualInputIsStale, inputEmptyText, resolveUpstreamData, selectViewerRuns, upstreamDistances } from "./node-config/upstreamData";
 import { useRef, useState } from "react";
 import { Square } from "lucide-react";
-import type { ViewerItem } from "./NodeDataViewer";
+import { validViewerItems } from "./data-viewer/dataViewerUtils";
 import { ConditionFieldMapping, useConditionFieldMapping } from "../nodes/shared/conditionFieldMapping";
 import type { WorkflowNode } from "../types/workflow";
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
@@ -11,7 +14,7 @@ import { useResizablePanels } from "./data-viewer/useResizablePanels";
 import NodeConfigInputPanel from "./node-config/NodeConfigInputPanel";
 import NodeConfigOutputPanel from "./node-config/NodeConfigOutputPanel";
 import NodeConfigParametersPanel from "./node-config/NodeConfigParametersPanel";
-import type { SourceRun, StepEntry } from "./node-config/nodeConfigTypes";
+import type { SourceRun, StepEntry, ViewerRunGroup } from "./node-config/nodeConfigTypes";
 import { useNodeConfigExecution } from "./node-config/useNodeConfigExecution";
 import { useNodeConfigDraft } from "./node-config/useNodeConfigDraft";
 
@@ -23,11 +26,15 @@ export default function NodeConfigEditor({
   onClose,
   nodeRuns = [],
   allNodeRuns = [],
+  viewerRunGroups = [],
+  defaultViewerGroupId,
+  staleNodeIds,
   edges = [],
   nodeLabels = {},
-  apiBase = "/api",
   workflowId,
   onExecuteToHere,
+  onExecuteStep,
+  executionAllowed = true,
   onCancelExecution,
   executionBusy = false,
   targetStatus,
@@ -40,6 +47,9 @@ export default function NodeConfigEditor({
   onClose: () => void;
   nodeRuns?: StepEntry[];
   allNodeRuns?: SourceRun[];
+  viewerRunGroups?: ViewerRunGroup[];
+  defaultViewerGroupId?: string;
+  staleNodeIds?: ReadonlySet<string>;
   edges?: Array<{
     id: string;
     source: string;
@@ -47,9 +57,10 @@ export default function NodeConfigEditor({
     sourceHandle?: string | null;
   }>;
   nodeLabels?: Record<string, string>;
-  apiBase?: string;
   workflowId: string;
   onExecuteToHere?: () => Promise<void>;
+  onExecuteStep?: (nodeId: string, items: unknown[], signal: AbortSignal) => Promise<StepEntry | null>;
+  executionAllowed?: boolean;
   onCancelExecution?: () => void;
   executionBusy?: boolean;
   targetStatus?: string;
@@ -69,9 +80,10 @@ export default function NodeConfigEditor({
     node,
     kind,
     upstreamCount: upstream.length,
-    apiBase,
     executionBusy,
     onExecuteToHere,
+    onExecuteStep,
+    executionAllowed,
     flushConfig: () => flushConfigRef.current(),
     onOutputHandleChange: setOutputHandle,
   });
@@ -86,20 +98,25 @@ export default function NodeConfigEditor({
     setRaw, draftChanged, autoSave, update, toggleAdvanced,
   } = draft;
   flushConfigRef.current = () => autoSave.flush(true);
-  const allRuns = [...stepRuns, ...nodeRuns].filter(
-    (entry, index, entries) =>
-      entries.findIndex((other) => other.id === entry.id) === index,
-  );
-  const currentRun =
-    hidePreviousOutput || executionBusy
-      ? undefined
-      : allRuns.find((r) => r.id === selectedRun) ||
-        nodeRuns.at(-1) ||
-        (!targetStatus ? stepRuns.at(-1) : undefined);
+  const [historyId, setHistoryId] = useState("");
+  const { group: displayedGroup, groupRuns, runs: allRuns, currentRun } = selectViewerRuns({
+    groups: viewerRunGroups, historyId, defaultGroupId: defaultViewerGroupId, allNodeRuns, nodeRuns, stepRuns, nodeId: node.id,
+    selectedRunId: selectedRun, hide: hidePreviousOutput || executionBusy, targetStatus,
+  });
+  const historyGroup = historyId ? displayedGroup : undefined;
+  const recordedEdges = displayedGroup?.snapshotEdges ?? edges;
+  const groupStale = historyId ? historyGroup?.staleNodeIds : staleNodeIds;
+  const standaloneStep = !!currentRun && stepRuns.some(r => r.id === currentRun.id);
+  const currentStale = !!currentRun && (standaloneStep
+    ? currentRun.stepConfigKey !== nodeExecutionKey({ ...node, data: { ...node.data, config } })
+    : groupStale?.has(node.id) ?? stale);
+  const { ancestors, distances } = upstreamDistances(node.id, edges);
+  const [selectedSourceId, setSourceId] = useState("");
+  const sourceId = selectedSourceId;
   // Figma n8n-state uses presentation names; execution records keep their API statuses.
   const statusState = running || executionBusy || currentRun?.status === "running"
     ? "loading"
-    : stale || (currentRun && draftChanged)
+    : currentStale || (currentRun && draftChanged)
       ? "stale"
       : currentRun?.status === "success"
         ? "success"
@@ -110,60 +127,35 @@ export default function NodeConfigEditor({
     : statusState === "stale" ? "待重新測試"
       : statusState === "error" ? "error"
         : currentRun?.status || "尚未執行";
-  // Browse every reachable ancestor, without changing execution inputs.
-  const distances = new Map<string, number>([[node.id, 0]]);
-  const queue = [node.id];
-  for (const id of queue) {
-    for (const edge of edges.filter(e => e.target === id)) {
-      if (!distances.has(edge.source)) {
-        distances.set(edge.source, distances.get(id)! + 1);
-        queue.push(edge.source);
-      }
-    }
-  }
-  const ancestors = queue.slice(1);
-  const [sourceId, setSourceId] = useState("");
   const [sourceRunId, setSourceRunId] = useState("");
-  const sourceRuns = allNodeRuns.filter(r => r.nodeId === sourceId);
-  const sourceRun = sourceRuns.find(r => r.id === sourceRunId) || sourceRuns.at(-1);
-  const ports = Object.keys(sourceRun?.outputItemsByPort || {});
-  const [sourcePort, setSourcePort] = useState("main");
-  const activePort = ports.includes(sourcePort) ? sourcePort : ports[0] || "main";
-  const directRun = allNodeRuns.filter(r => upstream.some(e => e.source === r.nodeId)).at(-1);
-  const directEdge = upstream.find(e => e.source === directRun?.nodeId);
-  const inputItems = sourceId
-    ? sourceRun?.outputItemsByPort[activePort] ?? null
-    : currentRun?.inputItems ?? directRun?.outputItemsByPort[directEdge?.sourceHandle || "main"] ?? null;
-  const inputViewKey = JSON.stringify([sourceId, sourceRun?.id, activePort, currentRun?.id, directRun?.id]);
+  const [sourcePort, setSourcePort] = useState("");
+  const resetSource = () => { setSourceId(""); setSourceRunId(""); setSourcePort(""); };
+  const selectRun = (id: string) => { setSelectedRun(id); resetSource(); setOutputHandle(kind === "if" ? "true" : "main"); setHidePreviousOutput(false); };
+  const sourceData = resolveUpstreamData({ sourceId, sourceRunId, sourcePort, runs: sourceId && !ancestors.includes(sourceId) ? [] : groupRuns, currentRun, edges: recordedEdges, nodeId: node.id });
+  const { sourceRuns, sourceRun, ports, activePort, items: inputItems } = sourceData;
+  const sourceStale = !!sourceId && !!sourceRun && !!groupStale?.has(sourceId);
+  const actualStale = !standaloneStep && actualInputIsStale(currentRun, groupRuns, groupStale, edges, recordedEdges);
+  const inputStale = sourceId ? sourceStale : actualStale;
+  const inputViewKey = JSON.stringify([workflowId, node.id, historyId || defaultViewerGroupId, sourceId, sourceRun?.id, activePort, currentRun?.id]);
   const conditionMapping = useConditionFieldMapping(
     inputViewKey, inputItems,
-    (kind === "filter" || kind === "if") &&
+    supportsParameterMapping(kind) && validViewerItems(inputItems) && !inputStale &&
       !mockMode && !jsonMode && tab === "Parameters",
     {
-      items: currentRun?.inputItems,
-      sourceNodeRunId: currentRun?.sourceNodeRunId,
-      nodeRuns: allNodeRuns,
+      items: actualStale ? undefined : currentRun?.inputItems,
+      sourceNodeRunId: standaloneStep ? undefined : currentRun?.sourceNodeRunId,
+      runId: currentRun?.runId,
+      workflowId,
+      nodeRuns: standaloneStep ? [] : groupRuns.filter(r => r.status === "success" && !groupStale?.has(r.nodeId)),
     },
-    sourceId ? { nodeId: sourceId, outputPort: activePort, label: nodeLabels[sourceId] } : undefined,
+    sourceId && activePort ? { nodeId: sourceId, outputPort: activePort, label: nodeLabels[sourceId], directInput: edges.some(edge => edge.source === sourceId && edge.target === node.id && (edge.sourceHandle || "main") === activePort) } : undefined,
   );
   const outputPort = currentRun?.outputItemsByPort || {};
-  const outputItems = currentRun
-    ? Object.values(outputPort)
-        .flat()
-        .filter(
-          (i): i is ViewerItem =>
-            i !== null && typeof i === "object" && "json" in i,
-        )
-    : null;
-  const showingOutput =
-    kind === "if"
-      ? ((outputPort[outputHandle === "false" ? "false" : "true"] ||
-          []) as ViewerItem[])
-      : kind === "filter"
-        ? ((outputPort[outputHandle === "discarded" ? "discarded" : "main"] || []) as ViewerItem[])
-      : kind === "output"
-        ? ((outputPort.main || currentRun?.inputItems || []) as ViewerItem[])
-        : outputItems;
+  const effectiveOutputHandle = kind === "if" ? outputHandle === "false" ? "false" : "true"
+    : kind === "filter" ? outputHandle === "discarded" ? "discarded" : "main" : "main";
+  const outputItems = currentRun ? outputPort[effectiveOutputHandle] ?? (kind === "output" ? currentRun.inputItems : null) : null;
+  const showingOutput = validViewerItems(outputItems) ? outputItems : null;
+  const beginExecution = () => { setHistoryId(""); resetSource(); return kind === "manualTrigger" || mockMode || (kind === "httpRequest" && upstream.length === 0) ? executeStep() : executeToHere(); };
   const saveClose = () => {
     if (running || executionBusy) return;
     if (
@@ -196,7 +188,13 @@ export default function NodeConfigEditor({
             <span>
               {node.data.label} · {node.id.slice(0, 10)}
             </span>
+            {currentRun?.snapshotVersion && <span>Workflow R{currentRun.snapshotVersion.workflowRevision}</span>}
           </div>
+            {(viewerRunGroups.length > 0 || historyId) && <select className="nce-run-select nce-workflow-run-select" aria-label="Workflow 執行批次" value={historyId} onChange={event => { setHistoryId(event.target.value); selectRun(""); }}>
+              <option value="">最近相關執行{defaultViewerGroupId ? ` · ${defaultViewerGroupId.slice(0, 8)}` : ""}</option>
+              {historyId && !historyGroup && <option value={historyId}>紀錄已失效 · {historyId.slice(0, 8)}</option>}
+              {viewerRunGroups.map(group => <option key={group.id} value={group.id}>{group.id.slice(0, 8)} · {group.status}{group.finishedAt ? ` · ${new Date(group.finishedAt).toLocaleTimeString()}` : ""}{group.targetNodeId ? " · 部分執行" : " · Workflow"}{group.snapshotVersion ? ` · R${group.snapshotVersion.workflowRevision}` : ""}</option>)}
+            </select>}
           <div className="nce-top-actions">
           <span className="ns-status" data-state={statusState} aria-live="polite">
             {statusLabel}
@@ -213,13 +211,8 @@ export default function NodeConfigEditor({
           ) : (
             <button
               className="nce-execute"
-              onClick={() =>
-                void (kind === "manualTrigger" ||
-                mockMode ||
-                (kind === "httpRequest" && upstream.length === 0)
-                  ? executeStep()
-                  : executeToHere())
-              }
+              disabled={!executionAllowed}
+              onClick={() => void beginExecution()}
             >
               測試到此節點
             </button>
@@ -235,23 +228,27 @@ export default function NodeConfigEditor({
             <NodeConfigInputPanel
               workflowId={workflowId}
               nodeId={node.id}
-              kind={kind}
               runs={allRuns}
               currentRun={currentRun}
-              onSelectRun={(id) => { setSelectedRun(id); setSourceId(""); setHidePreviousOutput(false); }}
+              onSelectRun={selectRun}
               ancestors={ancestors}
               distances={distances}
               nodeLabels={nodeLabels}
               sourceId={sourceId}
-              onSelectSource={(id) => { setSourceId(id); setSourceRunId(""); setSourcePort("main"); }}
+              onSelectSource={(id) => { setSourceId(id); setSourceRunId(""); setSourcePort(""); }}
               sourceRuns={sourceRuns}
               sourceRun={sourceRun}
-              onSelectSourceRun={setSourceRunId}
+              onSelectSourceRun={(id) => { setSourceRunId(id); setSourcePort(""); }}
               ports={ports}
               activePort={activePort}
               onSelectPort={setSourcePort}
-              edges={edges}
+              edges={recordedEdges}
               inputItems={inputItems}
+              datasetKey={inputViewKey}
+              inputStale={inputStale}
+              sourceStaleIds={groupStale}
+              actualRunIsStep={standaloneStep}
+              emptyText={sourceId && !ancestors.includes(sourceId) ? "此節點已不是目前白板的上游節點。請重新選擇。" : inputEmptyText(sourceId, sourceData)}
               mockMode={mockMode}
               onMockModeChange={setMockMode}
               mockText={mockText}
@@ -289,14 +286,16 @@ export default function NodeConfigEditor({
             nodeId={node.id}
             runs={allRuns}
             currentRun={currentRun}
-            onSelectRun={(id) => { setSelectedRun(id); setSourceId(""); setHidePreviousOutput(false); }}
+            onSelectRun={selectRun}
             error={error}
-            executionError={executionError}
+            executionError={historyId ? "" : executionError}
             running={running}
             executionBusy={executionBusy}
-            targetStatus={targetStatus}
+            targetStatus={historyId ? (historyGroup?.targetNodeId && historyGroup.targetNodeId !== node.id && !currentRun ? undefined : historyGroup?.status) : targetStatus}
             outputPort={outputPort}
-            outputHandle={outputHandle}
+            outputHandle={effectiveOutputHandle}
+            stale={currentStale || !!(currentRun && draftChanged)}
+            datasetKey={JSON.stringify([workflowId, node.id, historyId || defaultViewerGroupId, currentRun?.id, effectiveOutputHandle])}
             onSelectOutputHandle={setOutputHandle}
             items={showingOutput}
             pinnedData={node.data.pinnedData}

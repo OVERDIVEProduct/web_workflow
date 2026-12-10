@@ -6,13 +6,15 @@ export type { InputFieldReference } from "./inputFieldDrag";
 export type ExpressionPreviewContext = {
   items: unknown;
   sourceNodeRunId?: string | null;
-  nodeRuns: Array<{ id: string; nodeId: string; outputItemsByPort: Record<string, unknown[]> }>;
+  nodeRuns: Array<{ id: string; nodeId: string; runId?: string; status?: string; outputItemsByPort: Record<string, unknown[]> }>;
+  runId?: string;
+  workflowId?: string;
 };
-export type MappingSource = { nodeId: string; outputPort: string; label?: string };
+export type MappingSource = { nodeId: string; outputPort: string; label?: string; directInput?: boolean };
 
 export function useConditionFieldMapping(sourceKey: string, sourceItems: unknown, enabled: boolean,
   previewContext?: ExpressionPreviewContext, source?: MappingSource) {
-  const scope = useMemo(() => ({}), [sourceKey, enabled]);
+  const scope = useMemo(() => ({}), [sourceKey, enabled, sourceItems]);
   const [selection, setSelection] = useState<ScopedField>();
   const [drag, setDrag] = useState<ScopedField | null>(null);
   const active = useRef<InputFieldDrag | null>(null);

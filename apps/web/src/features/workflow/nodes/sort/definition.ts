@@ -1,6 +1,6 @@
 import SortSettings from "./SortSettings";
 import type { NodeDefinition } from "../nodeDefinition";
-import { fieldPath } from "../shared/fieldPath";
+import { validMappedPath } from "../shared/parameterMapping";
 
 export const sortDefinition: NodeDefinition = {
   kind: "sort",
@@ -24,8 +24,8 @@ export const sortDefinition: NodeDefinition = {
   },
   prepareConfig: (config) => {
     const fields = config.fields as Array<{ field?: unknown }> | undefined;
-    return config.fields !== undefined && (!Array.isArray(fields) || fields.some((field) => typeof field?.field !== "string" || !fieldPath(field.field)))
-      ? { config, error: "排序欄位不可空白" }
+    return config.fields !== undefined && (!Array.isArray(fields) || fields.some((field) => typeof field?.field !== "string" || !validMappedPath(field.field)))
+      ? { config, error: "排序欄位路徑無效" }
       : { config };
   },
   Settings: SortSettings,

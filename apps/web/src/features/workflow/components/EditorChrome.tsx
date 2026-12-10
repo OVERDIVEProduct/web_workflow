@@ -2,6 +2,7 @@ import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
 import { useState } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
 import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
+import { Download, Upload } from "lucide-react";
 
 const assets = "/images/editor";
 const tools = executableNodeKinds.map((type) => {
@@ -90,6 +91,8 @@ export function EditorToolbar({
   onTogglePanel,
   templatePanelOpen,
   onToggleTemplatePanel,
+  onImport,
+  onExport,
   commentMode,
   onStartComment,
 }: {
@@ -101,6 +104,8 @@ export function EditorToolbar({
   onTogglePanel: () => void;
   templatePanelOpen?: boolean;
   onToggleTemplatePanel?: () => void;
+  onImport?: () => void;
+  onExport?: () => void;
   commentMode?: boolean;
   onStartComment?: () => void;
 }) {
@@ -174,30 +179,24 @@ export function EditorToolbar({
       >
         <img src={`${assets}/nodes.svg`} width={24} height={24} alt="" />
       </button>
-      <button
-        type="button"
-        className="editor-dock-wide"
-        disabled
-        title="匯入（尚未開放）"
-        aria-label="匯入（尚未開放）"
-      >
-        <img src={`${assets}/import.svg`} width={24} height={24} alt="" />
+      <button type="button" className="editor-dock-wide" title="匯入白板 JSON" aria-label="匯入白板 JSON" disabled={!onImport} onClick={onImport}>
+        <Upload size={20} aria-hidden="true" />
+      </button>
+      <button type="button" className="editor-dock-wide" title="匯出白板 JSON" aria-label="匯出白板 JSON" disabled={!onExport} onClick={onExport}>
+        <Download size={20} aria-hidden="true" />
       </button>
     </div>
   );
 }
 
-export function EditorHeaderActions({
-  connected,
-  ready,
-  collaborators,
-}: {
-  connected: boolean;
-  ready: boolean;
-  collaborators: Collaborator[];
+export function EditorHeaderActions({ connected, ready, collaborators, connectionStatus, connectionError, roomId, localDraft = false }: {
+  connected: boolean; ready: boolean; collaborators: Collaborator[];
+  connectionStatus: "connecting" | "connected" | "disconnected" | "error" | "disabled";
+  connectionError: string; roomId: string; localDraft?: boolean;
 }) {
   const online = connected && ready ? collaborators : [];
   const onlineCount = online.length;
+  const connectionLabel = localDraft ? "本機草稿" : connectionError || connectionStatus === "error" ? "連線錯誤" : connectionStatus === "connected" ? "即時連線" : connectionStatus === "connecting" ? "連線中" : connectionStatus === "disabled" ? "未啟用" : "已斷線";
   const [inviteMessage, setInviteMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
   async function invite() {
@@ -232,10 +231,11 @@ export function EditorHeaderActions({
           title={`目前 ${onlineCount} 人在線；查看在線協作者`}
         >
           <span className="editor-avatars">
-            {online.slice(0, 3).map(({ clientId, avatarUrl }, index) => (
+            {online.slice(0, 3).map(({ clientId, avatarUrl, color }, index) => (
               <span
                 className={`editor-avatar editor-avatar-${index}`}
                 key={clientId}
+                style={color ? { borderColor: color, boxShadow: `0 0 0 1px ${color}` } : undefined}
               >
                 {avatarImage(avatarUrl, 24)}
               </span>
@@ -249,19 +249,25 @@ export function EditorHeaderActions({
               </span>
             )}
           </span>
+          <small className="editor-connection-state">WebSocket：{connectionLabel}</small>
         </summary>
         <div className="editor-session-popover">
           <p role="status">
-            {!ready
-              ? "等待首次同步"
-              : connected
-                ? `已連線 · ${onlineCount} 人在線`
-                : "已斷線，等待重新連線"}
+            {localDraft ? "本機草稿模式：編輯內容只保存在此瀏覽器，不會加入協作 Room。"
+              : connectionStatus === "connected" ? (ready ? "WebSocket 已連線 · " + onlineCount + " 人在線" : "WebSocket 已連線，等待首次同步")
+              : connectionStatus === "connecting" ? "WebSocket 連線中…"
+              : connectionStatus === "error" || connectionError ? ready
+                ? "即時協作暫時中斷；目前可離線編輯，伺服器同步狀態需重新確認。"
+                : "WebSocket 連線失敗，尚未載入協作文件。"
+              : connected ? "等待首次同步" : "WebSocket 已斷線，等待重新連線"}
           </p>
+          {!localDraft && <p className="editor-room-id">Room：<code>{roomId}</code></p>}
+          {connectionError && <p role="alert">{connectionError}</p>}
           {onlineCount > 0 && (
             <ul className="editor-collaborator-list" aria-label="在線使用者">
-              {online.map(({ clientId, name, isSelf, avatarUrl }) => (
+              {online.map(({ clientId, name, isSelf, avatarUrl, color }) => (
                 <li key={clientId}>
+                  {color && <span className="editor-anonymous-color" style={{ backgroundColor: color }} aria-hidden="true" />}
                   {avatarImage(avatarUrl, 20)}
                   <span>{name}</span>
                   {isSelf && <small>你</small>}
@@ -271,7 +277,7 @@ export function EditorHeaderActions({
           )}
         </div>
       </details>
-      <button type="button" className="editor-invite" onClick={invite}>
+      <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
         邀請協作
       </button>
       {inviteMessage && (

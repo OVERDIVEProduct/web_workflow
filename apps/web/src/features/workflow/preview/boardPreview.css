@@ -1,0 +1,136 @@
+.board-preview-dialog {
+  height: 100%;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: var(--surface, #fff);
+  color: var(--text-primary, #27272a);
+}
+.board-preview-header,
+.board-preview-settings footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+.board-preview-header {
+  padding: 12px 20px;
+  border-bottom: 1px solid var(--surface-active, #e8e8e9);
+}
+.board-preview-header h2 { margin: 0; font-size: 18px; }
+.board-preview-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(240px, 300px);
+  min-height: 0;
+}
+.board-preview-stage {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  min-width: 0;
+  min-height: 0;
+  padding: 20px;
+  background: var(--surface-hover, #f5f5f6);
+}
+.board-preview-area { position: relative; min-height: 0; }
+.board-preview-paper,
+.board-preview-flow { position: absolute; }
+.board-preview-paper {
+  background: #fff;
+  box-shadow: 0 0 0 1px #dcdce0, 0 3px 12px #00000012;
+}
+.board-preview-flow {
+  inset: 0 auto auto 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  pointer-events: none;
+}
+.board-preview-flow[data-ready="false"] { opacity: 0; }
+.board-preview-flow *,
+.board-preview-flow .react-flow__node,
+.board-preview-flow .react-flow__edge { pointer-events: none !important; }
+.board-preview-flow .react-flow__handle { visibility: hidden !important; }
+.board-preview-flow :is(.react-flow__resize-control, .react-flow__nodesselection, button, [role="menu"]) {
+  display: none !important;
+}
+.board-preview-message {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  text-align: center;
+  pointer-events: none;
+}
+.board-preview-overflow { min-height: 24px; padding-top: 8px; font-size: 13px; }
+.board-preview-settings {
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 20px;
+  border-left: 1px solid var(--surface-active, #e8e8e9);
+}
+.board-preview-settings label { display: grid; gap: 5px; font-size: 14px; }
+.board-preview-settings .board-preview-checkbox { display: flex; align-items: center; gap: 8px; }
+.board-preview-settings :is(select, input[type="number"]),
+.board-preview-dialog button {
+  color: inherit;
+  background: var(--surface, #fff);
+  border: 1px solid #bcbcc4;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font: inherit;
+  min-height: 34px;
+}
+.board-preview-settings :is(select, input[type="number"]) { min-width: 0; width: 100%; }
+.board-preview-settings input[aria-invalid="true"] { border-color: #a62e2e; }
+.board-preview-settings fieldset { margin: 0; min-width: 0; border: 1px solid #dcdce0; border-radius: 6px; }
+.board-preview-settings legend { font-size: 13px; }
+.board-preview-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.board-preview-settings footer { justify-content: flex-end; margin-top: auto; }
+.board-preview-error { color: #a62e2e; margin: 0; font-size: 13px; }
+
+@media (max-width: 650px) {
+  .board-preview-body { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(180px, 1fr) minmax(0, 1fr); }
+  .board-preview-settings { border-left: 0; border-top: 1px solid var(--surface-active, #e8e8e9); }
+}
+
+.board-preview-modal {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  border: 0;
+  overflow: hidden;
+}
+.board-preview-dialog :is(.board-preview-header, .board-preview-settings)[hidden] { display: none; }
+.board-preview-dialog[data-presenting="true"],
+.board-preview-dialog[data-presenting="true"] .board-preview-body {
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+}
+.board-preview-dialog[data-presenting="true"] { position: relative; outline: none; }
+.board-preview-dialog:fullscreen { width: 100%; height: 100%; }
+.board-preview-dialog[data-presenting="true"][data-can-pan="true"] .board-preview-area {
+  touch-action: none;
+  cursor: grab;
+}
+.board-preview-dialog[data-presenting="true"] .board-preview-overflow { display: none; }
+.board-preview-exit {
+  position: absolute;
+  top: max(16px, env(safe-area-inset-top));
+  right: max(16px, env(safe-area-inset-right));
+  z-index: 2;
+}
+.board-preview-exit[data-visible="false"]:not(:focus) {
+  opacity: 0;
+  pointer-events: none;
+}
+.board-preview-settings .primary-button {
+  background: var(--accent, #ede186);
+  border-color: transparent;
+}
+.board-preview-settings .primary-button:disabled { opacity: .55; cursor: not-allowed; }

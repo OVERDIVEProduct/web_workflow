@@ -11,7 +11,7 @@ const PROJECT_BOARDS_PAGE_SIZE = 15;
 export default function ProjectBoardsPage() {
   const { projectId = '' } = useParams();
   const navigate = useNavigate();
-  const { boards, openCreateForProject } = useOutletContext<WorkspaceContext>();
+  const { boards, boardListError, boardListLoading, openCreateForProject } = useOutletContext<WorkspaceContext>();
   const [page, setPage] = useState(1);
   const data = readTeamData();
   const project = data.projects.find(item => item.id === projectId);
@@ -45,7 +45,9 @@ export default function ProjectBoardsPage() {
       </div>
       <button className="primary-button" onClick={() => openCreateForProject(project.id)}>建立白板</button>
     </div>
-    <p className="notice team-preview-note">白板沿用此專案的成員與權限。白板與專案關聯儲存在此瀏覽器。</p>
+    <p className="notice team-preview-note">專案管理仍為本機預覽；伺服器白板的專案歸屬以 API 回傳為準。匿名共用白板不隸屬正式專案。</p>
+    {boardListLoading && <p className="notice" role="status">正在載入伺服器白板清單…</p>}
+    {boardListError && <p className="notice" role="status">{boardListError}伺服器清單未確認。</p>}
     <BoardCards boards={pageBoards} />
     {projectBoards.length > PROJECT_BOARDS_PAGE_SIZE && <footer className="team-pagination project-boards-pagination">
       <span>第 {currentPage} 頁，共 {totalPages} 頁</span>

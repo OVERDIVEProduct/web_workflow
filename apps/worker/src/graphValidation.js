@@ -1,3 +1,4 @@
+import { legacyFilterEdges, legacyFilterEdgeMessage } from "../../../packages/shared/src/filterPorts.js";
 import { nodeRegistry, nodeKinds } from "./nodes/registry.js";
 
 const KINDS = new Set(nodeKinds);
@@ -14,6 +15,7 @@ export function validateGraph(graph, triggerId) {
       errors.push(`Unknown node kind: ${node.type}`);
     nodes.set(node.id, node);
   }
+  const legacyEdges = new Set(legacyFilterEdges(graph.nodes, graph.edges));
   const edgeIds = new Set();
   const adj = new Map();
   const edgeKeys = new Set();
@@ -32,7 +34,8 @@ export function validateGraph(graph, triggerId) {
     if (nodeRegistry[target.type]?.inputHandles.length === 0 || nodeRegistry[source.type]?.outputHandles.length === 0)
       errors.push(`Invalid direction: ${edge.id}`);
     const handle = edge.sourceHandle || "main";
-    if (!nodeRegistry[source.type]?.outputHandles.includes(handle))
+    if (legacyEdges.has(edge)) errors.push(legacyFilterEdgeMessage(edge));
+    else if (!nodeRegistry[source.type]?.outputHandles.includes(handle))
       errors.push(`Invalid source handle: ${edge.id}`);
     if (edge.targetHandle && !nodeRegistry[target.type]?.inputHandles.includes(edge.targetHandle))
       errors.push(`Invalid target handle: ${edge.id}`);

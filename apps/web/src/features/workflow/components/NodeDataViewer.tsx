@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Checkbox from '../../../components/ui/Checkbox';
 import DataValue, { Highlight } from './data-viewer/DataValue';
-import { buildSchema, displayItems, displayValue, getFields, isContainer, pageInfo, readField, searchItems, typeName, type SchemaField, type ViewerItem } from './data-viewer/dataViewerUtils';
+import { buildSchema, displayItems, displayValue, getFields, isContainer, readField, viewerSlice, typeName, type SchemaField, type ViewerItem } from './data-viewer/dataViewerUtils';
 import { ConditionFieldMapping, type InputFieldReference } from '../nodes/shared/conditionFieldMapping';
 import { measureColumns, fitColumns } from './data-viewer/columnSizing';
 import './data-viewer/dataViewer.css';
@@ -46,8 +46,8 @@ function JsonView({ items, query, mappingEnabled }: { items: ViewerItem[]; query
   const json = JSON.stringify(displayItems(items), null, 2);
   if (json.length > 150_000) return <>{mappingEnabled && <small className="ns-limit">JSON 過大時使用純文字顯示；請減少每頁筆數或切換 Schema／Table 映射。</small>}<pre className="ns-json dv-json">{json}</pre></>;
   if (mappingEnabled) return <pre className="ns-json dv-json">{jsonMappingTokens(items).map((token, index) =>
-    <span key={index} className={token.kind ? `dv-json-${token.kind}` : undefined}>
-      {token.reference ? <FieldKey name={token.text} query={query} reference={() => token.reference!}/> : <Highlight value={token.text} query={query}/>}
+    <span key={index} className={token.indexLabel ? "dv-json-index" : token.kind ? `dv-json-${token.kind}` : undefined}>
+      {token.indexLabel && token.reference ? <MappableField name={token.indexLabel} reference={() => token.reference!}><span className="dv-json-index-label" data-index-label={token.indexLabel} aria-hidden="true"/></MappableField> : token.reference ? <FieldKey name={token.text} query={query} reference={() => token.reference!}/> : <Highlight value={token.text} query={query}/>}
     </span>)}</pre>;
   const tokens = json.split(/("(?:\\.|[^"\\])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g);
   return <pre className="ns-json dv-json">{tokens.map((token, index) => {
@@ -56,8 +56,8 @@ function JsonView({ items, query, mappingEnabled }: { items: ViewerItem[]; query
   })}</pre>;
 }
 
-function loadPrefs(key: string): { density: string; widths: Record<string,number> } {
-  try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return {density: ['compact','normal','comfortable'].includes(v.density)?v.density:'compact',widths:Object.fromEntries(Object.entries(v.widths || {}).filter(([,w])=>typeof w==='number'&&Number.isFinite(w)&&w>=48&&w<=900)) as Record<string,number>}; } catch { return {density:'compact',widths:{}}; }
+function loadPrefs(key: string): { density: string; widths: Record<string,number>; view: View; pageSize: number } {
+  try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return {view: ['Schema','Table','JSON'].includes(v.view)?v.view:'Table',pageSize:[10,25,50,100].includes(v.pageSize)?v.pageSize:25,density: ['compact','normal','comfortable'].includes(v.density)?v.density:'compact',widths:Object.fromEntries(Object.entries(v.widths || {}).filter(([,w])=>typeof w==='number'&&Number.isFinite(w)&&w>=48&&w<=900)) as Record<string,number>}; } catch { return {density:'compact',widths:{},view:'Table',pageSize:25}; }
 }
 export default function NodeDataViewer({ items, emptyText, preferenceKey = 'default', allowFieldMapping = false }: {
   items: ViewerItem[] | null;
@@ -67,11 +67,11 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
 }) {
   const mapping = useContext(ConditionFieldMapping);
   const mappingEnabled = allowFieldMapping && !!mapping;
-  const [view, setView] = useState<View>('Table');
-  const [page, setPage] = useState(0);
-  const [pageSize, setPageSize] = useState(25);
-  const [query, setQuery] = useState('');
   const prefKey = `overdrive.dv31.${preferenceKey}`;
+  const [view, setView] = useState<View>(()=>loadPrefs(prefKey).view);
+  const [page, setPage] = useState(0);
+  const [pageSize, setPageSize] = useState(()=>loadPrefs(prefKey).pageSize);
+  const [query, setQuery] = useState('');
   const [widths, setWidths] = useState<Record<string, number>>(()=>loadPrefs(prefKey).widths);
   const [density, setDensity] = useState(()=>loadPrefs(prefKey).density);
   const [hidden, setHidden] = useState<string[]>([]);
@@ -79,18 +79,16 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
   const root = useRef<HTMLDivElement>(null);
   const [available, setAvailable] = useState(0);
   useEffect(()=>{ const el=root.current; if(!el)return; const update=()=>setAvailable(Math.max(0,el.clientWidth-16)); update(); const observer=new ResizeObserver(update); observer.observe(el); return ()=>observer.disconnect(); },[]);
-  useEffect(()=>{try {localStorage.setItem(prefKey,JSON.stringify({density,widths}));}catch{/* preferences are optional */}},[prefKey,density,widths]);
+  useEffect(()=>{try {localStorage.setItem(prefKey,JSON.stringify({density,widths,view,pageSize}));}catch{/* preferences are optional */}},[prefKey,density,widths,view,pageSize]);
   const [columnLimit, setColumnLimit] = useState(40);
   const [feedback, setFeedback] = useState('');
   const fields = useMemo(() => getFields(items ?? []), [items]);
-  const filtered = useMemo(() => searchItems(items ?? [], query), [items, query]);
+  const { filtered, info, rows, schemaItems } = useMemo(() => viewerSlice(items ?? [], query, pageSize, page), [items, query, pageSize, page]);
   const schema = useMemo(() => view === 'Schema'
-    ? buildSchema(filtered.slice(0, 200).map(item => item.json), 0, mappingEnabled)
-    : [], [filtered, view, mappingEnabled]);
-  const info = pageInfo(filtered.length, pageSize, page);
-  const rows = filtered.slice(info.start, info.end);
+    ? buildSchema(schemaItems.map(item => item.json), 0, mappingEnabled)
+    : [], [schemaItems, view, mappingEnabled]);
   const columns = useMemo(()=>fields.filter(f=>!hidden.includes(f)).slice(0,columnLimit),[fields,hidden,columnLimit]);
-  const sizes = useMemo(()=>measureColumns(columns,items??[]),[columns,items]);
+  const sizes = useMemo(()=>measureColumns(columns,items??[],mappingEnabled),[columns,items,mappingEnabled]);
   const fitted = fitColumns(sizes,available,widths);
   const columnWidth = (f:string) => fitted[columns.indexOf(f)] ?? 100;
   const resetWidth = (f:string) => setWidths(old=>Object.fromEntries(Object.entries(old).filter(([k])=>k!==f)));
@@ -103,15 +101,16 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
   return <div ref={root} className={`ns-viewer dv-viewer dv-${density}`}>
     <div className="ns-viewtabs">
       {(['Schema', 'Table', 'JSON'] as View[]).map(v => <button type="button" key={v} className={view === v ? 'active' : ''} aria-pressed={view === v} onClick={() => setView(v)}>{v}</button>)}
-      <span>{items?.length ?? 0} {(items?.length ?? 0) === 1 ? 'item' : 'items'}</span>
+      <span>{items === null ? '尚無資料' : `${items.length} ${items.length === 1 ? 'item' : 'items'}`}</span>
     </div>
-    {mappingEnabled && !!items?.length && <p className="ns-limit" role="status">
-      {mapping?.selected ? `已選取 ${mapping.selectionHint}。可在條件欄位套用。` :
-        '拖曳 Key 建立 Expression；拖曳 Value 填入 Fixed。也可選取後套用。'}
-    </p>}
+    {mappingEnabled && !!items?.length && <div className="dv-mapping-guide">
+      <div className="dv-mapping-legend"><span className="dv-map-path">欄位名稱／索引 → Expression／路徑</span><span className="dv-map-value">數值／內容 → Fixed</span></div>
+      <p className="ns-limit" role="status">{mapping?.dragging ? `拖曳中：${mapping.dragHint}` : mapping?.selected ? `已選取 ${mapping.selectionHint}。可在支援的參數欄位套用。` : "直接拖曳至參數欄位，或點選後套用；特殊參數依欄位規格驗證。"}</p>
+      {view === "JSON" && <small>陣列索引標籤僅供映射，不屬於原始 JSON；使用「複製 JSON」取得原始資料。</small>}
+    </div>}
     {items && items.length > 0 && <div className="dv-tools">
       <input className="nce-field-control" type="search" aria-label="搜尋目前 Run 資料" placeholder="搜尋欄位或資料…" value={query} onChange={e => {setQuery(e.target.value); setPage(0);}}/>
-      <button type="button" onClick={() => void copy(displayItems(filtered))}>複製 JSON</button>
+      <button type="button" title="複製全部符合搜尋的 Items，不限目前頁" onClick={() => void copy(displayItems(filtered))}>複製 JSON</button>
       <button type="button" aria-expanded={settings} onClick={()=>setSettings(v=>!v)}>欄位設定</button>
       {feedback && <span role="status" className="dv-feedback">{feedback}</span>}
       {query.trim() && <span>{filtered.length} / {items.length} items 符合</span>}
@@ -143,7 +142,7 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
       {view === 'Schema' && <div className="ns-schema dv-schema">{schema.length ? schema.map(field => <SchemaRow
         key={field.name} field={field} query={query} onCopy={copy} parentPath={mappingEnabled ? [] : undefined}
       />) : <p className="ns-empty">此 Item 為空物件。</p>}</div>}
-      {view === 'Schema' ? <small className="ns-limit">結構預覽：最多前 200 個符合的 Items、每個陣列前 25 個元素、12 層。完整資料請查看 Table 或 JSON。</small> : <div className="ns-pagination">
+      {view === 'Schema' ? <small className="ns-limit">結構預覽：最多前 200 個符合的 Items、每個陣列前 25 個元素、12 層。Table／JSON 使用相同分頁，完整資料可用「複製 JSON」。</small> : <div className="ns-pagination">
         <button type="button" disabled={info.current === 0} onClick={() => setPage(info.current - 1)}>上一頁</button>
         <span>{info.current + 1} / {info.pages} · {info.start + 1}–{info.end} / {filtered.length}</span>
         <button type="button" disabled={info.current + 1 >= info.pages} onClick={() => setPage(info.current + 1)}>下一頁</button>

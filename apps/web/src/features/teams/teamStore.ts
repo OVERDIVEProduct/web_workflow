@@ -1,3 +1,5 @@
+import { getRegisteredAccountId } from '../profile/api/registrationApi';
+
 export type Role = '擁有者' | '編輯者' | '檢視者';
 export type Member = { email: string; name?: string; role: Role; projectId?: string; teamNote?: string };
 export type TeamPrivacy = 'Workspace' | 'Private';
@@ -25,9 +27,16 @@ const initial: TeamData = {
   ],
 };
 
+const empty: TeamData = { teams: [], projects: [], invitations: [] };
+
+function storageKey() {
+  const accountId = getRegisteredAccountId();
+  return accountId ? `${key}:account:${accountId}` : key;
+}
+
 export function readTeamData(): TeamData {
   try {
-    const value = JSON.parse(localStorage.getItem(key) ?? 'null');
+    const value = JSON.parse(localStorage.getItem(storageKey()) ?? 'null');
     if (Array.isArray(value?.teams) && Array.isArray(value?.projects)) return {
       teams: value.teams.map((team: Team) => ({ ...team, privacy: team.privacy ?? 'Workspace', members: Array.isArray(team.members) ? team.members : [] })),
       projects: value.projects.map((project: Project) => ({ ...project, privacy: project.privacy ?? 'Public', priority: project.priority ?? null, authorizedMemberEmails: project.authorizedMemberEmails ?? [], authorizedMemberRoles: project.authorizedMemberRoles ?? {}, externalMembers: project.externalMembers ?? [] })),
@@ -36,11 +45,11 @@ export function readTeamData(): TeamData {
   } catch {
     // Keep the preview usable if local storage cannot be read.
   }
-  return initial;
+  return getRegisteredAccountId() ? empty : initial;
 }
 
 export function writeTeamData(data: TeamData) {
-  localStorage.setItem(key, JSON.stringify(data));
+  localStorage.setItem(storageKey(), JSON.stringify(data));
 }
 
 export function makeTeamId() {

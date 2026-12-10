@@ -1,3 +1,4 @@
+import MappingTarget from "../shared/MappingTarget";
 type Config = Record<string, unknown>;
 
 export default function LimitSettings({ config, onChange }: {
@@ -11,8 +12,9 @@ export default function LimitSettings({ config, onChange }: {
       </div>
       <div className="nce-control">
         <label>Max Items</label>
+        <MappingTarget label="Max Items" kind="count" clearValue={()=>""} value={config.count ?? 10} fromMapping={m=>m.value} onChange={count=>onChange({count})}>
         <input
-          type="number"
+          aria-label="Max Items" type="number"
           min={0}
           step={1}
           value={String(config.count ?? 10)}
@@ -25,6 +27,7 @@ export default function LimitSettings({ config, onChange }: {
             })
           }
         />
+        </MappingTarget>
       </div>
       <div className="nce-control">
         <label>Keep</label>

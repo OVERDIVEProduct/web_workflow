@@ -1,3 +1,4 @@
+import MappingTarget from "../shared/MappingTarget";
 import Checkbox from "../../../../components/ui/Checkbox";
 import type { NodeConfig, NodeSettingsProps } from "../nodeDefinition";
 
@@ -10,12 +11,14 @@ export default function SplitOutSettings({ config, onChange }: NodeSettingsProps
       </div>
       <div className="nce-control">
         <label htmlFor="split-out-field-path">陣列欄位路徑</label>
+        <MappingTarget label="陣列欄位路徑" kind="arrayPath" clearValue={()=>""} value={String(config.fieldPath ?? config.field ?? "")} fromMapping={m=>String(m.value)} onChange={fieldPath=>onChange({fieldPath})}>
         <input
           id="split-out-field-path"
           placeholder={'例如 items 或 order.lines'}
           value={String(config.fieldPath ?? config.field ?? "")}
           onChange={(event) => onChange({ fieldPath: event.target.value } satisfies NodeConfig)}
         />
+        </MappingTarget>
       </div>
       <label className="nce-check">
         <Checkbox

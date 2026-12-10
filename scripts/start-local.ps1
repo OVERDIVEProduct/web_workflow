@@ -1,19 +1,21 @@
 [CmdletBinding()]
 param(
   [int]$WebPort = 5173,
-  [int]$CollabPort = 1234,
   [int]$ApiPort = 8787,
   [int]$ExecutionPort = 3001,
   [int]$MySqlPort = 3306,
   [string]$MySqlHost = '127.0.0.1',
   [string]$MySqlDatabase = 'overdrive',
-  [string]$MySqlUser = 'overdrive_app'
+  [string]$MySqlUser = 'overdrive_app',
+  [switch]$AnonymousDev
 )
 
 $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $rootEnvPath = Join-Path $repoRoot '.env.local'
 $webEnvPath = Join-Path $repoRoot 'apps\web\.env.local'
+$executionMysqlPassword = $null
+$previousNodeEnvironment = $env:NODE_ENV
 $localFrontendUrl = "http://127.0.0.1:$WebPort"
 $localApiUrl = "http://127.0.0.1:$ApiPort"
 
@@ -34,21 +36,6 @@ function Wait-ForPort([string]$HostName, [int]$Port, [int]$TimeoutSeconds = 30) 
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
   throw "Service did not start listening on ${HostName}:$Port within $TimeoutSeconds seconds."
-}
-
-function Write-FrontendEnv([string]$WebSocketUrl, [string]$ApiUrl) {
-  $generatedLines = @(
-    "VITE_COLLAB_WS_URL=$WebSocketUrl"
-    "VITE_API_BASE_URL=$ApiUrl"
-  )
-  $utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
-  foreach ($path in @($rootEnvPath, $webEnvPath)) {
-    $existingLines = if (Test-Path $path) {
-      @(Get-Content $path | Where-Object { $_ -notmatch '^\s*VITE_(?:COLLAB_WS_URL|API_BASE_URL)=' })
-    } else { @() }
-    $content = (@($existingLines) + $generatedLines) -join [Environment]::NewLine
-    [System.IO.File]::WriteAllText($path, $content + [Environment]::NewLine, $utf8WithoutBom)
-  }
 }
 
 function Read-EnvFile([string]$Path) {
@@ -72,6 +59,14 @@ function Read-MySqlPassword {
   } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPtr)
   }
+}
+
+function Get-MySqlPassword {
+  $passwordFile = Join-Path $repoRoot 'infra\secrets\mysql-app.txt'
+  if (Test-Path -LiteralPath $passwordFile -PathType Leaf) {
+    return [System.IO.File]::ReadAllText($passwordFile).TrimEnd("`r", "`n")
+  }
+  return Read-MySqlPassword
 }
 
 function Wait-ForApi([int]$Port, [int]$TimeoutSeconds = 30) {
@@ -102,25 +97,42 @@ Require-Command 'npm'
 New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot '.tmp\dev') | Out-Null
 Read-EnvFile (Join-Path $repoRoot '.env')
 Read-EnvFile (Join-Path $repoRoot '.env.local')
-Write-FrontendEnv -WebSocketUrl "ws://localhost:$CollabPort" -ApiUrl "http://127.0.0.1:$ApiPort"
 
 if (-not (Test-Port $MySqlHost $MySqlPort)) {
   throw "MySQL is not listening on ${MySqlHost}:$MySqlPort. Start the MySQL Server first."
 }
 
+try {
+if ($AnonymousDev) {
+  if ($env:NODE_ENV -eq 'production') { throw 'Anonymous development mode cannot run with NODE_ENV=production.' }
+  $env:NODE_ENV = 'development'
+  $env:OVERDRIVE_ANONYMOUS_DEV = '1'
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_ORIGINS = "http://127.0.0.1:$WebPort,http://localhost:$WebPort"
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = ''
+} else {
+  $env:OVERDRIVE_ANONYMOUS_DEV = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_ORIGINS = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = $null
+}
+
+if ($AnonymousDev -and (Test-Port '127.0.0.1' $ExecutionPort)) { throw 'Stop the running Execution API before enabling anonymous development mode.' }
 $apiAlreadyRunning = Test-Port '127.0.0.1' $ApiPort
+if ($AnonymousDev -and $apiAlreadyRunning) { throw 'Stop the running API before enabling anonymous development mode so the selected access mode is unambiguous.' }
 if (-not $apiAlreadyRunning) {
   $env:MYSQL_HOST = $MySqlHost
   $env:MYSQL_PORT = [string]$MySqlPort
   $env:MYSQL_DATABASE = $MySqlDatabase
   $env:MYSQL_USER = $MySqlUser
   $env:PORT = [string]$ApiPort
-  $env:API_CORS_ORIGIN = '*'
+  $env:API_CORS_ORIGIN = "http://127.0.0.1:$WebPort,http://localhost:$WebPort"
+  $env:OVERDRIVE_BOARD_ALLOWED_ORIGINS = "http://127.0.0.1:$WebPort,http://localhost:$WebPort"
+  $env:MYSQL_PASSWORD = Get-MySqlPassword
+  $executionMysqlPassword = $env:MYSQL_PASSWORD
   # Local mode must never inherit the ngrok OAuth callback from .env.
   # Register this exact localhost callback in Google Cloud Console as well.
   $env:GOOGLE_OAUTH_REDIRECT_URI = "$localApiUrl/auth/google/callback"
   $env:GOOGLE_OAUTH_FRONTEND_URL = $localFrontendUrl
-  $env:MYSQL_PASSWORD = Read-MySqlPassword
+  $env:GOOGLE_COOKIE_SECURE = 'false'
 
   Write-Host 'Starting API and checking the database connection...' -ForegroundColor Cyan
   Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
@@ -136,38 +148,54 @@ if (-not $apiAlreadyRunning) {
 
 if (-not (Test-Port '127.0.0.1' $ExecutionPort)) {
   Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
-  Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', ("`$env:API_PORT = {0}; npm run dev:execution" -f $ExecutionPort)
-  ) | Out-Null
+  if ($null -eq $executionMysqlPassword) { $executionMysqlPassword = Read-MySqlPassword }
+  $env:MYSQL_HOST = $MySqlHost
+  $env:MYSQL_PORT = [string]$MySqlPort
+  $env:MYSQL_DATABASE = $MySqlDatabase
+  $env:MYSQL_USER = $MySqlUser
+  $env:MYSQL_PASSWORD = $executionMysqlPassword
+  $env:API_PORT = [string]$ExecutionPort
+  $env:EXECUTION_ALLOWED_ORIGINS = "http://127.0.0.1:$WebPort,http://localhost:$WebPort"
+  try {
+    Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
+      '-NoExit', '-Command', 'npm run dev:execution'
+    ) | Out-Null
+  } finally {
+    $env:MYSQL_PASSWORD = $null
+    $executionMysqlPassword = $null
+  }
   $executionHealth = Wait-ForExecution $ExecutionPort
 } else {
   $executionHealth = Wait-ForExecution $ExecutionPort
   Write-Host 'Execution API is already running; skipping its startup.' -ForegroundColor Yellow
 }
 
-if (-not (Test-Port 'localhost' $CollabPort)) {
-  Write-Host 'Starting the WebSocket collaboration service...' -ForegroundColor Cyan
-  Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', ("`$env:PORT = {0}; npm run dev:collab" -f $CollabPort)
-  ) | Out-Null
-  Wait-ForPort 'localhost' $CollabPort
-}
-
+$env:VITE_COLLAB_WS_URL = '/collab'
+$env:VITE_API_BASE_URL = '/backend'
+$env:OVERDRIVE_MAIN_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
+$env:OVERDRIVE_EXECUTION_API_PROXY_TARGET = "http://127.0.0.1:$ExecutionPort"
 if (-not (Test-Port '127.0.0.1' $WebPort)) {
   Write-Host 'Starting the Vite frontend...' -ForegroundColor Cyan
   $env:PORT = $null
   Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', 'npm run dev'
+    '-NoExit', '-Command', "npm run dev --workspace web -- --port $WebPort"
   ) | Out-Null
 }
 
 Write-Host ''
 Write-Host 'Local mode started.' -ForegroundColor Green
 Write-Host "Frontend:    http://127.0.0.1:$WebPort/"
-Write-Host "WebSocket:   ws://localhost:$CollabPort"
+Write-Host "WebSocket:   ws://127.0.0.1:$WebPort/collab"
 Write-Host "API:         http://127.0.0.1:$ApiPort"
 Write-Host "Execution:   http://127.0.0.1:$ExecutionPort"
 Write-Host ("Database:    {0}:{1}/{2}" -f $MySqlHost, $MySqlPort, $MySqlDatabase)
 Write-Host "Health check: $apiHealth"
 Write-Host "Execution health: $executionHealth"
 Write-Host 'Restart Vite after changing environment variables.' -ForegroundColor Yellow
+} finally {
+  $env:OVERDRIVE_ANONYMOUS_DEV = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_ORIGINS = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = $null
+  $env:MYSQL_PASSWORD = $null
+  $env:NODE_ENV = $previousNodeEnvironment
+}

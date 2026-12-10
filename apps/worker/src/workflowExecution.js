@@ -18,6 +18,7 @@ export async function runWorkflow(graph, {
   fetchImpl = publicHttpFetch,
   allowAnyHost = false,
   usePinnedData = false,
+  timeoutMs = WORKFLOW_TIMEOUT_MS,
   onEvent = () => {},
   runId = randomUUID(),
 } = {}) {
@@ -33,11 +34,12 @@ export async function runWorkflow(graph, {
   const edges = snapshot.edges
     .filter((edge) => !scope || (scope.has(edge.source) && scope.has(edge.target)))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const cached = scope ? reusableRuns(snapshot, previousRuns, targetNodeId) : new Map();
+  const cached = scope ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
   const queued = [{ nodeId: triggerId, inputItems: [], sourceNodeRunId: null, sourceEdgeId: null }];
   const run = {
     id: runId,
     workflowId: snapshot.id,
+    usePinnedData,
     targetNodeId,
     status: "running",
     startedAt: new Date().toISOString(),
@@ -45,9 +47,10 @@ export async function runWorkflow(graph, {
     nodeRuns: [],
     error: null,
   };
-  const notify = () => onEvent(clone({ ...run, nodeRuns: run.nodeRuns }));
+  // Scheduler can mark a terminal status before final timestamps/error codes are set.
+  const notify = (final = false) => { if (final || run.status === "running") onEvent(clone({ ...run, nodeRuns: run.nodeRuns })); };
   notify();
-  const execution = createExecutionScope(signal, WORKFLOW_TIMEOUT_MS);
+  const execution = createExecutionScope(signal, timeoutMs);
   try {
     await scheduleWorkflow({
       run,
@@ -74,9 +77,17 @@ export async function runWorkflow(graph, {
     run.status = execution.signal.aborted ? "cancelled" : "failed";
     run.error = error instanceof Error ? error.message : String(error);
   } finally {
+    if (execution.timedOut) {
+      run.status = "failed";
+      run.errorCode = "RUN_TIMEOUT";
+      run.error = "工作流程執行逾時。";
+    } else if (run.status === "cancelled") {
+      run.errorCode = "RUN_CANCELLED";
+      run.error ??= "工作流程已取消。";
+    } else if (run.status === "failed") run.errorCode = "RUN_FAILED";
     execution.dispose();
     run.finishedAt = new Date().toISOString();
-    notify();
+    notify(true);
   }
   return run;
 }

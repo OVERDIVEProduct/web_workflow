@@ -518,6 +518,16 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .registration-form label { font-size: 13px; font-weight: 700; }
 .registration-form > label:not(:first-child) { margin-top: 7px; }
 .registration-form .primary-button { width: 100%; box-sizing: border-box; margin-top: 12px; }
+.verification-form { margin-top: 24px; }
+.verification-code-input {
+  min-height: 52px;
+  text-align: center;
+  font: 700 24px/1 var(--font-inter);
+  letter-spacing: .28em;
+  padding-inline: 14px 8px;
+}
+.verification-code-input::placeholder { letter-spacing: .28em; }
+.verification-back-link { display: block; margin-top: 18px; color: var(--text-primary); text-align: center; font-size: 13px; }
 .registration-password { position: relative; }
 .registration-password input { padding-right: 45px; }
 .registration-password button { position: absolute; top: 3px; right: 4px; }

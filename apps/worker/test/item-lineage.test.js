@@ -60,14 +60,12 @@ test("Filter and IF preserve item identity separately across output ports", asyn
       node("trigger", "manualTrigger", { initialItems: [{ value: 1 }, { value: 2 }, { value: 3 }] }),
       node("filter", "filter", { field: "value", operator: "gt", value: 1 }),
       node("if", "if", { field: "value", operator: "gt", value: 2 }),
-      node("discarded", "output"),
       node("true", "output"),
       node("false", "output"),
     ],
     [
       edge("trigger", "filter"),
       edge("filter", "if"),
-      edge("filter", "discarded", "discarded"),
       edge("if", "true", "true"),
       edge("if", "false", "false"),
     ],
@@ -77,7 +75,6 @@ test("Filter and IF preserve item identity separately across output ports", asyn
   const trigger = only(result, "trigger");
   const filter = only(result, "filter");
   const branch = only(result, "if");
-  const discarded = only(result, "discarded");
   const trueOutput = only(result, "true");
   const falseOutput = only(result, "false");
   assert.equal(filter.outputItemsByPort.main[0].lineage[0].outputPort, "main");
@@ -86,9 +83,7 @@ test("Filter and IF preserve item identity separately across output ports", asyn
     filter.outputItemsByPort.main[1].itemId);
   assert.equal(branch.outputItemsByPort.false[0].lineage[0].itemId,
     filter.outputItemsByPort.main[0].itemId);
-  assert.equal(discarded.sourceEdgeId, "filter-discarded-discarded");
-  assert.equal(discarded.inputItems[0].itemId, filter.outputItemsByPort.discarded[0].itemId);
-  assert.equal(discarded.inputItems[0].lineage[0].outputPort, "main");
+  assert.equal(filter.outputItemsByPort.discarded[0].lineage[0].itemId, trigger.outputItemsByPort.main[0].itemId);
   assert.equal(trueOutput.sourceEdgeId, "if-true-true");
   assert.equal(trueOutput.inputItems[0].itemId, branch.outputItemsByPort.true[0].itemId);
   assert.equal(trueOutput.inputItems[0].lineage[0].outputPort, "main");

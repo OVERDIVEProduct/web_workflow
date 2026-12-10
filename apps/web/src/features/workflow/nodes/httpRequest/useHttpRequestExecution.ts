@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { Config, Outcome } from "./httpRequestTypes";
-import { evaluate } from "./httpRequestUtils";
+import { evaluate, evaluateBody } from "./httpRequestUtils";
 
 export function useHttpRequestExecution(config: Config, parsed: { value: unknown; error: string }, resetPage: () => void) {
   const [result, setResult] = useState<Outcome | null>(null);
@@ -31,17 +31,17 @@ export function useHttpRequestExecution(config: Config, parsed: { value: unknown
     const startedAt = performance.now();
     const timeout = setTimeout(() => controller.abort("timeout"), Math.max(1000, Math.min(60000, config.timeout)));
     try {
-      const raw = evaluate(config.url, parsed.value);
+      const raw = evaluate(config.url, parsed.value, config.urlMode);
       const url = new URL(raw);
       if (!["http:", "https:"].includes(url.protocol)) throw Error("只允許 HTTP / HTTPS 網址");
       // Local demo restriction, not a security boundary. Browser CORS still applies.
       if (!["tcgbusfs.blob.core.windows.net", "jsonplaceholder.typicode.com", "httpbin.org"].includes(url.hostname))
         throw Error("此網址不在展示版的允許清單中");
-      for (const row of config.query) if (row.enabled && row.name) url.searchParams.append(row.name, evaluate(row.value, parsed.value));
+      for (const row of config.query) if (row.enabled && row.name) url.searchParams.append(row.name, evaluate(row.value, parsed.value, row.valueMode));
       const headers: Record<string, string> = {};
-      for (const row of config.headers) if (row.enabled && row.name) headers[row.name] = evaluate(row.value, parsed.value);
+      for (const row of config.headers) if (row.enabled && row.name) headers[row.name] = evaluate(row.value, parsed.value, row.valueMode);
       const method = config.method;
-      const body = config.bodyEnabled && !["GET", "HEAD"].includes(method) ? evaluate(config.body, parsed.value) : undefined;
+      const body = config.bodyEnabled && !["GET", "HEAD"].includes(method) ? evaluateBody(config.body, parsed.value, config.bodyMode) : undefined;
       if (body) {
         JSON.parse(body);
         if (!Object.keys(headers).some((header) => header.toLowerCase() === "content-type")) headers["Content-Type"] = "application/json";

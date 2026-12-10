@@ -25,12 +25,28 @@ export function planExecutionTarget(graph, triggerId, targetNodeId) {
   return reachable;
 }
 
-export function reusableRuns(snapshot, previousRuns, targetNodeId) {
+// Legacy caches with missing or duplicated item identifiers cannot supply reliable lineage.
+function hasStableOutputIds(entry) {
+  const output = entry.outputItemsByPort;
+  if (!output || typeof output !== "object" || Array.isArray(output)) return false;
+  const ids = new Set();
+  for (const items of Object.values(output)) {
+    if (!Array.isArray(items)) return false;
+    for (const item of items) {
+      if (typeof item?.itemId !== "string" || !item.itemId || ids.has(item.itemId)) return false;
+      ids.add(item.itemId);
+    }
+  }
+  return true;
+}
+
+export function reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData = false) {
   const cached = new Map();
   for (const run of previousRuns) {
+    if (run.status !== "success" || run.workflowId !== snapshot.id || Boolean(run.usePinnedData) !== usePinnedData || !run.snapshot) continue;
     const changed = changedExecutionNodes(run.snapshot, snapshot);
     for (const entry of run.nodeRuns) {
-      if (entry.status !== "success" || changed.has(entry.nodeId) || entry.nodeId === targetNodeId)
+      if (entry.status !== "success" || changed.has(entry.nodeId) || entry.nodeId === targetNodeId || !hasStableOutputIds(entry))
         continue;
       const key = JSON.stringify([entry.nodeId, entry.sourceNodeRunId, entry.sourceEdgeId]);
       cached.set(key, { ...entry, runId: entry.runId || run.id });

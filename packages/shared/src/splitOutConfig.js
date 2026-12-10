@@ -1,44 +1,12 @@
-const identifier = /^[a-zA-Z_$][\w$]*$/;
+import { parseExpressionPath } from './expression.js';
 
 export function parseSplitOutFieldPath(path) {
-  if (typeof path !== "string" || !path.trim()) return null;
-  const value = path.trim();
-  const segments = [];
-  let index = 0;
-  const first = value.slice(index).match(/^[a-zA-Z_$][\w$]*/);
-  if (!first) return null;
-  segments.push(first[0]);
-  index += first[0].length;
-  while (index < value.length) {
-    if (value[index] === ".") {
-      const match = value.slice(index + 1).match(/^[a-zA-Z_$][\w$]*/);
-      if (!match) return null;
-      segments.push(match[0]);
-      index += match[0].length + 1;
-      continue;
-    }
-    if (value[index] === "[") {
-      const remainder = value.slice(index);
-      const number = remainder.match(/^\[(\d+)\]/);
-      if (number) {
-        segments.push(Number(number[1]));
-        index += number[0].length;
-        continue;
-      }
-      const quoted = remainder.match(/^\[("(?:[^"\\]|\\.)*")\]/);
-      if (!quoted) return null;
-      let key;
-      try { key = JSON.parse(quoted[1]); } catch { return null; }
-      if (typeof key !== "string" || !key || ["__proto__", "prototype", "constructor"].includes(key)) return null;
-      segments.push(key);
-      index += quoted[0].length;
-      continue;
-    }
-    return null;
-  }
-  if (segments.some((segment) => typeof segment === "string" &&
-      ["__proto__", "prototype", "constructor"].includes(segment))) return null;
-  return segments;
+  if (typeof path !== 'string' || !path.trim()) return null;
+  const text = path.trim();
+  try {
+    const segments = parseExpressionPath(text.startsWith('[') ? text : '.' + text);
+    return segments.length && typeof segments[0] === 'string' ? segments : null;
+  } catch { return null; }
 }
 
 export function normalizeSplitOutConfig(config = {}) {
@@ -57,7 +25,7 @@ export function validateSplitOutConfig(config = {}) {
 
 export function readSplitOutField(value, segments) {
   return segments.reduce((current, segment) => current !== null && typeof current === "object" &&
-    Object.hasOwn(current, segment) ? current[segment] : undefined, value);
+    (typeof segment !== "number" || Array.isArray(current)) && Object.hasOwn(current, segment) ? current[segment] : undefined, value);
 }
 
 export function replaceSplitOutField(source, segments, value) {

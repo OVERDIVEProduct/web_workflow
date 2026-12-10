@@ -1,3 +1,4 @@
+import type { ExecutionVersion } from "../api/executionSnapshot";
 import { useState } from "react";
 import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
 
@@ -5,7 +6,10 @@ import type { WorkflowEdge, WorkflowNode } from "../types/workflow";
 
 type NodeRun = {
   id: string;
+  runId?: string;
   nodeId: string;
+  sourceEdgeId?: string | null;
+  sourceNodeRunId?: string | null;
   status: string;
   error?: string;
   inputItems: ViewerItem[];
@@ -16,8 +20,13 @@ type NodeRun = {
 export type WorkflowRun = {
   id: string;
   status: string;
+  createdAt?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  errorCode?: string;
   error?: string | null;
   targetNodeId?: string;
+  snapshotVersion?: ExecutionVersion;
   snapshot?: { nodes: WorkflowNode[]; edges: WorkflowEdge[] };
   nodeRuns: NodeRun[];
 };
@@ -27,49 +36,61 @@ export default function ExecutionPanel({
   error,
   onClose,
   onCancel,
+  active,
+  onRetry,
   staleNodeIds,
+  staleByRun,
 }: {
   run: WorkflowRun | null;
   previousRuns: readonly WorkflowRun[];
   error: string;
   onClose: () => void;
   onCancel: () => void;
+  active: boolean;
+  onRetry?: () => void;
   staleNodeIds: ReadonlySet<string>;
+  staleByRun?: ReadonlyMap<string, ReadonlySet<string>>;
 }) {
   const [selectedRunId, setSelectedRunId] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const earlierRuns = previousRuns
-    .filter((entry) => !entry.targetNodeId && entry.id !== run?.id)
+    .filter((entry) => entry.id !== run?.id)
     .reverse();
   const historicalRun = earlierRuns.find((entry) => entry.id === selectedRunId);
-  const displayedRun = historicalRun ?? run;
-  const displayedError = historicalRun ? "" : error;
-  const current =
-    displayedRun?.nodeRuns.find((n) => n.id === selected) || displayedRun?.nodeRuns.at(-1);
+  const browsingHistory = selectedRunId !== "";
+  const displayedRun = browsingHistory ? historicalRun : run;
+  const displayedError = browsingHistory ? "" : error;
+  const displayedStale = browsingHistory ? staleByRun?.get(selectedRunId) : staleNodeIds;
+  const current = selected ? displayedRun?.nodeRuns.find(n => n.id === selected) : displayedRun?.nodeRuns.at(-1);
   return (
     <div className="execution-panel">
       <header>
         <strong>Workflow Execution</strong>
-        <span>{displayedError ? "執行失敗" : displayedRun?.status || "啟動中"}</span>
-        <button onClick={onCancel} disabled={Boolean(historicalRun) || run?.status !== "running"}>
+        <span>{displayedError ? "狀態／請求提示" : displayedRun?.status || (browsingHistory ? "歷史紀錄已不可用" : active ? "啟動中" : "尚無執行")}</span>
+        <button onClick={onCancel} disabled={browsingHistory || !active}>
           Stop
         </button>
+        {onRetry && <button onClick={onRetry}>重新查詢</button>}
         <button onClick={onClose}>關閉</button>
       </header>
-      {earlierRuns.length > 0 && (
+      <p>執行紀錄為暫存，過期或服務重啟後可能無法取得。</p>
+      {displayedRun?.finishedAt && <p>完成時間：{new Date(displayedRun.finishedAt).toLocaleString()}</p>}
+      {displayedRun?.snapshotVersion && <p>執行快照：Board R{displayedRun.snapshotVersion.boardRevision} · Workflow R{displayedRun.snapshotVersion.workflowRevision}</p>}
+      {(earlierRuns.length > 0 || browsingHistory) && (
         <label className="execution-history-select">
           歷史執行
           <select
-            value={historicalRun?.id ?? ""}
+            value={selectedRunId}
             onChange={(event) => {
               setSelectedRunId(event.target.value);
               setSelected(null);
             }}
           >
             <option value="">最新執行</option>
+            {browsingHistory && !historicalRun && <option value={selectedRunId}>紀錄已不可用 · {selectedRunId.slice(0, 8)}</option>}
             {earlierRuns.map((entry) => (
               <option key={entry.id} value={entry.id}>
-                {entry.id.slice(0, 8)} · {entry.status}
+                {entry.id.slice(0, 8)} · {entry.status}{entry.targetNodeId ? " · 部分執行" : ""}
               </option>
             ))}
           </select>
@@ -77,7 +98,7 @@ export default function ExecutionPanel({
       )}
       {error && (
         <p role="alert" style={{ color: "crimson" }}>
-          {historicalRun ? `最新執行：${error}` : error}
+          {browsingHistory ? `最新執行：${error}` : error}
         </p>
       )}
       {displayedRun?.error && <p style={{ color: "crimson" }}>{displayedRun.error}</p>}
@@ -91,13 +112,13 @@ export default function ExecutionPanel({
             >
               {i + 1}. {n.nodeId} · {n.status}
               {n.reused ? " · 沿用上游結果" : ""}
-              {!historicalRun && staleNodeIds.has(n.nodeId) ? " · 待重新測試" : ""}
+              {displayedStale?.has(n.nodeId) ? " · Stale／待重新測試" : ""}
             </button>
           ))}
         </aside>
         <div className="execution-data">
           {current ? (
-            <div key={current.id}>
+            <div key={`${displayedRun?.id}:${current.id}`}>
               <b>{current.nodeId}</b>
               <p>
                 {current.status} · {current.durationMs ?? "—"} ms
@@ -105,6 +126,7 @@ export default function ExecutionPanel({
               {current.error && <p>{current.error}</p>}
               <b>Input</b>
               <NodeDataViewer
+                preferenceKey={`execution:${current.nodeId}:input`}
                 items={current.inputItems}
                 emptyText="尚無輸入資料"
               />
@@ -113,7 +135,7 @@ export default function ExecutionPanel({
                 ([port, items]) => (
                   <section key={port}>
                     <strong>{port}</strong>
-                    <NodeDataViewer items={items} emptyText="尚無輸出資料" />
+                    <NodeDataViewer preferenceKey={`execution:${current.nodeId}:output:${port}`} items={items} emptyText="尚無輸出資料" />
                   </section>
                 ),
               )}
@@ -122,7 +144,7 @@ export default function ExecutionPanel({
               )}
             </div>
           ) : (
-            <p>尚無節點執行紀錄</p>
+            <p>{browsingHistory && !historicalRun ? "此歷史紀錄已不可用，請選擇其他執行批次。" : "尚無選定的節點執行紀錄"}</p>
           )}
         </div>
       </div>

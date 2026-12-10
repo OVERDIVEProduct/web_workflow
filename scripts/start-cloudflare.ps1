@@ -1,17 +1,31 @@
 [CmdletBinding()]
 param(
   [int]$WebPort = 5173,
-  [int]$CollabPort = 1234,
   [int]$ApiPort = 8787,
   [int]$ExecutionPort = 3001,
   [int]$MySqlPort = 3306,
   [string]$MySqlHost = '127.0.0.1',
   [string]$MySqlDatabase = 'overdrive',
   [string]$MySqlUser = 'overdrive_app',
+  [switch]$AnonymousDev,
+  [string[]]$AnonymousAllowedClientIp = @(),
   [int]$TimeoutSeconds = 30
 )
 
 $ErrorActionPreference = 'Stop'
+$previousNodeEnvironment = $env:NODE_ENV
+if ($AnonymousDev -and $previousNodeEnvironment -eq 'production') { throw 'Anonymous development mode cannot run with NODE_ENV=production.' }
+if ($AnonymousDev -and $AnonymousAllowedClientIp.Count -eq 0) {
+  throw 'Anonymous Cloudflare mode requires -AnonymousAllowedClientIp with the exact public IP address of each trusted tester.'
+}
+if ($AnonymousDev) {
+  foreach ($clientIp in $AnonymousAllowedClientIp) {
+    $parsedClientIp = $null
+    if (-not [System.Net.IPAddress]::TryParse($clientIp, [ref]$parsedClientIp)) {
+      throw 'Each AnonymousAllowedClientIp value must be one exact IPv4 or IPv6 address.'
+    }
+  }
+}
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $rootEnvPath = Join-Path $repoRoot '.env.local'
 $webEnvPath = Join-Path $repoRoot 'apps\web\.env.local'
@@ -55,6 +69,14 @@ function Read-MySqlPassword {
   } finally {
     [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPtr)
   }
+}
+
+function Get-MySqlPassword {
+  $passwordFile = Join-Path $repoRoot 'infra\secrets\mysql-app.txt'
+  if (Test-Path -LiteralPath $passwordFile -PathType Leaf) {
+    return [System.IO.File]::ReadAllText($passwordFile).TrimEnd("`r", "`n")
+  }
+  return Read-MySqlPassword
 }
 
 function Wait-ForApi([int]$Port, [int]$Timeout) {
@@ -118,79 +140,34 @@ function Wait-ForTunnelUrl(
   throw "Cloudflare Tunnel did not produce a URL within $Timeout seconds. Check $($LogPaths -join ', ')."
 }
 
-function Write-FrontendEnv([string]$WebSocketUrl, [string]$ApiUrl) {
-  $content = "VITE_COLLAB_WS_URL={0}{1}VITE_API_BASE_URL={2}{1}" -f $WebSocketUrl, [Environment]::NewLine, $ApiUrl
-  $utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
-  [System.IO.File]::WriteAllText($rootEnvPath, $content, $utf8WithoutBom)
-  [System.IO.File]::WriteAllText($webEnvPath, $content, $utf8WithoutBom)
-}
-
 Require-Command 'npm'
 Require-Command 'cloudflared'
 Assert-NoCloudflaredProcess
+if (Test-Port '127.0.0.1' $ApiPort) { throw "API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
+if (Test-Port '127.0.0.1' $ExecutionPort) { throw "Execution API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
 if (Test-Port '127.0.0.1' $WebPort) {
   throw "Vite is already using 127.0.0.1:$WebPort. Stop it before Cloudflare mode so it can load the proxy environment."
 }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
-$collabServerLog = Join-Path $logDir 'collaboration-server.log'
 $webServerLog = Join-Path $logDir 'web-server.log'
 $tunnelStdoutLog = Join-Path $logDir 'cloudflare-tunnel.stdout.log'
 $tunnelStderrLog = Join-Path $logDir 'cloudflare-tunnel.stderr.log'
 $tunnelPidPath = Join-Path $logDir 'cloudflared.pid'
 $legacyTunnelLogs = @(
-  (Join-Path $logDir 'collaboration-tunnel.log'),
   (Join-Path $logDir 'api-tunnel.log'),
   (Join-Path $logDir 'web-tunnel.log')
 )
-Remove-Item @($collabServerLog, $webServerLog, $tunnelStdoutLog, $tunnelStderrLog, $tunnelPidPath) -Force -ErrorAction SilentlyContinue
+Remove-Item @($webServerLog, $tunnelStdoutLog, $tunnelStderrLog, $tunnelPidPath) -Force -ErrorAction SilentlyContinue
 Remove-Item $legacyTunnelLogs -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Port $MySqlHost $MySqlPort)) {
   throw "MySQL is not listening on ${MySqlHost}:$MySqlPort. Start the MySQL Server first."
 }
 
-if (-not (Test-Port '127.0.0.1' $ApiPort)) {
-  $env:MYSQL_HOST = $MySqlHost
-  $env:MYSQL_PORT = [string]$MySqlPort
-  $env:MYSQL_DATABASE = $MySqlDatabase
-  $env:MYSQL_USER = $MySqlUser
-  $env:PORT = [string]$ApiPort
-  $env:API_CORS_ORIGIN = '*'
-  $env:MYSQL_PASSWORD = Read-MySqlPassword
-  Write-Host 'Starting API and checking the database connection...' -ForegroundColor Cyan
-  Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', 'npm run dev --workspace api'
-  ) | Out-Null
-  $apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
-  $env:MYSQL_PASSWORD = $null
-} else {
-  $apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
-  Write-Host 'API is already running; skipping the MySQL password prompt.' -ForegroundColor Yellow
-}
-
-if (-not (Test-Port '127.0.0.1' $ExecutionPort)) {
-  Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
-  Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', ("`$env:API_PORT = {0}; npm run dev:execution" -f $ExecutionPort)
-  ) | Out-Null
-  $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
-} else {
-  $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
-  Write-Host 'Execution API is already running; skipping its startup.' -ForegroundColor Yellow
-}
-
-if (-not (Test-Port 'localhost' $CollabPort)) {
-  Write-Host 'Starting the local WebSocket collaboration service...' -ForegroundColor Cyan
-  Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', ("`$env:PORT = {0}; npm run dev:collab *>&1 | Tee-Object -FilePath '{1}'" -f $CollabPort, $collabServerLog)
-  ) | Out-Null
-  Wait-ForPort 'localhost' $CollabPort $TimeoutSeconds
-}
-
-Write-FrontendEnv -WebSocketUrl '/collab' -ApiUrl '/backend'
+$env:VITE_COLLAB_WS_URL = '/collab'
+$env:VITE_API_BASE_URL = '/backend'
 $env:OVERDRIVE_MAIN_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
 $env:OVERDRIVE_EXECUTION_API_PROXY_TARGET = "http://127.0.0.1:$ExecutionPort"
-$env:OVERDRIVE_COLLAB_PROXY_TARGET = "ws://localhost:$CollabPort"
 
 $viteProcess = $null
 $tunnelProcess = $null
@@ -235,6 +212,46 @@ try {
 }
 $wsUrl = (($webUrl -replace '^https://', 'wss://').TrimEnd('/')) + '/collab'
 $apiUrl = $webUrl.TrimEnd('/') + '/backend'
+
+# Bind browser requests to this Quick Tunnel's exact public origin.
+$env:MYSQL_HOST = $MySqlHost
+$env:MYSQL_PORT = [string]$MySqlPort
+$env:MYSQL_DATABASE = $MySqlDatabase
+$env:MYSQL_USER = $MySqlUser
+$env:PORT = [string]$ApiPort
+$env:API_CORS_ORIGIN = $webUrl
+$env:MYSQL_PASSWORD = Get-MySqlPassword
+if ($AnonymousDev) {
+  $env:NODE_ENV = 'development'
+  $env:OVERDRIVE_ANONYMOUS_DEV = '1'
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = ($AnonymousAllowedClientIp -join ',')
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_ORIGINS = $webUrl
+} else {
+  $env:OVERDRIVE_ANONYMOUS_DEV = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_ORIGINS = $null
+}
+try {
+Write-Host 'Starting the API with the exact Cloudflare Origin allowlist...' -ForegroundColor Cyan
+Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
+  '-NoExit', '-Command', 'npm run dev --workspace api'
+) | Out-Null
+$apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
+$env:API_PORT = [string]$ExecutionPort
+$env:EXECUTION_ALLOWED_ORIGINS = $webUrl
+Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
+Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
+  '-NoExit', '-Command', 'npm run dev:execution'
+) | Out-Null
+$executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
+} finally {
+  $env:MYSQL_PASSWORD = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = $null
+  $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_ORIGINS = $null
+  $env:NODE_ENV = $previousNodeEnvironment
+}
+
 Write-Host ("Quick Tunnel: {0}" -f $webUrl) -ForegroundColor Green
 
 Write-Host ''
@@ -247,4 +264,4 @@ Write-Host ("Database:    local {0}:{1}/{2}" -f $MySqlHost, $MySqlPort, $MySqlDa
 Write-Host "Health check: $apiHealth"
 Write-Host "Execution health: $executionHealth"
 Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop with: Stop-Process -Id $($tunnelProcess.Id))"
-Write-Host 'Keep the Vite, API, execution API, WebSocket, and cloudflared processes running.' -ForegroundColor Yellow
+Write-Host 'Keep the Vite, API, execution API, and cloudflared processes running.' -ForegroundColor Yellow

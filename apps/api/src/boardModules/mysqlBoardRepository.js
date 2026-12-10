@@ -1,0 +1,156 @@
+import { randomUUID } from "node:crypto";
+import { invalidBoardId, revisionConflict } from "./errors.js";
+
+const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
+const BOARD_ID = new RegExp(`^(?:board-(?:${UUID}|[0-9]{10,16}-[a-z0-9]+)|${UUID})$`, "i");
+export function isBoardId(value) { return typeof value === "string" && BOARD_ID.test(value); }
+
+export class MysqlBoardRepository {
+  constructor(pool) { this.pool = pool; }
+
+  async transaction(work) {
+    const connection = await this.pool.getConnection();
+    try {
+      await connection.beginTransaction();
+      const value = await work(connection);
+      await connection.commit();
+      return value;
+    } catch (error) {
+      try { await connection.rollback(); } catch { /* preserve the original transaction error */ }
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
+  async boardExists(executor, boardId) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const [rows] = await executor.execute("SELECT id FROM boards WHERE id = ? AND deleted_at IS NULL", [boardId]);
+    return rows.length > 0;
+  }
+
+  async createBoard(connection, { id = `board-${randomUUID()}`, projectId, createdByUserId, name, metadata = {} }) {
+    if (!isBoardId(id)) throw invalidBoardId();
+    await connection.execute(
+      "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json) VALUES (?, ?, ?, ?, ?)",
+      [id, projectId, createdByUserId, name, JSON.stringify(metadata)],
+    );
+    return { id, revision: 1 };
+  }
+
+  async listBoards(executor, { projectId, anonymousOnly = false } = {}) {
+    const params = [];
+    let where = "deleted_at IS NULL";
+    if (anonymousOnly) where += " AND project_id IS NULL AND created_by_user_id IS NULL";
+    if (projectId) { where += " AND project_id = ?"; params.push(projectId); }
+    const [rows] = await executor.execute(
+      `SELECT id, project_id AS projectId, name, metadata_json AS metadata, revision,
+              created_at AS createdAt, updated_at AS updatedAt
+       FROM boards WHERE ${where} ORDER BY updated_at DESC, id`, params,
+    );
+    return rows.map(row => ({ ...row, metadata: typeof row.metadata === "string" ? JSON.parse(row.metadata) : row.metadata }));
+  }
+
+  async renameBoard(connection, boardId, name) {
+    const [result] = await connection.execute(
+      "UPDATE boards SET name = ?, revision = revision + 1 WHERE id = ? AND deleted_at IS NULL", [name, boardId],
+    );
+    return result.affectedRows === 1;
+  }
+
+  async softDeleteBoard(connection, boardId) {
+    const [result] = await connection.execute(
+      "UPDATE boards SET deleted_at = CURRENT_TIMESTAMP, revision = revision + 1 WHERE id = ? AND deleted_at IS NULL", [boardId],
+    );
+    return result.affectedRows === 1;
+  }
+
+  async lockBoard(connection, boardId) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const [rows] = await connection.execute(
+      "SELECT id, project_id, name, metadata_json, revision FROM boards WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [boardId],
+    );
+    return rows[0] ?? null;
+  }
+
+  async listModules(connection, boardId) {
+    const [rows] = await connection.execute(
+      "SELECT module_type AS type, schema_version AS schemaVersion, revision, data_json AS data FROM board_modules WHERE board_id = ? ORDER BY module_type",
+      [boardId],
+    );
+    const modules = rows.map(row => ({ ...row, data: typeof row.data === "string" ? JSON.parse(row.data) : row.data }));
+    const workflow = await this.getWorkflow(connection, boardId);
+    if (workflow) modules.push({ type: "workflow", schemaVersion: workflow.schemaVersion, revision: workflow.revision, data: workflow.data });
+    return modules;
+  }
+
+  async getModule(connection, boardId, type) {
+    if (type === "workflow") return this.getWorkflow(connection, boardId);
+    const [rows] = await connection.execute(
+      "SELECT schema_version AS schemaVersion, revision, data_json AS data FROM board_modules WHERE board_id = ? AND module_type = ?",
+      [boardId, type],
+    );
+    const row = rows[0];
+    return row ? { ...row, data: typeof row.data === "string" ? JSON.parse(row.data) : row.data } : null;
+  }
+
+  async saveModule(connection, { boardId, type, schemaVersion, data, expectedRevision, updatedByUserId }) {
+    if (type === "workflow") return this.saveWorkflow(connection, { boardId, schemaVersion, data, expectedRevision, updatedByUserId });
+    const current = await this.getModule(connection, boardId, type);
+    const revision = current?.revision ?? 0;
+    if (revision !== expectedRevision) throw revisionConflict();
+    const nextRevision = revision + 1;
+    if (current) {
+      const [result] = await connection.execute(
+        `UPDATE board_modules SET schema_version = ?, data_json = ?, revision = ?, updated_by_user_id = ?
+         WHERE board_id = ? AND module_type = ? AND revision = ?`,
+        [schemaVersion, JSON.stringify(data), nextRevision, updatedByUserId, boardId, type, revision],
+      );
+      if (result.affectedRows !== 1) throw revisionConflict();
+    } else {
+      await connection.execute(
+        "INSERT INTO board_modules (board_id, module_type, schema_version, data_json, revision, updated_by_user_id) VALUES (?, ?, ?, ?, ?, ?)",
+        [boardId, type, schemaVersion, JSON.stringify(data), nextRevision, updatedByUserId],
+      );
+    }
+    await connection.execute("UPDATE boards SET revision = revision + 1 WHERE id = ?", [boardId]);
+    return nextRevision;
+  }
+
+  async linkWorkflow(connection, boardId, workflowId) {
+    const [result] = await connection.execute("UPDATE workflows SET board_id = ? WHERE id = ? AND (board_id IS NULL OR board_id = ?)", [boardId, workflowId, boardId]);
+    if (result.affectedRows !== 1) throw new Error("Workflow could not be associated with this board.");
+  }
+
+  async getWorkflow(connection, boardId) {
+    const [rows] = await connection.execute(
+      "SELECT id, board_id AS boardId, schema_version AS schemaVersion, revision, graph_json AS data FROM workflows WHERE board_id = ? OR (id = ? AND board_id IS NULL) LIMIT 1",
+      [boardId, boardId],
+    );
+    const row = rows[0];
+    return row ? { ...row, data: typeof row.data === "string" ? JSON.parse(row.data) : row.data } : null;
+  }
+
+  async saveWorkflow(connection, { boardId, schemaVersion, data, expectedRevision, updatedByUserId }) {
+    const current = await this.getWorkflow(connection, boardId);
+    const revision = current?.revision ?? 0;
+    if (revision !== expectedRevision) throw revisionConflict();
+    const nextRevision = revision + 1;
+    if (current) {
+      const [result] = await connection.execute(
+        `UPDATE workflows SET board_id = ?, graph_json = ?, schema_version = ?, revision = ?, updated_by_user_id = ?
+         WHERE id = ? AND revision = ?`,
+        [boardId, JSON.stringify(data), schemaVersion, nextRevision, updatedByUserId, current.id, revision],
+      );
+      if (result.affectedRows !== 1) throw revisionConflict();
+    } else {
+      await connection.execute(
+        `INSERT INTO workflows (id, board_id, name, graph_json, schema_version, revision, updated_by_user_id)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [boardId, boardId, "未命名工作流程", JSON.stringify(data), schemaVersion, nextRevision, updatedByUserId],
+      );
+    }
+    await connection.execute("UPDATE boards SET revision = revision + 1 WHERE id = ?", [boardId]);
+    return nextRevision;
+  }
+}

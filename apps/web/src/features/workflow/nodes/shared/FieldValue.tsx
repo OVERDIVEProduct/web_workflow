@@ -1,7 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 const jsonText = (v: unknown) =>
-  typeof v === "string" ? v : JSON.stringify(v ?? null, null, 2);
+  typeof v === "string" ? v : (JSON.stringify(v ?? null, null, 2) ?? "");
 export const invalidFieldValue = Symbol("invalid field value");
 const parseTyped = (
   value: string,
@@ -16,7 +16,7 @@ const parseTyped = (
   if (mode === "boolean") return value === "true";
   if (mode === "json") {
     try {
-      return JSON.parse(value);
+      return JSON.parse(value, (_key, v: unknown) => { if (typeof v === "number" && !Number.isFinite(v)) throw Error("無效數字"); return v; });
     } catch {
       throw Error("JSON 格式不正確");
     }
@@ -37,7 +37,7 @@ export function FieldValue({
       ? "number"
       : typeof value === "boolean"
         ? "boolean"
-        : value !== null && typeof value === "object"
+        : typeof value === "object"
           ? "json"
           : "string";
   const [mode, setMode] = useState<"string" | "number" | "boolean" | "json">(
@@ -45,15 +45,24 @@ export function FieldValue({
   );
   const [draft, setDraft] = useState(jsonText(value));
   const [message, setMessage] = useState("");
+  const emitted = useRef<{ value: unknown } | null>(null);
   useEffect(() => {
-    if (value !== invalidFieldValue) setDraft(jsonText(value));
+    if (emitted.current && Object.is(emitted.current.value, value)) { emitted.current = null; return; }
+    emitted.current = null;
+    if (value === invalidFieldValue) return;
+    setDraft(jsonText(value));
+    setMode(typeof value === "number" ? "number" : typeof value === "boolean" ? "boolean" : typeof value === "object" ? "json" : "string");
+    setMessage("");
   }, [value]);
   const update = (s: string, m = mode) => {
     setDraft(s);
     try {
-      onChange(parseTyped(s, m));
+      const parsed = parseTyped(s, m);
+      emitted.current = { value: parsed };
+      onChange(parsed);
       setMessage("");
     } catch (e) {
+      emitted.current = { value: invalidFieldValue };
       onChange(invalidFieldValue);
       setMessage(e instanceof Error ? e.message : "輸入錯誤");
     }
@@ -89,6 +98,7 @@ export function FieldValue({
       </div>
       {mode === "boolean" ? (
         <select
+          aria-label={label || "Value"}
           value={draft === "true" ? "true" : "false"}
           onChange={(e) => update(e.target.value)}
         >
@@ -97,6 +107,7 @@ export function FieldValue({
         </select>
       ) : mode === "json" ? (
         <textarea
+          aria-label={label || "Value"}
           rows={3}
           spellCheck={false}
           value={draft}
@@ -104,6 +115,7 @@ export function FieldValue({
         />
       ) : (
         <input
+          aria-label={label || "Value"}
           type={mode === "number" ? "number" : "text"}
           value={draft}
           placeholder={mode === "string" ? "固定值或 {{$json.name}}" : "0"}

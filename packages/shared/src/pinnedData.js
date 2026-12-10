@@ -20,6 +20,7 @@ export function validatePinnedData(value, outputHandles, maxItems = 10_000) {
   }
   const ports = Object.keys(value.outputItemsByPort);
   if (ports.some((port) => !outputHandles.includes(port))) return "釘選資料包含不支援的輸出端口";
+  if (outputHandles.includes("discarded") && !ports.includes("main")) return "Filter 釘選資料必須包含 Main；Discarded 僅供檢視";
   let totalItems = 0;
   for (const items of Object.values(value.outputItemsByPort)) {
     if (!Array.isArray(items)) return "釘選資料的輸出必須是資料項目陣列";

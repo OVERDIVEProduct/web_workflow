@@ -40,4 +40,5 @@ export type WorkflowDocument = {
   id: string;
   nodes: WorkflowNode[];
   edges: WorkflowEdge[];
+  groups?: TemplateGroup[];
 };

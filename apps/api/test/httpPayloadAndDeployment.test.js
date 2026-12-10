@@ -1,0 +1,86 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer, request } from 'node:http';
+import { once } from 'node:events';
+import { setTimeout as delay } from 'node:timers/promises';
+import { readFileSync, existsSync } from 'node:fs';
+import { readJsonBody } from '../src/readJsonBody.js';
+import { handleBoardApiRequest } from '../src/boardModules/boardHttpApi.js';
+
+async function withServer(t, handler) {
+  const server = createServer(handler).listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  t.after(() => new Promise(resolve => server.close(resolve)));
+  return server.address().port;
+}
+async function send(port, chunks, path = '/') {
+  return new Promise((resolve, reject) => {
+    const req = request({ host: '127.0.0.1', port, path, method: 'POST', headers: { 'content-type': 'application/json' } }, res => {
+      const parts = [];
+      res.on('data', part => parts.push(part));
+      res.on('end', () => { try { resolve({ status: res.statusCode, body: JSON.parse(Buffer.concat(parts).toString()) }); } catch (error) { reject(error); } });
+      res.on('error', reject);
+    });
+    req.on('error', reject);
+    req.setTimeout(4000, () => req.destroy(new Error('test request timeout')));
+    void (async () => { for (const chunk of chunks) { req.write(chunk); await delay(10); } req.end(); })().catch(reject);
+  });
+}
+const json = (res, status, body) => { res.writeHead(status, { 'content-type': 'application/json' }); res.end(JSON.stringify(body)); };
+const encode = value => Buffer.from(JSON.stringify(value));
+
+test('S13: split UTF-8 characters in a real Board API request remain intact', async t => {
+  const received = [];
+  const port = await withServer(t, (req, res) => handleBoardApiRequest({ req, res, pathname: '/api/boards', pool: {},
+    getSession: async () => ({ id: 'owner' }), aclAdapter: { authorizeBoard: () => true, authorizeProjectCreate: () => true },
+    service: { createReactFlowBoard: async body => { received.push(body); return body; } },
+  }));
+  const original = { name: '測試白板 🚀', graph: { note: '便條紙：繁體中文' } };
+  const bytes = encode(original);
+  const i = bytes.indexOf(Buffer.from('測'));
+  const j = bytes.indexOf(Buffer.from('🚀'));
+  const result = await send(port, [bytes.subarray(0, i + 1), bytes.subarray(i + 1, j + 2), bytes.subarray(j + 2)]);
+  assert.equal(result.status, 201);
+  assert.deepEqual(result.body, original);
+  assert.deepEqual(received, [original]);
+});
+
+test('S13: exact UTF-8 byte limit and invalid UTF-8 are checked before parsing', async t => {
+  const bytes = encode({ text: '中文🚀' });
+  const port = await withServer(t, async (req, res) => {
+    try { json(res, 200, await readJsonBody(req, bytes.length)); }
+    catch (error) { json(res, error.status, { code: error.code, message: error.message }); }
+  });
+  assert.equal((await send(port, [bytes])).status, 200);
+  const oversize = await send(port, [encode({ text: '中文🚀中' })]);
+  assert.equal(oversize.status, 413);
+  assert.equal(oversize.body.code, 'REQUEST_TOO_LARGE');
+  const malformed = await send(port, [Buffer.from([34, 0xc3, 34])]);
+  assert.equal(malformed.status, 400);
+  assert.equal((await send(port, [Buffer.from('{')])).status, 400);
+  assert.equal((await send(port, [bytes])).status, 200);
+});
+
+test('S13: deployment manifests include ordered guest migrations and exact shared origins', () => {
+  const root = new URL('../../../', import.meta.url);
+  const compose = readFileSync(new URL('infra/compose.yaml', root), 'utf8');
+  const nginx = readFileSync(new URL('infra/nginx/default.conf', root), 'utf8');
+  const startup = readFileSync(new URL('scripts/start-local.ps1', root), 'utf8');
+  const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/(\d+)-[^\n]+/g)];
+  assert.deepEqual(init.map(m => m[2]), ['10', '20', '30', '40', '50']);
+  for (const m of init) assert.ok(existsSync(new URL(`mysql/${m[1]}`, root)), m[1]);
+  assert.match(init[3][1], /002_anonymous_sessions/);
+  assert.match(init[4][1], /003_board_guest_access/);
+  const origins = [...compose.matchAll(/^\s*OVERDRIVE_BOARD_ALLOWED_ORIGINS: "([^"]+)"/gm)].map(m => m[1]);
+  assert.equal(origins.length, 2);
+  assert.equal(origins[0], origins[1]);
+  assert.match(origins[0], /127\.0\.0\.1:\$\{OVERDRIVE_WEB_PORT:-8088\}/);
+  assert.match(origins[0], /localhost:\$\{OVERDRIVE_WEB_PORT:-8088\}/);
+  assert.doesNotMatch(origins[0], /\*/);
+  assert.match(startup, /\$env:API_CORS_ORIGIN = "http:\/\/127\.0\.0\.1:\$WebPort,http:\/\/localhost:\$WebPort"/);
+  assert.doesNotMatch(startup, /\$env:API_CORS_ORIGIN\s*=\s*['"]\*['"]/);
+  assert.match(startup, /GOOGLE_OAUTH_REDIRECT_URI = "\$localApiUrl\/auth\/google\/callback"/);
+  assert.match(startup, /\$env:EXECUTION_ALLOWED_ORIGINS = "http:\/\/127\.0\.0\.1:\$WebPort,http:\/\/localhost:\$WebPort"/);
+  assert.match(startup, /npm run dev --workspace web -- --port \$WebPort/);
+  assert.match(nginx, /client_max_body_size 8256k;/);
+});

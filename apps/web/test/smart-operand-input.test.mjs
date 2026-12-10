@@ -53,8 +53,10 @@ test('S5.9 Schema sample, Table row and JSON row retain the same value semantics
   assert.deepEqual(operandFromMapping(nested.reference),fixed('{{ $json.stock }}'));
   const list=tokens.find(t=>t.text==='['&&t.reference?.segments[0]==='list');
   assert.deepEqual(operandFromMapping(list.reference),fixed([1,2]));
-  const index=tokens.find(t=>t.reference?.segments.join('.')==='list.0');
-  assert.deepEqual(operandFromMapping(index.reference),fixed(1));
+  const index=tokens.find(t=>t.indexLabel==='[0]'&&t.reference?.segments.join('.')==='list.0');
+  const indexValue=tokens.find(t=>t.reference?.valueSource&&t.reference.segments.join('.')==='list.0');
+  assert.deepEqual(operandFromMapping(index.reference),path('list',0));
+  assert.deepEqual(operandFromMapping(indexValue.reference),fixed(1));
   assert.deepEqual(operandFromMapping(tokens.find(t=>t.text==='false').reference),fixed(false));
   assert.deepEqual(operandFromMapping(tokens.find(t=>t.text==='null').reference),fixed(null));
 });

@@ -1,3 +1,4 @@
+import { validateExpression } from "../../../../../../../packages/shared/src/expression.js";
 import SetSettings from "./SetSettings";
 import type { NodeDefinition } from "../nodeDefinition";
 import { invalidFieldValue } from "../shared/FieldValue";
@@ -19,11 +20,11 @@ export const setDefinition: NodeDefinition = {
   defaultConfig: () => ({ keepOtherFields: true, fields: [{ name: "newField", value: "{{$json.value}}" }] }),
   initializeConfig: (config) => ({ ...setDefinition.defaultConfig(), ...config }),
   prepareConfig: (config) => {
-    const fields = config.fields as Array<{ name?: unknown; remove?: boolean; value?: unknown }> | undefined;
+    const fields = config.fields as Array<{ name?: unknown; remove?: boolean; value?: unknown; valueMode?: string }> | undefined;
     if (
       config.fields !== undefined &&
       (!Array.isArray(fields) ||
-        fields.some((field) => typeof field?.name !== "string" || !field.name.trim() || (!field.remove && field.value === invalidFieldValue)))
+        fields.some((field) => typeof field?.name !== "string" || !field.name.trim() || (!field.remove && (field.value === invalidFieldValue || (field.valueMode === "expression" && !validateExpression(field.value))))))
     )
       return { config, error: "請修正 Set 的欄位名稱或欄位值。" };
     return Array.isArray(fields) && fields.some((field) => field.value === invalidFieldValue)

@@ -1,3 +1,4 @@
+import { validateExpression } from "../../../../../../../packages/shared/src/expression.js";
 import HttpRequestEditor, { defaults } from "./HttpRequestEditor";
 import type { NodeDefinition } from "../nodeDefinition";
 
@@ -22,11 +23,14 @@ export const httpRequestDefinition: NodeDefinition = {
   prepareConfig: (config) => {
     if (typeof config.url !== "string" || !config.url.trim())
       return { config, error: "請輸入 HTTP URL。" };
+    if (config.urlMode === "expression" && !validateExpression(config.url)) return { config, error: "HTTP URL Expression 無效。" };
+    for (const rows of [config.query, config.headers]) if (Array.isArray(rows) && rows.some(r=>r?.enabled!==false && r?.name && r.valueMode==="expression" && !validateExpression(r.value))) return {config,error:"HTTP 參數 Expression 無效。"};
+    if (config.bodyEnabled && config.bodyMode === "expression" && !validateExpression(config.body)) return {config,error:"HTTP Body Expression 無效。"};
     if (
       config.bodyEnabled &&
       typeof config.body === "string" &&
       config.body.trim() &&
-      !config.body.includes("{{")
+      (config.bodyMode === "fixed" || !config.body.includes("{{"))
     ) {
       try {
         JSON.parse(config.body);
