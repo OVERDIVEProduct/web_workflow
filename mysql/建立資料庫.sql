@@ -6,12 +6,14 @@ USE overdrive;
 
 CREATE TABLE IF NOT EXISTS workflows (
   id VARCHAR(128) NOT NULL,
+  owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,
   name VARCHAR(255) NOT NULL DEFAULT '未命名工作流程',
   graph_json JSON NOT NULL,
   created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
     ON UPDATE CURRENT_TIMESTAMP,
-  PRIMARY KEY (id)
+  PRIMARY KEY (id),
+  KEY ix_workflows_owner (owner_account_id)
 );
 
 CREATE TABLE IF NOT EXISTS members (

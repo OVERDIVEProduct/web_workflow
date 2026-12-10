@@ -1,6 +1,6 @@
 import { awaitExecutionVersion } from "../api/executionSnapshot";
 import { currentAnonymousIdentity } from "../api/anonymousSession";
-import { accountAvatarVersionKey, accountNameKey } from "../../profile/api/registrationApi";
+import { accountAvatarVersionKey, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
 import { apiBaseUrl } from "../../profile/api/apiBase";
 import { useCallback, useEffect, useRef, useState } from "react";
 import * as Y from "yjs";
@@ -14,8 +14,13 @@ import type { TemplateGroup, WorkflowEdge, WorkflowNode } from "../types/workflo
 export type Graph = { nodes: WorkflowNode[]; edges: WorkflowEdge[]; groups?: TemplateGroup[] };
 type NodeEntry = Y.Map<unknown>;
 
+function workspaceScope() {
+  const accountId = getRegisteredAccountId();
+  return accountId ? `overdrive:account:${accountId}` : "overdrive";
+}
+
 const initializationKey = (workflowId: string, templateTest: boolean) =>
-  `${templateTest ? "overdrive:template-test" : "overdrive"}:workflow-initialized:${workflowId}`;
+  `${templateTest ? "overdrive:template-test" : workspaceScope()}:workflow-initialized:${workflowId}`;
 
 export function readWorkflowInitialization(workflowId: string, templateTest = false) {
   try {
@@ -157,7 +162,7 @@ function encodeSnapshot(doc: Y.Doc, concurrent?: Uint8Array) {
 }
 
 const snapshotStorageKey = (workflowId: string, templateTest: boolean) =>
-  `${templateTest ? "overdrive:template-test" : "overdrive:template-local"}:yjs:${workflowId}`;
+  `${templateTest ? "overdrive:template-test" : workspaceScope()}:yjs:${workflowId}`;
 
 // Legacy template snapshots were written to localStorage before S4.1. Only
 // read them for migration when no Graph exists; never merge them with IndexedDB.

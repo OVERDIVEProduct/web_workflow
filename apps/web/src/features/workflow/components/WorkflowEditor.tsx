@@ -1,3 +1,4 @@
+import BoardPreviewDialog from "../preview/BoardPreviewDialog";
 import { executionSessionFor, readPendingRun, savePendingRun, isTerminalRun, isRunStatus, mergeRunHistory, pollFailure, pollRetryDelay, MAX_POLL_FAILURES } from "../api/runLifecycle";
 import { captureExecutionPayload, submitConfirmedExecution } from "../api/executionSnapshot";
 import { getBoardSession, guestAccess, type BoardSession } from "../api/anonymousSession";
@@ -13,6 +14,7 @@ import { CommentConfirm, useCommentConfirm } from "../comments/CommentConfirm";
 import { createComment, resolveComment, type CommentPoint, type CommentThread } from "../comments/commentStore";
 import { useCommentIdentity } from "../comments/useCommentIdentity";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
+import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import {
   useCallback,
   useEffect,
@@ -403,6 +405,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     workflowHeader: HTMLDivElement | null;
   } | null>();
   const workflowHeader = templateTest ? null : outlet?.workflowHeader;
+  const [previewOpen, setPreviewOpen] = useState(false);
   const navigate = useNavigate();
   const [memberSession, setMemberSession] = useState<BoardSession>();
   const [sharingBusy, setSharingBusy] = useState(false);
@@ -435,7 +438,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [templateZoom, setTemplateZoom] = useState(1);
   const [measurementGestureId, setMeasurementGestureId] = useState<string>();
   useEffect(() => {
-    if (!measurementGestureId) return;
+    if (!measurementGestureId || previewOpen) return;
     const clear = () => setMeasurementGestureId(undefined);
     const clearOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") clear(); };
     window.addEventListener("pointerup", clear, true);
@@ -448,7 +451,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       window.removeEventListener("blur", clear);
       window.removeEventListener("keydown", clearOnEscape, true);
     };
-  }, [measurementGestureId]);
+  }, [measurementGestureId, previewOpen]);
   const [selectedExpansionEdge, setSelectedExpansionEdge] = useState<ExpansionHover>();
   const [flowMenu, setFlowMenu] = useState<{ location: FlowAddLocation; point: ExpansionPoint }>();
   const expansionTimer = useRef<ReturnType<typeof setTimeout>>(null);
@@ -498,6 +501,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   useEffect(() => {
     if (templateTest) return;
     if (explicitLocalDraft) {
+      if (!getBoards().some(board => board.id === workflowId)) {
+        setLocalSaved(undefined);
+        setBoardAccess("denied");
+        setBoardAccessError("此白板不在目前帳號的本機工作區，無法存取。");
+        return;
+      }
       setRemoteSaved(null);
       setRemoteProjectId(null);
       setBoardAccess("local");
@@ -546,7 +555,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     : mode === "server" ? (boardAccess === "authorized" ? remoteSaved ?? emptyGraph : emptyGraph)
     : localSaved ?? (initialization === "empty" ? emptyGraph : undefined);
   const saved = templateTest && localTemplates && savedDocument ? splitTemplateTestGraph(savedDocument).shared : savedDocument;
-  const defaultGraph = !templateTest && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
+  const defaultGraph = !templateTest && !getRegisteredAccountId() && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
   const [nodes, setNodes] = useNodesState<WorkflowNode>(
     saved?.nodes ?? defaultGraph.nodes,
   );
@@ -559,6 +568,22 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const edgesRef = useRef(edges);
   const editorRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<ReactFlowInstance<WorkflowNode, WorkflowEdge>>(null);
+  const previewViewport = useRef<ReturnType<ReactFlowInstance["getViewport"]>>(null);
+
+  function openBoardPreview() {
+    previewViewport.current = flowRef.current?.getViewport() ?? null;
+    setPreviewOpen(true);
+  }
+
+  function closeBoardPreview() {
+    const previous = previewViewport.current;
+    const current = flowRef.current?.getViewport();
+    if (previous && current && (previous.x !== current.x || previous.y !== current.y || previous.zoom !== current.zoom)) {
+      void flowRef.current?.setViewport(previous);
+    }
+    setPreviewOpen(false);
+  }
+
   const templateGesture = useRef<{
     targetId: string;
     isGroup: boolean;
@@ -715,6 +740,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const toolPanel = toolPanelChoice === undefined ? defaultToolPanel : toolPanelChoice;
   const { publish, stopCapture, undo, redo, saveSnapshot, boardDeleted, requestConfirmation, isDurablySaved, getExecutionVersion } = collab;
   const ready = collab.ready && (templateTest || boardAccess === "authorized" || boardAccess === "local") && !boardDeleted;
+  useEffect(() => { if (!ready) setPreviewOpen(false); }, [ready]);
   const canUseComments = mayUseComments(boardAccess, ready, templateTest, isLocalDraft, Boolean(collab.commentStore), collab.connected, Boolean(commentPrincipal));
   const canExecute = mayExecute(boardAccess, ready, templateTest) && authorizedMetadata?.accessRole !== "guest-editor";
   const executionGraph = useMemo(() => {
@@ -2203,6 +2229,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   roomId={collab.roomId}
                   localDraft={isLocalDraft}
                 />
+                <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"
+                  disabled={!ready || !!editingAnnotationId} onClick={openBoardPreview}>預覽</button>
                 {executing ? (
                   <button
                     type="button"
@@ -2698,6 +2726,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           </div>}
           {styledEdge && !toolPanel && !selectedGroup && <ArrowPanel key={styledEdge.id} edge={styledEdge} onChange={changeEdge} onBack={closeStylePanel} />}
         </div>
+        {previewOpen && ready && <TemplateEditRequestContext.Provider value={undefined}>
+          <BoardPreviewDialog nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+            onClose={closeBoardPreview} />
+        </TemplateEditRequestContext.Provider>}
         </TemplateEditRequestContext.Provider>
       </StickyNoteActionsProvider>
     </NodeExecutionStates.Provider>
