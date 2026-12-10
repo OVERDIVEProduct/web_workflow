@@ -4,6 +4,7 @@ export const accountNameKey = 'overdrive:registered-display-name';
 export const accountAvatarVersionKey = 'overdrive:registered-avatar-version';
 const accountDetailsKey = 'overdrive:registered-account-details';
 const accountIdKey = 'overdrive:registered-account-id';
+export const accountChanged = 'overdrive:account-changed';
 
 export type AccountProfile = {
   id: string;
@@ -12,6 +13,11 @@ export type AccountProfile = {
   hasPassword: boolean;
   hasAvatar: boolean;
 };
+
+export function getRegisteredAccountId(): string | null {
+  const id = localStorage.getItem(accountIdKey)?.trim();
+  return id || null;
+}
 
 export function getRegisteredAccountDetails(): { displayName: string; email: string | null } | null {
   const displayName = localStorage.getItem(accountNameKey)?.trim();
@@ -57,6 +63,15 @@ function saveAccountDetails(payload: { id?: string; email?: string; displayName:
     }));
   }
   localStorage.setItem(accountNameKey, payload.displayName);
+  window.dispatchEvent(new Event(accountChanged));
+}
+
+export function clearRegisteredAccountDetails() {
+  localStorage.removeItem(accountNameKey);
+  localStorage.removeItem(accountIdKey);
+  localStorage.removeItem(accountAvatarVersionKey);
+  sessionStorage.removeItem(accountDetailsKey);
+  window.dispatchEvent(new Event(accountChanged));
 }
 
 export function createAccount(account: Credentials & { displayName: string }) {
@@ -68,12 +83,9 @@ export function verifyRegisteredAccount(account: Credentials) {
 }
 
 export async function completeGoogleSignIn() {
-  const response = await fetch(`${apiBaseUrl}/api/auth/google/session`, { credentials: 'include' });
-  const payload = await response.json().catch(() => null) as { id?: string; displayName?: string; email?: string; error?: string } | null;
-  if (!response.ok || typeof payload?.id !== 'string' || typeof payload.displayName !== 'string' || typeof payload.email !== 'string') {
-    throw new Error(payload?.error ?? 'Google 登入未完成，請再試一次。');
-  }
-  saveAccountDetails(payload as { id: string; displayName: string; email: string });
+  const payload = await loadCurrentAccount();
+  if (!payload) throw new Error('Google 登入未完成，請再試一次。');
+  return payload;
 }
 
 export async function getGoogleVerification() {
@@ -109,6 +121,31 @@ export async function loadAccountProfile() {
     localStorage.removeItem(accountAvatarVersionKey);
   }
   return profile;
+}
+
+export async function loadCurrentAccount(): Promise<AccountProfile | null> {
+  const response = await fetch(`${apiBaseUrl}/api/account/session`, {
+    credentials: 'include',
+    cache: 'no-store',
+  });
+  if (response.status === 401) {
+    clearRegisteredAccountDetails();
+    return null;
+  }
+  const payload = await response.json().catch(() => null) as (AccountProfile & { error?: string }) | null;
+  if (!response.ok || !payload?.id || !payload.displayName || !payload.email) {
+    throw new Error(payload?.error ?? '無法確認登入狀態。');
+  }
+  saveAccountDetails(payload);
+  return payload;
+}
+
+export async function signOutAccount() {
+  try {
+    await fetch(`${apiBaseUrl}/api/account/logout`, { method: 'POST', credentials: 'include' });
+  } finally {
+    clearRegisteredAccountDetails();
+  }
 }
 
 export async function saveAccountProfile(displayName: string) {

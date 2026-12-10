@@ -1,3 +1,4 @@
+import { getRegisteredAccountId } from "../profile/api/registrationApi";
 import { addLocalDocument, removeLocalDocument } from "./localBoardStore.ts";
 import { fetchBoard } from "./api/anonymousSession.ts";
 import { boardMode, normalizeServerBoard, ServerBoardCatalogue, visibleLocalBoards, type Board } from './boardState.ts';
@@ -16,7 +17,11 @@ const demoBoard: Board = { id: 'demo', name: '示範工作流程', owner: 'demo'
 const server = new ServerBoardCatalogue();
 const known = new Set<string>();
 let pending: Promise<Board[]> | null = null;
-function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback; } catch { return fallback; } }
+function scopedKey(key: string) {
+  const accountId = getRegisteredAccountId();
+  return accountId && [storageKey, hiddenKey, namesKey].includes(key) ? key + ":account:" + accountId : key;
+}
+function read<T>(key: string, fallback: T): T { try { return JSON.parse(localStorage.getItem(scopedKey(key)) ?? 'null') ?? fallback; } catch { return fallback; } }
 function readArray<T>(key: string): T[] { const value = read<unknown>(key, []); return Array.isArray(value) ? value as T[] : []; }
 function names() { const value = read<unknown>(namesKey, {}); return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, string> : {}; }
 function emit() { window.dispatchEvent(new Event(boardsChanged)); }
@@ -35,7 +40,7 @@ function notifyServerMutation() { try { localStorage.setItem(boardStorageChanged
 export function getBoards(): Board[] {
   const rows = server.current(); const knownIds = knownServerIds();
   const hidden = new Set(readArray<string>(hiddenKey)); const localNames = names();
-  return [...rows, ...visibleLocalBoards(readArray<Board>(storageKey), knownIds, hidden, localNames), ...(!hidden.has('demo') ? [{ ...demoBoard, name: typeof localNames.demo === "string" ? localNames.demo : demoBoard.name }] : [])];
+  return [...rows, ...visibleLocalBoards(readArray<Board>(storageKey), knownIds, hidden, localNames), ...(!getRegisteredAccountId() && !hidden.has('demo') ? [{ ...demoBoard, name: typeof localNames.demo === "string" ? localNames.demo : demoBoard.name }] : [])];
 }
 export function resetServerBoards() { server.resolve(server.begin(), []); pending = null; emit(); }
 export async function refreshBoardsFromServer(force = false): Promise<Board[]> {
@@ -63,14 +68,18 @@ export async function refreshBoardsFromServer(force = false): Promise<Board[]> {
 export function saveBoard(board: Board) {
   if (board.storage === 'server') { if (!board.id.startsWith('board-')) throw new Error('伺服器白板 ID 無效。'); rememberServerIds([board.id]); server.upsert(board); pending = null; notifyServerMutation(); return; }
   if (boardMode(board.id, { ...board, storage: 'local' }) !== 'local' || knownServerIds().has(board.id)) throw new Error('不可將伺服器或 Demo 白板改成草稿。');
-  localStorage.setItem(storageKey, JSON.stringify([{ ...board, storage: 'local' }, ...readArray<Board>(storageKey).filter(item => item?.id !== board.id)])); emit();
+  localStorage.setItem(scopedKey(storageKey), JSON.stringify([{ ...board, storage: 'local' }, ...readArray<Board>(storageKey).filter(item => item?.id !== board.id)])); emit();
 }
 // Publish metadata only after the IndexedDB transaction commits. On failure, leave no visible draft.
 export async function createLocalBoard(board: Board, document: WorkflowDocument, notice?: string) {
   if (board.id !== document.id || board.storage !== 'local' || !board.id.startsWith('local-') || knownServerIds().has(board.id)) throw new Error('本機草稿 ID 無效。');
   if (readArray<Board>(storageKey).some(item => item?.id === board.id) || readArray<string>(hiddenKey).includes(board.id)) throw new Error("本機白板 ID 已存在，不可覆蓋。");
+  const accountScope = scopedKey(storageKey);
   await addLocalDocument(document);
-  try { saveBoard(board); }
+  try {
+    if (scopedKey(storageKey) !== accountScope) throw new Error("帳號已切換，未建立本機白板。");
+    saveBoard(board);
+  }
   catch (error) { await removeLocalDocument(board.id).catch(() => {}); throw error; }
   try { localStorage.setItem(`overdrive:board-updated:${board.id}`, String(Date.now())); if (notice) localStorage.setItem(`overdrive:board-import-notice:${board.id}`, notice); } catch { /* optional metadata */ }
 }
@@ -80,7 +89,7 @@ export async function deleteBoard(board: Board) {
     if (!response.ok) throw new Error(`伺服器刪除失敗（HTTP ${response.status}）；白板仍保留在清單中。`);
     rememberServerIds([board.id]); server.remove(board.id); pending = null; notifyServerMutation(); return;
   }
-  localStorage.setItem(hiddenKey, JSON.stringify([...new Set([...readArray<string>(hiddenKey), board.id])])); emit();
+  localStorage.setItem(scopedKey(hiddenKey), JSON.stringify([...new Set([...readArray<string>(hiddenKey), board.id])])); emit();
 }
 export async function renameBoard(board: Board, name: string) {
   const normalizedName = name.trim();
@@ -91,5 +100,5 @@ export async function renameBoard(board: Board, name: string) {
     // The server normalizes the same name. Never claim a new revision from local cache.
     rememberServerIds([board.id]); server.upsert({ ...board, name: normalizedName, updatedAt: Date.now(), storage: 'server' }); pending = null; notifyServerMutation(); return;
   }
-  localStorage.setItem(namesKey, JSON.stringify({ ...names(), [board.id]: normalizedName })); emit();
+  localStorage.setItem(scopedKey(namesKey), JSON.stringify({ ...names(), [board.id]: normalizedName })); emit();
 }

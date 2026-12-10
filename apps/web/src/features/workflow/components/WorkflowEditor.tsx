@@ -13,6 +13,7 @@ import { CommentConfirm, useCommentConfirm } from "../comments/CommentConfirm";
 import { createComment, resolveComment, type CommentPoint, type CommentThread } from "../comments/commentStore";
 import { useCommentIdentity } from "../comments/useCommentIdentity";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
+import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import {
   useCallback,
   useEffect,
@@ -498,6 +499,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   useEffect(() => {
     if (templateTest) return;
     if (explicitLocalDraft) {
+      if (!getBoards().some(board => board.id === workflowId)) {
+        setLocalSaved(undefined);
+        setBoardAccess("denied");
+        setBoardAccessError("此白板不在目前帳號的本機工作區，無法存取。");
+        return;
+      }
       setRemoteSaved(null);
       setRemoteProjectId(null);
       setBoardAccess("local");
@@ -546,7 +553,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     : mode === "server" ? (boardAccess === "authorized" ? remoteSaved ?? emptyGraph : emptyGraph)
     : localSaved ?? (initialization === "empty" ? emptyGraph : undefined);
   const saved = templateTest && localTemplates && savedDocument ? splitTemplateTestGraph(savedDocument).shared : savedDocument;
-  const defaultGraph = !templateTest && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
+  const defaultGraph = !templateTest && !getRegisteredAccountId() && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
   const [nodes, setNodes] = useNodesState<WorkflowNode>(
     saved?.nodes ?? defaultGraph.nodes,
   );
