@@ -1,14 +1,14 @@
 import { normalizeItems } from "../../../../../packages/shared/src/workflowData.js";
 import { markItemOutputSource } from "../../itemLineage.js";
 import { validatePublicUrl } from "../../publicHttp.js";
-import { resolve } from "../shared/expression.js";
+import { resolveMappedParameter as resolveMapped, resolveExpression as resolve } from "../../../../../packages/shared/src/expression.js";
 
 function normalizeHttpRows(rows, json, runId, expressionContext) {
   if (Array.isArray(rows))
     return Object.fromEntries(
       rows
         .filter((r) => r.enabled !== false && r.name)
-        .map((r) => [r.name, String(resolve(r.value, json, runId, expressionContext) ?? "")]),
+        .map((r) => [r.name, String(resolveMapped(r.value, r.valueMode, json, runId, expressionContext) ?? "")]),
     );
   return Object.fromEntries(
     Object.entries(rows || {}).map(([key, v]) => [
@@ -19,7 +19,7 @@ function normalizeHttpRows(rows, json, runId, expressionContext) {
 }
 async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allowAnyHost = false, expressionContext = {}) {
   const context = { ...expressionContext, item };
-  const url = new URL(String(resolve(config.url || "", item.json, runId, context)));
+  const url = new URL(String(resolveMapped(config.url || "", config.urlMode, item.json, runId, context)));
   const allow = (
     process.env.HTTP_ALLOWED_HOSTS ||
     "jsonplaceholder.typicode.com,httpbin.org,tcgbusfs.blob.core.windows.net,fakerapi.it"
@@ -37,7 +37,7 @@ async function callHttp(config, item, runId, signal, httpFetch, reportHttp, allo
   const headers = normalizeHttpRows(config.headers, item.json, runId, context);
   let body;
   if (config.bodyEnabled && method !== "GET" && method !== "HEAD") {
-    const resolved = resolve(config.body ?? "", item.json, runId, context);
+    const resolved = resolveMapped(config.body ?? "", config.bodyMode, item.json, runId, context);
     body = typeof resolved === "string" ? resolved : JSON.stringify(resolved);
     if (body) {
       JSON.parse(body);

@@ -26,7 +26,7 @@ test("workflow and node-step cancellation use the shared execution scope", async
   setTimeout(() => controller.abort(), 10);
   const run = await runPromise;
   assert.equal(run.status, "cancelled");
-  assert.equal(run.nodeRuns.at(-1).status, "failed");
+  assert.equal(run.nodeRuns.at(-1).status, "cancelled");
 
   const stepController = new AbortController();
   const stepPromise = runNodeStep(node("request", "httpRequest", { url: "https://httpbin.org/delay/5" }), [{ json: {} }], { fetchImpl: pendingFetch, signal: stepController.signal });

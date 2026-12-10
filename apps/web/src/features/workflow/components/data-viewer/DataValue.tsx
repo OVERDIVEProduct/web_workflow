@@ -30,8 +30,9 @@ export default function DataValue({ value, query, depth = 0, onCopy, mappingPath
     {open && <div className="dv-children">
       {entries.slice(0, limit).map(([key, child]) => {
         const childPath = mappingPath && [...mappingPath, Array.isArray(value) ? Number(key) : key];
+        const label = Array.isArray(value) ? `[${key}]` : key;
         return <div className="dv-child" key={key}>
-        <div className="dv-child-label"><strong><MappableField name={key} reference={childPath ? () => ({ segments: childPath, types: [typeName(child)] }) : undefined}><Highlight value={key} query={query}/></MappableField></strong><button type="button" className="dv-copy" title={`複製 ${key}`} aria-label={`複製 ${key}`} onClick={() => onCopy(child)}>⧉</button></div>
+        <div className="dv-child-label"><strong><MappableField name={label} reference={childPath ? () => ({ segments: childPath, types: [typeName(child)] }) : undefined}><Highlight value={label} query={query}/></MappableField></strong><button type="button" className="dv-copy" title={`複製 ${key}`} aria-label={`複製 ${key}`} onClick={() => onCopy(child)}>⧉</button></div>
         <DataValue value={child} query={query} depth={depth + 1} onCopy={onCopy} mappingPath={childPath}/>
       </div>; })}
       {limit < entries.length && <button type="button" className="dv-toggle" onClick={() => setLimit(n => n + 20)}>顯示更多（剩餘 {entries.length - limit}）</button>}

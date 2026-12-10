@@ -1,3 +1,9 @@
+import { executionSessionFor, readPendingRun, savePendingRun, isTerminalRun, isRunStatus, mergeRunHistory, pollFailure, pollRetryDelay, MAX_POLL_FAILURES } from "../api/runLifecycle";
+import { captureExecutionPayload, submitConfirmedExecution } from "../api/executionSnapshot";
+import { getBoardSession, guestAccess, type BoardSession } from "../api/anonymousSession";
+import { readLocalDocument } from "../localBoardStore";
+import { useLocalBoardPersistence } from "../useLocalBoardPersistence";
+import { legacyFilterEdges, legacyFilterEdgeMessage, removeLegacyFilterEdges } from "../../../../../../packages/shared/src/filterPorts.js";
 import { CheckCircle, RotateCcw, X } from "lucide-react";
 import {
   Avatar, CommentDiscussion, CommentFloatingPanel, CommentIconButton, CommentMarkers, CommentOverview, CurrentCommentAvatar, useBoardComments,
@@ -18,7 +24,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { useOutletContext } from "react-router";
+import { useNavigate, useOutletContext } from "react-router";
 import {
   ReactFlow,
   Background,
@@ -70,6 +76,7 @@ import StickyNoteNode, { TemplateEditRequestContext } from "../nodes/StickyNoteN
 import { StickyNoteActionsProvider } from "../nodes/StickyNoteActions";
 import {
   readWorkflowInitialization,
+  recoverLegacyLocalSnapshot,
   useCollaborativeWorkflow,
   type Graph,
 } from "../collaboration/useCollaborativeWorkflow";
@@ -80,7 +87,11 @@ import type {
   WorkflowDocument,
   TemplateGroup,
 } from "../types/workflow";
-import { fetchWorkflowDocument, saveWorkflowDocument } from "../api/workflowApi";
+import { exportBoardJsonFromServer, fetchWorkflowDocument, importBoardJsonToServer } from "../api/workflowApi";
+import { exportBoardJson, remapImportedGraph, serializeBoardDownload, type ParsedBoardImport } from "../api/boardTransfer";
+import BoardTransferDialog from "./BoardTransferDialog";
+import { getBoards, saveBoard, createLocalBoard, boardsChanged } from "../boards";
+import { boardMode, mayExecute, mayUseComments, type Board } from "../boardState";
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
 import { validatePinnedData, validatePinnedDataCollection } from "../../../../../../packages/shared/src/pinnedData.js";
 
@@ -99,13 +110,10 @@ const nodeTypes: NodeTypes = {
 };
 const clone = <T,>(value: T): T => structuredClone(value);
 
-function documentKey(id: string, templateTest: boolean) {
-  return `${templateTest ? "overdrive:template-test" : "overdrive"}:workflow:${id}`;
-}
 
 function loadDocument(id: string, templateTest: boolean): WorkflowDocument | undefined {
   try {
-    const saved = localStorage.getItem(documentKey(id, templateTest));
+    const saved = localStorage.getItem(`${templateTest ? "overdrive:template-test" : "overdrive"}:workflow:${id}`);
     if (!saved) return;
     const parsed: unknown = JSON.parse(saved);
     if (
@@ -369,10 +377,12 @@ function splitTemplateTestGraph(graph: Graph) {
     local: {
       nodes: graph.nodes.filter(node => localIds.has(node.id)),
       edges: graph.edges.filter(localEdge),
+      groups: (graph.groups ?? []).filter(group => group.nodeIds.some(id => localIds.has(id))),
     },
     shared: {
       nodes: graph.nodes.filter(node => !localIds.has(node.id)),
       edges: graph.edges.filter(edge => !localEdge(edge)),
+      groups: (graph.groups ?? []).filter(group => !group.nodeIds.some(id => localIds.has(id))),
     },
   };
 }
@@ -393,6 +403,24 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     workflowHeader: HTMLDivElement | null;
   } | null>();
   const workflowHeader = templateTest ? null : outlet?.workflowHeader;
+  const navigate = useNavigate();
+  const [memberSession, setMemberSession] = useState<BoardSession>();
+  const [sharingBusy, setSharingBusy] = useState(false);
+  const [inviteLink, setInviteLink] = useState("");
+  useEffect(() => { if (templateTest) return; let active = true; void getBoardSession().then(value => { if (active) setMemberSession(value); }).catch(() => {}); return () => { active = false; }; }, [templateTest]);
+  const [transferMode, setTransferMode] = useState<"import" | "export" | null>(null);
+  const [catalogueMetadata, setCatalogueMetadata] = useState(() => getBoards().find(board => board.id === workflowId));
+  // Freeze storage mode for this route; list refreshes must not reinitialize a live editor.
+  const [mode] = useState(() => boardMode(workflowId, catalogueMetadata));
+  const [authorizedMetadata, setAuthorizedMetadata] = useState<Board>();
+  useEffect(() => { if(mode !== "server") return; const change=(event:StorageEvent)=>{if(event.key === "overdrive:registered-account-id" || event.key === null) window.location.reload();}; window.addEventListener("storage",change); return ()=>window.removeEventListener("storage",change); }, [mode]);
+  useEffect(() => {
+    const refresh = () => setCatalogueMetadata(getBoards().find(board => board.id === workflowId));
+    window.addEventListener(boardsChanged, refresh);
+    return () => window.removeEventListener(boardsChanged, refresh);
+  }, [workflowId]);
+  const boardMetadata = mode === "server" ? (authorizedMetadata ? { ...authorizedMetadata, ...(catalogueMetadata?.storage === "server" ? { name: catalogueMetadata.name, updatedAt: catalogueMetadata.updatedAt } : {}) } : undefined) : catalogueMetadata;
+  const [localImportNotice, setLocalImportNotice] = useState(() => localStorage.getItem("overdrive:board-import-notice:" + workflowId) ?? "");
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
   const [toolPanelChoice, setToolPanel] = useState<"nodes" | "templates" | null>();
   const [placementTemplate, setPlacementTemplate] = useState<BoardTemplate>();
@@ -438,23 +466,70 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [draftStyles, setDraftStyles] = useState<Partial<Record<AnnotationKind, AnnotationStyle>>>({});
   const [panelVersion, setPanelVersion] = useState(0);
   const [closingStyle, setClosingStyle] = useState<AnnotationStyle>();
-  const localSaved = useMemo(() => loadDocument(workflowId, templateTest), [workflowId, templateTest]);
+  const [localSaved, setLocalSaved] = useState<WorkflowDocument | undefined>(() => templateTest ? loadDocument(workflowId, true) : undefined);
+  const explicitLocalDraft = mode !== "server";
   const [remoteSaved, setRemoteSaved] = useState<WorkflowDocument | null>(null);
+  const [remoteProjectId, setRemoteProjectId] = useState<string | null>(null);
+  const [boardAccess, setBoardAccess] = useState<"loading" | "authorized" | "local" | "denied">(
+    explicitLocalDraft ? "local" : "loading",
+  );
+  const targetProjectId = remoteProjectId;
+  const serverExportAvailable = mode === "server" && boardAccess === "authorized";
+  const serverImportAvailable = serverExportAvailable && authorizedMetadata?.accessRole !== "guest-editor";
+  const useBoardSnapshotExecution = !templateTest && mode === "server" && boardAccess === "authorized";
   const [persistenceReady, setPersistenceReady] = useState(false);
   useEffect(() => {
     setRemoteSaved(null);
+    setAuthorizedMetadata(undefined);
+    setRemoteProjectId(null);
     setPersistenceReady(false);
-  }, [workflowId]);
+    setBoardAccess(explicitLocalDraft ? "local" : "loading");
+    setBoardAccessError("");
+  }, [workflowId, explicitLocalDraft]);
+  useEffect(() => {
+    const key = "overdrive:board-project:" + workflowId;
+    if (!remoteProjectId) {
+      sessionStorage.removeItem(key);
+      return;
+    }
+    sessionStorage.setItem(key, remoteProjectId);
+    return () => sessionStorage.removeItem(key);
+  }, [workflowId, remoteProjectId]);
   useEffect(() => {
     if (templateTest) return;
+    if (explicitLocalDraft) {
+      setRemoteSaved(null);
+      setRemoteProjectId(null);
+      setBoardAccess("local");
+      setBoardAccessError("");
+      let active = true;
+      void readLocalDocument(workflowId, () => recoverLegacyLocalSnapshot(workflowId)).then(document => {
+        if (!active) return;
+        if (!document && readWorkflowInitialization(workflowId)) throw Error("找不到已初始化的本機白板，未覆蓋原始資料。請從 JSON 備份復原。");
+        setLocalSaved(document); setPersistenceReady(true);
+      }).catch(error => { if (active) { setBoardAccess("denied"); setBoardAccessError(error instanceof Error ? error.message : "本機白板載入失敗。"); } });
+      return () => { active = false; };
+    }
     let active = true;
     void fetchWorkflowDocument(workflowId)
       .then((document) => {
         if (!active) return;
-        setRemoteSaved(document ?? null);
+        if (!document) {
+          setBoardAccess("denied");
+          setBoardAccessError("此伺服器白板不存在、已刪除或不可存取；不會改成本機草稿。請返回白板清單。");
+          return;
+        }
+        setBoardAccess("authorized");
+        setBoardAccessError("");
+        setRemoteSaved(document.document);
+        setAuthorizedMetadata(document.board);
+        setRemoteProjectId(document?.projectId ?? null);
       })
       .catch(() => {
-        // API is optional during local development; use localStorage fallback.
+        if (active) {
+          setBoardAccess("denied");
+          setBoardAccessError("無法確認此白板的伺服器讀取權限；為保護資料，已停用編輯與同步。請確認登入及 ACL。");
+        }
       })
       .finally(() => {
         if (active) setPersistenceReady(true);
@@ -462,10 +537,15 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     return () => {
       active = false;
     };
-  }, [workflowId, templateTest]);
+  }, [workflowId, templateTest, explicitLocalDraft]);
   const initialization = readWorkflowInitialization(workflowId, templateTest);
-  const savedDocument = initialization === "empty" ? emptyGraph : remoteSaved ?? localSaved;
-  const saved = localTemplates && savedDocument ? splitTemplateTestGraph(savedDocument).shared : savedDocument;
+  const isLocalDraft = explicitLocalDraft;
+  const collaborationTemplatesEnabled = templateTest ||
+    (localTemplates && (boardAccess === "authorized" || isLocalDraft));
+  const savedDocument = templateTest ? (initialization === "empty" ? emptyGraph : localSaved)
+    : mode === "server" ? (boardAccess === "authorized" ? remoteSaved ?? emptyGraph : emptyGraph)
+    : localSaved ?? (initialization === "empty" ? emptyGraph : undefined);
+  const saved = templateTest && localTemplates && savedDocument ? splitTemplateTestGraph(savedDocument).shared : savedDocument;
   const defaultGraph = !templateTest && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
   const [nodes, setNodes] = useNodesState<WorkflowNode>(
     saved?.nodes ?? defaultGraph.nodes,
@@ -473,6 +553,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [edges, setEdges] = useEdgesState<WorkflowEdge>(
     saved?.edges ?? defaultGraph.edges,
   );
+  const legacyEdges = useMemo(() => legacyFilterEdges(nodes, edges), [nodes, edges]);
+  const legacyEdgeIds = useMemo(() => new Set(legacyEdges.map(edge => edge.id)), [legacyEdges]);
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -499,6 +581,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       setGroups(graph.groups);
     }
   }, [setNodes, setEdges]);
+  useEffect(() => {
+    if (boardAccess !== "denied") return;
+    groupsRef.current = [];
+    setGroups([]);
+    applyGraph(emptyGraph);
+  }, [boardAccess, applyGraph]);
 
   const applyRemote = useCallback(
     (graph: Graph) => {
@@ -531,15 +619,22 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     workflowId,
     saved ?? defaultGraph,
     applyRemote,
-    templateTest || persistenceReady,
+    templateTest || (persistenceReady && (boardAccess === "authorized" || boardAccess === "local")),
     templateTest,
-    localTemplates,
+    collaborationTemplatesEnabled,
+    isLocalDraft,
   );
   const threads = useBoardComments(collab.commentStore);
   const currentParticipant = collab.collaborators.find(participant => participant.isSelf);
-  const { author: commentAuthor, latestAvatar, role: commentRole } = useCommentIdentity(
+  const { author: browserCommentAuthor, latestAvatar, role: browserCommentRole } = useCommentIdentity(
     workflowId, currentParticipant?.name,
   );
+  // The browser catalogue is not an authority for comment authors or roles.
+  const commentPrincipal = memberSession?.principalId;
+  const commentAuthor = isLocalDraft ? browserCommentAuthor : { id: commentPrincipal ? `${memberSession?.kind === "member" ? "account" : "guest"}:${commentPrincipal}` : browserCommentAuthor.id,
+    name: memberSession?.displayName || memberSession?.identity?.displayName || browserCommentAuthor.name,
+    avatar: memberSession?.kind === "member" && browserCommentAuthor.id === `account:${commentPrincipal}` ? browserCommentAuthor.avatar : undefined };
+  const commentRole = isLocalDraft ? browserCommentRole : authorizedMetadata?.accessRole === "owner" && memberSession?.kind === "member" ? "擁有者" : "檢視者";
   const [commentOverview, setCommentOverview] = useState<"expanded" | "collapsed">();
   const commentOverviewButton = useRef<HTMLButtonElement>(null);
   const commentOverviewElement = useRef<HTMLElement>(null);
@@ -618,7 +713,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
   const defaultToolPanel = localTemplates && collab.createdFromTemplate === true ? null : "nodes";
   const toolPanel = toolPanelChoice === undefined ? defaultToolPanel : toolPanelChoice;
-  const { publish, stopCapture, undo, redo, ready, saveSnapshot } = collab;
+  const { publish, stopCapture, undo, redo, saveSnapshot, boardDeleted, requestConfirmation, isDurablySaved, getExecutionVersion } = collab;
+  const ready = collab.ready && (templateTest || boardAccess === "authorized" || boardAccess === "local") && !boardDeleted;
+  const canUseComments = mayUseComments(boardAccess, ready, templateTest, isLocalDraft, Boolean(collab.commentStore), collab.connected, Boolean(commentPrincipal));
+  const canExecute = mayExecute(boardAccess, ready, templateTest) && authorizedMetadata?.accessRole !== "guest-editor";
   const executionGraph = useMemo(() => {
     const graph = { nodes, edges };
     return localTemplates ? splitTemplateTestGraph(graph).shared : graph;
@@ -631,15 +729,60 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const [runError, setRunError] = useState("");
   const [canvasError, setCanvasError] = useState("");
+  const [boardAccessError, setBoardAccessError] = useState("");
   const hasTrigger = nodes.some((node) => isTriggerNode(node.type));
   useEffect(() => {
     if (!hasTrigger) setCanvasError("");
   }, [hasTrigger]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!boardDeleted) return;
+    setBoardAccess("denied");
+    setBoardAccessError("此白板已由其他協作者刪除；目前已停止編輯、儲存及執行。請返回白板清單。");
+    setActiveRunId(null);
+  }, [boardDeleted]);
+  const [activeRunBoardId, setActiveRunBoardId] = useState<string | null>(null);
   const [activeTargetId, setActiveTargetId] = useState<string>();
-  const [executionSession] = useState(() => crypto.randomUUID());
+  const [executionSession] = useState(() => executionSessionFor(workflowId, sessionStorage, () => crypto.randomUUID()));
+  const [pollPaused, setPollPaused] = useState(false);
+  const [pollAttempt, setPollAttempt] = useState(0);
+  const runStartedHere = useRef(false);
+  const restoredRun = useRef(false);
   const [startingRun, setStartingRun] = useState(false);
+  const startingController = useRef<AbortController | null>(null);
+  useEffect(() => () => startingController.current?.abort(), []);
   const [previousRuns, setPreviousRuns] = useState<WorkflowRun[]>([]);
+  // Only the server returns results belonging to this board and principal.
+  // Keep the local token in tab sessionStorage, not raw execution data.
+  useEffect(() => {
+    if (boardAccess === "denied" || authorizedMetadata?.accessRole === "guest-editor" || boardDeleted) { setPreviousRuns([]); setRun(null); setActiveRunId(null); setPollPaused(false); savePendingRun(workflowId, sessionStorage, null); return; }
+    if (!canExecute) return;
+    if (!restoredRun.current) {
+      restoredRun.current = true;
+      const pending = readPendingRun(workflowId, sessionStorage);
+      if (pending && !runStartedHere.current) {
+        runStartedHere.current = true;
+        setActiveRunId(pending.id);
+        setActiveRunBoardId(useBoardSnapshotExecution ? workflowId : null);
+        setActiveTargetId(pending.targetNodeId);
+        setExecutionOpen(true);
+      }
+    }
+    const controller = new AbortController();
+    const path = useBoardSnapshotExecution ? `/boards/${encodeURIComponent(workflowId)}/runs/history` : `/runs/history?workflowId=${encodeURIComponent(workflowId)}`;
+    void (async () => {
+      try {
+        const response = await fetchExecution(API_BASE, path, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]), headers: { 'x-execution-session': executionSession } });
+        if (!response.ok) return;
+        const data = await readExecutionJson(response);
+        if (controller.signal.aborted || !Array.isArray(data.runs)) return;
+        const entries = (data.runs as WorkflowRun[]).filter(entry => isTerminalRun(entry.status) && Array.isArray(entry.nodeRuns));
+        setPreviousRuns(old => mergeRunHistory(old, entries));
+        if (!runStartedHere.current && entries.length) setRun(entries.at(-1)!);
+      } catch { /* history is optional; do not prevent editing or execution */ }
+    })();
+    return () => controller.abort();
+  }, [canExecute, useBoardSnapshotExecution, workflowId, executionSession, boardAccess, authorizedMetadata?.accessRole, boardDeleted]);
   const executing =
     startingRun ||
     Boolean(
@@ -680,6 +823,18 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     : [run, ...previousRuns.slice().reverse()].find((entry) =>
         entry?.nodeRuns.some((node) => node.nodeId === editingNodeId),
       );
+  const viewerRunGroups = useMemo(() => {
+    const seen = new Set<string>();
+    return [run, ...previousRuns.slice().reverse()].flatMap(entry => {
+      if (!entry || seen.has(entry.id)) return [];
+      seen.add(entry.id);
+      return [{ id: entry.id, status: entry.status, finishedAt: entry.finishedAt,
+        targetNodeId: entry.targetNodeId, snapshotVersion: entry.snapshotVersion, snapshotEdges: entry.snapshot?.edges,
+        nodeRuns: entry.nodeRuns.map(n => ({ ...n, snapshotVersion: entry.snapshotVersion })),
+        staleNodeIds: entry.snapshot ? changedExecutionNodes(entry.snapshot, executionGraph) : new Set(entry.nodeRuns.map(n => n.nodeId)) }];
+    });
+  }, [run, previousRuns, executionGraph]);
+  const defaultViewerGroup = viewerRunGroups.find(entry => entry.id === (editingRun || run)?.id);
   const editingStale = Boolean(
     editingNodeId &&
     editingRun?.snapshot &&
@@ -690,11 +845,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   const updateGraph = useCallback(
     (next: Graph) => {
+      if (!templateTest && boardAccess !== "authorized" && boardAccess !== "local") return;
+      if (!templateTest && !ready) return;
       const previous = { nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current };
       applyGraph(next);
       publish(next, previous);
     },
-    [applyGraph, publish],
+    [applyGraph, publish, boardAccess, templateTest, mode, ready],
   );
 
   const updateNodeConfig = useCallback(
@@ -746,7 +903,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       const target = current.find((node) => node.id === id);
       if (!target) throw Error("此節點已被刪除。");
       if (pinnedData) {
-        const handles = getNodeDefinition(target.type)?.outputHandles ?? [];
+        const definition = getNodeDefinition(target.type);
+        const handles = definition?.resultPorts ?? definition?.outputHandles ?? [];
         const error = validatePinnedData(pinnedData, handles);
         if (error) throw Error(error);
       }
@@ -770,7 +928,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   const startWorkflow = useCallback(
     async (targetNodeId?: string) => {
-      if (templateTest || executing) return;
+      if (!canExecute || executing || startingController.current) return;
+      const controller = new AbortController();
+      startingController.current = controller;
+      runStartedHere.current = true;
+      setPollPaused(false);
       setStartingRun(true);
       setRunError("");
       try {
@@ -779,15 +941,22 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         if (!triggers.length) throw Error(triggerDefinition?.missingTriggerError ?? "請先新增觸發節點");
         if (triggers.length > 1)
           throw Error(triggerDefinition?.maxInstancesError ?? "請先修正重複的觸發節點。");
+        const triggerId = triggers[0].id;
         const current = { nodes: nodesRef.current, edges: edgesRef.current };
-        const graph = { id: workflowId, ...(localTemplates ? splitTemplateTestGraph(current).shared : current) };
+        const graph = captureExecutionPayload({ id: workflowId, ...(localTemplates ? splitTemplateTestGraph(current).shared : current) });
+        const incompatible = legacyFilterEdges(graph.nodes, graph.edges);
+        if (incompatible.length) throw Error(incompatible.map(legacyFilterEdgeMessage).join("; "));
+        const expectedVersion = useBoardSnapshotExecution ? await getExecutionVersion(controller.signal) : undefined;
+        const boardRunPath = `/boards/${encodeURIComponent(workflowId)}/runs`;
         const submit = async (confirmWrites: boolean) => {
-          const response = await fetchExecution(API_BASE, "/runs", {
+          const response = await fetchExecution(API_BASE, useBoardSnapshotExecution ? boardRunPath : "/runs", {
             method: "POST",
-            headers: { "content-type": "application/json" },
+            signal: AbortSignal.timeout(20000),
+            credentials: useBoardSnapshotExecution ? "include" : "same-origin",
+            headers: { "content-type": "application/json", "x-execution-session": executionSession },
             body: JSON.stringify({
-              graph,
-              triggerId: triggers[0].id,
+              ...(!useBoardSnapshotExecution ? { graph } : { expectedVersion }),
+              triggerId,
               targetNodeId,
               sessionKey: executionSession,
               confirmWrites,
@@ -795,13 +964,16 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           });
           return { response, data: await readExecutionJson(response) };
         };
-        let result = await submit(false);
-        if (
-          result.response.status === 409 &&
-          result.data.code === "CONFIRM_WRITES"
-        ) {
-          if (!window.confirm(result.data.error)) return;
-          result = await submit(true);
+        const result = await submitConfirmedExecution(submit, message => window.confirm(message), controller.signal);
+        if (!result) return;
+        if (controller.signal.aborted) {
+          // A POST may already have started a Run. Cancel by the returned ID
+          // rather than aborting the HTTP response and losing its identity.
+          if (result.response.ok && result.data.runId) {
+            const path = useBoardSnapshotExecution ? `${boardRunPath}/${result.data.runId}/cancel` : `/runs/${result.data.runId}/cancel`;
+            await fetchExecution(API_BASE, path, { method: "POST", ...(useBoardSnapshotExecution ? {} : { headers: { "x-execution-session": executionSession } }) });
+          }
+          return;
         }
         if (!result.response.ok)
           throw Error(
@@ -810,71 +982,104 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             ),
           );
         setRun(null);
+        savePendingRun(workflowId, sessionStorage, { id: result.data.runId, targetNodeId });
         setActiveRunId(result.data.runId);
+        setActiveRunBoardId(useBoardSnapshotExecution ? workflowId : null);
         setActiveTargetId(targetNodeId);
         setExecutionOpen(!targetNodeId);
       } catch (error) {
-        setRunError(error instanceof Error ? error.message : String(error));
+        setRunError(error instanceof Error && error.name === "TimeoutError" ? "啟動請求逾時，伺服器可能已接受執行，請先查詢歷史或確認狀態，不要立即重複執行。" : error instanceof Error ? error.message : String(error));
         if (!targetNodeId) setExecutionOpen(true);
         else throw error;
       } finally {
+        if (startingController.current === controller) startingController.current = null;
         setStartingRun(false);
       }
     },
-    [workflowId, executionSession, executing, templateTest, localTemplates],
+    [workflowId, executionSession, executing, canExecute, localTemplates, useBoardSnapshotExecution, getExecutionVersion],
   );
+  const executeNodeStep = useCallback(async (nodeId: string, inputItems: unknown[], signal: AbortSignal) => {
+    if (!canExecute || executing || startingController.current) throw Error("目前白板不允許執行或已有執行進行中。");
+    const node = nodesRef.current.find(item => item.id === nodeId);
+    if (!node) throw Error("節點已不存在。");
+    const captured = captureExecutionPayload({ node, inputItems });
+    const expectedVersion = useBoardSnapshotExecution ? await getExecutionVersion(signal) : undefined;
+    const path = useBoardSnapshotExecution ? `/boards/${encodeURIComponent(workflowId)}/steps` : "/steps";
+    const payload = useBoardSnapshotExecution ? { nodeId, inputItems: captured.inputItems, expectedVersion } : captured;
+    const result = await submitConfirmedExecution(async confirmWrites => {
+      const response = await fetchExecution(API_BASE, path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, confirmWrites }), signal });
+      return { response, data: await readExecutionJson(response) };
+    }, message => window.confirm(message), signal);
+    if (!result) return null;
+    if (!result.response.ok) throw Error(result.data.error || "單節點執行失敗");
+    return result.data;
+  }, [canExecute, executing, useBoardSnapshotExecution, getExecutionVersion, workflowId]);
   const cancelWorkflow = useCallback(async () => {
+    if (startingController.current) { startingController.current.abort(); return; }
     if (!activeRunId) return;
     try {
-      const response = await fetchExecution(API_BASE, `/runs/${activeRunId}/cancel`, {
+      const boardPath = activeRunBoardId ? `/boards/${encodeURIComponent(activeRunBoardId)}/runs/${activeRunId}/cancel` : `/runs/${activeRunId}/cancel`;
+      const response = await fetchExecution(API_BASE, boardPath, {
         method: "POST",
-        headers: { "x-execution-session": executionSession },
+        credentials: activeRunBoardId ? "include" : "same-origin",
+        ...(activeRunBoardId ? {} : { headers: { "x-execution-session": executionSession } }),
       });
       if (!response.ok) throw Error("無法取消執行。");
+      setPollPaused(false);
+      setPollAttempt(n => n + 1);
     } catch {
       setRunError("無法取消執行。");
     }
-  }, [activeRunId, executionSession]);
+  }, [activeRunId, activeRunBoardId, executionSession]);
   useEffect(() => {
-    if (!activeRunId) return;
+    if (!activeRunId || pollPaused) return;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout>;
+    let failures = 0;
     const poll = async () => {
       try {
-        const res = await fetchExecution(API_BASE, `/runs/${activeRunId}`, {
-          signal: controller.signal,
-          headers: { "x-execution-session": executionSession },
+        const boardPath = activeRunBoardId ? `/boards/${encodeURIComponent(activeRunBoardId)}/runs/${activeRunId}` : `/runs/${activeRunId}`;
+        const res = await fetchExecution(API_BASE, boardPath, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+          credentials: activeRunBoardId ? "include" : "same-origin",
+          ...(activeRunBoardId ? {} : { headers: { "x-execution-session": executionSession } }),
         });
-        if (res.status === 404 && !controller.signal.aborted) {
-          setRunError("這次執行已無法取得，請重新執行。");
+        if (controller.signal.aborted) return;
+        if (!res.ok && pollFailure(res.status) === 'stop') {
+          setRunError(res.status === 401 || res.status === 403 ? "執行權限已失效，請重新登入或開啟白板。" : "這次執行已無法取得（可能過期、服務重啟或權限變更）。");
           setActiveRunId(null);
+          savePendingRun(workflowId, sessionStorage, null);
+          // Do not retain inaccessible server data (404 can also hide an ACL denial).
+          if (activeRunBoardId || res.status === 401 || res.status === 403) { setRun(null); setPreviousRuns([]); }
           return;
         }
-        if (!res.ok) throw Error("無法取得後端執行狀態");
+        if (!res.ok) throw Error(`無法取得後端執行狀態（HTTP ${res.status}）`);
         const data = (await readExecutionJson(res)) as WorkflowRun;
         if (controller.signal.aborted) return;
+        if (data.id !== activeRunId || !isRunStatus(data.status) || !Array.isArray(data.nodeRuns)) throw Error("執行狀態格式無效");
+        failures = 0;
         setRun(data);
         setRunError("");
-        if (["success", "failed", "cancelled"].includes(data.status)) {
-          setPreviousRuns((history) =>
-            [...history.filter((entry) => entry.id !== data.id), data].slice(
-              -10,
-            ),
-          );
+        if (isTerminalRun(data.status)) {
+          savePendingRun(workflowId, sessionStorage, null);
+          setPreviousRuns(history => mergeRunHistory(history, [data]));
           return;
         }
-      } catch {
+      } catch (error) {
         if (controller.signal.aborted) return;
-        setRunError("無法取得後端執行狀態");
+        failures++;
+        if (failures >= MAX_POLL_FAILURES) {
+          setRunError("暫停查詢：連續無法取得執行狀態，後端可能仍在執行。請重新查詢或嘗試停止。");
+          setPollPaused(true);
+          return;
+        }
+        setRunError(`暫時無法取得執行狀態，正在重試（${failures}/${MAX_POLL_FAILURES}）。`);
       }
-      timer = setTimeout(poll, 450);
+      timer = setTimeout(poll, failures ? pollRetryDelay(failures) : 450);
     };
     void poll();
-    return () => {
-      controller.abort();
-      clearTimeout(timer);
-    };
-  }, [activeRunId, executionSession]);
+    return () => { controller.abort(); clearTimeout(timer); };
+  }, [activeRunId, activeRunBoardId, executionSession, pollPaused, pollAttempt, workflowId]);
 
   const doAction = useCallback(
     (next: Graph) => {
@@ -884,6 +1089,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     },
     [stopCapture, updateGraph],
   );
+
+  const removeLegacyFilterConnections = useCallback(() => {
+    if (!ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing) return;
+    const obsolete = legacyFilterEdges(nodesRef.current, edgesRef.current);
+    if (!obsolete.length || !window.confirm(`移除 ${obsolete.length} 條 Filter 舊版不相容連線？節點及設定會保留，不會自動改接。`)) return;
+    doAction(removeLegacyFilterEdges({ nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current }));
+  }, [ready, boardAccess, templateTest, executing, doAction]);
 
   const onNodesChange = useCallback(
     (changes: NodeChangeset<WorkflowNode>) => {
@@ -1211,26 +1423,49 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [commitStickyNote, ready, toolMode, stopCapture],
   );
 
+  const localPersistence = useLocalBoardPersistence(!templateTest && persistenceReady && isLocalDraft && ready, { id: workflowId, nodes, edges, groups });
+
+  async function saveToAccount() {
+    if (sharingBusy || !ready || !isLocalDraft) return;
+    setSharingBusy(true);
+    try {
+      const current = await getBoardSession();
+      if (current.kind !== "member" || !current.personal) throw Error("請先登入正式個人白板模式。");
+      if (!await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("本機原始白板尚未儲存成功，請先備份或重試。");
+      const boardName = (boardMetadata?.name ?? "白板").slice(0, 110) + "（正式副本）";
+      const document = exportBoardJson({boardName, settings: boardMetadata, graph:{nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current},includePinnedData:false});
+      const result = await importBoardJsonToServer(undefined,document);
+      saveBoard({id:result.boardId,name:boardName,owner:"self",accessRole:"owner",storage:"server",createdAt:Date.now()});
+      navigate("/workflows/" + encodeURIComponent(result.boardId));
+    } catch (error) {setCanvasError(error instanceof Error ? error.message : "正式保存失敗，本機白板仍保留。");}
+    finally {setSharingBusy(false);}
+  }
+  async function manageGuest(action: "invite" | "revoke") {
+    if (sharingBusy) return;
+    setSharingBusy(true);
+    try {
+      const result = await guestAccess(workflowId,action);
+      if (action === "invite" && result.token) setInviteLink(`${window.location.origin}/workflows/${encodeURIComponent(workflowId)}#guest=${result.token}`);
+      else setInviteLink("");
+    } catch(error) {setCanvasError(error instanceof Error ? error.message : "訪客權限操作失敗。");}
+    finally {setSharingBusy(false);}
+  }
   const save = useCallback(() => {
-    if (localTemplates) {
-      saveSnapshot();
-      if (templateTest || !ready) return;
-    }
-    const current = { nodes: nodesRef.current, edges: edgesRef.current };
-    const document: WorkflowDocument = {
-      id: workflowId,
-      ...(localTemplates ? splitTemplateTestGraph(current).shared : current),
-    };
-    localStorage.setItem(documentKey(workflowId, templateTest), JSON.stringify(document));
-    if (templateTest) {
-      return;
-    }
-    localStorage.setItem(`overdrive:board-updated:${workflowId}`, String(Date.now()));
-    void saveWorkflowDocument(document)
-      .catch(() => {
-        // Keep localStorage as a fallback when the API is not exposed yet.
-      });
-  }, [workflowId, templateTest, localTemplates, ready, saveSnapshot]);
+    if (templateTest) { if (localTemplates) saveSnapshot(); return; }
+    if (!ready || (boardAccess !== "local" && boardAccess !== "authorized")) return;
+    if (!isLocalDraft) { requestConfirmation(); return; }
+    void localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current });
+  }, [workflowId, templateTest, localTemplates, ready, saveSnapshot, isLocalDraft, boardAccess, requestConfirmation, localPersistence.flush]);
+
+  // Server caches from older versions remain untouched, but are not merged.
+  const downloadUnconfirmedBackup = () => {
+    try {
+      const payload = exportBoardJson({ boardName: (boardMetadata?.name ?? "白板").slice(0, 112) + "（未確認備份）", graph: { nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current }, includePinnedData: false });
+      const url = URL.createObjectURL(new Blob([serializeBoardDownload(payload)], { type: "application/json" }));
+      const anchor = document.createElement("a"); anchor.href = url; anchor.download = `${workflowId}-unconfirmed.board.json`; anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) { setCanvasError(error instanceof Error ? error.message : "備份匯出失敗。"); }
+  };
 
   const selectAll = useCallback(() => {
     setSelectedGroupId(undefined);
@@ -1379,7 +1614,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   // 使用 React Flow 畫布根元素範圍，避免攔截其他頁面/表單快捷鍵。
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
-      if ((!ready && !localTemplates) || isTypingTarget(event.target)) return;
+      if (!persistenceReady && !templateTest) return;
       const modifier = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
       if (modifier && key === "s") {
@@ -1387,6 +1622,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         save();
         return;
       }
+      if (isTypingTarget(event.target)) return;
       if (modifier && key === "a") {
         event.preventDefault();
         selectAll();
@@ -1422,7 +1658,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       }
     },
     [
-      ready,
+      persistenceReady, templateTest,
       localTemplates,
       save,
       selectAll,
@@ -1955,13 +2191,17 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             createPortal(
               <>
                 <button ref={commentOverviewButton} type="button" className="icon-control board-comment-overview-toggle"
-                  aria-label="白板留言" title="白板留言" aria-expanded={Boolean(commentOverview)} onClick={openOverview}>
+                  aria-label="白板留言" title={isLocalDraft ? "白板留言（目前頁面暫存，不會儲存）" : "白板留言"} disabled={!canUseComments} aria-expanded={Boolean(commentOverview)} onClick={openOverview}>
                   <img src="/images/editor/comment.svg" width={24} height={24} alt="" />
                 </button>
                 <EditorHeaderActions
                   connected={collab.connected}
                   ready={ready}
                   collaborators={collab.collaborators}
+                  connectionStatus={collab.connectionStatus}
+                  connectionError={collab.connectionError}
+                  roomId={collab.roomId}
+                  localDraft={isLocalDraft}
                 />
                 {executing ? (
                   <button
@@ -1971,7 +2211,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   >
                     Stop
                   </button>
-                ) : run && !executionOpen ? (
+                ) : (run || previousRuns.length > 0) && !executionOpen ? (
                   <button
                     type="button"
                     className="editor-run-history"
@@ -1980,10 +2220,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                     View execution
                   </button>
                 ) : null}
+                {pollPaused && <button type="button" onClick={() => { setPollPaused(false); setPollAttempt(n => n + 1); }}>重新查詢執行</button>}
                 <button
                   type="button"
                   className="primary-button editor-run-button"
-                  disabled={!ready || executing}
+                  disabled={!canExecute || executing}
                   onClick={() => void startWorkflow()}
                 >
                   Execute Workflow
@@ -2001,6 +2242,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             }}
             onClickCapture={placeTemplate}
             onPointerMove={event => {
+              if (flowRef.current && collab.connected) collab.publishCursor(flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }));
               if (!placing) {
                 if (activeExpansion.current) {
                   expansionPointer.current = { x: event.clientX, y: event.clientY };
@@ -2015,6 +2257,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 ? flowRef.current.screenToFlowPosition(placementPointer.current) : undefined);
             }}
             onPointerLeave={() => {
+              collab.publishCursor(null);
               pointerExpansion.current = undefined;
               expansionPointer.current = undefined;
               reconcileExpansionHover();
@@ -2025,7 +2268,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           >
             <ReactFlow<WorkflowNode, WorkflowEdge>
               nodes={canvasNodes}
-              edges={edges.map(edge => {
+              edges={edges.filter(edge => !legacyEdgeIds.has(edge.id)).map(edge => {
                 if (localTemplates && !executionGraph.edges.some(item => item.id === edge.id)) return edge;
                 if (executionScope && (!executionScope.has(edge.source) || !executionScope.has(edge.target))) return edge;
                 const entries = run?.nodeRuns.filter(n => n.nodeId === edge.source && n.status === "success") || [];
@@ -2123,22 +2366,31 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               selectionOnDrag={toolMode === "select" && !placing}
               fitView
             >
-              {!templateTest && <CommentMarkers threads={threads} selectedId={selectedCommentId}
+              {collab.connected && ready && <ViewportPortal>
+                {collab.collaborators.filter(person => !person.isSelf && person.cursor).map(person => (
+                  <div key={person.clientId} className="editor-remote-cursor" style={{ left: person.cursor!.x, top: person.cursor!.y, color: person.color || "#475569" }}>
+                    <svg width="15" height="20" viewBox="0 0 15 20" aria-hidden="true"><path d="M1 1 L1 16 L5 12 L9 19 L12 17 L8 10 L14 9 Z" fill="currentColor" stroke="white" /></svg>
+                    <span style={{ backgroundColor: person.color || "#475569" }}>{person.name}</span>
+                  </div>
+                ))}
+              </ViewportPortal>}
+              {canUseComments && <CommentMarkers threads={threads} selectedId={selectedCommentId}
                 draft={commentDraft} onOpen={thread => openComment(thread)} />}
-              {commentDraft && collab.commentStore && <CommentFloatingPanel point={commentDraft.point}
+              {commentDraft && collab.commentStore && canUseComments && <CommentFloatingPanel point={commentDraft.point}
                 canvas={editorRef} overview={commentOverviewElement} isOverviewVisible={Boolean(commentOverview)}
                 title="新增留言" actions={<CommentIconButton label="關閉新增留言" onClick={closeComment}><X size={18} /></CommentIconButton>}>
                 <div className="board-comment-composer-author"><Avatar author={commentAuthor} /><strong>{commentAuthor.name}</strong></div>
+                {isLocalDraft && <p role="status">本機留言僅保留於目前頁面，重新整理或離開後不會保留。</p>}
                 <CommentComposer label="輸入留言內容..." submitLabel="送出留言" onCancel={closeComment}
                   onSubmit={body => {
-                    if (!collab.commentStore) return false;
+                    if (!collab.commentStore || !canUseComments) return false;
                     const id = createComment(collab.commentStore, commentAuthor, commentDraft.point, body);
                     if (!id) return false;
                     setCommentPanel({ kind: "discussion", id });
                     return true;
                   }} />
               </CommentFloatingPanel>}
-              {visibleDiscussion && collab.commentStore && <CommentFloatingPanel key={visibleDiscussion.id} point={visibleDiscussion.point}
+              {visibleDiscussion && collab.commentStore && canUseComments && <CommentFloatingPanel key={visibleDiscussion.id} point={visibleDiscussion.point}
                 canvas={editorRef} overview={commentOverviewElement} isOverviewVisible={Boolean(commentOverview)}
                 title="留言討論" actions={<>
                   {activeComment && commentRole !== "檢視者" && <CommentIconButton
@@ -2152,6 +2404,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   </CommentIconButton>}
                   <CommentIconButton label="關閉留言討論" onClick={closeComment}><X size={18} /></CommentIconButton>
                 </>}>
+                {isLocalDraft && <p role="status">本機留言僅保留於目前頁面，不會自動儲存。</p>}
                 <CommentDiscussion thread={visibleDiscussion} unavailable={!activeComment} store={collab.commentStore} author={commentAuthor}
                   guard={commentConfirm.guard} confirmDelete={commentConfirm.confirmDelete} />
               </CommentFloatingPanel>}
@@ -2250,22 +2503,19 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 nodeRuns={
                   editingRun?.nodeRuns.filter(
                     (n) => n.nodeId === editingNode.id,
-                  ) || []
+                  ).map(n => ({ ...n, snapshotVersion: editingRun.snapshotVersion })) || []
                 }
-                allNodeRuns={
-                  (editingRun || run)?.nodeRuns.filter(
-                    (n) =>
-                      n.status === "success" && !(editingRun?.snapshot ? changedExecutionNodes(editingRun.snapshot, executionGraph).has(n.nodeId) : staleNodeIds.has(n.nodeId)),
-                  ) || []
-                }
-                edges={edges}
+                allNodeRuns={defaultViewerGroup?.nodeRuns || []}
+                viewerRunGroups={viewerRunGroups}
+                defaultViewerGroupId={defaultViewerGroup?.id}
+                staleNodeIds={defaultViewerGroup?.staleNodeIds}
+                edges={edges.filter(edge => !legacyEdgeIds.has(edge.id))}
                 nodeLabels={Object.fromEntries(
                   nodes.map((n) => {
                     const index = nodes.filter(other => other.type === n.type).findIndex(other => other.id === n.id);
                     return [n.id, `${getNodeDefinition(n.type)?.runLabel || n.data.label}${index > 0 ? ` ${index + 1}` : ""}`];
                   }),
                 )}
-                apiBase={API_BASE}
                 workflowId={workflowId}
                 onChange={(changes, defaults) =>
                   updateNodeConfig(editingNode.id, changes, defaults)
@@ -2273,6 +2523,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 onPinnedDataChange={(pinnedData) => updateNodePinnedData(editingNode.id, pinnedData)}
                 onClose={() => setEditingNodeId(null)}
                 onExecuteToHere={() => startWorkflow(editingNode.id)}
+                onExecuteStep={executeNodeStep}
+                executionAllowed={canExecute}
                 onCancelExecution={() => void cancelWorkflow()}
                 executionBusy={executing}
                 targetStatus={isEditingRunTarget ? run?.status : undefined}
@@ -2290,18 +2542,21 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 error={runError}
                 onClose={() => setExecutionOpen(false)}
                 onCancel={() => void cancelWorkflow()}
+                active={executing}
+                onRetry={pollPaused ? () => { setPollPaused(false); setPollAttempt(n => n + 1); } : undefined}
                 staleNodeIds={staleNodeIds}
+                staleByRun={new Map(viewerRunGroups.map(group => [group.id, group.staleNodeIds]))}
               />
             )}
             {templateTest && (
               <div className="template-test-connection" role="status">
-                {!collab.connected ? "尚未連線至本機協作服務（127.0.0.1:1234），範本可離線操作。" :
-                  !ready ? "已連線，正在載入測試白板…" : `本機協作已同步 · ${collab.collaborators.length} 人在線`}
+                {!collab.connected ? "即時 WebSocket 尚未連線（Room: " + collab.roomId + "），範本可離線操作。" :
+                  !ready ? "WebSocket 已連線，正在載入測試白板…" : "即時協作已同步 · " + collab.collaborators.length + " 人在線"}
               </div>
             )}
-            {commentPanel?.kind === "placing" && <button type="button" className="board-comment-placement"
+            {canUseComments && commentPanel?.kind === "placing" && <button type="button" className="board-comment-placement"
               aria-label="在白板選擇留言位置" autoFocus onPointerDown={event => event.stopPropagation()} onClick={placeComment} />}
-            {commentOverview && <CommentOverview threads={threads} selectedId={activeComment?.id} anchor={commentOverviewButton}
+            {canUseComments && commentOverview && <CommentOverview threads={threads} selectedId={activeComment?.id} anchor={commentOverviewButton}
               canvas={editorRef} panel={commentOverviewElement} collapsed={commentOverview === "collapsed"}
               onCollapse={() => setCommentOverview(value => value === "collapsed" ? "expanded" : "collapsed")}
               onClose={() => setCommentOverview(undefined)} onLocate={thread => openComment(thread, true)} />}
@@ -2318,19 +2573,82 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               activeAnnotation={activeStyle && (activeStyle.kind ?? "sticky")}
               onAnnotation={kind => changeCommentTool(() => chooseAnnotation(kind))}
               commentMode={commentPanel?.kind === "placing" || commentPanel?.kind === "draft"}
-              onStartComment={!templateTest && collab.commentStore && (ready || localTemplates) ? startComment : undefined}
+              onStartComment={canUseComments ? startComment : undefined}
               panelOpen={toolPanel === "nodes"}
               onTogglePanel={() => changeCommentTool(() => toggleToolPanel("nodes"))}
               templatePanelOpen={toolPanel === "templates"}
               onToggleTemplatePanel={localTemplates ? () => changeCommentTool(() => toggleToolPanel("templates")) : undefined}
+              onImport={boardAccess === "local" || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("import")) : undefined}
+              onExport={(boardAccess === "local" && ready) || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("export")) : undefined}
             />
           </div>
+          {transferMode && !templateTest && (boardAccess === "local" || boardAccess === "authorized") && <BoardTransferDialog
+            mode={transferMode}
+            boardName={boardMetadata?.name ?? "白板"}
+            settings={boardMetadata ? { width: boardMetadata.width, height: boardMetadata.height, pixelRatio: boardMetadata.pixelRatio } : undefined}
+            graph={{ nodes, edges, groups }}
+            serverExportAvailable={serverExportAvailable}
+            serverImportAvailable={serverImportAvailable}
+            onExport={serverExportAvailable ? (includePinnedData) => {
+              if (!isDurablySaved()) { requestConfirmation(); throw Error("MySQL 尚未確認目前編輯，請等待儲存完成後匯出。"); }
+              return exportBoardJsonFromServer(workflowId, includePinnedData);
+            } : undefined}
+            onClose={() => setTransferMode(null)}
+            onImport={async (data: ParsedBoardImport) => {
+              if (serverImportAvailable) {
+                if (!isDurablySaved()) { requestConfirmation(); throw Error("目前白板尚未確認儲存；請先確認或匯出備份再匯入新白板。"); }
+                const document = exportBoardJson({ boardName: data.board.name, settings: data.board.settings, graph: data.graph, includePinnedData: true });
+                const result = await importBoardJsonToServer(targetProjectId ?? undefined, document);
+                const id = result.boardId;
+                saveBoard({ id, name: data.board.name, owner: "self", createdAt: Date.now(), projectId: result.board?.project_id ?? undefined, storage: "server", ...data.board.settings });
+                try { localStorage.setItem("overdrive:board-import-notice:" + id, "匯入完成：伺服器已建立新白板；新 Yjs 狀態已初始化。"); } catch { /* confirmed server import is not undone by a failed notice */ }
+                setTransferMode(null);
+                navigate("/workflows/" + encodeURIComponent(id));
+                return;
+              }
+              if (boardAccess !== "local" && authorizedMetadata?.accessRole !== "guest-editor") throw new Error("尚未取得白板權限，不能匯入。");
+              if (isLocalDraft && !await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("本機原始白板尚未儲存成功，請先備份或重試。");
+              const id = "local-" + crypto.randomUUID();
+              const importedGraph = remapImportedGraph(data.graph);
+              const imported = { id, nodes: importedGraph.nodes, edges: importedGraph.edges, groups: importedGraph.groups ?? [] };
+              await createLocalBoard({ id, name: data.board.name.slice(0, 116) + "（匯入）", owner: "self", storage: "local", createdAt: Date.now(), ...data.board.settings }, imported,
+                "匯入完成：目前為本機白板草稿；未寫入 MySQL，不與其他裝置同步。");
+              setTransferMode(null);
+              navigate("/workflows/" + encodeURIComponent(id));
+            }}
+          />}
+          {localImportNotice && <div className="board-import-local-notice" role="status">{localImportNotice}<button type="button" onClick={() => { localStorage.removeItem("overdrive:board-import-notice:" + workflowId); setLocalImportNotice(""); }}>知道了</button></div>}
+          {legacyEdges.length > 0 && <div className="editor-canvas-error editor-legacy-filter-warning" role="alert">
+            <strong>Filter 舊版連線需要修復（{legacyEdges.length} 條）</strong>
+            <div>不相容連線已暫停顯示及執行，原始資料仍保留。若需分流，請改用 IF False。</div>
+            <ul>{legacyEdges.map(edge => <li key={edge.id}>{legacyFilterEdgeMessage(edge)}</li>)}</ul>
+            <button type="button" disabled={!ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing} onClick={removeLegacyFilterConnections}>移除不相容連線</button>
+          </div>}
+          {!templateTest && isLocalDraft && ready && <div className="editor-durability-status" role="status" data-saved={localPersistence.status === "saved"}>
+            {localPersistence.status === "saved" ? "白板已儲存至本機 IndexedDB（不含留言）" : localPersistence.status === "error" ? "本機儲存失敗，請匯出 JSON 備份" : "本機儲存中…"}
+            <button type="button" onClick={save}>儲存（Ctrl+S）</button>
+            {memberSession?.kind === "member" && memberSession.personal && <button type="button" disabled={sharingBusy} onClick={() => {if(window.confirm("另存至會員帳號？會建立新正式白板，保留原本機資料，不包含留言及 Pin Data。")) void saveToAccount();}}>另存至帳號</button>}
+            {mode === "demo" && <><button type="button" disabled={executing} onClick={() => { if (window.confirm("恢復 Demo 預設範例？目前示範修改將被取代。")) doAction(clone({ ...demoGraph, groups: [] })); }}>恢復預設</button>
+              <button type="button" onClick={async () => { try { if (!await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("Demo 尚未儲存成功，請先備份或重試。"); const id = "local-" + crypto.randomUUID(); const graph = remapImportedGraph({ nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current }); await createLocalBoard({ id, name: "示範工作流程副本", owner: "self", storage: "local", createdAt: Date.now() }, { id, ...graph }); navigate("/workflows/" + id); } catch (error) { setCanvasError(error instanceof Error ? error.message : "另存失敗。"); } }}>另存本機白板</button></>}
+          </div>}
+          {mode === "server" && !templateTest && boardAccess === "authorized" && <div className="editor-durability-status" role="status" data-saved={collab.durability.saved}>
+            {collab.durability.saved ? `MySQL 已確認儲存 · Workflow R${collab.durability.receipt?.moduleRevisions.workflow ?? 0}` : !collab.connected ? "協作未連線 · 不保證儲存，勿關閉頁面" : !collab.durability.synced ? "等待 Yjs 同步" : "等待 MySQL 確認儲存"}
+            {authorizedMetadata?.accessRole === "owner" && memberSession?.personal && <><button type="button" disabled={sharingBusy} onClick={() => void manageGuest("invite")}>建立匿名編輯邀請（7 天）</button><button type="button" disabled={sharingBusy} onClick={() => { if(window.confirm("撤銷本白板所有匿名邀請及訪客權限？")) void manageGuest("revoke"); }}>撤銷全部匿名邀請</button></>}
+            {authorizedMetadata?.accessRole === "guest-editor" && <span>受邀編輯者（不可執行或管理白板）</span>}
+            {inviteLink && <label>訪客連結 <input readOnly value={inviteLink} onFocus={event=>event.target.select()} /><button type="button" onClick={() => void navigator.clipboard.writeText(inviteLink).catch(()=>setCanvasError("無法複製，請手動選取連結。"))}>複製連結</button></label>}
+            {!collab.durability.saved && <><button type="button" onClick={requestConfirmation}>重新確認</button><button type="button" onClick={downloadUnconfirmedBackup}>下載目前畫面備份（不含 Pin Data）</button></>}
+          </div>}
           {canvasError && (
             <div className="editor-canvas-error" role="alert">
               {canvasError}
             </div>
           )}
-          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest} onAdd={addNode} />}
+          {boardAccessError && (
+            <div className="editor-canvas-error" role="alert">
+              {boardAccessError}
+            </div>
+          )}
+          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading"} onAdd={addNode} />}
           {localTemplates && toolPanel === "templates" && (
             <aside id="editor-template-catalog" className="editor-tool-panel template-test-catalog" aria-label="範本">
               <div className="editor-tool-heading">

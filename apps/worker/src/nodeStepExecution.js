@@ -16,16 +16,18 @@ export async function runNodeStep(node, inputItems = [], {
   runId = randomUUID(),
   allowAnyHost = false,
   usePinnedData = false,
+  timeoutMs = WORKFLOW_TIMEOUT_MS,
 } = {}) {
   if (!node || !NODE_TYPES.has(node.type)) throw Error("Unsupported step node type");
   if (!validateWorkflowItems(inputItems, MAX_ITEMS)) throw Error("Invalid input items");
   const snapshot = clone(node);
+  const inputSnapshot = clone(inputItems);
   const nodeRunId = randomUUID();
-  const execution = createExecutionScope(signal, WORKFLOW_TIMEOUT_MS);
+  const execution = createExecutionScope(signal, timeoutMs);
   const start = Date.now();
   const httpResponses = [];
   try {
-    const outputItemsByPort = await executeNode(snapshot, clone(inputItems), {
+    const outputItemsByPort = await executeNode(snapshot, clone(inputSnapshot), {
       runId,
       nodeRunId,
       itemLinking: false,
@@ -38,9 +40,12 @@ export async function runNodeStep(node, inputItems = [], {
     if (execution.signal.aborted) throw Error("Step cancelled or timed out");
     return {
       id: nodeRunId,
-      nodeId: node.id,
+      runId,
+      startedAt: new Date(start).toISOString(),
+      finishedAt: new Date().toISOString(),
+      nodeId: snapshot.id,
       status: "success",
-      inputItems: clone(inputItems),
+      inputItems: clone(inputSnapshot),
       outputItemsByPort,
       durationMs: Date.now() - start,
       sourceNodeRunId: null,
@@ -50,15 +55,19 @@ export async function runNodeStep(node, inputItems = [], {
   } catch (error) {
     return {
       id: nodeRunId,
-      nodeId: node.id,
-      status: execution.signal.aborted ? "cancelled" : "failed",
-      inputItems: clone(inputItems),
+      runId,
+      startedAt: new Date(start).toISOString(),
+      finishedAt: new Date().toISOString(),
+      nodeId: snapshot.id,
+      status: execution.timedOut ? "failed" : execution.signal.aborted ? "cancelled" : "failed",
+      errorCode: execution.timedOut ? "RUN_TIMEOUT" : execution.signal.aborted ? "RUN_CANCELLED" : "RUN_FAILED",
+      inputItems: clone(inputSnapshot),
       outputItemsByPort: {},
       durationMs: Date.now() - start,
       sourceNodeRunId: null,
       sourceEdgeId: null,
       httpResponses,
-      error: error instanceof Error ? error.message : String(error),
+      error: execution.timedOut ? "單節點執行逾時。" : error instanceof Error ? error.message : String(error),
     };
   } finally {
     execution.dispose();

@@ -2,16 +2,18 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 
 const mainApiTarget = process.env.OVERDRIVE_MAIN_API_PROXY_TARGET ?? 'http://127.0.0.1:8787';
+// Collaboration uses the same authenticated API gateway as board requests.
+const collaborationApiTarget = mainApiTarget;
 const executionApiTarget = process.env.OVERDRIVE_EXECUTION_API_PROXY_TARGET ?? 'http://127.0.0.1:3001';
-const collaborationTarget = process.env.OVERDRIVE_COLLAB_PROXY_TARGET ?? 'ws://localhost:1234';
-
 export default defineConfig({
   plugins: [react()],
   server: {
     allowedHosts: ['.trycloudflare.com'],
     proxy: {
-      "^/api/public/(?:youbike|steps|runs(?:/[a-z0-9-]+(?:/cancel)?)?)$": executionApiTarget,
-      '^/api/(runs|steps)(?:/|$)': {
+      // Board runs require server-verified ACL/session, including authorized tunnel clients.
+      '^/api/boards/[^/]+/(?:runs|steps)(?:/|\\?|$)': { target: executionApiTarget },
+      "^/api/public/(?:youbike|steps|runs(?:/[a-z0-9-]+(?:/cancel)?)?)(?:\\?.*)?$": executionApiTarget,
+      '^/api/(runs|steps)(?:/|\\?|$)': {
         target: executionApiTarget,
         bypass: (request) => {
           const host = request.headers.host ?? '';
@@ -27,10 +29,9 @@ export default defineConfig({
         rewrite: (path) => path.replace(/^\/backend/, '') || '/',
       },
       '^/collab(?:/|$)': {
-        target: collaborationTarget,
+        target: collaborationApiTarget,
         changeOrigin: true,
         ws: true,
-        rewrite: (path) => path.replace(/^\/collab/, '') || '/',
       },
     },
   },

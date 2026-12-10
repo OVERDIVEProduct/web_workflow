@@ -29,6 +29,8 @@ export type NodeDefinition = {
   initialConfig?: NodeConfig;
   inputHandles: string[];
   outputHandles: string[];
+  /** Result-view / pin categories; defaults to connectable handles. */
+  resultPorts?: string[];
   defaultConfig: () => NodeConfig;
   createConfig?: () => NodeConfig;
   initializeConfig: (config: NodeConfig) => NodeConfig;
