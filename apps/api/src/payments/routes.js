@@ -1,0 +1,82 @@
+import { getAccountSession } from '../accountSessions.js';
+import { getTestProduct } from './catalog.js';
+import { parseForm } from './ecpay.js';
+import { PaymentError } from './errors.js';
+import { receiveNotification } from './notifications.js';
+import { createOrder, createPayment, ownedOrder, publicOrder } from './orders.js';
+
+async function readBody(req, limit) {
+  const chunks = [];
+  let size = 0;
+  for await (const chunk of req) {
+    size += chunk.length;
+    if (size > limit) throw new PaymentError(413, '請求資料超過大小限制。');
+    chunks.push(chunk);
+  }
+  try { return new TextDecoder('utf-8', { fatal: true }).decode(Buffer.concat(chunks)); }
+  catch { throw new PaymentError(400, '請求編碼無效。'); }
+}
+function json(res, status, payload) {
+  res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(JSON.stringify(payload));
+}
+function text(res, status, body) {
+  res.writeHead(status, { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'no-store' });
+  res.end(body);
+}
+
+export function createPaymentHandler({ store, config, pool, authenticate = getAccountSession }) {
+  return async (req, res, url) => {
+    const path = url.pathname;
+    const callback = path === '/api/payments/ecpay/notify';
+    const orderMatch = path.match(/^\/api\/orders\/([a-f0-9-]{36})(\/payments)?$/);
+    if (!callback && path !== '/api/payments/catalog' && path !== '/api/orders' && !orderMatch) return false;
+    try {
+      if (!config) {
+        if (path === '/api/payments/catalog' && req.method === 'GET') json(res, 200, { enabled: false });
+        else throw new PaymentError(503, '測試金流尚未啟用。');
+        return true;
+      }
+      if (callback) {
+        if (req.method !== 'POST') throw new PaymentError(405, '通知僅接受 POST。');
+        if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/x-www-form-urlencoded') {
+          throw new PaymentError(415, '付款通知需使用表單格式。');
+        }
+        await receiveNotification(store, config, parseForm(await readBody(req, 32_768)));
+        text(res, 200, '1|OK');
+        return true;
+      }
+      // 會員 API 僅允許已設定的前端來源；不沿用全站開發用的 CORS 萬用字元。
+      res.removeHeader('Access-Control-Allow-Origin');
+      if (req.headers.origin && req.headers.origin !== config.appOrigin) throw new PaymentError(403, '不允許的付款來源。');
+      if (req.method === 'POST' && req.headers.origin !== config.appOrigin) throw new PaymentError(403, '建單請求缺少有效來源。');
+      if (req.headers.origin === config.appOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', config.appOrigin);
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+        res.setHeader('Vary', 'Origin');
+      }
+      const session = await authenticate(pool, req);
+      if (!session) throw new PaymentError(401, '請先登入後再進行付款。');
+      if (path === '/api/payments/catalog' && req.method === 'GET') {
+        json(res, 200, { enabled: true, environment: 'stage', product: getTestProduct() });
+      } else if (path === '/api/orders' && req.method === 'POST') {
+        if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new PaymentError(415, '建單需使用 JSON。');
+        let input;
+        try { input = JSON.parse(await readBody(req, 4096)); }
+        catch (error) { if (error instanceof PaymentError) throw error; throw new PaymentError(400, '建單 JSON 格式無效。'); }
+        json(res, 201, await createOrder(store, config, session.id, input, req.headers['idempotency-key']));
+      } else if (orderMatch && !orderMatch[2] && req.method === 'GET') {
+        const order = ownedOrder(await store.orderById(orderMatch[1]), session.id, config);
+        json(res, 200, publicOrder(order, await store.latestAttempt(order.id)));
+      } else if (orderMatch?.[2] && req.method === 'POST') {
+        json(res, 200, await createPayment(store, config, session.id, orderMatch[1]));
+      } else throw new PaymentError(405, '不支援的訂單操作。');
+    } catch (error) {
+      const status = error instanceof PaymentError ? error.status : 500;
+      if (status === 500) console.error('[payments]', error.code ?? error.name);
+      if (callback) text(res, status, '0|Error');
+      else json(res, status, { error: status === 500 ? '訂單服務暫時無法使用，請稍後重試。' : error.message });
+    }
+    return true;
+  };
+}
