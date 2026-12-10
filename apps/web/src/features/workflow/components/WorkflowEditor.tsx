@@ -1,3 +1,4 @@
+import BoardPreviewDialog from "../preview/BoardPreviewDialog";
 import { CheckCircle, RotateCcw, X } from "lucide-react";
 import {
   Avatar, CommentDiscussion, CommentFloatingPanel, CommentIconButton, CommentMarkers, CommentOverview, CurrentCommentAvatar, useBoardComments,
@@ -393,6 +394,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     workflowHeader: HTMLDivElement | null;
   } | null>();
   const workflowHeader = templateTest ? null : outlet?.workflowHeader;
+  const [previewOpen, setPreviewOpen] = useState(false);
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
   const [toolPanelChoice, setToolPanel] = useState<"nodes" | "templates" | null>();
   const [placementTemplate, setPlacementTemplate] = useState<BoardTemplate>();
@@ -407,7 +409,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [templateZoom, setTemplateZoom] = useState(1);
   const [measurementGestureId, setMeasurementGestureId] = useState<string>();
   useEffect(() => {
-    if (!measurementGestureId) return;
+    if (!measurementGestureId || previewOpen) return;
     const clear = () => setMeasurementGestureId(undefined);
     const clearOnEscape = (event: KeyboardEvent) => { if (event.key === "Escape") clear(); };
     window.addEventListener("pointerup", clear, true);
@@ -420,7 +422,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       window.removeEventListener("blur", clear);
       window.removeEventListener("keydown", clearOnEscape, true);
     };
-  }, [measurementGestureId]);
+  }, [measurementGestureId, previewOpen]);
   const [selectedExpansionEdge, setSelectedExpansionEdge] = useState<ExpansionHover>();
   const [flowMenu, setFlowMenu] = useState<{ location: FlowAddLocation; point: ExpansionPoint }>();
   const expansionTimer = useRef<ReturnType<typeof setTimeout>>(null);
@@ -477,6 +479,22 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const edgesRef = useRef(edges);
   const editorRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<ReactFlowInstance<WorkflowNode, WorkflowEdge>>(null);
+  const previewViewport = useRef<ReturnType<ReactFlowInstance["getViewport"]>>(null);
+
+  function openBoardPreview() {
+    previewViewport.current = flowRef.current?.getViewport() ?? null;
+    setPreviewOpen(true);
+  }
+
+  function closeBoardPreview() {
+    const previous = previewViewport.current;
+    const current = flowRef.current?.getViewport();
+    if (previous && current && (previous.x !== current.x || previous.y !== current.y || previous.zoom !== current.zoom)) {
+      void flowRef.current?.setViewport(previous);
+    }
+    setPreviewOpen(false);
+  }
+
   const templateGesture = useRef<{
     targetId: string;
     isGroup: boolean;
@@ -1963,6 +1981,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   ready={ready}
                   collaborators={collab.collaborators}
                 />
+                <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"
+                  disabled={!!editingAnnotationId} onClick={openBoardPreview}>預覽</button>
                 {executing ? (
                   <button
                     type="button"
@@ -2380,6 +2400,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           </div>}
           {styledEdge && !toolPanel && !selectedGroup && <ArrowPanel key={styledEdge.id} edge={styledEdge} onChange={changeEdge} onBack={closeStylePanel} />}
         </div>
+        {previewOpen && <TemplateEditRequestContext.Provider value={undefined}>
+          <BoardPreviewDialog nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
+            onClose={closeBoardPreview} />
+        </TemplateEditRequestContext.Provider>}
         </TemplateEditRequestContext.Provider>
       </StickyNoteActionsProvider>
     </NodeExecutionStates.Provider>

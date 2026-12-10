@@ -589,3 +589,19 @@
   .app-shell-editor .topbar { height: auto; min-height: 60px; flex-wrap: wrap; padding-block: 8px; }
   .workflow-header-actions { flex-wrap: wrap; }
 }
+
+.editor-invite.editor-preview-button {
+  width: auto;
+  min-width: 74px;
+  padding-inline: 12px;
+  border-color: var(--surface-active);
+  color: var(--text-primary);
+}
+.editor-invite.editor-preview-button:enabled:is(:hover, :active) {
+  color: var(--secondary-interaction-text);
+}
+.editor-invite.editor-preview-button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+  background: var(--surface);
+}
