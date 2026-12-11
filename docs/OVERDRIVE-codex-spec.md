@@ -512,6 +512,32 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 ## 9 節點卡片資料
 
+折角輪廓投影（2026-12-11）：裁切紙面外加入 `sticky-note-paper-shadow` 容器，於容器套用 drop-shadow，便條紙根層取消矩形 box-shadow。Hover 使用 0／3／4px、rgba(81,71,34,.149)，拖曳使用 0／8／8px、rgba(81,71,34,.302)；內層裁切與外層投影分開，保持陰影沿折角且不裁掉控制點。
+
+便條紙透明折角（2026-12-11）：底色移至不可互動的 `sticky-note-paper` 背景層，Hover／拖曳時僅裁切該層的右下三角形；折角偽元素使用透明漸層。物件根層不裁切，保留外側端口、縮放控制與選取外框。
+
+便條紙四向新增（2026-12-11）：一般延伸 planner 共用 `extendGeneralAnnotation`，接受 shape 及 sticky（含未設定 kind 的舊便條紙）。shape 回傳新物件與 edge，sticky 僅回傳新物件、不建立 edge；藍色對齊線仍由外框獨立計算。便條紙依實測尺寸保留最小 96px，範本尺寸與規則不變。新增內容留空並沿用原樣式，與既有手動端口連線功能分開。
+
+拖曳吸附（2026-12-11）：`snapDraggedAnnotations` 以 6／zoom 容差找最近中心／邊緣，僅對拖曳的 annotation 節點施加共同平移。吸附固定啟用，不提供磁鐵開關，也不讀寫舊版 `overdrive:alignment-snap` 偏好。`WorkflowEditor` 保存拖曳原始座標，Alt 變更時可即時恢復原始位置或重新吸附，避免累積位移；最後位置沿用儲存、協作與復原／重做。排除隱藏／工作流程節點及縮放操作。
+
+共用對齊提示（2026-12-11）：`alignmentGuides.ts` 以 templateGeometry 或 React Flow 實測外框計算，文字保留實際 40px 高度，容差為 3／zoom 畫布單位；不變更 position。`AlignmentGuideLines` 透過不可互動 SVG 顯示預覽中心線與拖曳／縮放中心及邊緣線，排除隱藏與工作流程節點。取代僅限學習／旅程範本的對齊提示，不寫入儲存、協作或操作歷史。
+
+一般形狀四向新增（2026-12-11）：`shapeExpansion.ts` 依實測尺寸產生一般形狀與連線，沿用 annotation handle ID；不寫入 templateGeometry／templateLayout。新增形狀保存空白 label，保留文字樣式並以來源實際高度作為高度下限；不複製來源超連結。共用既有暫存 plan、預覽、避障、協作、儲存及復原機制。`TemplateExpansionPreview` 支援一般與範本尺寸及端口。一般形狀控制不受本機範本開關限制，未就緒、多選、編輯及停用物件不顯示；縮放時控制保持固定螢幕尺寸。
+
+移除間距顯示（2026-12-10）：移除 TemplateMeasurementGuides 的 gaps／dimensions 計算與渲染，保留為 TemplateAlignmentGuides，僅在拖曳或縮放時顯示原有對齊線。刪除間距標籤、量距線與刻度樣式，不變更範本排版或儲存資料。
+
+圓點中央對齊（2026-12-10）：`expansionButtonPosition` 固定以邊中央為 anchor，避障只增加法向外距，禁止切向位移。偽元素使用 left／top 50% 及 translate(-50%,-50%) 對齊命中區中心，確保 8px 圓點與 20px 箭頭切換不跳動。
+
+方向圓點狀態（2026-12-10）：`.template-expand-button` 維持 28px 透明命中區，以偽元素顯示預設 8px 圓點；Hover／focus-visible／有效的 `data-expanded` 狀態下放大為 20px 圓形並顯示箭頭。只展開目前操作的方向；既有預覽與新增 plan 共用機制不變。控制位置避開便利貼、文字與形狀的 32px 端口感應區，沿用範本可新增方向。
+
+範本新增方向預覽（2026-12-10）：`WorkflowEditor` 將既有新增計算整理為暫存 plan；Hover／Focus 時計算，點擊時沿用相同 plan，白板資料變更後舊 plan 失效。`TemplateExpansionPreview` 於 ViewportPortal 以不可互動的 SVG 顯示新增物件輪廓及連線，不加入 React Flow graph、協作文件、儲存或復原歷史。六種範本保留原方向、分支、增列／增欄及重排規則；流程圖保留類型選單，移入／聚焦選項時依所選類型更新預覽。原加號改為方向箭頭。
+
+連線選取提示（2026-12-10）：`editorChrome.css` 在 overdrive edge 的 selected／focus／focus-visible 狀態為路徑套用 #F8EEA8 淡黃色 drop-shadow，不修改 stroke、線寬、marker 或連線資料；取消選取及失焦後由 CSS 自動移除。
+
+連線即時顯色（2026-12-10）：`ArrowEdge` 的線條與自訂 marker 共用實際 stroke，並將 `--xy-edge-stroke-selected` 指向同一顏色，避免 React Flow 的 selected／focus 規則蓋掉色票或自訂顏色。適用一般白板與範本；沿用既有樣式更新、儲存、協作及復原／重做，不更改連線資料格式。
+
+白板關係線（2026-12-10）：便利貼、文字、20 種形狀及解除群組後的範本物件共用四向連線規則，保留既有端口 ID。每側 source／target 重疊，閒置時只啟用 source 起線，拖曳中由 React Flow 僅啟用 target 接線；文字編輯時停用。建立時同時驗證端口、群組限制及重複線，允許白板循環關係，禁止與自動化節點互連。一般物件以 overdrive 線型建立，預設折線、#B1B1B7／2px、無起點箭頭／開放末端箭頭。執行快照排除所有白板物件及其連線。完整需求與階段範圍見《白板編輯區塊規格》CN-002 至 CN-006。
+
 ```json
 {
   "nodeCard": {

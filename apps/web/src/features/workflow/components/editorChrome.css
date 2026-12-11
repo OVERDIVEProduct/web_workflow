@@ -168,6 +168,17 @@
 .annotation-shape .shape-port:hover::after,
 .annotation-shape .shape-port:focus-visible::after,
 .annotation-shape .shape-port:is(.connectingfrom, .connectingto)::after { opacity: 1; }
+.editor-wrap .sticky-note .annotation-port:not(.connectionindicator):not(.connectingfrom):not(.connectingto) {
+  visibility: hidden;
+}
+.editor-wrap .sticky-note .annotation-port.connectionindicator:hover::after { background: var(--text-placeholder); }
+.editor-wrap .sticky-note .annotation-port:is(.connectingfrom, .connectingto.valid)::after {
+  background: var(--secondary-hover-bg);
+}
+.editor-wrap .sticky-note .annotation-port:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
 .sticky-note:is(.annotation-text, .annotation-shape):hover::after,
 .react-flow__node.dragging .sticky-note:is(.annotation-text, .annotation-shape)::after { content: none; }
 .sticky-note-input { font: inherit; text-align: inherit; }
@@ -195,6 +206,11 @@
 .placing-template .react-flow__node,
 .placing-template .react-flow__node .sticky-note,
 .placing-template .react-flow__edge { cursor: crosshair; }
+.react-flow__edge-overdrive.selected .react-flow__edge-path,
+.react-flow__edge-overdrive.selectable:focus .react-flow__edge-path,
+.react-flow__edge-overdrive.selectable:focus-visible .react-flow__edge-path {
+  filter: drop-shadow(0 0 3px #F8EEA8) drop-shadow(0 0 1px #F8EEA8);
+}
 .react-flow__edge.selected .overdrive-edge-marker,
 .react-flow__edge.selectable:focus .overdrive-edge-marker,
 .react-flow__edge.selectable:focus-visible .overdrive-edge-marker {
@@ -207,29 +223,21 @@
   pointer-events: none;
 }
 .template-placement-art { display: block; width: 100%; height: 100%; overflow: visible; }
-.template-measurements {
+.board-alignment-guides {
   position: absolute;
   inset: 0;
   z-index: 1003;
   pointer-events: none;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
 }
-.template-measurement-lines, .template-alignment-lines { position: absolute; inset: 0; overflow: visible; }
-.template-gap-line, .template-gap-endpoints, .template-alignment-line {
+.board-alignment-line {
   fill: none;
-  stroke: #b7798d;
+  stroke: #2196F3;
   stroke-width: 1px;
-  stroke-opacity: .7;
   vector-effect: non-scaling-stroke;
-}
-.template-gap-line, .template-alignment-line { stroke-dasharray: 3 3; }
-.template-gap-endpoints { stroke-dasharray: none; }
-.template-gap-label {
-  position: absolute;
-  color: #865766;
-  font: 400 11px/14px var(--font-inter, sans-serif);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  transform: translate(-50%, -50%) scale(var(--template-handle-scale, 1));
+  pointer-events: none;
 }
 .template-group-outline {
   position: absolute;
@@ -264,20 +272,55 @@
   z-index: 1001;
   display: grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   padding: 0;
-  border: 1px solid var(--version-text);
+  border: 0;
   border-radius: 50%;
-  color: var(--version-text);
-  background: white;
+  color: var(--text-primary);
+  background: transparent;
   font: 600 16px/1 sans-serif;
   pointer-events: auto;
   cursor: pointer;
   transform: translate(-50%, -50%) scale(var(--template-handle-scale, 1));
 }
-.template-expand-button:hover,
-.template-expand-button:focus-visible { background: var(--accent); color: var(--text-primary); }
+.template-expand-button::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: 8px;
+  height: 8px;
+  box-sizing: border-box;
+  border: 1px solid white;
+  border-radius: 50%;
+  background: var(--accent, #EDE186);
+  pointer-events: none;
+}
+.template-expand-button svg { position: relative; opacity: 0; pointer-events: none; }
+.template-expand-button:is(:hover, :focus-visible, [data-expanded="true"])::before {
+  width: 20px;
+  height: 20px;
+  border-color: var(--accent, #EDE186);
+  background: var(--secondary-hover-bg, #F8EEA8);
+}
+.template-expand-button:is(:hover, :focus-visible, [data-expanded="true"]) svg { opacity: 1; }
+.template-expand-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.template-expansion-preview {
+  position: absolute;
+  inset: 0;
+  width: 1px;
+  height: 1px;
+  overflow: visible;
+  pointer-events: none;
+  color: #B1B1B7;
+  opacity: .5;
+  z-index: 998;
+}
+.template-expansion-preview * { pointer-events: none; }
+.template-expansion-preview-link { fill: none; stroke: currentColor; stroke-width: 2; }
+.template-expansion-preview-object { fill: #E8E8E9; stroke: #B1B1B7; stroke-width: 1; }
 .template-axis-hover {
   position: absolute;
   z-index: 999;
