@@ -28,7 +28,7 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
   try {
     const session = await getSession(pool, req);
     if (!session) {
-      if (listing && aclAdapter?.mode === "personal") { json(res, 200, {boards: []}); return true; }
+      if (listing && aclAdapter?.supportsPersonalBoards) { json(res, 200, {boards: []}); return true; }
       json(res, 401, { error: "請先登入。" });
       return true;
     }
@@ -43,15 +43,15 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
       userId: session.id,
       anonymousDev: session.anonymousDev === true,
       anonymousGuest: session.anonymousGuest === true,
-      personalBoard: aclAdapter?.mode === "personal",
+      personalBoard: aclAdapter?.supportsPersonalBoards === true,
       anonymousSessionId: session.anonymousSessionId,
       listBoards: projectId => service.repository.transaction(connection =>
-        aclAdapter?.listBoards?.(connection, { userId: session.id, anonymousSessionId: session.anonymousSessionId, projectId }) ?? []),
+        aclAdapter?.listBoards?.(connection, { userId: session.id, anonymousSessionId: session.anonymousSessionId, email: session.email, projectId }) ?? []),
       authorizeBoard: (connection, id, action) => aclAdapter.authorizeBoard(connection, {
-        userId: session.id, anonymousSessionId: session.anonymousSessionId, boardId: id, action,
+        userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId: id, action,
       }),
       authorizeProjectCreate: (connection, projectId, action) => aclAdapter.authorizeProjectCreate?.(connection, {
-        userId: session.id, anonymousSessionId: session.anonymousSessionId, projectId, action,
+        userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, projectId, action,
       }) ?? false,
     };
     if (listing) {
@@ -108,7 +108,11 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
     if (req.method === "GET") {
       const result = await service.loadReactFlowBoardGraph(boardId, actor);
       const moduleRevisions = Object.fromEntries(result.modules.map(module => [module.type, module.revision]));
-      json(res, 200, { board: { ...result.board, ...(aclAdapter?.mode === "personal" ? { accessRole: session.anonymousGuest ? "guest-editor" : "owner" } : {}) }, graph: result.graph, moduleRevisions });
+      const accessRole = service.repository?.transaction && typeof aclAdapter?.getBoardRole === "function"
+        ? await service.repository.transaction(connection => aclAdapter.getBoardRole(connection, {
+        userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId,
+      })) : result.board?.accessRole;
+      json(res, 200, { board: { ...result.board, ...(accessRole ? { accessRole } : {}) }, graph: result.graph, moduleRevisions });
       return true;
     }
     const body = await readJson(req);

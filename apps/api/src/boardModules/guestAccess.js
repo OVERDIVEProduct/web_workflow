@@ -8,7 +8,7 @@ export async function handleGuestAccess({req, res, pathname, pool, service, adap
   const match = pathname.match(/^\/api\/boards\/([^/]+)\/guest-(invite|redeem)$/);
   if (!match) return false;
   const reply = (status, body) => { res.writeHead(status, {'content-type':'application/json; charset=utf-8','cache-control':'no-store'}); res.end(JSON.stringify(body)); return true; };
-  if (adapter?.mode !== 'personal') return reply(404, {error:'訪客邀請目前未啟用。'});
+  if (adapter?.supportsPersonalBoards !== true) return reply(404, {error:'訪客邀請目前未啟用。'});
   if (!req.headers.origin || !allowedOrigins.has(req.headers.origin)) return reply(403,{error:'來源未授權。'});
   if (!['POST','DELETE'].includes(req.method) || (match[2] === 'redeem' && req.method !== 'POST')) return reply(405,{error:'Method not allowed'});
   try {
@@ -20,7 +20,9 @@ export async function handleGuestAccess({req, res, pathname, pool, service, adap
       const result = await service.repository.transaction(async connection => {
         // Serialize invitation changes with durable writes and board deletion.
         if (!await service.repository.lockBoard(connection, boardId)) return null;
-        if (!await adapter.authorizeBoard(connection,{userId:member.id,boardId,action:'board:delete'})) return null;
+        if (!await adapter.authorizeBoard(connection,{userId:member.id,email:member.email,boardId,action:'board:delete'})) return null;
+        const [personalBoard] = await connection.execute('SELECT id FROM boards WHERE id = ? AND project_id IS NULL AND deleted_at IS NULL LIMIT 1', [boardId]);
+        if (!personalBoard.length) return null;
         if (req.method === 'DELETE') {
           await connection.execute('UPDATE board_guest_invites SET revoked_at = UTC_TIMESTAMP(3) WHERE board_id = ? AND revoked_at IS NULL',[boardId]);
           return {revoked:true};

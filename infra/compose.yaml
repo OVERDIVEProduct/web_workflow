@@ -214,7 +214,7 @@ services:
           create_host_path: false
       - type: bind
         source: ../mysql/migrations/001_board_persistence.sql
-        target: /docker-entrypoint-initdb.d/30-v41-board-persistence.sql
+        target: /docker-entrypoint-initdb.d/35-v41-board-persistence.sql
         read_only: true
         bind:
           create_host_path: false

@@ -39,7 +39,7 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
       }}><img width={34} height={34} src={`/images/navigation/board-favorite${favorite ? '-active' : ''}.svg`} alt="" /></button>
       <FloatingMenu label={`「${board.name}」的更多選項`} items={[
         { label: '開啟白板', icon: 'edit', onSelect: () => navigate(path) },
-        ...(board.accessRole === 'guest-editor' ? [] : [{ label: '重新命名', icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: '刪除白板', icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
+        ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: '重新命名', icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: '刪除白板', icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
       ]} />
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
