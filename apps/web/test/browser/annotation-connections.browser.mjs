@@ -14,7 +14,7 @@ let chrome, socket;
 try {
   await server.listen();
   chrome = spawn(process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', [
-    '--headless=new', '--no-sandbox', '--disable-gpu', '--window-size=1440,1000', '--no-first-run',
+    '--headless=new', '--no-sandbox', '--disable-gpu', `--window-size=${process.env.CHROME_WINDOW_SIZE || '1440,1000'}`, '--no-first-run',
     '--disable-background-networking', '--remote-debugging-port=0', `--user-data-dir=${profile}`, 'about:blank',
   ], { windowsHide: true, stdio: ['ignore', 'ignore', 'pipe'] });
   const endpoint = await new Promise((resolve, reject) => {
@@ -54,7 +54,7 @@ try {
   for (let i = 0; i < 300; i++) {
     const response = await call('Runtime.evaluate', { expression: "document.getElementById('result')?.textContent", returnByValue: true }, sessionId);
     value = response.result?.value;
-    if (value) break;
+    if (value && value !== 'PENDING') break;
     await new Promise(resolve => setTimeout(resolve, 100));
   }
   if (!value) {

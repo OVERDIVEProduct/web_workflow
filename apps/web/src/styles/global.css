@@ -320,8 +320,9 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .sticky-note-paper-shadow { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
 .sticky-note-paper { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
 .annotation-sticky:hover > .sticky-note-paper-shadow > .sticky-note-paper,
+.annotation-sticky[data-hold="true"] > .sticky-note-paper-shadow > .sticky-note-paper,
 .react-flow__node.dragging .annotation-sticky > .sticky-note-paper-shadow > .sticky-note-paper {
-  clip-path: polygon(0 0, 100% 0, 100% calc(100% - 14px), calc(100% - 14px) 100%, 0 100%);
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--sticky-fold-size, 14px)), calc(100% - var(--sticky-fold-size, 14px)) 100%, 0 100%);
 }
 .sticky-note.selected { outline: 2px solid var(--version-text); }
 .react-flow__resize-control.handle.sticky-note-resize-control {
@@ -337,14 +338,15 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .sticky-note.annotation-sticky:hover,
 .react-flow__node.dragging .sticky-note.annotation-sticky { box-shadow: none; }
 .annotation-sticky:hover > .sticky-note-paper-shadow { filter: drop-shadow(0 3px 4px rgba(81, 71, 34, .149)); }
+.annotation-sticky[data-hold="true"] > .sticky-note-paper-shadow,
 .react-flow__node.dragging .annotation-sticky > .sticky-note-paper-shadow { filter: drop-shadow(0 8px 8px rgba(81, 71, 34, .302)); }
-.sticky-note:hover::after, .react-flow__node.dragging .sticky-note::after {
+.sticky-note:hover::after, .sticky-note[data-hold="true"]::after, .react-flow__node.dragging .sticky-note::after {
   content: '';
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 14px;
-  height: 14px;
+  width: var(--sticky-fold-size, 14px);
+  height: var(--sticky-fold-size, 14px);
   border-radius: 4px 0 6px;
   background-color: transparent;
   background-image: linear-gradient(135deg, rgb(0 0 0 / 14%) 50%, transparent 50%);

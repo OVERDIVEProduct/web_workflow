@@ -36,6 +36,10 @@ async function run() {
       check(button.getAttribute('aria-expanded') === String(expanded), `State did not toggle: ${route}`);
       check(button.getAttribute('aria-controls') === 'app-sidebar', 'Missing sidebar association');
       const sidebar = document.getElementById('app-sidebar')!;
+      if (route === '/workflows/test') {
+        const main = document.querySelector('.main-area')!.getBoundingClientRect();
+        check(Math.abs(main.left - sidebar.getBoundingClientRect().right) < 1, 'Whiteboard has a gap beside sidebar');
+      }
       check(sidebar.getBoundingClientRect().width === (expanded ? 200 : 76), `Wrong sidebar width: ${route}`);
       check((getComputedStyle(sidebar.querySelector('.nav-item > span')!).display !== 'none') === expanded, `Navigation labels mismatch: ${route}`);
     }

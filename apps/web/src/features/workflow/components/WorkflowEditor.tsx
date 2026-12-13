@@ -56,6 +56,7 @@ import ArrowEdge from "./ArrowEdge";
 import ConnectionKeyboardShortcuts from "./ConnectionKeyboardShortcuts";
 import TemplateExpansionPreview from "./TemplateExpansionPreview";
 import AlignmentGuideLines from "./AlignmentGuideLines";
+import type { StickyNoteDropTarget } from "./StickyNoteDragPreview";
 import { snapDraggedAnnotations } from "../alignmentGuides";
 import { annotationNodeSize, extendGeneralAnnotation, isGeneralExpandableAnnotation } from "../shapeExpansion";
 import { canConnectAnnotations, withoutAnnotations } from "../annotationConnections";
@@ -251,6 +252,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [toolPanelChoice, setToolPanel] = useState<"nodes" | "templates" | null>();
   const [placementTemplate, setPlacementTemplate] = useState<BoardTemplate>();
   const [placementPoint, setPlacementPoint] = useState<{ x: number; y: number }>();
+  const [journeyFitBounds, setJourneyFitBounds] = useState<{ x: number; y: number; width: number; height: number }>();
   const placementPointer = useRef<{ x: number; y: number }>(null);
   const [groups, setGroups] = useState<TemplateGroup[]>([]);
   const groupsRef = useRef<TemplateGroup[]>([]);
@@ -290,10 +292,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const selectedGroup = groups.find(group => group.id === selectedGroupId);
   const groupForNode = (id: string) => groups.find(group => group.nodeIds.includes(id));
   const [annotationId, setAnnotationId] = useState<string | null>(null);
+  const [retainedAnnotation, setRetainedAnnotation] = useState<WorkflowNode>();
   const [editingAnnotationId, setEditingAnnotationId] = useState<string>();
   const [edgePanelId, setEdgePanelId] = useState<string | null>(null);
   const [draftKind, setDraftKind] = useState<AnnotationKind>();
   const [draftStyles, setDraftStyles] = useState<Partial<Record<AnnotationKind, AnnotationStyle>>>({});
+  const [stickyPreviewAppearance, setStickyPreviewAppearance] = useState<AnnotationStyle>({});
   const [panelVersion, setPanelVersion] = useState(0);
   const [closingStyle, setClosingStyle] = useState<AnnotationStyle>();
   const [localSaved, setLocalSaved] = useState<WorkflowDocument | undefined>(() => templateTest ? loadDocument(workflowId, true) : undefined);
@@ -1214,12 +1218,16 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [ready, templateTest, doAction, draftStyles],
   );
 
-  const annotation = nodes.find(node => node.id === annotationId && node.type === "stickyNote");
+  const selectedNodes = nodes.filter(node => node.selected);
+  const annotation = selectedNodes.length === 1
+    ? selectedNodes.find(node => node.id === annotationId && node.type === "stickyNote") : undefined;
+  useEffect(() => {
+    if (annotation) setRetainedAnnotation(annotation);
+  }, [annotation]);
   const styledEdge = edges.find(edge => edge.id === edgePanelId);
   const groupNodes = selectedGroup ? nodes.filter(node => selectedGroup.nodeIds.includes(node.id)) : [];
   const groupEdges = selectedGroup ? edges.filter(edge => selectedGroup.edgeIds.includes(edge.id)) : [];
   const groupBounds = groupNodes.length ? templateGroupBounds(groupNodes) : undefined;
-  const selectedNodes = nodes.filter(node => node.selected);
   const multiTemplateNodes = localTemplates && !selectedGroup && selectedNodes.length > 1 &&
     selectedNodes.every(node => node.data.templateGeometry && node.data.templateLayout && !node.data.templateGrouped)
     ? selectedNodes : [];
@@ -1256,7 +1264,40 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }, [resizeTargetId, stopCapture]);
   const activeStyle: AnnotationStyle | undefined = draftKind
     ? { ...draftStyles[draftKind], kind: draftKind } : annotation ? annotation.data.config ?? { kind: "sticky" } : undefined;
+  const retainedPanel = !draftKind && !styledEdge && !selectedNodes.some(node => node.type !== "stickyNote") ? retainedAnnotation : undefined;
+  useEffect(() => { setStickyPreviewAppearance({}); }, [annotation, draftKind]);
+  const retainedStyle: AnnotationStyle | undefined = retainedPanel ? retainedPanel.data.config ?? { kind: "sticky" } : undefined;
+  const panelStyle = activeStyle ?? (retainedStyle && (!retainedStyle.kind || retainedStyle.kind === "sticky"
+    ? { ...retainedStyle, ...stickyPreviewAppearance } : retainedStyle));
+  const sizeAnnotation = annotation ?? retainedPanel;
+  function sidebarStickyDropTarget(point: { x: number; y: number }): StickyNoteDropTarget | undefined {
+    const flow = flowRef.current, canvas = editorRef.current;
+    if (!ready || !flow || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return;
+    const element = document.elementFromPoint(point.x, point.y);
+    if (!element || !canvas.contains(element) || !element.closest(".react-flow") ||
+      element.closest(".react-flow__controls, .react-flow__minimap, .template-expand-button, .template-flow-menu, .board-comment-floating-panel")) return;
+    const position = flow.screenToFlowPosition(point, { snapToGrid: false });
+    return { x: position.x - 80, y: position.y - 80, zoom: flow.getZoom() };
+  }
+  function createSidebarSticky(target: StickyNoteDropTarget, style: AnnotationStyle) {
+    if (!ready) return;
+    const config = { ...style, kind: "sticky" };
+    delete config.link;
+    delete config.minimumHeight;
+    const node: WorkflowNode = {
+      id: `stickyNote-${crypto.randomUUID()}`, type: "stickyNote", position: { x: target.x, y: target.y },
+      width: 160, height: 160, style: { width: 160, height: 160 }, selected: true,
+      data: { label: "", config },
+    };
+    doAction({ nodes: [...nodesRef.current.map(item => item.selected ? { ...item, selected: false } : item), node],
+      edges: edgesRef.current.map(edge => edge.selected ? { ...edge, selected: false } : edge) });
+    setDraftKind(undefined); setAnnotationId(node.id); setEdgePanelId(null);
+    setSelectedGroupId(undefined); setClosingStyle(undefined); setToolPanel(null);
+  }
   function chooseAnnotation(kind: AnnotationKind) {
+    setRetainedAnnotation(undefined);
     setPlacementTemplate(undefined);
     setPlacementPoint(undefined);
     setSelectedGroupId(undefined);
@@ -1269,7 +1310,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setDraftKind(kind);
   }
   function closeStylePanel() {
-    if (activeStyle) setClosingStyle(activeStyle);
+    if (panelStyle) setClosingStyle(panelStyle);
+    setRetainedAnnotation(undefined);
     setDraftKind(undefined);
     setAnnotationId(null);
     setEdgePanelId(null);
@@ -1286,16 +1328,29 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       setDraftStyles(styles => ({ ...styles, [draftKind]: { ...styles[draftKind], ...change } }));
       return;
     }
-    if (!annotation || (!ready && !annotation.data.templateGeometry)) return;
-    const next = nodesRef.current.map(node => node.id === annotation.id
+    const selected = nodesRef.current.filter(node => node.selected);
+    const target = selected.length === 1 && selected[0].id === annotation?.id ? selected[0] : undefined;
+    if (!target) {
+      if (!activeStyle && retainedStyle && (!retainedStyle.kind || retainedStyle.kind === "sticky")) {
+        const previewChange: AnnotationStyle = {};
+        if (change.backgroundColor !== undefined) previewChange.backgroundColor = change.backgroundColor;
+        if (change.opacity !== undefined) previewChange.opacity = change.opacity;
+        setStickyPreviewAppearance(previous => ({ ...previous, ...previewChange }));
+      }
+      return;
+    }
+    if (!ready && !target.data.templateGeometry) return;
+    const next = nodesRef.current.map(node => node.id === target.id
       ? { ...node, data: { ...node.data, config: { ...node.data.config, ...change } } } : node);
     doAction({ nodes: next, edges: edgesRef.current });
   }
 
   function changeAnnotationSize(axis: "width" | "height", value: number) {
-    if (!annotation?.data.templateGeometry || !Number.isFinite(value) || value < 24) return;
-    const geometry = { ...annotation.data.templateGeometry, [axis]: value };
-    doAction({ nodes: nodesRef.current.map(node => node.id === annotation.id
+    const selected = nodesRef.current.filter(node => node.selected);
+    const target = selected.length === 1 && selected[0].id === annotation?.id ? selected[0] : undefined;
+    if (!target?.data.templateGeometry || !Number.isFinite(value) || value < 24) return;
+    const geometry = { ...target.data.templateGeometry, [axis]: value };
+    doAction({ nodes: nodesRef.current.map(node => node.id === target.id
       ? resizeTemplateNode(node, geometry) : node), edges: edgesRef.current });
   }
 
@@ -1569,6 +1624,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   );
 
   function toggleToolPanel(panel: "nodes" | "templates") {
+    setRetainedAnnotation(undefined);
     setPlacementTemplate(undefined);
     setPlacementPoint(undefined);
     setSelectedGroupId(undefined);
@@ -1611,12 +1667,49 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       setPlacementPoint(undefined);
       setToolPanel(null);
       setToolMode("select");
+      if (placementTemplate.id === "journey-map") setJourneyFitBounds({
+        x: point.x - placementTemplate.width / 2, y: point.y - placementTemplate.height / 2,
+        width: placementTemplate.width, height: placementTemplate.height,
+      });
     } catch (error) {
       setCanvasError(error instanceof Error ? error.message : "無法放置範本。");
     }
   }
 
+  useEffect(() => {
+    if (!journeyFitBounds) return;
+    // Wait for the template sidebar to close and the canvas to receive its full width.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const canvas = editorRef.current, flow = flowRef.current;
+        if (canvas && flow) {
+          const rect = canvas.getBoundingClientRect();
+          const overlays = canvas.querySelectorAll('.editor-dock, .editor-durability-status, .react-flow__minimap');
+          let bottom = rect.bottom - 24;
+          overlays.forEach(element => {
+            const box = element.getBoundingClientRect();
+            if (box.height) {
+              // Storage status can appear after the first save and wrap on narrow screens.
+              const clearance = element.matches('.editor-dock') ? 96 : 24;
+              bottom = Math.min(bottom, box.top - clearance);
+            }
+          });
+          const availableHeight = Math.max(1, bottom - rect.top - 24);
+          const availableWidth = Math.max(1, rect.width - 80);
+          const zoom = Math.max(.05, Math.min(1, availableWidth / journeyFitBounds.width, availableHeight / journeyFitBounds.height));
+          void flow.setViewport({ zoom,
+            x: rect.width / 2 - (journeyFitBounds.x + journeyFitBounds.width / 2) * zoom,
+            y: 24 + availableHeight / 2 - (journeyFitBounds.y + journeyFitBounds.height / 2) * zoom,
+          });
+        }
+        setJourneyFitBounds(undefined);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [journeyFitBounds]);
+
   function selectGroup(group: TemplateGroup, nodeId?: string) {
+    setRetainedAnnotation(undefined);
     clearSelection();
     setSelectedGroupId(group.id);
     setActiveTemplateNodeId(nodeId);
@@ -2233,10 +2326,15 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 changeCommentTool(() => {
                   if (draftKind && flowRef.current) addNode("stickyNote", draftKind,
                     flowRef.current.screenToFlowPosition(position));
-                  else if (selectedGroup || selectedExpansionEdge) clearSelection();
+                  else {
+                    clearSelection();
+                    setAnnotationId(null);
+                    setEdgePanelId(null);
+                  }
                 });
               }}
               onNodeClick={(_, node) => {
+                if (node.type !== "stickyNote") setRetainedAnnotation(undefined);
                 setSelectedExpansionEdge(undefined);
                 const group = groupForNode(node.id);
                 if (group) {
@@ -2269,6 +2367,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 if (localTemplates) leaveExpansion({ kind: "edge", id: edge.id }, event);
               }}
               onEdgeClick={(event, edge) => {
+                setRetainedAnnotation(undefined);
                 const group = groups.find(item => item.edgeIds.includes(edge.id));
                 if (group) {
                   selectGroup(group);
@@ -2295,6 +2394,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               panOnDrag={toolMode === "pan" ? true : [1, 2]}
               selectionOnDrag={toolMode === "select" && !placing}
               fitView
+              minZoom={.05}
             >
               <ConnectionKeyboardShortcuts onCancel={cancelConnection} />
               {collab.connected && ready && <ViewportPortal>
@@ -2514,6 +2614,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             <EditorToolbar
               mode={toolMode}
               onMode={mode => changeCommentTool(() => {
+                setRetainedAnnotation(undefined);
                 if (activeStyle) setClosingStyle(activeStyle);
                 setPlacementTemplate(undefined); setPlacementPoint(undefined);
                 setSelectedGroupId(undefined); setDraftKind(undefined); setToolMode(mode);
@@ -2622,14 +2723,16 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           {collab.snapshotError && (
             <div className="editor-canvas-error" role="alert">無法讀取或儲存本機白板快照。</div>
           )}
-          {(activeStyle || closingStyle) && !toolPanel && !selectedGroup && <div className={`annotation-drawer${activeStyle ? "" : " closing"}`}
-            inert={!activeStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !activeStyle) setClosingStyle(undefined); }}>
-            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(activeStyle ?? closingStyle)!} onChange={changeAnnotation} onBack={closeStylePanel} />
-            {activeStyle && !draftKind && annotation?.data.templateGeometry && (
-              <fieldset className="template-object-size" key={annotation.id}>
+          {(panelStyle || closingStyle) && !toolPanel && !selectedGroup && <div className={`annotation-drawer${panelStyle ? "" : " closing"}`}
+            inert={!panelStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !panelStyle) setClosingStyle(undefined); }}>
+            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(panelStyle ?? closingStyle)!} disabled={!activeStyle}
+              stickyCreation={{ disabled: !ready, getDropTarget: sidebarStickyDropTarget, onCreate: createSidebarSticky }}
+              onChange={changeAnnotation} onBack={closeStylePanel} />
+            {panelStyle && !draftKind && sizeAnnotation?.data.templateGeometry && (
+              <fieldset className="template-object-size" key={sizeAnnotation.id} disabled={!annotation}>
                 <legend>物件尺寸（px）</legend>
                 {(["width", "height"] as const).map(axis => {
-                  const value = Number(annotation.data.templateGeometry![axis].toFixed(2));
+                  const value = Number(sizeAnnotation.data.templateGeometry![axis].toFixed(2));
                   return <label key={axis}>{axis === "width" ? "寬度" : "高度"}
                     <input type="number" min="24" step="any" key={value} defaultValue={value}
                       onBlur={event => {
