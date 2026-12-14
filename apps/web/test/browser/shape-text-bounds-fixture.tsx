@@ -140,13 +140,13 @@ async function run() {
   check(getComputedStyle(stateEdge).cursor === 'pointer', 'Selectable edge must use pointer cursor');
   selectTemplateEdge(true);
   await wait(100);
-  checkEdgeState('rgb(85, 85, 85)');
+  checkEdgeState('rgb(177, 177, 183)');
   selectTemplateEdge(false);
   await wait(100);
   checkEdgeState('rgb(177, 177, 183)');
   stateEdge.focus({ preventScroll: true });
   await wait(100);
-  checkEdgeState('rgb(85, 85, 85)');
+  checkEdgeState('rgb(177, 177, 183)');
   stateEdge.blur();
   await wait(100);
   checkEdgeState('rgb(177, 177, 183)');

@@ -1,0 +1,10 @@
+<!doctype html>
+<html lang="zh-Hant">
+  <head><meta charset="utf-8"><title>白板物件連線測試</title>
+    <style>html, body, #root { height: 100%; margin: 0; } .workflow-editor-layout { height: 100%; min-height: 0; }</style>
+  </head>
+  <body><div id="root"></div><pre id="result"></pre>
+    <script>window.addEventListener('error', event => { document.getElementById('result').textContent = JSON.stringify({ passed: false, error: event.message, file: event.filename, line: event.lineno }); });</script>
+    <script type="module" src="./annotation-connections-fixture.tsx"></script>
+  </body>
+</html>

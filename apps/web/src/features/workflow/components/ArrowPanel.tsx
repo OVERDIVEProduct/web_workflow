@@ -35,6 +35,15 @@ export default function ArrowPanel({ edge, onChange, onBack }: {
       <input className="arrow-text" aria-label="箭頭文字" placeholder="輸入文字" value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
       <section className="arrow-lines" aria-label="線條樣式">
         <h3>線條樣式</h3>
+        <label className="arrow-width">線寬
+          <input type="number" aria-label="線寬" min={1} max={12} value={Number(edge.style?.strokeWidth ?? 2)}
+            onChange={event => {
+              const strokeWidth = Number(event.target.value);
+              if (Number.isFinite(strokeWidth) && strokeWidth >= 1 && strokeWidth <= 12)
+                onChange({ style: { ...edge.style, strokeWidth } });
+            }} />
+          <span>px</span>
+        </label>
         <div className="arrow-colors" role="group" aria-label="線條顏色">
           {colors.map(stroke => <button type="button" key={stroke} aria-label={`線條顏色 ${stroke}`} aria-pressed={color.toUpperCase() === stroke}
             style={{backgroundColor: stroke}} onClick={() => onChange({style: {...edge.style, stroke}})} />)}
