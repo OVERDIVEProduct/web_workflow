@@ -5,10 +5,10 @@ export default function ArrowEdge(props: EdgeProps) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
   const kind = props.data?.arrowPath ?? 0;
   const [path, labelX, labelY] = kind === 2 ? getStraightPath(props) : kind === 1 ? getBezierPath(props) : getSmoothStepPath(props);
-  // Let React Flow's selected/focus rules override the default or custom color.
+  // Selection/focus must keep the configured color on both the line and markers.
   const { stroke, ...lineStyle } = props.style ?? {};
   const color = "var(--xy-edge-stroke, var(--xy-edge-stroke-default, #B1B1B7))";
-  const colorStyle = { "--xy-edge-stroke": stroke } as CSSProperties;
+  const colorStyle = { "--xy-edge-stroke": stroke, "--xy-edge-stroke-selected": color } as CSSProperties;
   function marker(side: "start" | "end") {
     const shape = props.data?.[side === "start" ? "arrowStart" : "arrowEnd"];
     if (typeof shape !== "number") return side === "start" ? props.markerStart : props.markerEnd;

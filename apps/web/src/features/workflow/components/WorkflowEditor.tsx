@@ -33,6 +33,7 @@ import {
   Controls,
   MiniMap,
   ViewportPortal,
+  ConnectionLineType,
   addEdge,
   useNodesState,
   useEdgesState,
@@ -52,6 +53,13 @@ import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./An
 import ArrowPanel from "./ArrowPanel";
 import { fixedAspectShapeIndexes } from "./shapeOptions";
 import ArrowEdge from "./ArrowEdge";
+import ConnectionKeyboardShortcuts from "./ConnectionKeyboardShortcuts";
+import TemplateExpansionPreview from "./TemplateExpansionPreview";
+import AlignmentGuideLines from "./AlignmentGuideLines";
+import type { StickyNoteDropTarget } from "./StickyNoteDragPreview";
+import { snapDraggedAnnotations } from "../alignmentGuides";
+import { annotationNodeSize, extendGeneralAnnotation, isGeneralExpandableAnnotation } from "../shapeExpansion";
+import { canConnectAnnotations, withoutAnnotations } from "../annotationConnections";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
 import { createStarterGraph, createWorkflowNode } from "../nodes/workflowNodeFactory";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
@@ -149,189 +157,15 @@ const templateSideLabels = { top: "上", right: "右", bottom: "下", left: "左
 type ExpansionPoint = { x: number; y: number };
 type ExpansionHover = { kind: "node" | "edge"; id: string; point?: ExpansionPoint };
 type ExpansionObstacle = ExpansionPoint & { radius: number };
-const expansionButtonRadius = 10;
+const expansionButtonRadius = 14;
 const expansionEdgeGap = 3;
 
-type GuideSegment = { start: ExpansionPoint; end: ExpansionPoint };
-type TemplateGap = { side: Side; distance: number; start: number; end: number; outside: number };
-const templateGuideTolerance = 3;
-
-function isMeasuredTemplate(kind?: string) {
-  return kind === "learning-map" || kind === "journey-map";
-}
-
-function templateGuideMembers(nodes: WorkflowNode[], groups: TemplateGroup[]) {
+function alignmentGuideMembers(nodes: WorkflowNode[], activeId?: string) {
   const selected = nodes.filter(node => node.selected);
-  if (selected.length !== 1) return;
-  const [target] = selected;
-  const layout = target.data.templateLayout;
-  if (!layout?.id || !isMeasuredTemplate(layout.kind) ||
-    !target.data.templateGeometry || target.data.templateGrouped ||
-    groups.some(group => group.nodeIds.includes(target.id))) return;
-  return {
-    target,
-    neighbors: nodes.filter(node => node.id !== target.id && node.data.templateGeometry &&
-      !node.data.templateGrouped && node.data.templateLayout?.id === layout.id && node.data.templateLayout.kind === layout.kind),
-  };
-}
-
-function calculateTemplateGuides(target: WorkflowNode, neighbors: WorkflowNode[], manipulating: boolean) {
-  const bounds = templateGroupBounds([target]);
-  const neighborsBounds = neighbors.map(node => templateGroupBounds([node]));
-  const gaps: TemplateGap[] = [];
-  const alignments: (GuideSegment & { horizontal: boolean })[] = [];
-
-  for (const axis of ["x", "y"] as const) {
-    const horizontal = axis === "x";
-    const cross = horizontal ? "y" : "x";
-    const length = horizontal ? "width" : "height";
-    const breadth = horizontal ? "height" : "width";
-    const point = (along: number, across: number) => horizontal ? { x: along, y: across } : { x: across, y: along };
-    const beforeSide = horizontal ? "left" : "top";
-    const afterSide = horizontal ? "right" : "bottom";
-    const nearest: Partial<Record<Side, TemplateGap>> = {};
-    const aligned = new Map<number, GuideSegment>();
-
-    for (const other of neighborsBounds) {
-      if (manipulating) {
-        for (const fraction of [0, 0.5, 1]) {
-          const edge = bounds[cross] + bounds[breadth] * fraction;
-          const otherEdge = other[cross] + other[breadth] * fraction;
-          if (Math.abs(edge - otherEdge) > templateGuideTolerance) continue;
-          const existing = aligned.get(edge);
-          const start = Math.min(existing?.start[axis] ?? bounds[axis], other[axis]);
-          const end = Math.max(existing?.end[axis] ?? bounds[axis] + bounds[length], other[axis] + other[length]);
-          aligned.set(edge, { start: point(start, edge), end: point(end, edge) });
-        }
-      }
-      const before = other[axis] + other[length] <= bounds[axis];
-      if (!before && other[axis] < bounds[axis] + bounds[length]) continue;
-      const side = before ? beforeSide : afterSide;
-      const start = before ? other[axis] + other[length] : bounds[axis] + bounds[length];
-      const end = before ? bounds[axis] : other[axis];
-      const distance = end - start;
-      const crossStart = Math.max(bounds[cross], other[cross]);
-      const crossEnd = Math.min(bounds[cross] + bounds[breadth], other[cross] + other[breadth]);
-      if (crossEnd > crossStart && distance < (nearest[side]?.distance ?? Infinity)) {
-        const outside = horizontal ? bounds.y : bounds.x + bounds.width;
-        nearest[side] = { side, distance, start, end, outside };
-      }
-    }
-
-    const before = nearest[beforeSide];
-    const after = nearest[afterSide];
-    if (before) gaps.push(before);
-    if (after) gaps.push(after);
-    for (const line of aligned.values()) alignments.push({ ...line, horizontal });
-  }
-  return { gaps, alignments };
-}
-
-function TemplateMeasurementGuides({ target, neighbors, manipulating, zoom, buttons, resizeHandles }: {
-  target: WorkflowNode;
-  neighbors: WorkflowNode[];
-  manipulating: boolean;
-  zoom: number;
-  buttons: Iterable<ExpansionPoint>;
-  resizeHandles: boolean;
-}) {
-  const { gaps, alignments } = calculateTemplateGuides(target, neighbors, manipulating);
-  if (!gaps.length && !alignments.length) return null;
-
-  const obstacles = [...buttons].map(point => ({ ...point, halfWidth: 12, halfHeight: 12 }));
-  const bounds = templateGroupBounds([target]);
-  if (resizeHandles) {
-    for (const x of [bounds.x, bounds.x + bounds.width]) {
-      for (const y of [bounds.y, bounds.y + bounds.height]) obstacles.push({ x, y, halfWidth: 9, halfHeight: 9 });
-    }
-  }
-  for (const node of [target, ...neighbors]) {
-    const { x, y, width, height } = templateGroupBounds([node]);
-
-    if (node.data.config?.kind !== "shape" || node.connectable === false ||
-      (node.data.learningCell && node.data.learningCell.order !== 0)) continue;
-    for (const port of node.data.learningCell ? ["left", "right"] as const : templateSides) {
-      obstacles.push({
-        x: x + width * (port === "left" ? 0 : port === "right" ? 1 : 0.5),
-        y: y + height * (port === "top" ? 0 : port === "bottom" ? 1 : 0.5),
-        halfWidth: 10 * zoom,
-        halfHeight: 10 * zoom,
-      });
-    }
-  }
-
-  const tick = 4;
-  const dimensions = gaps.flatMap(({ side, start, end, distance, outside }) => {
-    const text = `${Math.round(distance)} px`;
-    const horizontal = side === "left" || side === "right";
-    const cross = horizontal ? "y" : "x";
-    const axis = horizontal ? "x" : "y";
-    const direction = horizontal ? -1 : 1;
-    const middle = (start + end) / 2;
-    const halfWidth = (text.length * 7 + 4) / 2;
-    const halfHeight = 9;
-    const labelAlong = horizontal ? halfWidth : halfHeight;
-    const labelAcross = horizontal ? halfHeight : halfWidth;
-    const labelOffset = labelAcross + tick + 3;
-    const alongStart = Math.min(start, middle - labelAlong / zoom);
-    const alongEnd = Math.max(end, middle + labelAlong / zoom);
-    const outerExtent = labelOffset + labelAcross;
-    // Move the line and its label as one annotation, keeping both edge projections fixed.
-    const blocked = obstacles.flatMap(obstacle => {
-      const along = (horizontal ? obstacle.halfWidth : obstacle.halfHeight) / zoom;
-      if (obstacle[axis] + along <= alongStart || obstacle[axis] - along >= alongEnd) return [];
-      const across = horizontal ? obstacle.halfHeight : obstacle.halfWidth;
-      const position = obstacle[cross] * direction;
-      return [{ start: position - (across + outerExtent + 2) / zoom, end: position + (across + tick + 2) / zoom }];
-    });
-    const preferred = outside * direction + 12 / zoom;
-    let offset = preferred;
-    for (const interval of blocked.sort((a, b) => a.start - b.start)) {
-      if (offset <= interval.start) break;
-      offset = Math.max(offset, interval.end);
-    }
-    const point = (along: number, across: number) => horizontal ? { x: along, y: across } : { x: across, y: along };
-    if ((offset - preferred) * zoom > 6) return [];
-    const label = point(middle, (offset + labelOffset / zoom) * direction);
-    obstacles.push({ ...label, halfWidth, halfHeight });
-    return {
-      side, horizontal, text,
-      start: point(start, offset * direction), end: point(end, offset * direction),
-      label,
-    };
-  });
-
-  return (
-    <ViewportPortal>
-      <div className="template-measurements" aria-hidden="true">
-        {alignments.length > 0 && (
-          <svg className="template-alignment-lines" width="100%" height="100%">
-            {alignments.map(({ start, end, horizontal }) => (
-              <line key={horizontal ? `h${start.y}` : `v${start.x}`} className="template-alignment-line"
-                x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
-            ))}
-          </svg>
-        )}
-        {dimensions.length > 0 && (
-          <svg className="template-measurement-lines" width="100%" height="100%">
-            {dimensions.map(({ side, start, end, horizontal }) => (
-              <g key={side}>
-                <line className="template-gap-line" x1={start.x} y1={start.y} x2={end.x} y2={end.y} />
-                <path className="template-gap-endpoints" d={[start, end].map(({ x, y }) => horizontal
-                  ? `M${x} ${y - tick / zoom} V${y + tick / zoom}`
-                  : `M${x - tick / zoom} ${y} H${x + tick / zoom}`).join(" ")} />
-              </g>
-            ))}
-          </svg>
-        )}
-        {dimensions.map(({ side, label, text }) => (
-          <span key={side} className="template-gap-label" style={{ left: label.x, top: label.y }}>
-            {text}
-          </span>
-        ))}
-      </div>
-    </ViewportPortal>
-  );
+  const target = nodes.find(node => node.id === activeId || node.dragging || node.resizing) ??
+    (selected.length === 1 ? selected[0] : undefined);
+  if (!target || target.type !== "stickyNote" || target.hidden) return;
+  return { target, neighbors: nodes.filter(node => node.id !== target.id && !node.selected && !node.hidden && node.type === "stickyNote") };
 }
 
 function sameExpansion(a?: ExpansionHover, b?: ExpansionHover) {
@@ -347,28 +181,16 @@ function expansionButtonPosition(bounds: { x: number; y: number; width: number; 
     x: (bounds.x + bounds.width * (side === "left" ? 0 : side === "right" ? 1 : 0.5)) * zoom,
     y: (bounds.y + bounds.height * (side === "top" ? 0 : side === "bottom" ? 1 : 0.5)) * zoom,
   };
-  const limit = (horizontal ? bounds.height : bounds.width) * zoom / 2;
   const clearance = expansionButtonRadius + 1;
   const ideal = expansionButtonRadius + expansionEdgeGap;
-  const placed = obstacles.map(item => ({ x: item.x * zoom, y: item.y * zoom, radius: item.radius + clearance }));
-  const distances = [ideal, ...placed.map(item => sign * (item[normal] - edge[normal]) + item.radius)
-    .filter(distance => distance > ideal)].sort((a, b) => a - b);
-  for (const distance of distances) {
-    const center = edge[normal] + sign * distance;
-    const blockers = placed.filter(item => Math.abs(item[normal] - center) < item.radius - 0.001);
-    const offsets = [0, ...blockers.flatMap(item => [
-      item[tangent] - edge[tangent] - item.radius, item[tangent] - edge[tangent] + item.radius,
-    ])].sort((a, b) => Math.abs(a) - Math.abs(b));
-    const offset = offsets.find(value => Math.abs(value) <= limit &&
-      blockers.every(item => Math.abs(edge[tangent] + value - item[tangent]) >= item.radius - 0.001));
-    if (offset !== undefined) {
-      const anchor = { ...edge, [tangent]: edge[tangent] + offset };
-      const button = { ...anchor, [normal]: center };
-      return { anchor: { x: anchor.x / zoom, y: anchor.y / zoom }, x: button.x / zoom, y: button.y / zoom };
-    }
-  }
+  // Keep the side midpoint fixed; avoid obstacles only by moving outward.
+  const distance = obstacles.reduce((gap, item) => {
+    const radius = item.radius + clearance;
+    if (Math.abs(item[tangent] * zoom - edge[tangent]) >= radius) return gap;
+    return Math.max(gap, sign * (item[normal] * zoom - edge[normal]) + radius);
+  }, ideal);
   const anchor = { x: edge.x / zoom, y: edge.y / zoom };
-  const position = { ...anchor, [normal]: (edge[normal] + sign * ideal) / zoom };
+  const position = { ...anchor, [normal]: (edge[normal] + sign * distance) / zoom };
   return { anchor, ...position };
 }
 
@@ -425,9 +247,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const boardMetadata = mode === "server" ? (authorizedMetadata ? { ...authorizedMetadata, ...(catalogueMetadata?.storage === "server" ? { name: catalogueMetadata.name, updatedAt: catalogueMetadata.updatedAt } : {}) } : undefined) : catalogueMetadata;
   const [localImportNotice, setLocalImportNotice] = useState(() => localStorage.getItem("overdrive:board-import-notice:" + workflowId) ?? "");
   const [toolMode, setToolMode] = useState<"select" | "pan">("select");
+  const altPressed = useRef(false);
+  const rawDragPositions = useRef<Map<string, { x: number; y: number }> | null>(null);
   const [toolPanelChoice, setToolPanel] = useState<"nodes" | "templates" | null>();
   const [placementTemplate, setPlacementTemplate] = useState<BoardTemplate>();
   const [placementPoint, setPlacementPoint] = useState<{ x: number; y: number }>();
+  const [journeyFitBounds, setJourneyFitBounds] = useState<{ x: number; y: number; width: number; height: number }>();
   const placementPointer = useRef<{ x: number; y: number }>(null);
   const [groups, setGroups] = useState<TemplateGroup[]>([]);
   const groupsRef = useRef<TemplateGroup[]>([]);
@@ -435,6 +260,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [activeTemplateNodeId, setActiveTemplateNodeId] = useState<string>();
   const [templateEditRequest, setTemplateEditRequest] = useState<string>();
   const [expansionHover, setExpansionHover] = useState<ExpansionHover>();
+  type ExpansionPlan = Parameters<typeof appendTemplateObjects>;
+  const [expansionPreview, setExpansionPreview] = useState<{
+    id: string; plan: ExpansionPlan; nodes: WorkflowNode[]; edges: WorkflowEdge[]; groups: TemplateGroup[];
+  }>();
   const [templateZoom, setTemplateZoom] = useState(1);
   const [measurementGestureId, setMeasurementGestureId] = useState<string>();
   useEffect(() => {
@@ -463,10 +292,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const selectedGroup = groups.find(group => group.id === selectedGroupId);
   const groupForNode = (id: string) => groups.find(group => group.nodeIds.includes(id));
   const [annotationId, setAnnotationId] = useState<string | null>(null);
+  const [retainedAnnotation, setRetainedAnnotation] = useState<WorkflowNode>();
   const [editingAnnotationId, setEditingAnnotationId] = useState<string>();
   const [edgePanelId, setEdgePanelId] = useState<string | null>(null);
   const [draftKind, setDraftKind] = useState<AnnotationKind>();
   const [draftStyles, setDraftStyles] = useState<Partial<Record<AnnotationKind, AnnotationStyle>>>({});
+  const [stickyPreviewAppearance, setStickyPreviewAppearance] = useState<AnnotationStyle>({});
   const [panelVersion, setPanelVersion] = useState(0);
   const [closingStyle, setClosingStyle] = useState<AnnotationStyle>();
   const [localSaved, setLocalSaved] = useState<WorkflowDocument | undefined>(() => templateTest ? loadDocument(workflowId, true) : undefined);
@@ -568,6 +399,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const edgesRef = useRef(edges);
   const editorRef = useRef<HTMLDivElement>(null);
   const flowRef = useRef<ReactFlowInstance<WorkflowNode, WorkflowEdge>>(null);
+  const connectionCancelled = useRef(false);
+  const cancelConnection = useCallback(() => { connectionCancelled.current = true; }, []);
   const previewViewport = useRef<ReturnType<ReactFlowInstance["getViewport"]>>(null);
 
   function openBoardPreview() {
@@ -742,11 +575,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const ready = collab.ready && (templateTest || boardAccess === "authorized" || boardAccess === "local") && !boardDeleted;
   useEffect(() => { if (!ready) setPreviewOpen(false); }, [ready]);
   const canUseComments = mayUseComments(boardAccess, ready, templateTest, isLocalDraft, Boolean(collab.commentStore), collab.connected, Boolean(commentPrincipal));
-  const canExecute = mayExecute(boardAccess, ready, templateTest) && authorizedMetadata?.accessRole !== "guest-editor";
+  const readOnlyBoard = authorizedMetadata?.accessRole === "viewer" || authorizedMetadata?.accessRole === "guest-viewer";
+  const canExecute = mayExecute(boardAccess, ready, templateTest) && !readOnlyBoard && authorizedMetadata?.accessRole !== "guest-editor";
   const executionGraph = useMemo(() => {
     const graph = { nodes, edges };
-    return localTemplates ? splitTemplateTestGraph(graph).shared : graph;
-  }, [nodes, edges, localTemplates]);
+    return withoutAnnotations(graph);
+  }, [nodes, edges]);
   const clipboard = useRef<(Graph & { groupName?: string; templateId?: string }) | null>(null);
   const pasteCount = useRef(0);
   // 只控制 HTTP Request 測試設定頁的開關；不更動流程資料。
@@ -969,7 +803,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           throw Error(triggerDefinition?.maxInstancesError ?? "請先修正重複的觸發節點。");
         const triggerId = triggers[0].id;
         const current = { nodes: nodesRef.current, edges: edgesRef.current };
-        const graph = captureExecutionPayload({ id: workflowId, ...(localTemplates ? splitTemplateTestGraph(current).shared : current) });
+        const graph = captureExecutionPayload({ id: workflowId, ...withoutAnnotations(current) });
         const incompatible = legacyFilterEdges(graph.nodes, graph.edges);
         if (incompatible.length) throw Error(incompatible.map(legacyFilterEdgeMessage).join("; "));
         const expectedVersion = useBoardSnapshotExecution ? await getExecutionVersion(controller.signal) : undefined;
@@ -1129,7 +963,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
       const previous = { nodes: nodesRef.current, edges: edgesRef.current };
       const previousById = new Map(previous.nodes.map(node => [node.id, node]));
-      const nextNodes = changes.applyTo(previous.nodes).map(node => {
+      let nextNodes = changes.applyTo(previous.nodes).map(node => {
         const config = node.data.config;
         // Keep the user's resize height separate from content measurements so
         // deleting text can shrink the object back to the chosen minimum.
@@ -1140,6 +974,17 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         if (config.minimumHeight === minimumHeight) return node;
         return { ...node, data: { ...node.data, config: { ...config, minimumHeight } } };
       });
+      const moving = nextNodes.filter(node => node.dragging || previousById.get(node.id)?.dragging);
+      if (moving.length) {
+        const positions = new Map(moving.map(node => {
+          const hasPosition = changes.getForNode(node.id).some(change => change.type === "position" && change.position);
+          return [node.id, hasPosition ? node.position : rawDragPositions.current?.get(node.id) ?? node.position];
+        }));
+        nextNodes = nextNodes.map(node => positions.has(node.id) ? { ...node, position: positions.get(node.id)! } : node);
+        if (!altPressed.current)
+          nextNodes = snapDraggedAnnotations(nextNodes, new Set(positions.keys()), flowRef.current?.getZoom() ?? 1);
+        rawDragPositions.current = moving.some(node => node.dragging) ? positions : null;
+      }
 
       if (!ready) {
         const shared = previous.nodes.filter(node => !node.data.templateGeometry);
@@ -1153,6 +998,36 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     },
     [ready, localTemplates, updateGraph],
   );
+
+  const refreshDragSnap = useCallback(() => {
+    const raw = rawDragPositions.current;
+    if (!raw) return;
+    const current = nodesRef.current;
+    const restored = current.map(node => raw.has(node.id) ? { ...node, position: raw.get(node.id)! } : node);
+    const next = !altPressed.current
+      ? snapDraggedAnnotations(restored, new Set(raw.keys()), flowRef.current?.getZoom() ?? 1) : restored;
+    if (next.some((node, index) => node.position.x !== current[index].position.x || node.position.y !== current[index].position.y))
+      updateGraph({ nodes: next, edges: edgesRef.current });
+  }, [updateGraph]);
+  useEffect(() => { refreshDragSnap(); }, [refreshDragSnap]);
+  useEffect(() => {
+    const track = (event: KeyboardEvent | MouseEvent) => {
+      if (altPressed.current === event.altKey) return;
+      altPressed.current = event.altKey;
+      refreshDragSnap();
+    };
+    const clear = () => { altPressed.current = false; rawDragPositions.current = null; };
+    window.addEventListener("keydown", track, true);
+    window.addEventListener("keyup", track, true);
+    window.addEventListener("mousemove", track, true);
+    window.addEventListener("blur", clear);
+    return () => {
+      window.removeEventListener("keydown", track, true);
+      window.removeEventListener("keyup", track, true);
+      window.removeEventListener("mousemove", track, true);
+      window.removeEventListener("blur", clear);
+    };
+  }, [refreshDragSnap]);
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<WorkflowEdge>) => {
@@ -1174,34 +1049,22 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [ready, localTemplates, updateGraph],
   );
 
-  const onConnect = useCallback(
-    (connection: Connection) => {
+  const isValidConnection = useCallback(
+    (connection: Connection | WorkflowEdge) => {
       if (
         !connection.source ||
         !connection.target ||
         connection.source === connection.target
       )
-        return;
+        return false;
       const source = nodesRef.current.find((n) => n.id === connection.source);
       const target = nodesRef.current.find((n) => n.id === connection.target);
-      if (localTemplates && source?.type === "stickyNote" && target?.type === "stickyNote" &&
-        source.data.config?.kind === "shape" && target.data.config?.kind === "shape" &&
-        !source.data.templateGrouped && !target.data.templateGrouped &&
-        (source.data.templateGeometry || target.data.templateGeometry)) {
-        if ((source.data.learningCell && (source.data.learningCell.order !== 0 ||
-          connection.sourceHandle !== templateHandleId("source", "right"))) ||
-          (target.data.learningCell && (target.data.learningCell.order !== 0 ||
-            connection.targetHandle !== templateHandleId("target", "left")))) return;
-        doAction({
-          nodes: nodesRef.current,
-          edges: addEdge({
-            ...connection,
-            id: crypto.randomUUID(),
-            type: "overdrive",
-            data: { arrowPath: 0, arrowStart: 0, arrowEnd: 1 },
-          }, edgesRef.current),
-        });
-        return;
+      if (source?.type === "stickyNote" || target?.type === "stickyNote") {
+        const editable = ready || (localTemplates && source?.data.templateGeometry && target?.data.templateGeometry);
+        return Boolean(editable && canConnectAnnotations({
+          source: connection.source, target: connection.target,
+          sourceHandle: connection.sourceHandle ?? null, targetHandle: connection.targetHandle ?? null,
+        }, nodesRef.current, edgesRef.current));
       }
       const sourceDefinition = getNodeDefinition(source?.type);
       const targetDefinition = getNodeDefinition(target?.type);
@@ -1209,15 +1072,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         !ready ||
         !source ||
         !target ||
-        source.type === "stickyNote" ||
-        target.type === "stickyNote" ||
         !sourceDefinition?.outputHandles.length ||
         !targetDefinition?.inputHandles.length
       )
-        return;
+        return false;
       const port = connection.sourceHandle || "main";
-      if (!sourceDefinition.outputHandles.includes(port)) return;
-      if (connection.targetHandle && !targetDefinition.inputHandles.includes(connection.targetHandle)) return;
+      if (!sourceDefinition.outputHandles.includes(port)) return false;
+      if (connection.targetHandle && !targetDefinition.inputHandles.includes(connection.targetHandle)) return false;
       if (
         edgesRef.current.some(
           (e) =>
@@ -1226,7 +1087,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             (e.sourceHandle || "main") === port,
         )
       )
-        return;
+        return false;
       const adjacency = new Map<string, string[]>();
       for (const edge of edgesRef.current) {
         adjacency.set(edge.source, [
@@ -1238,17 +1099,30 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       const visited = new Set<string>();
       while (pending.length) {
         const current = pending.pop()!;
-        if (current === connection.source) return;
+        if (current === connection.source) return false;
         if (visited.has(current)) continue;
         visited.add(current);
         pending.push(...(adjacency.get(current) ?? []));
       }
+      return true;
+    },
+    [ready, localTemplates],
+  );
+
+  const onConnect = useCallback(
+    (connection: Connection) => {
+      if (connectionCancelled.current || !isValidConnection(connection)) return;
+      const annotation = nodesRef.current.some(node => node.id === connection.source && node.type === "stickyNote");
       doAction({
         nodes: nodesRef.current,
-        edges: addEdge(connection, edgesRef.current),
+        edges: addEdge(annotation ? {
+          ...connection, id: crypto.randomUUID(), type: "overdrive",
+          style: { stroke: "#B1B1B7", strokeWidth: 2 },
+          data: { arrowPath: 0, arrowStart: 0, arrowEnd: 1 },
+        } : connection, edgesRef.current),
       });
     },
-    [ready, localTemplates, doAction],
+    [isValidConnection, doAction],
   );
 
   const addNode = useCallback(
@@ -1345,12 +1219,16 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [ready, templateTest, doAction, draftStyles],
   );
 
-  const annotation = nodes.find(node => node.id === annotationId && node.type === "stickyNote");
+  const selectedNodes = nodes.filter(node => node.selected);
+  const annotation = selectedNodes.length === 1
+    ? selectedNodes.find(node => node.id === annotationId && node.type === "stickyNote") : undefined;
+  useEffect(() => {
+    if (annotation) setRetainedAnnotation(annotation);
+  }, [annotation]);
   const styledEdge = edges.find(edge => edge.id === edgePanelId);
   const groupNodes = selectedGroup ? nodes.filter(node => selectedGroup.nodeIds.includes(node.id)) : [];
   const groupEdges = selectedGroup ? edges.filter(edge => selectedGroup.edgeIds.includes(edge.id)) : [];
   const groupBounds = groupNodes.length ? templateGroupBounds(groupNodes) : undefined;
-  const selectedNodes = nodes.filter(node => node.selected);
   const multiTemplateNodes = localTemplates && !selectedGroup && selectedNodes.length > 1 &&
     selectedNodes.every(node => node.data.templateGeometry && node.data.templateLayout && !node.data.templateGrouped)
     ? selectedNodes : [];
@@ -1365,7 +1243,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     resizeNode ? templateGroupBounds([resizeNode]) : undefined);
   const groupTemplate = selectedGroup && groupTemplateId(selectedGroup, groupNodes);
   const selectedGroupNode = groupNodes.find(node => node.id === activeTemplateNodeId);
-  const expansionNode = selectedGroup ? selectedGroupNode : selectedTemplateNode;
+  const selectedGeneralAnnotation = ready && !toolPanel && !selectedGroup && !editingAnnotationId && selectedNodes.length === 1 &&
+    annotation?.selected && isGeneralExpandableAnnotation(annotation) ? annotation : undefined;
+  const expansionNode = selectedGroup ? selectedGroupNode : selectedGeneralAnnotation ?? selectedTemplateNode;
   useEffect(() => () => {
     if (expansionTimer.current !== null) clearTimeout(expansionTimer.current);
   }, []);
@@ -1385,7 +1265,40 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }, [resizeTargetId, stopCapture]);
   const activeStyle: AnnotationStyle | undefined = draftKind
     ? { ...draftStyles[draftKind], kind: draftKind } : annotation ? annotation.data.config ?? { kind: "sticky" } : undefined;
+  const retainedPanel = !draftKind && !styledEdge && !selectedNodes.some(node => node.type !== "stickyNote") ? retainedAnnotation : undefined;
+  useEffect(() => { setStickyPreviewAppearance({}); }, [annotation, draftKind]);
+  const retainedStyle: AnnotationStyle | undefined = retainedPanel ? retainedPanel.data.config ?? { kind: "sticky" } : undefined;
+  const panelStyle = activeStyle ?? (retainedStyle && (!retainedStyle.kind || retainedStyle.kind === "sticky"
+    ? { ...retainedStyle, ...stickyPreviewAppearance } : retainedStyle));
+  const sizeAnnotation = annotation ?? retainedPanel;
+  function sidebarStickyDropTarget(point: { x: number; y: number }): StickyNoteDropTarget | undefined {
+    const flow = flowRef.current, canvas = editorRef.current;
+    if (!ready || !flow || !canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return;
+    const element = document.elementFromPoint(point.x, point.y);
+    if (!element || !canvas.contains(element) || !element.closest(".react-flow") ||
+      element.closest(".react-flow__controls, .react-flow__minimap, .template-expand-button, .template-flow-menu, .board-comment-floating-panel")) return;
+    const position = flow.screenToFlowPosition(point, { snapToGrid: false });
+    return { x: position.x - 80, y: position.y - 80, zoom: flow.getZoom() };
+  }
+  function createSidebarSticky(target: StickyNoteDropTarget, style: AnnotationStyle) {
+    if (!ready) return;
+    const config = { ...style, kind: "sticky" };
+    delete config.link;
+    delete config.minimumHeight;
+    const node: WorkflowNode = {
+      id: `stickyNote-${crypto.randomUUID()}`, type: "stickyNote", position: { x: target.x, y: target.y },
+      width: 160, height: 160, style: { width: 160, height: 160 }, selected: true,
+      data: { label: "", config },
+    };
+    doAction({ nodes: [...nodesRef.current.map(item => item.selected ? { ...item, selected: false } : item), node],
+      edges: edgesRef.current.map(edge => edge.selected ? { ...edge, selected: false } : edge) });
+    setDraftKind(undefined); setAnnotationId(node.id); setEdgePanelId(null);
+    setSelectedGroupId(undefined); setClosingStyle(undefined); setToolPanel(null);
+  }
   function chooseAnnotation(kind: AnnotationKind) {
+    setRetainedAnnotation(undefined);
     setPlacementTemplate(undefined);
     setPlacementPoint(undefined);
     setSelectedGroupId(undefined);
@@ -1398,7 +1311,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setDraftKind(kind);
   }
   function closeStylePanel() {
-    if (activeStyle) setClosingStyle(activeStyle);
+    if (panelStyle) setClosingStyle(panelStyle);
+    setRetainedAnnotation(undefined);
     setDraftKind(undefined);
     setAnnotationId(null);
     setEdgePanelId(null);
@@ -1415,16 +1329,29 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       setDraftStyles(styles => ({ ...styles, [draftKind]: { ...styles[draftKind], ...change } }));
       return;
     }
-    if (!annotation || (!ready && !annotation.data.templateGeometry)) return;
-    const next = nodesRef.current.map(node => node.id === annotation.id
+    const selected = nodesRef.current.filter(node => node.selected);
+    const target = selected.length === 1 && selected[0].id === annotation?.id ? selected[0] : undefined;
+    if (!target) {
+      if (!activeStyle && retainedStyle && (!retainedStyle.kind || retainedStyle.kind === "sticky")) {
+        const previewChange: AnnotationStyle = {};
+        if (change.backgroundColor !== undefined) previewChange.backgroundColor = change.backgroundColor;
+        if (change.opacity !== undefined) previewChange.opacity = change.opacity;
+        setStickyPreviewAppearance(previous => ({ ...previous, ...previewChange }));
+      }
+      return;
+    }
+    if (!ready && !target.data.templateGeometry) return;
+    const next = nodesRef.current.map(node => node.id === target.id
       ? { ...node, data: { ...node.data, config: { ...node.data.config, ...change } } } : node);
     doAction({ nodes: next, edges: edgesRef.current });
   }
 
   function changeAnnotationSize(axis: "width" | "height", value: number) {
-    if (!annotation?.data.templateGeometry || !Number.isFinite(value) || value < 24) return;
-    const geometry = { ...annotation.data.templateGeometry, [axis]: value };
-    doAction({ nodes: nodesRef.current.map(node => node.id === annotation.id
+    const selected = nodesRef.current.filter(node => node.selected);
+    const target = selected.length === 1 && selected[0].id === annotation?.id ? selected[0] : undefined;
+    if (!target?.data.templateGeometry || !Number.isFinite(value) || value < 24) return;
+    const geometry = { ...target.data.templateGeometry, [axis]: value };
+    doAction({ nodes: nodesRef.current.map(node => node.id === target.id
       ? resizeTemplateNode(node, geometry) : node), edges: edgesRef.current });
   }
 
@@ -1627,12 +1554,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   const onNodeDragStart = useCallback((_event: MouseEvent | TouchEvent, node: WorkflowNode) => {
     stopCapture();
-    const layout = node.data.templateLayout;
-    if (localTemplates && layout?.id && isMeasuredTemplate(layout.kind) && !node.data.templateGrouped) {
+    if (node.type === "stickyNote") {
       setMeasurementGestureId(node.id);
     }
-  }, [localTemplates, stopCapture]);
+  }, [stopCapture]);
   const onNodeDragStop = useCallback(() => {
+    rawDragPositions.current = null;
     setMeasurementGestureId(undefined);
     stopCapture();
   }, [stopCapture]);
@@ -1698,6 +1625,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   );
 
   function toggleToolPanel(panel: "nodes" | "templates") {
+    setRetainedAnnotation(undefined);
     setPlacementTemplate(undefined);
     setPlacementPoint(undefined);
     setSelectedGroupId(undefined);
@@ -1719,8 +1647,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   const placing = Boolean(localTemplates && placementTemplate && toolPanel === "templates");
-  const measurement = localTemplates && toolMode === "select" && !placing && !selectedGroup &&
-    !edges.some(edge => edge.selected) ? templateGuideMembers(nodes, groups) : undefined;
+  const measurement = (ready || localTemplates) && toolMode === "select" && !placing && !selectedGroup && !editingAnnotationId &&
+    !edges.some(edge => edge.selected) ? alignmentGuideMembers(nodes, measurementGestureId) : undefined;
   const canvasNodes = useMemo(() => placing
     ? nodes.map(node => node.draggable || node.connectable
       ? { ...node, draggable: false, connectable: false } : node)
@@ -1740,12 +1668,49 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       setPlacementPoint(undefined);
       setToolPanel(null);
       setToolMode("select");
+      if (placementTemplate.id === "journey-map") setJourneyFitBounds({
+        x: point.x - placementTemplate.width / 2, y: point.y - placementTemplate.height / 2,
+        width: placementTemplate.width, height: placementTemplate.height,
+      });
     } catch (error) {
       setCanvasError(error instanceof Error ? error.message : "無法放置範本。");
     }
   }
 
+  useEffect(() => {
+    if (!journeyFitBounds) return;
+    // Wait for the template sidebar to close and the canvas to receive its full width.
+    let frame = requestAnimationFrame(() => {
+      frame = requestAnimationFrame(() => {
+        const canvas = editorRef.current, flow = flowRef.current;
+        if (canvas && flow) {
+          const rect = canvas.getBoundingClientRect();
+          const overlays = canvas.querySelectorAll('.editor-dock, .editor-durability-status, .react-flow__minimap');
+          let bottom = rect.bottom - 24;
+          overlays.forEach(element => {
+            const box = element.getBoundingClientRect();
+            if (box.height) {
+              // Storage status can appear after the first save and wrap on narrow screens.
+              const clearance = element.matches('.editor-dock') ? 96 : 24;
+              bottom = Math.min(bottom, box.top - clearance);
+            }
+          });
+          const availableHeight = Math.max(1, bottom - rect.top - 24);
+          const availableWidth = Math.max(1, rect.width - 80);
+          const zoom = Math.max(.05, Math.min(1, availableWidth / journeyFitBounds.width, availableHeight / journeyFitBounds.height));
+          void flow.setViewport({ zoom,
+            x: rect.width / 2 - (journeyFitBounds.x + journeyFitBounds.width / 2) * zoom,
+            y: 24 + availableHeight / 2 - (journeyFitBounds.y + journeyFitBounds.height / 2) * zoom,
+          });
+        }
+        setJourneyFitBounds(undefined);
+      });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [journeyFitBounds]);
+
   function selectGroup(group: TemplateGroup, nodeId?: string) {
+    setRetainedAnnotation(undefined);
     clearSelection();
     setSelectedGroupId(group.id);
     setActiveTemplateNodeId(nodeId);
@@ -1798,7 +1763,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setTemplateEditRequest(editNode.id);
     const flow = flowRef.current;
     const rect = editorRef.current?.getBoundingClientRect();
-    const size = editNode.data.templateGeometry!;
+    const size = annotationNodeSize(editNode);
     const center = { x: editNode.position.x + size.width / 2, y: editNode.position.y + size.height / 2 };
     if (flow && rect) {
       const screen = flow.flowToScreenPosition(center);
@@ -1828,74 +1793,80 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     return { group, members, kind, journey, links };
   }
 
-  function addConnectedObject(nodeId: string, side: Side) {
+  function connectedObjectPlan(nodeId: string, side: Side): ExpansionPlan | undefined {
     const node = nodesRef.current.find(item => item.id === nodeId);
+    if (node && ready && isGeneralExpandableAnnotation(node)) {
+      const next = extendGeneralAnnotation(node, side, nodesRef.current);
+      return next && [[next.node], next.edge ? [next.edge] : []];
+    }
     if (!node?.data.templateGeometry) return;
     const layout = expansionLayout(nodeId);
     const group = layout?.group;
     if (layout?.kind === "org-chart") {
       const next = extendOrganization(group?.id, layout.members, layout.links, nodeId, side);
-      if (next) appendTemplateObjects([next.added], [next.edge],
-        group && { ...group, templateId: layout.kind }, next.members);
-      return;
+      return next && [[next.added], [next.edge], group && { ...group, templateId: layout.kind }, next.members];
     }
     if (layout?.kind === "learning-map") {
       const members = group ? learningNodesFor(group, layout.members) : layout.members;
       const next = extendLearningMap(group?.id, members, layout.links, nodeId, side);
-      if (next) appendTemplateObjects(next.added, next.edges,
-        group && { ...group, templateId: layout.kind }, next.members, next.removed);
-      return;
+      return next && [next.added, next.edges, group && { ...group, templateId: layout.kind }, next.members, next.removed];
     }
     if (layout?.kind === "mind-map") {
       const next = extendMindMapBranch(nodeId, side, layout.members, layout.links, group?.id);
-      if (next) appendTemplateObjects([next.added], [next.edge], group && { ...group, templateId: layout.kind },
-        next.members, [], next.added, next.updatedEdges);
-      return;
+      return next && [[next.added], [next.edge], group && { ...group, templateId: layout.kind },
+        next.members, [], next.added, next.updatedEdges];
     }
     if (layout?.kind === "timeline") {
       const next = extendTimeline(layout.members, layout.links, nodeId, side, group?.id);
-      if (next) appendTemplateObjects(next.added, next.edges,
-        group && { ...group, templateId: layout.kind }, next.members, next.removed, next.focus);
-      return;
+      return next && [next.added, next.edges, group && { ...group, templateId: layout.kind }, next.members, next.removed, next.focus];
     }
     if (!node.data.journeyCell && !openTemplateSides(node, edgesRef.current).includes(side)) return;
     const reference = edgesRef.current.find(edge => edge.source === nodeId || edge.target === nodeId) ??
       edgesRef.current.find(edge => group?.edgeIds.includes(edge.id));
     const added = extendTemplateNode(node, side, nodesRef.current, group?.id, reference);
-    appendTemplateObjects(added.nodes, node.data.journeyCell ? [] : added.edges, group);
+    return [added.nodes, node.data.journeyCell ? [] : added.edges, group];
   }
 
-  function addJourneyBand(nodeId: string, side: Side) {
+  function addConnectedObject(nodeId: string, side: Side) {
+    const plan = connectedObjectPlan(nodeId, side);
+    if (plan) appendTemplateObjects(...plan);
+  }
+
+  function journeyBandPlan(nodeId: string, side: Side): ExpansionPlan | undefined {
     const layout = expansionLayout(nodeId);
     if (!layout?.journey?.length) return;
     const next = extendJourneyGrid(layout.journey, nodeId, side, layout.group?.id);
-    if (next) appendTemplateObjects(next.added, [],
-      layout.group && { ...layout.group, templateId: "journey-map" }, next.members, [], next.heading);
+    return next && [next.added, [], layout.group && { ...layout.group, templateId: "journey-map" }, next.members, [], next.heading];
   }
 
-  function chooseFlowObject(kind: FlowObjectType) {
-    if (!flowMenu) return;
-    const { location } = flowMenu;
+  function flowObjectPlan(kind: FlowObjectType, location: FlowAddLocation): ExpansionPlan | undefined {
     const selectedEdge = "edgeId" in location ? edgesRef.current.find(edge => edge.id === location.edgeId) : undefined;
     const id = "nodeId" in location ? location.nodeId : selectedEdge?.source;
     const layout = id && expansionLayout(id);
     if (!layout || layout.kind !== "flowchart") {
-      setFlowMenu(undefined);
       return;
     }
     const next = addFlowObject(kind, location, nodesRef.current, layout.links, layout.group?.id);
-    if (!next) {
+    return next && [[next.node], next.edges, layout.group && { ...layout.group, templateId: layout.kind },
+      next.members, next.removed, next.node, next.updatedEdges];
+  }
+
+  function chooseFlowObject(kind: FlowObjectType) {
+    if (!flowMenu) return;
+    const plan = cachedExpansionPlan(`flow-${kind}`) ?? flowObjectPlan(kind, flowMenu.location);
+    if (!plan) {
       setCanvasError("附近沒有可放置流程物件的空間。");
       return;
     }
     setCanvasError("");
     setFlowMenu(undefined);
     setSelectedExpansionEdge(undefined);
-    appendTemplateObjects([next.node], next.edges, layout.group && { ...layout.group, templateId: layout.kind },
-      next.members, next.removed, next.node, next.updatedEdges);
+    setExpansionPreview(undefined);
+    appendTemplateObjects(...plan);
   }
 
   function openFlowMenu(location: FlowAddLocation, point: ExpansionPoint) {
+    setExpansionPreview(undefined);
     const flow = flowRef.current;
     const rect = editorRef.current?.getBoundingClientRect();
     if (flow && rect) {
@@ -1960,19 +1931,30 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     return { kind: "edge", id: edge.id, point: point && { x: point.x, y: point.y } };
   }
 
-  type ExpansionButton = { id: string; anchor?: ExpansionPoint; x: number; y: number; label: string; add: () => void; hover: ExpansionHover };
+  function cachedExpansionPlan(id: string) {
+    return expansionPreview?.id === id && expansionPreview.nodes === nodesRef.current &&
+      expansionPreview.edges === edgesRef.current && expansionPreview.groups === groupsRef.current ? expansionPreview.plan : undefined;
+  }
+  function previewExpansion(id: string, calculate: () => ExpansionPlan | undefined) {
+    if (cachedExpansionPlan(id)) return;
+    const plan = calculate();
+    setExpansionPreview(plan ? { id, plan, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current } : undefined);
+  }
+  type ExpansionButton = { id: string; side: Side; anchor?: ExpansionPoint; x: number; y: number; label: string;
+    add: () => void; preview: () => ExpansionPlan | undefined; commitPreview: boolean; hover: ExpansionHover };
   const expansionButtons = new Map<string, ExpansionButton>();
   function addExpansionButton(node: WorkflowNode, side: Side, label: string, add: (point: ExpansionPoint) => void,
-    hover: ExpansionHover = { kind: "node", id: node.id }) {
-    const bounds = templateGroupBounds([node]);
+    hover: ExpansionHover = { kind: "node", id: node.id },
+    preview = () => connectedObjectPlan(node.id, side), commitPreview = true) {
+    const bounds = { ...node.position, ...annotationNodeSize(node) };
     const obstacles: ExpansionObstacle[] = [];
-    if (!node.data.templateGrouped && node.data.config?.kind === "shape" &&
+    if (!node.data.templateGrouped &&
       (node.connectable ?? ready) && (!node.data.learningCell || node.data.learningCell.order === 0)) {
       for (const port of node.data.learningCell ? ["left", "right"] as const : templateSides) {
         obstacles.push({
           x: bounds.x + bounds.width * (port === "left" ? 0 : port === "right" ? 1 : 0.5),
           y: bounds.y + bounds.height * (port === "top" ? 0 : port === "bottom" ? 1 : 0.5),
-          radius: 10 * templateZoom,
+          radius: 16 * templateZoom,
         });
       }
     }
@@ -1995,7 +1977,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     }
     const point = expansionButtonPosition(bounds, side, templateZoom, obstacles);
     const id = `${node.id}-${side}`;
-    expansionButtons.set(id, { id, ...point, label, add: () => add(point), hover });
+    expansionButtons.set(id, { id, side, ...point, label, add: () => add(point), hover, preview, commitPreview });
   }
 
   const timelineLayouts = new Map<string, WorkflowNode[]>();
@@ -2031,6 +2013,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   const hoverNode = expansionHover?.kind === "node" ? nodes.find(node => node.id === expansionHover.id) : undefined;
   for (const node of new Set([expansionNode, hoverNode])) {
+    if (node && isGeneralExpandableAnnotation(node)) {
+      if (node === selectedGeneralAnnotation) for (const side of templateSides) {
+        const kind = node.data.config?.kind === "shape" ? "形狀" : "便條紙";
+        addExpansionButton(node, side, `在${templateSideLabels[side]}方新增相同${kind}`, () => addConnectedObject(node.id, side));
+      }
+      continue;
+    }
     if (!node?.data.templateGeometry) continue;
     const layout = expansionLayout(node.id);
     if (layout?.journey) {
@@ -2039,7 +2028,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         : cell?.column === -1 ? ["top", "bottom"] as const : [];
       for (const side of options) {
         addExpansionButton(node, side, `在${templateSideLabels[side]}方新增一${cell?.row === -1 ? "欄" : "列"}`,
-          () => addJourneyBand(node.id, side));
+          () => { const plan = journeyBandPlan(node.id, side); if (plan) appendTemplateObjects(...plan); },
+          undefined, () => journeyBandPlan(node.id, side));
       }
       continue;
     }
@@ -2062,7 +2052,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       addExpansionButton(node, side, label, point => {
         if (layout?.kind === "flowchart") openFlowMenu({ nodeId: node.id, side }, point);
         else addConnectedObject(node.id, side);
-      });
+      }, undefined, layout?.kind === "flowchart" ? () => flowObjectPlan("process", { nodeId: node.id, side })
+        : () => connectedObjectPlan(node.id, side), layout?.kind !== "flowchart");
     }
   }
   for (const target of [selectedExpansionEdge, expansionHover]) {
@@ -2080,8 +2071,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     const gapPoint = { x: (a.x + a.width / 2 + b.x + b.width / 2) / 2, y: (a.y + a.height / 2 + b.y + b.height / 2) / 2 };
     const point = timeline ? gapPoint : target.point ?? gapPoint;
     const id = `edge-${edge.id}`;
-    expansionButtons.set(id, { id, ...point, hover: target,
+    const side: Side = timeline ? "right" : b.x >= a.x + a.width ? "right" : b.x < a.x ? "left"
+      : b.y >= a.y ? "bottom" : "top";
+    expansionButtons.set(id, { id, side, ...point, hover: target,
       label: timeline ? "在兩階段之間新增時間階段" : "插入流程物件",
+      preview: () => timeline ? connectedObjectPlan(leftNode.id, "right") : flowObjectPlan("process", { edgeId: edge.id }),
+      commitPreview: timeline,
       add: () => {
         if (timeline) addConnectedObject(leftNode.id, "right");
         else openFlowMenu({ edgeId: edge.id }, point);
@@ -2097,7 +2092,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       point.y <= Math.max(a.y, b.y) + pad;
     if (target.kind === "node") {
       const node = nodesRef.current.find(item => item.id === target.id);
-      const size = node?.data.templateGeometry;
+      const size = node && annotationNodeSize(node);
       if (node && size && inBox(flow.flowToScreenPosition(node.position), flow.flowToScreenPosition({
         x: node.position.x + size.width, y: node.position.y + size.height,
       }))) return true;
@@ -2192,6 +2187,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             !event.target.closest(".template-flow-menu, .template-expand-button")) setFlowMenu(undefined);
         }} onKeyDownCapture={event => {
           if (commentConfirm.confirmation) return;
+          if (expansionPreview && event.key === "Escape") setExpansionPreview(undefined);
           if (commentPanel && event.key === "Escape") {
             event.preventDefault();
             event.stopPropagation();
@@ -2227,6 +2223,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   connectionStatus={collab.connectionStatus}
                   connectionError={collab.connectionError}
                   roomId={collab.roomId}
+                  boardId={mode === "server" && boardMetadata?.projectId ? workflowId : undefined}
+                  canManageSharing={authorizedMetadata?.accessRole !== "guest-editor" && authorizedMetadata?.accessRole !== "guest-viewer"}
                   localDraft={isLocalDraft}
                 />
                 <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"
@@ -2285,6 +2283,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 ? flowRef.current.screenToFlowPosition(placementPointer.current) : undefined);
             }}
             onPointerLeave={() => {
+              setExpansionPreview(undefined);
               collab.publishCursor(null);
               pointerExpansion.current = undefined;
               expansionPointer.current = undefined;
@@ -2308,33 +2307,38 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               edgeTypes={edgeTypes}
               onInit={(instance) => {
                 flowRef.current = instance;
-                if (localTemplates) {
-                  const zoom = instance.getZoom();
-                  setTemplateZoom(zoom);
-                  editorRef.current?.style.setProperty("--template-handle-scale", String(1 / zoom));
-                }
+                const zoom = instance.getZoom();
+                setTemplateZoom(zoom);
+                editorRef.current?.style.setProperty("--template-handle-scale", String(1 / zoom));
               }}
               onNodesChange={onNodesChange}
               onEdgesChange={onEdgesChange}
               onConnect={onConnect}
+              isValidConnection={isValidConnection}
+              onConnectStart={() => { connectionCancelled.current = false; }}
+              connectionLineType={ConnectionLineType.SmoothStep}
               onMove={(_, viewport) => {
-                if (localTemplates) {
-                  setTemplateZoom(viewport.zoom);
-                  editorRef.current?.style.setProperty("--template-handle-scale", String(1 / viewport.zoom));
-                }
+                setTemplateZoom(viewport.zoom);
+                editorRef.current?.style.setProperty("--template-handle-scale", String(1 / viewport.zoom));
                 if (placing && placementPointer.current && flowRef.current) {
                   setPlacementPoint(flowRef.current.screenToFlowPosition(placementPointer.current));
                 }
               }}
               onPaneClick={event => {
+                if (readOnlyBoard) return;
                 const position = { x: event.clientX, y: event.clientY };
                 changeCommentTool(() => {
                   if (draftKind && flowRef.current) addNode("stickyNote", draftKind,
                     flowRef.current.screenToFlowPosition(position));
-                  else if (selectedGroup || selectedExpansionEdge) clearSelection();
+                  else {
+                    clearSelection();
+                    setAnnotationId(null);
+                    setEdgePanelId(null);
+                  }
                 });
               }}
               onNodeClick={(_, node) => {
+                if (node.type !== "stickyNote") setRetainedAnnotation(undefined);
                 setSelectedExpansionEdge(undefined);
                 const group = groupForNode(node.id);
                 if (group) {
@@ -2367,6 +2371,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 if (localTemplates) leaveExpansion({ kind: "edge", id: edge.id }, event);
               }}
               onEdgeClick={(event, edge) => {
+                setRetainedAnnotation(undefined);
                 const group = groups.find(item => item.edgeIds.includes(edge.id));
                 if (group) {
                   selectGroup(group);
@@ -2387,13 +2392,15 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               onNodeDragStart={onNodeDragStart}
               onNodeDragStop={onNodeDragStop}
               deleteKeyCode={null}
-              nodesDraggable={ready && !placing}
-              nodesConnectable={ready && !placing}
-              elementsSelectable={(ready || localTemplates) && !placing}
+              nodesDraggable={ready && !placing && !readOnlyBoard}
+              nodesConnectable={ready && !placing && !readOnlyBoard}
+              elementsSelectable={(ready || localTemplates) && !placing && !readOnlyBoard}
               panOnDrag={toolMode === "pan" ? true : [1, 2]}
               selectionOnDrag={toolMode === "select" && !placing}
               fitView
+              minZoom={.05}
             >
+              <ConnectionKeyboardShortcuts onCancel={cancelConnection} />
               {collab.connected && ready && <ViewportPortal>
                 {collab.collaborators.filter(person => !person.isSelf && person.cursor).map(person => (
                   <div key={person.clientId} className="editor-remote-cursor" style={{ left: person.cursor!.x, top: person.cursor!.y, color: person.color || "#475569" }}>
@@ -2439,10 +2446,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               <Background gap={18} size={1} color="#dbdbe0" />
               <Controls className="editor-canvas-controls" />
               <MiniMap zoomable pannable className="editor-canvas-minimap" />
-              {measurement && (
-                <TemplateMeasurementGuides {...measurement} zoom={templateZoom} buttons={expansionButtons.values()}
-                  manipulating={measurement.target.id === measurementGestureId}
-                  resizeHandles={resizeNode?.id === measurement.target.id} />
+              {measurement && (measurement.target.id === measurementGestureId || measurement.target.dragging || measurement.target.resizing) && (
+                <ViewportPortal><AlignmentGuideLines targets={[measurement.target]} neighbors={measurement.neighbors} zoom={templateZoom} /></ViewportPortal>
               )}
               {placing && placementPoint && placementTemplate && (
                 <ViewportPortal>
@@ -2484,6 +2489,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               )}
               {!placing && toolMode === "select" && (axisCaps.length > 0 || expansionButtons.size > 0 || flowMenu) && (
                 <ViewportPortal>
+                  {expansionPreview && cachedExpansionPlan(expansionPreview.id) &&
+                    <TemplateExpansionPreview added={expansionPreview.plan[0]} edges={expansionPreview.plan[1]}
+                      members={expansionPreview.plan[3]} current={nodes} zoom={templateZoom} />}
                   {axisCaps.map(cap => (
                     <span key={`${cap.hover.id}-${cap.side}`} className="template-axis-hover nopan" data-side={cap.side}
                       style={{ left: cap.x, top: cap.y }}
@@ -2495,11 +2503,24 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       style={{ left: button.x, top: button.y }}
                       aria-label={button.label} title={button.label}
                       onPointerDown={event => event.stopPropagation()}
-                      onPointerEnter={event => enterExpansion(button.hover, event)}
-                      onPointerLeave={event => leaveExpansion(button.hover, event)}
-                      onFocus={() => focusExpansion(button.hover)}
-                      onBlur={() => focusExpansion()}
-                      onClick={event => { event.stopPropagation(); button.add(); }}>+</button>
+                      data-side={button.side}
+                      data-node-id={button.hover.kind === "node" ? button.hover.id : undefined}
+                      data-expanded={Boolean(cachedExpansionPlan(button.id))}
+                      onPointerEnter={event => { enterExpansion(button.hover, event); previewExpansion(button.id, button.preview); }}
+                      onPointerLeave={event => { leaveExpansion(button.hover, event); if (!event.currentTarget.matches(":focus-visible")) setExpansionPreview(undefined); }}
+                      onFocus={() => { focusExpansion(button.hover); previewExpansion(button.id, button.preview); }}
+                      onBlur={event => { focusExpansion(); if (!event.currentTarget.matches(":hover")) setExpansionPreview(undefined); }}
+                      onClick={event => {
+                        event.stopPropagation();
+                        const plan = button.commitPreview && (cachedExpansionPlan(button.id) ?? button.preview());
+                        setExpansionPreview(undefined);
+                        if (plan) appendTemplateObjects(...plan); else button.add();
+                      }}>
+                      <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"
+                        style={{ transform: `rotate(${({ right: 0, bottom: 90, left: 180, top: 270 })[button.side]}deg)` }}>
+                        <path d="M3 8H13M8 3L13 8L8 13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
+                      </svg>
+                    </button>
                   ))}
                   {flowMenu && (
                     <div className="template-flow-menu nodrag nopan"
@@ -2507,7 +2528,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       style={{ left: flowMenu.point.x, top: flowMenu.point.y }}
                       onPointerDown={event => event.stopPropagation()} onClick={event => event.stopPropagation()}>
                       {flowObjectTypes.map(item => (
-                        <button type="button" key={item.id} data-flow-type={item.id} onClick={() => chooseFlowObject(item.id)}>
+                        <button type="button" key={item.id} data-flow-type={item.id} onClick={() => chooseFlowObject(item.id)}
+                          onPointerEnter={() => previewExpansion(`flow-${item.id}`, () => flowObjectPlan(item.id, flowMenu.location))}
+                          onFocus={() => previewExpansion(`flow-${item.id}`, () => flowObjectPlan(item.id, flowMenu.location))}
+                          onPointerLeave={event => { if (!event.currentTarget.matches(":focus-visible")) setExpansionPreview(undefined); }}
+                          onBlur={event => { if (!event.currentTarget.matches(":hover")) setExpansionPreview(undefined); }}>
                           <span aria-hidden="true" />{item.label}
                         </button>
                       ))}
@@ -2593,6 +2618,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             <EditorToolbar
               mode={toolMode}
               onMode={mode => changeCommentTool(() => {
+                setRetainedAnnotation(undefined);
                 if (activeStyle) setClosingStyle(activeStyle);
                 setPlacementTemplate(undefined); setPlacementPoint(undefined);
                 setSelectedGroupId(undefined); setDraftKind(undefined); setToolMode(mode);
@@ -2606,7 +2632,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               onTogglePanel={() => changeCommentTool(() => toggleToolPanel("nodes"))}
               templatePanelOpen={toolPanel === "templates"}
               onToggleTemplatePanel={localTemplates ? () => changeCommentTool(() => toggleToolPanel("templates")) : undefined}
-              onImport={boardAccess === "local" || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("import")) : undefined}
+              onImport={(boardAccess === "local" || boardAccess === "authorized") && !readOnlyBoard ? () => changeCommentTool(() => setTransferMode("import")) : undefined}
               onExport={(boardAccess === "local" && ready) || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("export")) : undefined}
             />
           </div>
@@ -2663,6 +2689,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             {collab.durability.saved ? `MySQL 已確認儲存 · Workflow R${collab.durability.receipt?.moduleRevisions.workflow ?? 0}` : !collab.connected ? "協作未連線 · 不保證儲存，勿關閉頁面" : !collab.durability.synced ? "等待 Yjs 同步" : "等待 MySQL 確認儲存"}
             {authorizedMetadata?.accessRole === "owner" && memberSession?.personal && <><button type="button" disabled={sharingBusy} onClick={() => void manageGuest("invite")}>建立匿名編輯邀請（7 天）</button><button type="button" disabled={sharingBusy} onClick={() => { if(window.confirm("撤銷本白板所有匿名邀請及訪客權限？")) void manageGuest("revoke"); }}>撤銷全部匿名邀請</button></>}
             {authorizedMetadata?.accessRole === "guest-editor" && <span>受邀編輯者（不可執行或管理白板）</span>}
+            {readOnlyBoard && <span>檢視者（唯讀）</span>}
             {inviteLink && <label>訪客連結 <input readOnly value={inviteLink} onFocus={event=>event.target.select()} /><button type="button" onClick={() => void navigator.clipboard.writeText(inviteLink).catch(()=>setCanvasError("無法複製，請手動選取連結。"))}>複製連結</button></label>}
             {!collab.durability.saved && <><button type="button" onClick={requestConfirmation}>重新確認</button><button type="button" onClick={downloadUnconfirmedBackup}>下載目前畫面備份（不含 Pin Data）</button></>}
           </div>}
@@ -2676,7 +2703,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               {boardAccessError}
             </div>
           )}
-          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading"} onAdd={addNode} />}
+          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading" && !readOnlyBoard} onAdd={addNode} />}
           {localTemplates && toolPanel === "templates" && (
             <aside id="editor-template-catalog" className="editor-tool-panel template-test-catalog" aria-label="範本">
               <div className="editor-tool-heading">
@@ -2701,14 +2728,16 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           {collab.snapshotError && (
             <div className="editor-canvas-error" role="alert">無法讀取或儲存本機白板快照。</div>
           )}
-          {(activeStyle || closingStyle) && !toolPanel && !selectedGroup && <div className={`annotation-drawer${activeStyle ? "" : " closing"}`}
-            inert={!activeStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !activeStyle) setClosingStyle(undefined); }}>
-            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(activeStyle ?? closingStyle)!} onChange={changeAnnotation} onBack={closeStylePanel} />
-            {activeStyle && !draftKind && annotation?.data.templateGeometry && (
-              <fieldset className="template-object-size" key={annotation.id}>
+          {(panelStyle || closingStyle) && !toolPanel && !selectedGroup && <div className={`annotation-drawer${panelStyle ? "" : " closing"}`}
+            inert={!panelStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !panelStyle) setClosingStyle(undefined); }}>
+            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(panelStyle ?? closingStyle)!} disabled={!activeStyle}
+              stickyCreation={{ disabled: !ready, getDropTarget: sidebarStickyDropTarget, onCreate: createSidebarSticky }}
+              onChange={changeAnnotation} onBack={closeStylePanel} />
+            {panelStyle && !draftKind && sizeAnnotation?.data.templateGeometry && (
+              <fieldset className="template-object-size" key={sizeAnnotation.id} disabled={!annotation}>
                 <legend>物件尺寸（px）</legend>
                 {(["width", "height"] as const).map(axis => {
-                  const value = Number(annotation.data.templateGeometry![axis].toFixed(2));
+                  const value = Number(sizeAnnotation.data.templateGeometry![axis].toFixed(2));
                   return <label key={axis}>{axis === "width" ? "寬度" : "高度"}
                     <input type="number" min="24" step="any" key={value} defaultValue={value}
                       onBlur={event => {

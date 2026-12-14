@@ -18,6 +18,7 @@ import { createAccountSession } from "../src/accountSessions.js";
 import { establishAnonymousSession } from "../src/anonymousSessions.js";
 import { attachBoardCollaborationGateway } from "../src/boardModules/boardCollaboration.js";
 import { BoardPersistenceService, createBoardPersistenceService, splitReactFlowBoardGraph } from "../src/boardModules/index.js";
+import { createTeamBoardAclAdapter } from "../src/boardModules/teamBoardAcl.js";
 import { createPersonalBoardAclAdapter } from "../src/boardModules/personalBoardAcl.js";
 import { compareCommentRows, projectComments } from "../src/boardModules/commentProjection.js";
 import { YJS_DURABILITY_MESSAGE } from "../../../packages/shared/src/yjsDurability.js";
@@ -114,9 +115,9 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
   }
   let server, gateway;
   const clients = [];
-  async function start() {
+  async function start(useTeamAcl = false) {
     server = http.createServer();
-    const aclAdapter = createPersonalBoardAclAdapter(pool);
+    const aclAdapter = useTeamAcl ? createTeamBoardAclAdapter(pool) : createPersonalBoardAclAdapter(pool);
     gateway = attachBoardCollaborationGateway(server, { pool, service: persistence, aclAdapter, getSession: aclAdapter.getSession, allowedOrigins: [origin] });
     server.listen(0, "127.0.0.1");
     await once(server, "listening");
@@ -174,6 +175,49 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
       }
     });
   }
+
+  await t.test("team and invited roles preserve verified authors and reject a queued comment after revocation", async () => {
+    await stop();
+    await start(true);
+    const team = randomUUID(), project = randomUUID();
+    const id = await board();
+    await query("INSERT INTO teams (id,name,owner_email) VALUES (?, 'Team', ?)", [team, `${owner}@example.invalid`]);
+    await query("INSERT INTO projects (id,team_id,name) VALUES (?, ?, 'Project')", [project, team]);
+    await query("UPDATE boards SET project_id = ? WHERE id = ?", [project, id]);
+    const identities = {};
+    const acl = createTeamBoardAclAdapter(pool);
+    for (const [role, member, edit] of [["member-editor", true, true], ["member-viewer", true, false], ["invited-editor", false, true], ["invited-viewer", false, false]]) {
+      const userId = randomUUID(), email = `${userId}@example.invalid`;
+      await query("INSERT INTO user_accounts (id,email,display_name) VALUES (?, ?, ?)", [userId, email, role]);
+      if (member) await query("INSERT INTO team_members (team_id,email,role) VALUES (?, ?, ?)", [team, email, edit ? "編輯者" : "檢視者"]);
+      else await query("INSERT INTO board_team_guest_invitations (id,board_id,email,permission,status,expires_at) VALUES (?, ?, ?, ?, '已接受', NOW()+INTERVAL 1 DAY)", [randomUUID(), id, email, edit ? "編輯者" : "檢視者"]);
+      const args = {boardId:id,userId,email};
+      assert.equal(await acl.authorizeBoard(pool, {...args,action:"board:read"}), true, role);
+      assert.equal(await acl.authorizeBoard(pool, {...args,action:"board:edit"}), edit, role);
+      const session = await createAccountSession(pool,userId);
+      identities[role] = {userId,email,cookie:`overdrive_account_session=${session.token}`};
+    }
+    assert.equal(await acl.authorizeBoard(pool, {boardId:id,anonymousSessionId:guest.session.anonymousSessionId,action:"board:edit"}), false);
+    const editor = identities["invited-editor"];
+    const peer = await client(id,editor.cookie);
+    const author = {id:`account:${editor.userId}`,name:"invited-editor"};
+    addThread(peer.doc,"InvitedAuthor",author);
+    await confirm(peer,851);
+    assert.equal((await rows(id))[0].user_account_id,editor.userId);
+    const control = await pool.getConnection();
+    const before = await counts(id);
+    try {
+      await control.beginTransaction();
+      await repository.lockBoard(control,id);
+      addThread(peer.doc,"QueuedAfterRevoke",author);
+      await until(async () => (await query("SHOW FULL PROCESSLIST")).some(row => row.Info?.includes(id) && row.Info.includes("FOR UPDATE")), "queued comment reaches board lock");
+      await query("UPDATE board_team_guest_invitations SET revoked_at = NOW(), status = '已撤銷' WHERE board_id = ? AND email = ?", [id,editor.email]);
+    } finally { await control.rollback(); control.release(); }
+    await until(() => peer.closed.includes(4403),"guest is denied after revoke");
+    assert.deepEqual(await counts(id),before);
+    await stop();
+    await start();
+  });
 
   await t.test("historical maintenance checks, fills only missing rows and atomically activates an open room", async () => {
     const id = await board(false);
@@ -570,7 +614,14 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
       const [renamed, saved] = await Promise.all([
         request("PATCH", { name: "rename and HTTP graph save" }),
         request("PUT", {
-          graph: { nodes: [{ id: "Http", type: "stickyNote", position: { x: 1, y: 2 }, data: { label: "HTTP" } }], edges: [], groups: [] },
+          graph: {
+            nodes: [
+              { id: "Http", type: "stickyNote", position: { x: 1, y: 2 }, data: { label: "HTTP" } },
+              { id: "Annotation", type: "stickyNote", position: { x: 160, y: 60 }, data: { label: "Annotation" } },
+            ],
+            edges: [{ id: "ToolEdge", type: "arrow", source: "Http", target: "Annotation", sourceHandle: "out-bottom", targetHandle: "in-top" }],
+            groups: [{ id: "ToolGroup", name: "Expanded", nodeIds: ["Http", "Annotation"], edgeIds: ["ToolEdge"] }],
+          },
           moduleRevisions: { canvas: 2, workflow: 2 },
         }),
       ]);
@@ -583,6 +634,9 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
       await until(() => first.closed.includes(1012), "stale room requires reload");
       assert.deepEqual((await rows(id)).map(row => row.comment_id), ["AfterRename", "OtherProcess"]);
       assert.ok(second.doc.getMap("nodes").has("Http"));
+      const reloaded = await client(id);
+      assert.equal(JSON.parse(reloaded.doc.getMap("edges").get("ToolEdge")).sourceHandle, "out-bottom");
+      assert.deepEqual(JSON.parse(reloaded.doc.getMap("templateGroups").get("ToolGroup")).nodeIds, ["Http", "Annotation"]);
       for (const kind of ["comment", "graph"]) {
         const isolated = await board();
         const stale = await client(isolated);

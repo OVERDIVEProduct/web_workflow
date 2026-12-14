@@ -316,7 +316,14 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   font: 400 14px var(--font-chinese);
   cursor: grab;
 }
-.sticky-note.annotation-sticky { position: relative; }
+.sticky-note.annotation-sticky { position: relative; isolation: isolate; }
+.sticky-note-paper-shadow { position: absolute; inset: 0; z-index: -1; border-radius: inherit; pointer-events: none; }
+.sticky-note-paper { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
+.annotation-sticky:hover > .sticky-note-paper-shadow > .sticky-note-paper,
+.annotation-sticky[data-hold="true"] > .sticky-note-paper-shadow > .sticky-note-paper,
+.react-flow__node.dragging .annotation-sticky > .sticky-note-paper-shadow > .sticky-note-paper {
+  clip-path: polygon(0 0, 100% 0, 100% calc(100% - var(--sticky-fold-size, 14px)), calc(100% - var(--sticky-fold-size, 14px)) 100%, 0 100%);
+}
 .sticky-note.selected { outline: 2px solid var(--version-text); }
 .react-flow__resize-control.handle.sticky-note-resize-control {
   width: 10px;
@@ -328,16 +335,21 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .react-flow__resize-control.handle.sticky-note-resize-control.bottom.right { translate: 0 0; }
 .sticky-note:hover, .react-flow__node.dragging .sticky-note { box-shadow: 0 3px 8px rgba(81, 71, 34, .149); }
 .react-flow__node.dragging .sticky-note { box-shadow: 0 8px 16px rgba(81, 71, 34, .302); }
-.sticky-note:hover::after, .react-flow__node.dragging .sticky-note::after {
+.sticky-note.annotation-sticky:hover,
+.react-flow__node.dragging .sticky-note.annotation-sticky { box-shadow: none; }
+.annotation-sticky:hover > .sticky-note-paper-shadow { filter: drop-shadow(0 3px 4px rgba(81, 71, 34, .149)); }
+.annotation-sticky[data-hold="true"] > .sticky-note-paper-shadow,
+.react-flow__node.dragging .annotation-sticky > .sticky-note-paper-shadow { filter: drop-shadow(0 8px 8px rgba(81, 71, 34, .302)); }
+.sticky-note:hover::after, .sticky-note[data-hold="true"]::after, .react-flow__node.dragging .sticky-note::after {
   content: '';
   position: absolute;
   right: 0;
   bottom: 0;
-  width: 14px;
-  height: 14px;
+  width: var(--sticky-fold-size, 14px);
+  height: var(--sticky-fold-size, 14px);
   border-radius: 4px 0 6px;
-  background-color: inherit;
-  background-image: linear-gradient(135deg, rgb(0 0 0 / 14%) 50%, var(--surface) 50%);
+  background-color: transparent;
+  background-image: linear-gradient(135deg, rgb(0 0 0 / 14%) 50%, transparent 50%);
   pointer-events: none;
 }
 .sticky-note-text { white-space: pre-wrap; overflow-wrap: anywhere; }
@@ -579,3 +591,18 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   color: var(--text-primary);
   background: var(--surface-active);
 }
+
+.board-sharing-dialog { width: min(720px, calc(100% - 24px)); }
+.board-sharing-dialog .sharing-access-options, .board-sharing-dialog .sharing-members, .board-sharing-dialog .sharing-guests { display: grid; gap: 12px; margin: 18px 0; }
+.board-sharing-dialog .sharing-member-row, .board-sharing-dialog .sharing-guests li { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--surface-active); }
+.board-sharing-dialog .sharing-member-row small, .board-sharing-dialog .sharing-guests small { color: var(--text-muted); }
+.board-sharing-dialog .sharing-guests form { display: grid; grid-template-columns: minmax(0, 1fr) 140px auto; align-items: end; gap: 10px; }
+.board-sharing-dialog .sharing-guests ul { list-style: none; padding: 0; margin: 12px 0 0; }
+.board-sharing-dialog .sharing-guests li span { display: grid; gap: 4px; }
+.board-sharing-dialog .notice { margin: 6px 0; }
+@media (max-width: 600px) { .board-sharing-dialog .sharing-member-row, .board-sharing-dialog .sharing-guests li, .board-sharing-dialog .sharing-guests form { grid-template-columns: 1fr; } }
+
+.board-guest-invitations { margin: 16px 0 24px; padding: 16px; border: 1px solid var(--surface-active); border-radius: 8px; }
+.board-guest-invitations article { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 12px 0; border-bottom: 1px solid var(--surface-active); }
+.board-guest-invitations article p { margin: 4px 0 0; }
+.board-guest-invitations article > div:last-child { display: flex; gap: 8px; }

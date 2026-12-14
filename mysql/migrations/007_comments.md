@@ -1,6 +1,6 @@
 # 004 留言資料表操作說明
 
-全新容器由 MySQL entrypoint 依完整檔名排序：`10-workflows-and-members.sql`、`20-accounts.sql`、`30-payments.sql`、`30-v41-board-persistence.sql`、`40-v411-anonymous-sessions.sql`、`50-v411-guest-access.sql`、`60-comments.sql`。金流在帳號表後建立；留言同時依賴帳號與白板表，因此排在白板 migrations 後。既有 Volume 不會因 Compose 更新而重跑初始化。已完成 001–003 的環境使用支援 `DELIMITER` 的 MySQL 8.4 CLI 批次執行 `004_comments.sql`。需要從 001 開始的環境使用 `mysql/board_schema_install.sql`。使用新連線，停在第一個錯誤，請勿使用 `--force`。
+全新容器由 MySQL entrypoint 依完整檔名排序：`10-workflows-and-members.sql`、`20-accounts.sql`、`30-payments.sql`、`35-v41-board-persistence.sql`、`40-v411-anonymous-sessions.sql`、`50-v411-guest-access.sql`、`55-team-project-access.sql`、`56-board-team-permissions.sql`、`57-board-team-guest-invitations.sql`、`60-comments.sql`。金流在帳號表後建立；留言同時依賴帳號與白板表，因此排在白板 migrations 後。既有 Volume 不會因 Compose 更新而重跑初始化。已完成 001–003 的環境使用支援 `DELIMITER` 的 MySQL 8.4 CLI 批次執行 `007_comments.sql`。需要從 001 開始的環境使用 `mysql/board_schema_install.sql`。使用新連線，停在第一個錯誤，請勿使用 `--force`。
 
 ## 升級前與驗收
 

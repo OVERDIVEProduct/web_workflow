@@ -2,7 +2,7 @@
 export type Board = {
   id: string; name: string; owner: 'demo' | 'self'; ownerName?: string;
   createdAt: number; updatedAt?: number; width?: number; height?: number;
-  pixelRatio?: number; projectId?: string; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'guest-editor';
+  pixelRatio?: number; projectId?: string; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'editor' | 'viewer' | 'guest-editor' | 'guest-viewer';
 };
 export type BoardMode = 'demo' | 'local' | 'server';
 export function boardMode(id: string, board?: Board): BoardMode {
@@ -25,8 +25,11 @@ export function normalizeServerBoard(row: Record<string, unknown>): Board {
   const settings = metadata && typeof metadata === 'object' ? (metadata as { settings?: Record<string, unknown> }).settings ?? {} : {};
   const date = (value: unknown) => { const time = new Date(String(value ?? '')).getTime(); return Number.isFinite(time) ? time : 0; };
   const project = row.projectId ?? row.project_id;
-  return { id: row.id, name: row.name, owner: 'self', ownerName: row.accessRole === 'guest-editor' ? '受邀共用白板' : '伺服器白板', storage: 'server',
-    ...(row.accessRole === 'owner' || row.accessRole === 'guest-editor' ? { accessRole: row.accessRole } : {}),
+  const role = row.accessRole;
+  const accessRole = role === 'owner' || role === 'editor' || role === 'viewer' ||
+    role === 'guest-editor' || role === 'guest-viewer' ? role : undefined;
+  return { id: row.id, name: row.name, owner: 'self', ownerName: row.accessRole === 'guest-editor' || row.accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server',
+    ...(accessRole ? { accessRole } : {}),
     createdAt: date(row.createdAt ?? row.created_at), updatedAt: date(row.updatedAt ?? row.updated_at),
     ...(typeof project === 'string' ? { projectId: project } : {}),
     ...Object.fromEntries(['width', 'height', 'pixelRatio'].filter(key => typeof settings[key] === 'number' && Number.isFinite(settings[key])).map(key => [key, settings[key]])),

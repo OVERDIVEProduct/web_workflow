@@ -15,11 +15,15 @@
    ```
 
    在另一個獨立 MySQL 8.4 實例或容器還原備份，核對代表性白板、留言、Snapshot、Journal 與啟用紀錄。備份含 `USE overdrive`，需在隔離實例驗證。保護備份的存取權限，避免將備份或本機資料加入 Git。
-4. 全新資料庫可依專案 Compose 初始化順序安裝，或在基礎資料表已建立後用 MySQL CLI 執行 `mysql/board_schema_install.sql`。既有資料庫先確認 001–003 已完成，再依 [004 升級說明](004_comments.md) 與 [005 升級說明](005_board_comment_projection_state.md) 執行。Compose 的初始化掛載只在新資料目錄執行。MySQL CLI 支援 004 所需的 `DELIMITER`。以下命令請在 mysql.exe 的提示符內逐一執行並檢查結果。
+4. 全新資料庫可依專案 Compose 初始化順序安裝，或在基礎資料表已建立後用 MySQL CLI 執行 `mysql/board_schema_install.sql`。既有資料庫先確認 001–003 已完成，再依 [007 升級說明](007_comments.md) 與 [008 升級說明](008_board_comment_projection_state.md) 執行。Compose 的初始化掛載只在新資料目錄執行。MySQL CLI 支援 004 所需的 `DELIMITER`。以下命令請在 mysql.exe 的提示符內逐一執行並檢查結果。
 
    ```sql
-   SOURCE mysql/migrations/004_comments.sql
-   SOURCE mysql/migrations/005_board_comment_projection_state.sql
+   SELECT DATABASE(), @@hostname, @@port;
+   SOURCE mysql/migrations/004_team_project_access.sql
+   SOURCE mysql/migrations/005_board_team_permissions.sql
+   SOURCE mysql/migrations/006_board_team_guest_invitations.sql
+   SOURCE mysql/migrations/007_comments.sql
+   SOURCE mysql/migrations/008_board_comment_projection_state.sql
    SHOW CREATE TABLE comments;
    SHOW CREATE TABLE board_comment_projection_state;
    ```
@@ -45,3 +49,5 @@ $LASTEXITCODE
 ## PR 資料庫更新注意事項
 
 各組員使用各自的本機 MySQL。資料庫結構升級為必要操作，歷史留言補建為選擇性操作。需要保留既有白板及留言者先停寫並驗證備份，再執行結構升級、唯讀預檢及歷史補建。無歷史資料補建需求者可完成結構升級後直接建立新白板。既有未補建白板會保留原有資料與啟用狀態。
+
+原 #74 的 004／005 即 007／008，SQL 內容相同。既有 Volume 須人工執行尚未安裝的 migrations，以實際表結構確認結果。Migration 指定 `overdrive` schema。

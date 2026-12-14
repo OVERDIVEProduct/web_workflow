@@ -15,8 +15,11 @@ test('Board SQL installer preserves required migrations in order and excludes op
     'migrations/001_board_persistence.sql',
     'migrations/002_anonymous_sessions.sql',
     'migrations/003_board_guest_access.sql',
-    'migrations/004_comments.sql',
-    'migrations/005_board_comment_projection_state.sql',
+    'migrations/004_team_project_access.sql',
+    'migrations/005_board_team_permissions.sql',
+    'migrations/006_board_team_guest_invitations.sql',
+    'migrations/007_comments.sql',
+    'migrations/008_board_comment_projection_state.sql',
   ]);
   for (const name of names) {
     assert.ok(installer.includes(read(`mysql/${name}`).trimEnd()));

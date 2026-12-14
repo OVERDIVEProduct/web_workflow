@@ -77,7 +77,7 @@ CREATE TABLE IF NOT EXISTS comments (
 '''
 fresh = (base/'建立資料庫.sql').read_text() + (base/'建立註冊帳號資料表.sql').read_text()
 installer = (base/'board_schema_install.sql').read_text()
-migration = (base/'migrations/004_comments.sql').read_text()
+migration = (base/'migrations/007_comments.sql').read_text()
 container = 'comments-v004-test-' + uuid4().hex
 
 
@@ -117,13 +117,13 @@ def test_migration():
     print('MySQL', version)
     reset(installer)
     check('fresh sequential installer',query("SELECT COUNT(*) FROM information_schema.COLUMNS WHERE table_schema='overdrive' AND table_name='comments'")=='16')
-    reset(installer.split('-- ===== migrations/004_comments.sql =====')[0])
+    reset(installer.split('-- ===== migrations/007_comments.sql =====')[0])
     run(migration)
     check('existing boards without comments', count()=='0')
-    reset(installer.split('-- ===== migrations/004_comments.sql =====')[0]+legacy)
+    reset(installer.split('-- ===== migrations/007_comments.sql =====')[0]+legacy)
     run(migration)
     check('empty legacy upgrade',count()=='0')
-    reset(installer.split('-- ===== migrations/004_comments.sql =====')[0]+legacy)
+    reset(installer.split('-- ===== migrations/007_comments.sql =====')[0]+legacy)
     seed()
     uuid='01234567-89ab-cdef-0123-456789abcdef'
     longid='x'*128
@@ -148,7 +148,7 @@ def test_migration():
     reject('hard delete with comments RESTRICT',"DELETE FROM boards WHERE id='second'",'1451')
     db("DELETE FROM user_accounts WHERE id='member'")
     check('member deletion retains authorship and clears FK', query(f"SELECT COUNT(*) FROM comments WHERE comment_id='{uuid}' AND board_id='new-Board' AND user_account_id IS NULL AND author_id='guest:origin'")=='1')
-    reset(installer.split('-- ===== migrations/004_comments.sql =====')[0]+legacy)
+    reset(installer.split('-- ===== migrations/007_comments.sql =====')[0]+legacy)
     seed()
     db(inserts('unmapped','root'))
     reject('unmapped legacy board',migration,'legacy comments failed preflight')
@@ -156,19 +156,19 @@ def test_migration():
     db("UPDATE workflows SET board_id='second' WHERE id='unmapped';")
     run(migration)
     check('rerun after correcting legacy mapping',query('SELECT board_id FROM comments')=='second')
-    reset(installer.split('-- ===== migrations/004_comments.sql =====')[0]+legacy)
+    reset(installer.split('-- ===== migrations/007_comments.sql =====')[0]+legacy)
     seed()
     db('SET FOREIGN_KEY_CHECKS=0;'+inserts('legacy-ID','orphan','missing')+inserts('legacy-ID','bad-user',user='nonexistent')+inserts('legacy-ID',''))
     reject('orphan reply, invalid ID and dangling member',migration,'legacy comments failed preflight')
     check('anomalous rows retained',count()=='3')
-    reset(installer.split('-- ===== migrations/004_comments.sql =====')[0]+legacy)
+    reset(installer.split('-- ===== migrations/007_comments.sql =====')[0]+legacy)
     seed()
     db("""ALTER TABLE workflows ADD KEY test_board_index (board_id);
     ALTER TABLE workflows DROP INDEX uq_workflows_board_id;
     INSERT INTO workflows (id,board_id,graph_json) VALUES ('duplicate-map','new-Board','{}');"""+inserts('legacy-ID','same')+inserts('duplicate-map','same'))
     reject('conversion collision',migration,'legacy comments failed preflight')
     check('conversion collision retains both original rows',count()=='2')
-    reset(installer.split('-- ===== migrations/004_comments.sql =====')[0]+legacy)
+    reset(installer.split('-- ===== migrations/007_comments.sql =====')[0]+legacy)
     seed()
     db(inserts('legacy-ID','original'))
     run(migration)
@@ -185,7 +185,7 @@ def test_migration():
           (SELECT COUNT(*) FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA='overdrive' AND ROUTINE_NAME='migrate_comments_v004'),
           (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA='overdrive' AND TABLE_NAME IN ('comments_v004_stage','comments_v003_backup'));""") == '0\t0'
 
-    legacy_schema = installer.split('-- ===== migrations/004_comments.sql =====')[0] + legacy
+    legacy_schema = installer.split('-- ===== migrations/007_comments.sql =====')[0] + legacy
     reset(legacy_schema)
     seed()
     db(inserts('legacy-ID','root',user='member') + inserts('legacy-ID','other') + inserts('legacy-ID','reply','root'))
@@ -280,9 +280,32 @@ def test_migration():
     check('rerun preserved case-sensitive data, no artifacts', no_artifacts() and query('SELECT * FROM comments ORDER BY BINARY comment_id') == before)
 
 
+def test_integrated_upgrade():
+    base_schema, rest = installer.split('-- ===== migrations/004_team_project_access.sql =====', 1)
+    team_schema = rest.split('-- ===== migrations/007_comments.sql =====', 1)[0]
+    projection = (base / 'migrations/008_board_comment_projection_state.sql').read_text()
+    for label, initial in [('001–003 only', base_schema), ('existing team schema', base_schema + team_schema)]:
+        reset(initial)
+        seed()
+        run(installer)
+        check(label + ' upgrades with board rows retained',
+              count() == '0' and query('SELECT COUNT(*) FROM boards') == '2'
+              and query('SELECT COUNT(*) FROM board_team_guest_invitations') == '0')
+    reset(base_schema + legacy)
+    seed()
+    db(inserts('legacy-ID', 'Prior'))
+    run(migration)
+    run(projection)
+    db("INSERT INTO board_comment_projection_state (board_id,board_revision,through_update_seq) VALUES ('new-Board',1,91)")
+    before = [query('SELECT * FROM ' + name) for name in ('comments','comments_v003_backup','board_comment_projection_state')]
+    for label in ['old #74 only', 'both schemas installed']:
+        run(installer)
+        check(label + ' preserves comments, backup and activation watermark',
+              before == [query('SELECT * FROM ' + name) for name in ('comments','comments_v003_backup','board_comment_projection_state')])
+
 def test_projection_state_migration():
-    migration_005 = (base / 'migrations/005_board_comment_projection_state.sql').read_text()
-    before_005 = installer.split('-- ===== migrations/005_board_comment_projection_state.sql =====')[0]
+    migration_005 = (base / 'migrations/008_board_comment_projection_state.sql').read_text()
+    before_005 = installer.split('-- ===== migrations/008_board_comment_projection_state.sql =====')[0]
     reset(before_005)
     seed()
     db(inserts("new-Board", "Existing"))
@@ -336,5 +359,6 @@ if __name__ == '__main__':
             raise RuntimeError('Disposable MySQL server did not become ready')
         test_migration()
         test_projection_state_migration()
+        test_integrated_upgrade()
     finally:
         subprocess.run(['docker', 'rm', '-f', container], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

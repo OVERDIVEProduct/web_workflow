@@ -4,7 +4,7 @@ import { useStickyNoteActions } from "./StickyNoteActions";
 import type { WorkflowNode } from "../types/workflow";
 import type { AnnotationStyle } from "../components/AnnotationPanel";
 import { fixedAspectShapeIndexes, getShapeTextLayout, resizableShapeIndexes, shapes } from "../components/shapeOptions";
-import { templateHandleId } from "../templates/instantiate";
+import { annotationHandleId, annotationPortEnabled, annotationSides, type AnnotationSide } from "../annotationConnections";
 import { getTemplateTextPadding } from "../templates/catalog";
 import MarkdownText from "../components/MarkdownText";
 import { useShapeTextBounds } from "./useShapeTextBounds";
@@ -31,10 +31,6 @@ export default function StickyNoteNode({
   const connections = useNodeConnections({ id });
   const connectedHandles = new Set(connections.map(connection =>
     connection.source === id ? connection.sourceHandle : connection.targetHandle));
-  const templatePortClass = (type: "source" | "target", side: keyof typeof templatePorts) =>
-    `template-annotation-port ${portClass(side) ?? ""}${connectedHandles.has(templateHandleId(type, side)) ? " connected" : ""}`;
-  const templateShapeConnectable = Boolean(isConnectable && kind === "shape" && !data.templateGrouped &&
-    (!data.learningCell || data.learningCell.order === 0));
   const node = useInternalNode<WorkflowNode>(id);
   const shapeIndex = appearance.shapeIndex ?? (appearance.borderRadius === 80 ? 0 : appearance.borderRadius ? 2 : 1);
   const shapeLayout = kind === "shape" ? getShapeTextLayout(shapeIndex) : undefined;
@@ -58,6 +54,16 @@ export default function StickyNoteNode({
     ? getTemplateTextPadding(templateShape, data.templateTextScale ?? 1,
       data.timelineRole === "milestone" || (shapeIndex === 0 && !data.label)) : undefined;
   const [editing, setEditing] = useState(false);
+  const renderPort = (type: "source" | "target", side: AnnotationSide) => {
+    if (!node) return null;
+    const handleId = annotationHandleId(node, type, side);
+    const enabled = Boolean(isConnectable && !editing && annotationPortEnabled(node, type, side));
+    return <Handle key={`${type}-${side}`} type={type} position={templatePorts[side]} id={handleId}
+      className={`annotation-port ${geometry ? "template-annotation-port " : ""}${portClass(side) ?? ""}${connectedHandles.has(handleId) ? " connected" : ""}`}
+      isConnectable={enabled} isConnectableStart={type === "source"} isConnectableEnd={type === "target"}
+      tabIndex={enabled && type === "source" ? 0 : -1}
+      aria-label={`${({ left: "左", right: "右", top: "上", bottom: "下" } as const)[side]}側${type === "source" ? "起點" : "終點"}連接點`} />;
+  };
   const [draft, setDraft] = useState(data.label);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
@@ -126,7 +132,7 @@ export default function StickyNoteNode({
       ref={noteRef}
       data-shape={shape?.[0]}
       className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}${height === undefined ? "" : " sticky-note-sized"}`}
-      style={{ color: appearance.color, backgroundColor: shape ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
+      style={{ color: appearance.color, backgroundColor: shape || kind === "sticky" ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
         fontFamily: appearance.fontFamily, fontSize: appearance.fontSize,
         textAlign: appearance.textAlign ?? shapeLayout?.textAlign ?? (kind === "text" && !geometry ? "center" : undefined),
         padding: geometry ? 0 : shapeLayout?.padding.map(value => `${value}px`).join(" "),
@@ -153,17 +159,13 @@ export default function StickyNoteNode({
       }}
       title={editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯") : kind === "sticky" ? "雙擊編輯便條紙（支援 Markdown）" : "雙擊編輯文字（支援 Markdown）"}
     >
+      {kind === "sticky" && <div className="sticky-note-paper-shadow" aria-hidden="true">
+        <div className="sticky-note-paper" style={{ backgroundColor: appearance.backgroundColor ?? "var(--note-bg)" }} />
+      </div>}
       {shape && <svg className="annotation-geometry" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <path d={shape[1]} fill={appearance.backgroundColor ?? "#FFFFFF"} stroke={appearance.borderColor ?? "#444445"} strokeWidth={appearance.borderWidth ?? 1} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>}
-      {geometry ? (Object.keys(templatePorts) as (keyof typeof templatePorts)[]).map(side => (
-        <Handle key={side} className={templatePortClass("target", side)} type="target"
-          isConnectable={templateShapeConnectable && (side === "left" || (side === "top" && !data.learningCell))}
-          position={templatePorts[side]} id={templateHandleId("target", side)} />
-      )) : <>
-        <Handle className={portClass('left')} type="target" position={Position.Left} id="in" />
-        <Handle className={portClass('top')} type="target" position={Position.Top} id="in-top" />
-      </>}
+      {annotationSides.map(side => renderPort("target", side))}
       {wrapText(editing ? (
         <textarea
           ref={inputRef}
@@ -198,14 +200,7 @@ export default function StickyNoteNode({
             <a className="nodrag nopan" href={appearance.link} target="_blank" rel="noopener noreferrer">開啟連結</a>}
         </div>
       ))}
-      {geometry ? (Object.keys(templatePorts) as (keyof typeof templatePorts)[]).map(side => (
-        <Handle key={side} className={templatePortClass("source", side)} type="source"
-          isConnectable={templateShapeConnectable && (side === "right" || (side === "bottom" && !data.learningCell))}
-          position={templatePorts[side]} id={templateHandleId("source", side)} />
-      )) : <>
-        <Handle className={portClass('right')} type="source" position={Position.Right} id="out" />
-        <Handle className={portClass('bottom')} type="source" position={Position.Bottom} id="out-bottom" />
-      </>}
+      {annotationSides.map(side => renderPort("source", side))}
       {!geometry && (kind === "sticky" || kind === "text" || resizableShape) && selected && canResize && !editing && resizeCorners.map((position) => (
         <NodeResizeControl
           key={position}

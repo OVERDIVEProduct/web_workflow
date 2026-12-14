@@ -118,7 +118,7 @@ async function harness() {
             await controls.delay; if (!await actor.authorizeBoard({}, id, 'board:edit'))
             throw forbidden(); const d = db.get(id); assert.deepEqual(expected, { canvas: d.rev, workflow: d.rev }); const c = envelopes.find(e => e.type === 'canvas').data, w = envelopes.find(e => e.type === 'workflow').data; d.graph = { nodes: [...c.objects, ...w.nodes], edges: [...c.connections, ...w.edges], groups: c.groups }; d.rev++; d.updates.push({ updateSeq: d.rev, updateData: new Uint8Array(update) }); return { updateSeq: d.rev, boardRevision: d.rev * 2 + 1, moduleRevisions: { canvas: d.rev, workflow: d.rev } }; } };
     const server = http.createServer();
-    const gateway = attachBoardCollaborationGateway(server, { pool: {}, service, aclAdapter: { mode: 'personal', authorizeBoard: policy }, getSession: async (_c, req) => { const key = req.headers.cookie; return revoked.has(key) ? null : accounts[key] ?? null; }, allowedOrigins: [origin] });
+    const gateway = attachBoardCollaborationGateway(server, { pool: {}, service, aclAdapter: { mode: 'personal', revalidateReads: true, authorizeBoard: policy }, getSession: async (_c, req) => { const key = req.headers.cookie; return revoked.has(key) ? null : accounts[key] ?? null; }, allowedOrigins: [origin] });
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const port = server.address().port;
     const clients = [];
