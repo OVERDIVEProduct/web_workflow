@@ -1,6 +1,8 @@
 import { readJsonBody } from "./readJsonBody.js";
-import { createPersonalBoardAclAdapter } from "./boardModules/personalBoardAcl.js";
+import { createTeamBoardAclAdapter } from "./boardModules/teamBoardAcl.js";
+import { handleTeamProjectAccessRequest } from "./teamProjectAccess.js";
 import { handleGuestAccess } from "./boardModules/guestAccess.js";
+import { handleBoardSharingRequest } from "./boardModules/boardSharing.js";
 import {
   assertAnonymousSessionSchema,
   handleAnonymousSessionRequest,
@@ -67,8 +69,8 @@ const handlePayments = createPaymentHandler({
   pool,
 });
 const boardPersistence = createBoardPersistenceService(pool);
-// Personal boards have a narrow owner/guest ACL. Team/project boards remain fail closed pending integration.
-let boardAclAdapter = createPersonalBoardAclAdapter(pool);
+// Composite ACL preserves personal boards and adds team/project board authorization.
+let boardAclAdapter = createTeamBoardAclAdapter(pool);
 let anonymousDevAdapter = null;
 if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
   if (!["127.0.0.1", "::1", "localhost"].includes(host))
@@ -318,7 +320,7 @@ const server = http.createServer(async (req, res) => {
               : "local",
         canCreateServer: Boolean(session && !session.anonymousGuest),
         devAvailable: Boolean(anonymousDevAdapter),
-        personal: boardAclAdapter.mode === "personal",
+        personal: boardAclAdapter.supportsPersonalBoards === true,
         principalId: session?.id ?? session?.anonymousSessionId ?? null,
         displayName: session?.display_name ?? null,
         ...(session?.anonymousGuest || session?.anonymousDev
@@ -363,7 +365,7 @@ const server = http.createServer(async (req, res) => {
     )
       return;
     if (
-      boardAclAdapter.mode === "personal" &&
+      boardAclAdapter.supportsPersonalBoards === true &&
       url.pathname.startsWith("/api/boards") &&
       !["GET", "HEAD"].includes(req.method) &&
       (!req.headers.origin || !boardOrigins.has(req.headers.origin))
@@ -372,6 +374,11 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/auth/anonymous-session") {
       return await handleAnonymousSessionRequest(req, res, anonymousDevAdapter);
     }
+    if (url.pathname === "/api/teams" || /^\/api\/projects\/[^/]+\/access-context$/.test(url.pathname)) {
+      const teamSession = await getAccountSession(pool, req);
+      if (await handleTeamProjectAccessRequest({ req, res, pool, session: teamSession, pathname: url.pathname })) return;
+    }
+    if (await handleBoardSharingRequest({ req, res, pathname: url.pathname, pool, allowedOrigins: boardOrigins })) return;
     if (
       await handleBoardApiRequest({
         req,

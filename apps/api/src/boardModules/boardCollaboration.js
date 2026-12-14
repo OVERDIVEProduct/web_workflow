@@ -498,20 +498,28 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
         anonymousSessionId: session.anonymousSessionId,
         displayName: session.display_name,
         accountTokenHash: session.tokenHash,
-        revalidateReads: aclAdapter.mode === "personal",
+        revalidateReads: aclAdapter.revalidateReads === true,
         color: session.color,
         authorizeBoard: async (connection, id, action) => {
-          if (aclAdapter.mode === "personal") {
+          if (aclAdapter.revalidateReads === true) {
             // Recheck the original handshake credential on each durable operation.
             const current = await getSession(connection, request);
             if (!current || current.id !== session.id || current.anonymousSessionId !== session.anonymousSessionId) return false;
           }
-          return aclAdapter.authorizeBoard(connection, { userId: session.id, anonymousSessionId: session.anonymousSessionId, boardId: id, action });
+          return aclAdapter.authorizeBoard(connection, { userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId: id, action });
         },
       };
       const room = await rooms.open(boardId, actor);
-      // Authorization can change while the asynchronous journal is loading.
-      if (aclAdapter.mode === "personal") await service.loadBoard(boardId, actor);
+      // Recheck after all asynchronous room loading has completed, immediately
+      // before upgrading the socket. The original read check may now be stale.
+      const stillAuthorized = service.repository?.transaction
+        ? await service.repository.transaction(connection => actor.authorizeBoard(connection, boardId, "board:read"))
+        : await actor.authorizeBoard(pool, boardId, "board:read");
+      if (!stillAuthorized) {
+        socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
+        socket.destroy();
+        return;
+      }
       if (socket.destroyed) return;
       wss.handleUpgrade(request, socket, head, ws => {
         ws.boardActor = actor;
@@ -525,7 +533,7 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
             try {
               const current = await getSession(pool, request);
               if (!current || current.id !== actor.userId || current.anonymousSessionId !== actor.anonymousSessionId) { ws.close(4401, "Session expired"); return; }
-              if (aclAdapter.mode === "personal" && !await service.repository.transaction(connection => actor.authorizeBoard(connection, boardId, "board:read"))) ws.close(4403, "Board access revoked");
+              if (aclAdapter.revalidateReads === true && !await service.repository.transaction(connection => actor.authorizeBoard(connection, boardId, "board:read"))) ws.close(4403, "Board access revoked");
             } catch { ws.close(1011, "Unable to verify collaboration session"); }
             finally { checking = false; }
           }, 60_000);

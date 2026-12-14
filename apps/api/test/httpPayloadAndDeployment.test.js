@@ -67,10 +67,14 @@ test('S13: deployment manifests include ordered guest migrations and exact share
   const nginx = readFileSync(new URL('infra/nginx/default.conf', root), 'utf8');
   const startup = readFileSync(new URL('scripts/start-local.ps1', root), 'utf8');
   const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/(\d+)-[^\n]+/g)];
-  assert.deepEqual(init.map(m => m[2]), ['10', '20', '30', '40', '50']);
+  assert.deepEqual(init.map(m => m[2]), ['10', '20', '30', '35', '40', '50']);
+  assert.deepEqual(init.filter(m => m[1].startsWith('migrations/')).map(m => m[1].replace(/\r$/, '').replace(/^migrations\//, '')), [
+    '001_board_persistence.sql', '002_anonymous_sessions.sql', '003_board_guest_access.sql',
+  ]);
+  assert.equal(new Set(init.map(m => m[2])).size, init.length, 'init migration order prefixes must be unique');
   for (const m of init) assert.ok(existsSync(new URL(`mysql/${m[1]}`, root)), m[1]);
-  assert.match(init[3][1], /002_anonymous_sessions/);
-  assert.match(init[4][1], /003_board_guest_access/);
+  assert.match(init[4][1], /002_anonymous_sessions/);
+  assert.match(init[5][1], /003_board_guest_access/);
   const origins = [...compose.matchAll(/^\s*OVERDRIVE_BOARD_ALLOWED_ORIGINS: "([^"]+)"/gm)].map(m => m[1]);
   assert.equal(origins.length, 2);
   assert.equal(origins[0], origins[1]);

@@ -742,7 +742,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const ready = collab.ready && (templateTest || boardAccess === "authorized" || boardAccess === "local") && !boardDeleted;
   useEffect(() => { if (!ready) setPreviewOpen(false); }, [ready]);
   const canUseComments = mayUseComments(boardAccess, ready, templateTest, isLocalDraft, Boolean(collab.commentStore), collab.connected, Boolean(commentPrincipal));
-  const canExecute = mayExecute(boardAccess, ready, templateTest) && authorizedMetadata?.accessRole !== "guest-editor";
+  const readOnlyBoard = authorizedMetadata?.accessRole === "viewer" || authorizedMetadata?.accessRole === "guest-viewer";
+  const canExecute = mayExecute(boardAccess, ready, templateTest) && !readOnlyBoard && authorizedMetadata?.accessRole !== "guest-editor";
   const executionGraph = useMemo(() => {
     const graph = { nodes, edges };
     return localTemplates ? splitTemplateTestGraph(graph).shared : graph;
@@ -2227,6 +2228,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   connectionStatus={collab.connectionStatus}
                   connectionError={collab.connectionError}
                   roomId={collab.roomId}
+                  boardId={mode === "server" && boardMetadata?.projectId ? workflowId : undefined}
+                  canManageSharing={authorizedMetadata?.accessRole !== "guest-editor" && authorizedMetadata?.accessRole !== "guest-viewer"}
                   localDraft={isLocalDraft}
                 />
                 <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"
@@ -2327,6 +2330,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 }
               }}
               onPaneClick={event => {
+                if (readOnlyBoard) return;
                 const position = { x: event.clientX, y: event.clientY };
                 changeCommentTool(() => {
                   if (draftKind && flowRef.current) addNode("stickyNote", draftKind,
@@ -2387,9 +2391,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               onNodeDragStart={onNodeDragStart}
               onNodeDragStop={onNodeDragStop}
               deleteKeyCode={null}
-              nodesDraggable={ready && !placing}
-              nodesConnectable={ready && !placing}
-              elementsSelectable={(ready || localTemplates) && !placing}
+              nodesDraggable={ready && !placing && !readOnlyBoard}
+              nodesConnectable={ready && !placing && !readOnlyBoard}
+              elementsSelectable={(ready || localTemplates) && !placing && !readOnlyBoard}
               panOnDrag={toolMode === "pan" ? true : [1, 2]}
               selectionOnDrag={toolMode === "select" && !placing}
               fitView
@@ -2606,7 +2610,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               onTogglePanel={() => changeCommentTool(() => toggleToolPanel("nodes"))}
               templatePanelOpen={toolPanel === "templates"}
               onToggleTemplatePanel={localTemplates ? () => changeCommentTool(() => toggleToolPanel("templates")) : undefined}
-              onImport={boardAccess === "local" || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("import")) : undefined}
+              onImport={(boardAccess === "local" || boardAccess === "authorized") && !readOnlyBoard ? () => changeCommentTool(() => setTransferMode("import")) : undefined}
               onExport={(boardAccess === "local" && ready) || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("export")) : undefined}
             />
           </div>
@@ -2663,6 +2667,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             {collab.durability.saved ? `MySQL 已確認儲存 · Workflow R${collab.durability.receipt?.moduleRevisions.workflow ?? 0}` : !collab.connected ? "協作未連線 · 不保證儲存，勿關閉頁面" : !collab.durability.synced ? "等待 Yjs 同步" : "等待 MySQL 確認儲存"}
             {authorizedMetadata?.accessRole === "owner" && memberSession?.personal && <><button type="button" disabled={sharingBusy} onClick={() => void manageGuest("invite")}>建立匿名編輯邀請（7 天）</button><button type="button" disabled={sharingBusy} onClick={() => { if(window.confirm("撤銷本白板所有匿名邀請及訪客權限？")) void manageGuest("revoke"); }}>撤銷全部匿名邀請</button></>}
             {authorizedMetadata?.accessRole === "guest-editor" && <span>受邀編輯者（不可執行或管理白板）</span>}
+            {readOnlyBoard && <span>檢視者（唯讀）</span>}
             {inviteLink && <label>訪客連結 <input readOnly value={inviteLink} onFocus={event=>event.target.select()} /><button type="button" onClick={() => void navigator.clipboard.writeText(inviteLink).catch(()=>setCanvasError("無法複製，請手動選取連結。"))}>複製連結</button></label>}
             {!collab.durability.saved && <><button type="button" onClick={requestConfirmation}>重新確認</button><button type="button" onClick={downloadUnconfirmedBackup}>下載目前畫面備份（不含 Pin Data）</button></>}
           </div>}
@@ -2676,7 +2681,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               {boardAccessError}
             </div>
           )}
-          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading"} onAdd={addNode} />}
+          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading" && !readOnlyBoard} onAdd={addNode} />}
           {localTemplates && toolPanel === "templates" && (
             <aside id="editor-template-catalog" className="editor-tool-panel template-test-catalog" aria-label="範本">
               <div className="editor-tool-heading">

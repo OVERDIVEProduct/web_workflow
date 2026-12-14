@@ -29,7 +29,7 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
         anonymousDev: session.anonymousDev === true,
         anonymousSessionId: session.anonymousSessionId,
         authorizeBoard: (connection, id, action) => boardAclAdapter.authorizeBoard(connection, {
-          userId: session.id, anonymousSessionId: session.anonymousSessionId, boardId: id, action,
+          userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId: id, action,
         }),
       };
       // Re-check permission for run access as well as at run creation so revoked

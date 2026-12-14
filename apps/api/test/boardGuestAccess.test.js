@@ -57,7 +57,7 @@ test('S4.1 invite flow: owner creates hashed token, guest redeems only valid inv
     if(sql.includes('INSERT INTO anonymous_sessions')){guestSessions++;return [{affectedRows:1}];}
     if(sql.includes('INSERT IGNORE INTO board_guest_grants')){assert.equal(locked,true);grant=params;return [{affectedRows:1}];}
     if(sql.includes('UPDATE board_guest_invites')){assert.equal(locked,true);revoked=true;return [{affectedRows:1}];}
-    if(sql.includes('FROM boards WHERE'))return [[...(params[0]===boardId&&params[1]==='owner'?[{id:boardId}]:[])]];
+    if(sql.includes('FROM boards WHERE'))return [[...(params[0]===boardId&&sql.includes('project_id IS NULL AND deleted_at IS NULL')?[{id:boardId,project_id:null,deleted_at:null,created_by_user_id:'owner'}]:[])]];
     throw Error('Unexpected SQL '+sql);
   }};
   const service={repository:{async transaction(work){locked=false;try{return await work(pool);}finally{locked=false;}},async lockBoard(_connection,id){assert.equal(id,boardId);locked=true;return {id};}}};

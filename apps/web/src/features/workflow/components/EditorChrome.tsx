@@ -3,6 +3,7 @@ import { useState } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
 import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
 import { Download, Upload } from "lucide-react";
+import BoardSharingDialog from "./BoardSharingDialog";
 
 const assets = "/images/editor";
 const tools = executableNodeKinds.map((type) => {
@@ -189,16 +190,17 @@ export function EditorToolbar({
   );
 }
 
-export function EditorHeaderActions({ connected, ready, collaborators, connectionStatus, connectionError, roomId, localDraft = false }: {
+export function EditorHeaderActions({ connected, ready, collaborators, connectionStatus, connectionError, roomId, boardId, canManageSharing = true, localDraft = false }: {
   connected: boolean; ready: boolean; collaborators: Collaborator[];
   connectionStatus: "connecting" | "connected" | "disconnected" | "error" | "disabled";
-  connectionError: string; roomId: string; localDraft?: boolean;
+  connectionError: string; roomId: string; boardId?: string; canManageSharing?: boolean; localDraft?: boolean;
 }) {
   const online = connected && ready ? collaborators : [];
   const onlineCount = online.length;
   const connectionLabel = localDraft ? "本機草稿" : connectionError || connectionStatus === "error" ? "連線錯誤" : connectionStatus === "connected" ? "即時連線" : connectionStatus === "connecting" ? "連線中" : connectionStatus === "disabled" ? "未啟用" : "已斷線";
   const [inviteMessage, setInviteMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
+  const [sharingOpen, setSharingOpen] = useState(false);
   async function invite() {
     const link = window.location.href;
     try {
@@ -277,9 +279,13 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           )}
         </div>
       </details>
-      <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
+      {boardId && canManageSharing && !localDraft && <button type="button" className="editor-invite" onClick={() => setSharingOpen(true)} disabled={!ready}>
+        分享設定
+      </button>}
+      {!boardId && <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
         邀請協作
-      </button>
+      </button>}
+      {sharingOpen && boardId && <BoardSharingDialog boardId={boardId} onClose={() => setSharingOpen(false)} />}
       {inviteMessage && (
         <div className="editor-invite-notice" role="status">
           <span>{inviteMessage}</span>

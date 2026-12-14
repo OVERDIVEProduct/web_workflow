@@ -6,6 +6,7 @@ import { getAnonymousSession } from '../anonymousSessions.js';
 export function createPersonalBoardAclAdapter(pool) {
   return {
     mode: 'personal',
+    supportsPersonalBoards: true,
     async getSession(executor, request) {
       const member = await getAccountSession(executor ?? pool, request);
       if (member) return member;
