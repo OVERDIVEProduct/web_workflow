@@ -5,6 +5,8 @@ import DashboardPage from "../pages/DashboardPage";
 import WorkflowsPage from "../pages/WorkflowsPage";
 import WorkflowPage from "../pages/WorkflowPage";
 import SettingsPage from "../pages/SettingsPage";
+import PaymentTestPage from "../pages/PaymentTestPage";
+import OrderPage from "../pages/OrderPage";
 import ProfilePage from "../pages/ProfilePage";
 import RegisterPage from "../pages/RegisterPage";
 import LandingPage from "../pages/LandingPage";
@@ -32,6 +34,8 @@ export default function App() {
         <Route path={ROUTES.workflows} element={<WorkflowsPage />} />
         <Route path="/workflows/:id" element={<WorkflowPage />} />
         <Route path={ROUTES.settings} element={<SettingsPage />} />
+        <Route path={ROUTES.paymentTest} element={<PaymentTestPage />} />
+        <Route path="/orders/:id" element={<OrderPage />} />
         <Route path={ROUTES.profile} element={<ProfilePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

@@ -66,11 +66,27 @@ test('S13: deployment manifests include ordered guest migrations and exact share
   const compose = readFileSync(new URL('infra/compose.yaml', root), 'utf8');
   const nginx = readFileSync(new URL('infra/nginx/default.conf', root), 'utf8');
   const startup = readFileSync(new URL('scripts/start-local.ps1', root), 'utf8');
-  const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/(\d+)-[^\n]+/g)];
-  assert.deepEqual(init.map(m => m[2]), ['10', '20', '30', '40', '50']);
-  for (const m of init) assert.ok(existsSync(new URL(`mysql/${m[1]}`, root)), m[1]);
-  assert.match(init[3][1], /002_anonymous_sessions/);
-  assert.match(init[4][1], /003_board_guest_access/);
+  const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/([^\n]+\.sql)\s*$/gm)]
+    .map(([, source, target]) => ({ source, target }));
+  const required = [
+    ['10-workflows-and-members.sql', '建立資料庫.sql'],
+    ['20-accounts.sql', '建立註冊帳號資料表.sql'],
+    ['30-payments.sql', '建立金流訂單資料表.sql'],
+    ['30-v41-board-persistence.sql', 'migrations/001_board_persistence.sql'],
+    ['40-v411-anonymous-sessions.sql', 'migrations/002_anonymous_sessions.sql'],
+    ['50-v411-guest-access.sql', 'migrations/003_board_guest_access.sql'],
+    ['60-comments.sql', 'migrations/004_comments.sql'],
+    ['70-board-comment-projection-state.sql', 'migrations/005_board_comment_projection_state.sql'],
+  ];
+  const targets = init.map(({ target }) => target);
+  assert.equal(new Set(targets).size, targets.length, 'duplicate initialization target');
+  const executionOrder = [...targets].sort();
+  assert.deepEqual(executionOrder.filter(target => required.some(([name]) => name === target)),
+    required.map(([target]) => target));
+  for (const [target, source] of required) {
+    assert.equal(init.find(entry => entry.target === target)?.source, source, target);
+    assert.ok(existsSync(new URL(`mysql/${source}`, root)), source);
+  }
   const origins = [...compose.matchAll(/^\s*OVERDRIVE_BOARD_ALLOWED_ORIGINS: "([^"]+)"/gm)].map(m => m[1]);
   assert.equal(origins.length, 2);
   assert.equal(origins[0], origins[1]);

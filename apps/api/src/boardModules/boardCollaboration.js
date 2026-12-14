@@ -8,6 +8,7 @@ import { isDeepStrictEqual } from "node:util";
 import { createBoardYjsPersistencePipeline, splitReactFlowBoardGraph } from "./index.js";
 import { projectYjsGraph, YJS_DURABILITY_MESSAGE } from "../../../../packages/shared/src/yjsDurability.js";
 import { validateCommentUpdate } from "./commentAccess.js";
+import { projectComments } from "./commentProjection.js";
 import { getAccountSession } from "../accountSessions.js";
 
 const MESSAGE_SYNC = 0;
@@ -284,10 +285,20 @@ export class BoardCollaborationRooms {
         if (Buffer.from(Y.encodeStateAsUpdate(candidate)).equals(Buffer.from(Y.encodeStateAsUpdate(room.doc)))) {
           return { moduleRevisions: { ...room.revisions }, boardRevision: room.boardRevision, updateSeq: room.updateSeq, durable: true, unchanged: true };
         }
-        validateCommentUpdate(room.doc, candidate, actor);
+        const verifiedAuthors = validateCommentUpdate(room.doc, candidate, actor);
+        const commentChange = verifiedAuthors === null ? null : {
+          boardRevision: room.boardRevision,
+          throughUpdateSeq: room.updateSeq,
+          verifiedAuthors,
+          // Only materialize the whole projection once the locked board is ready.
+          project: () => ({
+            before: projectComments(boardId, room.doc),
+            after: projectComments(boardId, candidate),
+          }),
+        };
         const modules = splitReactFlowBoardGraph(graphFromDoc(candidate));
         const result = await this.pipeline.submit({
-          boardId, update, actor,
+          boardId, update, actor, commentChange,
           expectedRevisions: room.revisions,
           modules: [
             { type: "canvas", schemaVersion: 1, data: modules.canvas },

@@ -15,11 +15,13 @@ test('Board SQL installer preserves required migrations in order and excludes op
     'migrations/001_board_persistence.sql',
     'migrations/002_anonymous_sessions.sql',
     'migrations/003_board_guest_access.sql',
+    'migrations/004_comments.sql',
+    'migrations/005_board_comment_projection_state.sql',
   ]);
   for (const name of names) {
     assert.ok(installer.includes(read(`mysql/${name}`).trimEnd()));
   }
-  assert.doesNotMatch(installer, /^\s*(?:DROP|TRUNCATE|DELETE|INSERT|GRANT|CREATE\s+(?:USER|DATABASE))\b/im);
+  assert.doesNotMatch(installer, /^\s*(?:DROP\s+(?:DATABASE|USER)|DROP\s+TABLE(?!\s+IF EXISTS comments_v004_stage;)|TRUNCATE|DELETE|INSERT(?!\s+INTO comments_v004_stage\s*\()|GRANT|CREATE\s+(?:USER|DATABASE))\b/im);
   assert.doesNotMatch(installer, /ALTER TABLE boards\s+MODIFY COLUMN created_by_user_id/i);
   const compose = read('infra/compose.yaml');
   assert.doesNotMatch(compose, /board_schema_install\.sql/);

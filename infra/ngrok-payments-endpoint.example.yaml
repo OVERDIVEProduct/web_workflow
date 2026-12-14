@@ -1,0 +1,22 @@
+# 獨立的通知端點；不取代既有使用 Google OAuth 的網站端點。
+# 與原 ngrok endpoint 設定合併至未提交的 infra/secrets/ngrok-endpoint.yaml。
+# 起動時使用 ngrok start --all，而非只 start overdrive。
+# 一般本機開發可直接使用 ngrok http 8787，詳見 docs/ECPAY_TESTING.md。
+version: 3
+agent:
+  web_addr: "false"
+  inspect_db_size: -1
+  log: stdout
+endpoints:
+  - name: payments-callback
+    url: https://your-separate-callback-domain.ngrok-free.dev
+    upstream:
+      url: http://gateway:8081
+    traffic_policy:
+      on_http_request:
+        - expressions:
+            - "req.url.path != '/backend/api/payments/ecpay/notify' || req.method != 'POST'"
+          actions:
+            - type: deny
+              config:
+                status_code: 403

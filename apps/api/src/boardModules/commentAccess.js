@@ -26,7 +26,8 @@ export function validateCommentUpdate(previous, candidate, actor) {
     for (const [mid, message] of entry.get('messages')) if (!/^[a-zA-Z0-9-]{1,128}$/.test(mid) || !record(message) || message instanceof Y.AbstractType) fail('Invalid Yjs comment message.');
   }
   const after = candidateStore.toJSON();
-  if (isDeepStrictEqual(before, after)) return;
+  if (isDeepStrictEqual(before, after)) return null;
+  const verifiedAuthors = new Map();
   const authorId = actor.userId ? `account:${actor.userId}` : actor.anonymousSessionId ? `guest:${actor.anonymousSessionId}` : null;
   if (!authorId) fail('Comments require a verified participant.', 403);
   const name = String(actor.displayName ?? '');
@@ -51,6 +52,9 @@ export function validateCommentUpdate(previous, candidate, actor) {
       assertMessage(mid,message);
       if (!prior) {
         if (message.author.id !== authorId || message.author.name !== name || (old?.resolved && thread.resolved)) fail('Cannot impersonate a participant or reply to a resolved discussion.',403);
+        if (actor.userId && !actor.anonymousGuest && !actor.anonymousDev) {
+          verifiedAuthors.set(mid, { kind: 'member', userAccountId: actor.userId, authorId });
+        }
       } else {
         if (prior.author.id !== authorId || !isDeepStrictEqual(prior.author,message.author) || prior.createdAt !== message.createdAt) fail('Cannot edit another participant’s comment.',403);
         if (old.deletions?.[mid]) fail('Deleted messages cannot be edited.',403);
@@ -59,4 +63,5 @@ export function validateCommentUpdate(previous, candidate, actor) {
     }
     for (const mid of Object.keys(thread.deletions)) if (thread.messages[mid].body !== '') fail('Deleted comment must have empty content.');
   }
+  return verifiedAuthors;
 }

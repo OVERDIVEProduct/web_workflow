@@ -467,3 +467,89 @@ test('S11 import rolls back new board and modules if initial snapshot fails', as
   await assert.rejects(persistence.importBoardJson({projectId:'project-1',document},allowActor),/snapshot failed/);
   assert.equal(repository.boards.size,0);assert.equal(repository.modules.size,0);assert.equal(repository.workflows.size,0);
 });
+
+test("comment readiness, journal cutover and writes use the locked collaboration transaction", async () => {
+  const repository = new MemoryRepository();
+  const events = [];
+  let ready = null;
+  let lookupError;
+  let duplicate = null;
+  let tx;
+  const transaction = repository.transaction.bind(repository);
+  repository.transaction = work => transaction(async connection => {
+    tx = connection;
+    try {
+      return await work(connection);
+    } finally { tx = undefined; }
+  });
+  const lockBoard = repository.lockBoard.bind(repository);
+  repository.lockBoard = async (connection, id) => {
+    assert.equal(connection, tx);
+    events.push("lock");
+    return lockBoard(connection, id);
+  };
+  const persistence = new BoardPersistenceService({
+    repository, registry: boardModuleRegistry,
+    yjsRepository: {
+      async getCommittedWatermark(connection) {
+        assert.equal(connection, tx);
+        return 4;
+      },
+      async findUpdate(connection) {
+        assert.equal(connection, tx);
+        events.push("dedupe");
+        return duplicate;
+      },
+      async appendUpdate(connection) {
+        assert.equal(connection, tx);
+        events.push("journal");
+        return { updateSeq: 4, duplicate: false };
+      },
+    },
+    async readCommentProjectionState(connection) {
+      assert.equal(connection, tx);
+      events.push("state");
+      if (lookupError) throw lookupError;
+      return ready;
+    },
+  });
+  const { id } = await persistence.createBoard({ projectId: "project-1" }, allowActor);
+  const parts = splitReactFlowBoardGraph({ nodes: [], edges: [], groups: [] });
+  const modules = ["canvas", "workflow"].map(type => ({ type, schemaVersion: 1, data: parts[type] }));
+  const write = (revision, change) => persistence.persistCollaborativeUpdate(
+    id, new Uint8Array([1]), modules, { canvas: revision, workflow: revision }, allowActor, change,
+  );
+  persistence.commentRepository.applyChanges = async (connection, boardId, before, after, options) => {
+    assert.equal(connection, tx);
+    assert.equal(boardId, id);
+    assert.deepEqual([before, after], [[], ["projected"]]);
+    assert.equal(options.verifiedAuthors.size, 0);
+    events.push("comments");
+  };
+  const commentChange = {
+    boardRevision: 3, throughUpdateSeq: 3, verifiedAuthors: new Map(),
+    project() { events.push("project"); return { before: [], after: ["projected"] }; },
+  };
+
+  await write(0, commentChange);
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state", "journal"]);
+  ready = { boardRevision: 3, throughUpdateSeq: 3 };
+  lookupError = Error("readiness lookup failed");
+  await assert.rejects(write(1, commentChange), lookupError);
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  assert.equal(repository.boards.get(id).revision, 3);
+  lookupError = undefined;
+  duplicate = { updateSeq: 3, duplicate: true };
+  assert.equal((await write(1, commentChange)).commentJournal, "pre-activation");
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  duplicate = null;
+  await assert.rejects(write(1, { ...commentChange, boardRevision: 1 }), { code: "REVISION_CONFLICT" });
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  await write(1, commentChange);
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state", "journal", "project", "comments"]);
+  assert.equal(repository.boards.get(id).revision, 5);
+  await assert.rejects(write(2), { code: "COLLABORATIVE_WRITE_REQUIRED" });
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  await write(2, null);
+  assert.deepEqual(events, ["lock", "dedupe", "state", "journal"]);
+});

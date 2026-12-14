@@ -18,6 +18,8 @@ RUN npm ci --omit=dev --workspace api --workspace collaboration \
     && mkdir -p /data/collaboration \
     && chown node:node /data/collaboration
 COPY apps/api/src apps/api/src
+COPY apps/api/scripts apps/api/scripts
+COPY mysql mysql
 COPY apps/worker/src apps/worker/src
 COPY packages/shared/src packages/shared/src
 USER node
