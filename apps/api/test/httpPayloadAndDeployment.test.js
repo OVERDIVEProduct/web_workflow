@@ -66,15 +66,32 @@ test('S13: deployment manifests include ordered guest migrations and exact share
   const compose = readFileSync(new URL('infra/compose.yaml', root), 'utf8');
   const nginx = readFileSync(new URL('infra/nginx/default.conf', root), 'utf8');
   const startup = readFileSync(new URL('scripts/start-local.ps1', root), 'utf8');
-  const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/(\d+)-[^\n]+/g)];
-  assert.deepEqual(init.map(m => m[2]), ['10', '20', '30', '35', '40', '50']);
-  assert.deepEqual(init.filter(m => m[1].startsWith('migrations/')).map(m => m[1].replace(/\r$/, '').replace(/^migrations\//, '')), [
-    '001_board_persistence.sql', '002_anonymous_sessions.sql', '003_board_guest_access.sql',
-  ]);
-  assert.equal(new Set(init.map(m => m[2])).size, init.length, 'init migration order prefixes must be unique');
-  for (const m of init) assert.ok(existsSync(new URL(`mysql/${m[1]}`, root)), m[1]);
-  assert.match(init[4][1], /002_anonymous_sessions/);
-  assert.match(init[5][1], /003_board_guest_access/);
+  const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/([^\n]+\.sql)\s*$/gm)]
+    .map(([, source, target]) => ({ source, target }));
+  const required = [
+    ['10-workflows-and-members.sql', '建立資料庫.sql'],
+    ['20-accounts.sql', '建立註冊帳號資料表.sql'],
+    ['30-payments.sql', '建立金流訂單資料表.sql'],
+    ['35-v41-board-persistence.sql', 'migrations/001_board_persistence.sql'],
+    ['40-v411-anonymous-sessions.sql', 'migrations/002_anonymous_sessions.sql'],
+    ['50-v411-guest-access.sql', 'migrations/003_board_guest_access.sql'],
+    ['55-team-project-access.sql', 'migrations/004_team_project_access.sql'],
+    ['56-board-team-permissions.sql', 'migrations/005_board_team_permissions.sql'],
+    ['57-board-team-guest-invitations.sql', 'migrations/006_board_team_guest_invitations.sql'],
+    ['60-comments.sql', 'migrations/007_comments.sql'],
+    ['70-board-comment-projection-state.sql', 'migrations/008_board_comment_projection_state.sql'],
+  ];
+  const targets = init.map(({ target }) => target);
+  assert.equal(new Set(targets).size, targets.length, 'duplicate initialization target');
+  assert.equal(new Set(targets.map(target => target.split('-')[0])).size, targets.length);
+  assert.deepEqual(init.map(({ target, source }) => [target, source]), required);
+  const executionOrder = [...targets].sort();
+  assert.deepEqual(executionOrder.filter(target => required.some(([name]) => name === target)),
+    required.map(([target]) => target));
+  for (const [target, source] of required) {
+    assert.equal(init.find(entry => entry.target === target)?.source, source, target);
+    assert.ok(existsSync(new URL(`mysql/${source}`, root)), source);
+  }
   const origins = [...compose.matchAll(/^\s*OVERDRIVE_BOARD_ALLOWED_ORIGINS: "([^"]+)"/gm)].map(m => m[1]);
   assert.equal(origins.length, 2);
   assert.equal(origins[0], origins[1]);

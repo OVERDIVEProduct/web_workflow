@@ -230,6 +230,36 @@ services:
         read_only: true
         bind:
           create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/004_team_project_access.sql
+        target: /docker-entrypoint-initdb.d/55-team-project-access.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/005_board_team_permissions.sql
+        target: /docker-entrypoint-initdb.d/56-board-team-permissions.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/006_board_team_guest_invitations.sql
+        target: /docker-entrypoint-initdb.d/57-board-team-guest-invitations.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/007_comments.sql
+        target: /docker-entrypoint-initdb.d/60-comments.sql
+        read_only: true
+        bind:
+          create_host_path: false
+      - type: bind
+        source: ../mysql/migrations/008_board_comment_projection_state.sql
+        target: /docker-entrypoint-initdb.d/70-board-comment-projection-state.sql
+        read_only: true
+        bind:
+          create_host_path: false
       - ./backups:/backups
     healthcheck:
       test:
