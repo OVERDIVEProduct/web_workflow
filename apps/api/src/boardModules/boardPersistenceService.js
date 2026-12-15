@@ -1,12 +1,17 @@
+import { isDeepStrictEqual } from "node:util";
 import { assertExpectedVersion, validateExpectedVersion } from "./executionSnapshot.js";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { BoardPersistenceError, forbidden, invalidBoardId, persistenceUnavailable } from "./errors.js";
 import { isBoardId } from "./mysqlBoardRepository.js";
 import { mergeReactFlowBoardGraph, splitReactFlowBoardGraph } from "./reactFlowBoardGraph.js";
 import * as Y from "yjs";
+import { MysqlCommentRepository } from "./mysqlCommentRepository.js";
+import { addCommentHistoryUpdate, beginCommentHistoryDigest } from "./commentHistoryEvidence.js";
+import { commentColumns, compareCommentRows, projectComments } from "./commentProjection.js";
+import { projectYjsGraph } from "../../../../packages/shared/src/yjsDurability.js";
 import { exportBoardTransfer, parseBoardTransfer, remapBoardGraph } from "./boardTransfer.js";
 
-function initialYjsSnapshot(graph) {
+function initialYjsSnapshot(graph, { includeProjection = false } = {}) {
   const doc = new Y.Doc();
   const nodes = doc.getMap("nodes"), edges = doc.getMap("edges"), groups = doc.getMap("templateGroups");
   doc.transact(() => {
@@ -26,8 +31,9 @@ function initialYjsSnapshot(graph) {
     doc.getMap("workflowMetadata").set("initialized", true);
   }, "mysql-import");
   const stateUpdate = Y.encodeStateAsUpdate(doc), stateVector = Y.encodeStateVector(doc);
-  doc.destroy();
-  return { stateUpdate, stateVector };
+  try {
+    return { stateUpdate, stateVector, ...(includeProjection ? { projectedGraph: projectYjsGraph(doc) } : {}) };
+  } finally { doc.destroy(); }
 }
 function parseMetadata(value) {
   if (typeof value === "string") { try { return JSON.parse(value); } catch { return {}; } }
@@ -55,7 +61,64 @@ function requireActor(actor) {
 }
 
 export class BoardPersistenceService {
-  constructor({ repository, registry, yjsRepository }) { this.repository = repository; this.registry = registry; this.yjsRepository = yjsRepository; }
+  constructor({ repository, registry, yjsRepository, readCommentProjectionState, activateCommentProjection }) {
+    this.repository = repository;
+    this.registry = registry;
+    this.yjsRepository = yjsRepository;
+    this.readCommentProjectionState = readCommentProjectionState;
+    this.activateCommentProjection = activateCommentProjection;
+    this.commentRepository = new MysqlCommentRepository();
+  }
+
+  async #readProjectionState(connection, boardId, board) {
+    if (!this.readCommentProjectionState) return null;
+    const state = await this.readCommentProjectionState(connection, boardId);
+    if (state !== null && (
+      !Number.isSafeInteger(state?.boardRevision) || state.boardRevision < 1 ||
+      state.boardRevision > Number(board.revision) ||
+      !Number.isSafeInteger(state.throughUpdateSeq) || state.throughUpdateSeq < 0
+    )) {
+      throw new BoardPersistenceError("COMMENT_PROJECTION_STATE_INVALID", "Invalid durable comment projection state.", 503);
+    }
+    return state;
+  }
+
+  async #requireCollaborativeWrite(connection, boardId, board) {
+    if (await this.#readProjectionState(connection, boardId, board)) {
+      throw new BoardPersistenceError("COLLABORATIVE_WRITE_REQUIRED", "This board requires the locked collaborative write path.", 409);
+    }
+  }
+
+  async #activateNewBoard(connection, boardId) {
+    const board = await this.repository.lockBoard(connection, boardId);
+    const canvas = await this.repository.getModule(connection, boardId, "canvas");
+    const workflow = await this.repository.getModule(connection, boardId, "workflow");
+    const snapshot = await this.yjsRepository.loadSnapshot(connection, boardId);
+    const journal = await this.yjsRepository.listUpdatesAfter(connection, boardId, 0, 1);
+    const counts = await this.commentRepository.countComments(connection, boardId);
+    const fresh = board && Number(board.revision) === 3 && canvas?.revision === 1 && workflow?.revision === 1 &&
+      snapshot && Number(snapshot.revision) === 1 && Number(snapshot.throughUpdateSeq) === 0 &&
+      journal.length === 0 && counts.rows === 0;
+    if (!fresh) throw new BoardPersistenceError("COMMENT_PROJECTION_NOT_READY", "Initial board state could not be verified.", 409);
+
+    const doc = new Y.Doc();
+    try {
+      Y.applyUpdate(doc, new Uint8Array(snapshot.stateUpdate));
+      const storedGraph = mergeReactFlowBoardGraph(canvas.data, workflow.data);
+      // Module storage partitions nodes and edges by type. Compare each
+      // collection by ID while preserving the order of references inside groups.
+      const byId = ({ nodes, edges, groups }) =>
+        [nodes, edges, groups].map(items => new Map(items.map(item => [item.id, item])));
+      if (doc.store.pendingStructs || doc.store.pendingDs ||
+          !doc.getMap("workflowMetadata").get("initialized") ||
+          !Buffer.from(Y.encodeStateVector(doc)).equals(Buffer.from(snapshot.stateVector)) ||
+          !isDeepStrictEqual(byId(projectYjsGraph(doc)), byId(storedGraph)) ||
+          projectComments(boardId, doc).length !== 0) {
+        throw new BoardPersistenceError("COMMENT_PROJECTION_NOT_READY", "Initial snapshot could not be verified.", 409);
+      }
+      await this.activateCommentProjection(connection, boardId, { boardRevision: Number(board.revision), throughUpdateSeq: 0 });
+    } finally { doc.destroy(); }
+  }
 
   async listBoards(rawActor, { projectId } = {}) {
     const actor = requireActor(rawActor);
@@ -111,8 +174,19 @@ export class BoardPersistenceService {
     }
     const imported = await parseBoardTransfer(document, this.registry);
     const graph = remapBoardGraph(imported.graph);
-    const modules = splitReactFlowBoardGraph(graph);
+    for (const node of graph.nodes) node.data.label ??= "";
     assertJsonSize(graph);
+    // Store the same durable graph as template creation. UI selection flags
+    // are transient and Yjs derives the grouped state and optional label.
+    const { projectedGraph, ...snapshot } = initialYjsSnapshot(graph, {
+      includeProjection: Boolean(this.activateCommentProjection),
+    });
+    if (projectedGraph && ["nodes", "edges", "groups"].some(key =>
+      projectedGraph[key].length !== graph[key].length)) {
+      throw new BoardPersistenceError("INVALID_BOARD_TRANSFER", "Graph projection would lose board data.", 422);
+    }
+    if (projectedGraph) assertJsonSize(projectedGraph);
+    const modules = splitReactFlowBoardGraph(projectedGraph ?? graph);
     const id = "board-" + randomUUID();
     const targetProjectId = actor.anonymousDev ? null : projectId ?? null;
     return this.repository.transaction(async connection => {
@@ -133,10 +207,10 @@ export class BoardPersistenceService {
           repository: this.repository, executor: connection, expectedRevision: 0, actor,
         });
       }
-      const snapshot = initialYjsSnapshot(graph);
       await this.yjsRepository.saveSnapshot(connection, {
         boardId: id, ...snapshot, expectedRevision: 0, throughUpdateSeq: 0,
       });
+      if (this.activateCommentProjection) await this.#activateNewBoard(connection, id);
       return { board: { ...board, id, project_id: targetProjectId, name: imported.board.name }, boardId: id, moduleRevisions };
     });
   }
@@ -188,7 +262,12 @@ export class BoardPersistenceService {
     assertJsonSize(metadata, 64 * 1024);
     const rawGraph = input.graph ?? { nodes: [], edges: [], groups: [] };
     const graph = { ...rawGraph, groups: rawGraph.groups ?? [] };
-    const parts = splitReactFlowBoardGraph(graph);
+    let parts = splitReactFlowBoardGraph(graph);
+    assertJsonSize(graph);
+    const { projectedGraph, ...snapshot } = initialYjsSnapshot(graph, {
+      includeProjection: Boolean(this.activateCommentProjection),
+    });
+    if (projectedGraph) parts = splitReactFlowBoardGraph(projectedGraph);
     const moduleData = { canvas: parts.canvas, workflow: parts.workflow };
     const id = "board-" + randomUUID();
     const targetProjectId = actor.anonymousDev ? null : input.projectId ?? null;
@@ -208,10 +287,12 @@ export class BoardPersistenceService {
           repository: this.repository, executor: connection, expectedRevision: 0, actor,
         });
       }
-      const snapshot = initialYjsSnapshot(graph);
       await this.yjsRepository.saveSnapshot(connection, {
         boardId: id, ...snapshot, expectedRevision: 0, throughUpdateSeq: 0,
       });
+      if (this.activateCommentProjection) {
+        await this.#activateNewBoard(connection, id);
+      }
       return { board: { ...board, id, project_id: targetProjectId, name }, boardId: id, moduleRevisions };
     });
   }
@@ -235,6 +316,204 @@ export class BoardPersistenceService {
     });
   }
 
+  async #readRecoveryJournal(connection, boardId, snapshot, pageSize) {
+    const updates = [];
+    let cursor = Number(snapshot?.throughUpdateSeq ?? 0);
+    for (;;) {
+      const page = await this.yjsRepository.listUpdatesAfter(connection, boardId, cursor, pageSize);
+      for (const row of page) {
+        const seq = Number(row.updateSeq);
+        if (!Number.isSafeInteger(seq) || seq <= cursor) throw new Error("Invalid Yjs recovery cursor");
+        cursor = seq;
+        updates.push(row);
+      }
+      if (page.length < pageSize) return { updates, cursor };
+    }
+  }
+
+  async #verifyRecoveredComments(connection, boardId, snapshot, journal, projectionState) {
+    const conflict = () => new BoardPersistenceError(
+      "YJS_RECOVERY_CONFLICT", "Activated board comment history does not match the stored projection.", 409,
+    );
+    if (!snapshot || journal.cursor < projectionState.throughUpdateSeq) throw conflict();
+    const doc = new Y.Doc();
+    try {
+      let projected;
+      try {
+        Y.applyUpdate(doc, new Uint8Array(snapshot.stateUpdate));
+        for (const row of journal.updates) Y.applyUpdate(doc, new Uint8Array(row.updateData));
+        if (doc.store.pendingStructs || doc.store.pendingDs) throw conflict();
+        projected = projectComments(boardId, doc);
+      } catch {
+        throw conflict();
+      }
+
+      const stored = [];
+      let cursor;
+      try {
+        do {
+          const page = await this.commentRepository.listComments(connection, boardId, { limit: 500, cursor });
+          for (const row of page.items) stored.push(row);
+          cursor = page.nextCursor;
+        } while (cursor);
+        // The verified membership FK is owned by the server, not encoded as trusted Yjs data.
+        const { missing, different, extra } = compareCommentRows(boardId, projected, stored, { includeMembership: false });
+        if (missing.length || different.length || extra.length) throw conflict();
+      } catch (error) {
+        if (error.code === "INVALID_COMMENT_PROJECTION") throw conflict();
+        throw error;
+      }
+    } finally { doc.destroy(); }
+  }
+
+  /** Maintenance only. The CLI requires other writers to be stopped. */
+  async reconcileHistoricalComments(boardId, { apply = false, confirmCommit = false, evidence } = {}) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    let mayHaveCommitted = false;
+    try {
+      return await this.repository.transaction(async connection => {
+        const start = performance.now();
+        const board = await this.repository.lockBoard(connection, boardId);
+        const metrics = { lockWaitMs: performance.now() - start };
+        if (!board) return { status: "skipped", reason: "missing-or-deleted" };
+        const active = await this.#readProjectionState(connection, boardId, board);
+        const snapshot = await this.yjsRepository.loadSnapshot(connection, boardId, { boundBytes: true });
+        const conflict = code => new BoardPersistenceError(code, "Historical comment maintenance stopped for this board.", 409);
+        const base = Number(snapshot?.throughUpdateSeq);
+        if (!snapshot || !Number.isSafeInteger(base) || base < 0 || !Number.isSafeInteger(Number(snapshot.revision)) ||
+            Number(snapshot.revision) < 1 || !Number.isSafeInteger(Number(board.revision)) || Number(board.revision) < 1) {
+          throw conflict("HISTORY_BASELINE_MISSING");
+        }
+        const modules = await this.repository.listModules(connection, boardId);
+        const byType = new Map(modules.map(module => [module.type, module]));
+        const canvas = byType.get("canvas"), workflow = byType.get("workflow");
+        if (![canvas, workflow].every(module => Number.isSafeInteger(module?.revision) && module.revision >= 1)) {
+          throw conflict("HISTORY_BASELINE_MISSING");
+        }
+        const doc = new Y.Doc();
+        try {
+          const replayStart = performance.now();
+          let cursor = base;
+          if (!snapshot.stateUpdate || !snapshot.stateVector) throw conflict("HISTORY_RESOURCE_LIMIT");
+          metrics.snapshotBytes = snapshot.stateUpdate.byteLength;
+          const historyDigest = !active && evidence ? beginCommentHistoryDigest(boardId, Number(board.revision), snapshot) : null;
+          metrics.journalBytes = 0;
+          metrics.journalRows = 0;
+          try {
+            Y.applyUpdate(doc, new Uint8Array(snapshot.stateUpdate));
+            if (doc.store.pendingStructs || doc.store.pendingDs ||
+                !Buffer.from(Y.encodeStateVector(doc)).equals(Buffer.from(snapshot.stateVector))) throw conflict("HISTORY_INVALID");
+          } catch { throw conflict("HISTORY_INVALID"); }
+          for (;;) {
+            // MEDIUMBLOB bounds the wire size of a four-record page to <64 MiB.
+            const page = await this.yjsRepository.listUpdatesAfter(connection, boardId, cursor, 4, { includeHash: true });
+            for (const row of page) {
+              const seq = Number(row.updateSeq);
+              const updateHash = createHash("sha256").update(row.updateData).digest();
+              if (!Number.isSafeInteger(seq) || seq <= cursor || !updateHash.equals(row.updateHash)) throw conflict("HISTORY_INVALID");
+              if (historyDigest) addCommentHistoryUpdate(historyDigest, seq, updateHash);
+              cursor = seq;
+              metrics.journalRows++;
+              metrics.journalBytes += row.updateData.byteLength;
+              if (metrics.journalBytes > 128 * 1024 * 1024) throw conflict("HISTORY_RESOURCE_LIMIT");
+              try { Y.applyUpdate(doc, new Uint8Array(row.updateData)); }
+              catch { throw conflict("HISTORY_INVALID"); }
+            }
+            if (page.length < 4) break;
+          }
+          metrics.replayMs = performance.now() - replayStart;
+          if (doc.store.pendingStructs || doc.store.pendingDs ||
+              !doc.getMap("workflowMetadata").get("initialized") ||
+              cursor < (active?.throughUpdateSeq ?? 0) ||
+              cursor !== await this.yjsRepository.getCommittedWatermark(connection, boardId)) throw conflict("HISTORY_INVALID");
+          const graph = mergeReactFlowBoardGraph(canvas.data, workflow.data);
+          const ordered = value => Object.fromEntries(Object.entries(value).map(([key, rows]) =>
+            [key, rows.slice().sort((a, b) => a.id.localeCompare(b.id))]));
+          const baseline = initialYjsSnapshot(graph);
+          const reference = new Y.Doc();
+          try {
+            Y.applyUpdate(reference, baseline.stateUpdate);
+            if (!isDeepStrictEqual(ordered(projectYjsGraph(doc)), ordered(projectYjsGraph(reference)))) {
+              throw conflict("HISTORY_GRAPH_MISMATCH");
+            }
+          } finally { reference.destroy(); }
+          const projected = projectComments(boardId, doc);
+          metrics.projectedRows = projected.length;
+          let maxProjectedBytes = 0;
+          metrics.commentBytes = 0;
+          for (const row of projected) {
+            const bytes = Buffer.byteLength(JSON.stringify(row));
+            maxProjectedBytes = Math.max(maxProjectedBytes, bytes);
+            metrics.commentBytes += bytes;
+          }
+          if (metrics.commentBytes > 128 * 1024 * 1024) throw conflict("HISTORY_RESOURCE_LIMIT");
+
+          const sqlStart = performance.now();
+          const limit = await this.commentRepository.historicalPageSize(connection, boardId, maxProjectedBytes);
+          const compare = async () => {
+            const stored = [];
+            let bytes = 0;
+            let next;
+            do {
+              const page = await this.commentRepository.listComments(connection, boardId, { limit, cursor: next });
+              for (const row of page.items) {
+                bytes += Buffer.byteLength(JSON.stringify(row));
+                if (bytes > 128 * 1024 * 1024) throw conflict("HISTORY_RESOURCE_LIMIT");
+                stored.push(row);
+              }
+              next = page.nextCursor;
+            } while (next);
+            const difference = compareCommentRows(boardId, projected, stored, { includeMembership: false });
+            const issues = [
+              ...difference.extra.map(row => ({ commentId: row.comment_id, type: "extra" })),
+              ...difference.different.map(({ expected, stored }) => ({
+                commentId: expected.comment_id, type: "different",
+                fields: commentColumns.filter(key => key !== "user_account_id" && !isDeepStrictEqual(expected[key], stored[key])),
+              })),
+              ...(!active ? stored.filter(row => row.user_account_id !== null).map(row => ({
+                commentId: row.comment_id, type: "unverified-membership", fields: ["user_account_id"],
+              })) : []),
+              ...(active ? difference.missing.map(row => ({ commentId: row.comment_id, type: "missing" })) : []),
+            ];
+            if (issues.length) {
+              throw Object.assign(conflict("HISTORY_PROJECTION_CONFLICT"), { issues });
+            }
+            return { missing: difference.missing };
+          };
+          const { missing } = await compare();
+          const receipt = { boardRevision: Number(board.revision), throughUpdateSeq: cursor };
+          if (!active) {
+            if (!evidence) throw conflict("HISTORY_EVIDENCE_REQUIRED");
+            if (evidence.boardRevision !== receipt.boardRevision ||
+                evidence.throughUpdateSeq !== receipt.throughUpdateSeq ||
+                evidence.sha256 !== historyDigest.digest("hex")) {
+              throw conflict("HISTORY_EVIDENCE_MISMATCH");
+            }
+          }
+          if (apply && !active && !confirmCommit) {
+            await this.commentRepository.insertHistoricalMissing(connection, missing);
+            if ((await compare()).missing.length) throw conflict("HISTORY_PROJECTION_CONFLICT");
+            await this.activateCommentProjection(connection, boardId, receipt);
+            mayHaveCommitted = true;
+          }
+          metrics.sqlMs = performance.now() - sqlStart;
+          metrics.lockHeldMs = performance.now() - start - metrics.lockWaitMs;
+          metrics.rssBytes = process.memoryUsage().rss;
+          return {
+            status: active ? "reconciled" : apply && !confirmCommit ? "activated" : "ready",
+            activated: Boolean(active || apply && !confirmCommit),
+            missing: missing.length, ...receipt, metrics,
+          };
+        } finally { doc.destroy(); }
+      });
+    } catch (error) {
+      if (mayHaveCommitted) {
+        throw new BoardPersistenceError("HISTORY_COMMIT_UNKNOWN", "The activation commit result needs verification.", 503);
+      }
+      throw error;
+    }
+  }
+
   // Read the projection and the complete journal under the same board lock.
   // Legacy boards without a journal need one stable initial snapshot before
   // any client receives their document (no new user edit or revision bump).
@@ -256,17 +535,10 @@ export class BoardPersistenceService {
       const byType = new Map(modules.map(module => [module.type, module.data]));
       const graph = mergeReactFlowBoardGraph(byType.get("canvas") ?? { objects: [], connections: [], groups: [] }, byType.get("workflow") ?? { nodes: [], edges: [] });
       let snapshot = await this.yjsRepository.loadSnapshot(connection, boardId);
-      const updates = [];
-      let cursor = Number(snapshot?.throughUpdateSeq ?? 0);
-      for (;;) {
-        const page = await this.yjsRepository.listUpdatesAfter(connection, boardId, cursor, pageSize);
-        for (const row of page) {
-          const seq = Number(row.updateSeq);
-          if (!Number.isSafeInteger(seq) || seq <= cursor) throw new Error("Invalid Yjs recovery cursor");
-          cursor = seq; updates.push(row);
-        }
-        if (page.length < pageSize) break;
-      }
+      const journal = await this.#readRecoveryJournal(connection, boardId, snapshot, pageSize);
+      const { updates } = journal;
+      const projectionState = await this.#readProjectionState(connection, boardId, board);
+      if (projectionState) await this.#verifyRecoveredComments(connection, boardId, snapshot, journal, projectionState);
       if (!snapshot && !updates.length) {
         const initial = initialYjsSnapshot(graph);
         const revision = await this.yjsRepository.saveSnapshot(connection, { boardId, ...initial, expectedRevision: 0, throughUpdateSeq: 0 });
@@ -289,6 +561,7 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (!(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
+      await this.#requireCollaborativeWrite(connection, boardId, board);
       const current = await this.repository.getModule(connection, boardId, envelope.type);
       const moduleRevision = current?.revision ?? 0;
       if (moduleRevision !== expectedRevision) throw new BoardPersistenceError("REVISION_CONFLICT", "Board module changed; reload before saving.", 409);
@@ -326,6 +599,7 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (!(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
+      await this.#requireCollaborativeWrite(connection, boardId, board);
       const revisions = {};
       for (const item of prepared) {
         const current = await this.repository.getModule(connection, boardId, item.type);
@@ -342,7 +616,7 @@ export class BoardPersistenceService {
     });
   }
 
-  async persistCollaborativeUpdate(boardId, update, envelopes, expectedRevisions, rawActor) {
+  async persistCollaborativeUpdate(boardId, update, envelopes, expectedRevisions, rawActor, commentChange) {
     if (!isBoardId(boardId)) throw invalidBoardId();
     if (!this.yjsRepository?.findUpdate || !this.yjsRepository?.appendUpdate) throw persistenceUnavailable();
     if (!(update instanceof Uint8Array) || update.byteLength === 0) {
@@ -378,10 +652,16 @@ export class BoardPersistenceService {
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (!(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
 
+      // Same owner/manager capability used by the board ACL. Recheck under
+      // the board lock, even before activation and for a duplicate receipt.
+      if (commentChange?.requiresOwner && (actor.anonymousDev || actor.anonymousGuest ||
+          !(await actor.authorizeBoard(connection, boardId, "board:delete")))) throw forbidden();
+
       // An identical journal entry means the previous transaction committed
       // both its module projections and update. Return its receipt so the room
       // can safely retry apply/broadcast after a process-local failure.
       const existing = await this.yjsRepository.findUpdate(connection, boardId, update);
+      const projectionState = await this.#readProjectionState(connection, boardId, board);
       if (existing) {
         const moduleRevisions = {};
         for (const item of prepared) {
@@ -390,6 +670,9 @@ export class BoardPersistenceService {
         }
         return {
           ...existing,
+          ...(projectionState && {
+            commentJournal: Number(existing.updateSeq) <= projectionState.throughUpdateSeq ? "pre-activation" : "post-activation",
+          }),
           boardId,
           moduleRevisions,
           boardRevision: Number(board.revision),
@@ -403,6 +686,23 @@ export class BoardPersistenceService {
           throw new BoardPersistenceError("REVISION_CONFLICT", `Board module ${item.type} changed; reload before saving.`, 409);
         }
       }
+      // null is a verified graph-only update; an omitted argument is a raw caller.
+      if (projectionState && commentChange === undefined) {
+        throw new BoardPersistenceError("COLLABORATIVE_WRITE_REQUIRED", "An activated board requires a verified collaborative update.", 409);
+      }
+      if (commentChange && projectionState) {
+        const currentRevision = Number(board.revision);
+        const { boardRevision, throughUpdateSeq } = commentChange;
+        const stale = () => new BoardPersistenceError(
+          "REVISION_CONFLICT", "Comment room is behind the committed board; reload before saving.", 409,
+        );
+        if (!Number.isSafeInteger(currentRevision) || !Number.isSafeInteger(boardRevision) || boardRevision > currentRevision ||
+            !Number.isSafeInteger(throughUpdateSeq) || throughUpdateSeq < projectionState.throughUpdateSeq) throw stale();
+        // Module revisions already matched under this lock. If the board revision
+        // advanced (e.g. rename), also verify the per-board journal boundary.
+        if (boardRevision !== currentRevision &&
+            throughUpdateSeq !== await this.yjsRepository.getCommittedWatermark(connection, boardId)) throw stale();
+      }
       const moduleRevisions = {};
       for (const item of prepared) {
         moduleRevisions[item.type] = await item.adapter.save(boardId, item.data, {
@@ -413,6 +713,16 @@ export class BoardPersistenceService {
         });
       }
       const receipt = await this.yjsRepository.appendUpdate(connection, boardId, update);
+      if (commentChange && projectionState) {
+        if (receipt.duplicate || !Number.isSafeInteger(Number(receipt.updateSeq)) ||
+            Number(receipt.updateSeq) <= projectionState.throughUpdateSeq) {
+          throw new BoardPersistenceError("REVISION_CONFLICT", "Comment update has no new journal receipt.", 409);
+        }
+        const { before, after } = commentChange.project();
+        await this.commentRepository.applyChanges(connection, boardId, before, after, {
+          verifiedAuthors: commentChange.verifiedAuthors,
+        });
+      }
       return {
         ...receipt,
         boardId,
@@ -449,6 +759,7 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (!(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
+      await this.#requireCollaborativeWrite(connection, boardId, board);
       await this.repository.linkWorkflow(connection, boardId, workflowId);
       await connection.execute("UPDATE boards SET revision = revision + 1 WHERE id = ?", [boardId]);
       return { boardId, workflowId, boardRevision: Number(board.revision) + 1 };
@@ -498,6 +809,7 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (!(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
+      await this.#requireCollaborativeWrite(connection, boardId, board);
       return this.yjsRepository.appendUpdate(connection, boardId, update);
     });
   }
@@ -511,6 +823,33 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (!(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
+      const projectionState = await this.#readProjectionState(connection, boardId, board);
+      if (projectionState) {
+        const stored = await this.yjsRepository.loadSnapshot(connection, boardId);
+        if (!stored) throw new BoardPersistenceError("YJS_RECOVERY_CONFLICT", "Activated board is missing a snapshot.", 409);
+        const durable = new Y.Doc();
+        const candidate = new Y.Doc();
+        try {
+          Y.applyUpdate(durable, new Uint8Array(stored.stateUpdate));
+          let cursor = Number(stored.throughUpdateSeq);
+          for (;;) {
+            const page = await this.yjsRepository.listUpdatesAfter(connection, boardId, cursor, 1000);
+            for (const update of page) {
+              cursor = Number(update.updateSeq);
+              Y.applyUpdate(durable, new Uint8Array(update.updateData));
+            }
+            if (page.length < 1000) break;
+          }
+          Y.applyUpdate(candidate, new Uint8Array(snapshot.stateUpdate));
+          if (cursor < projectionState.throughUpdateSeq || cursor !== snapshot.throughUpdateSeq ||
+              durable.store.pendingStructs || durable.store.pendingDs ||
+              candidate.store.pendingStructs || candidate.store.pendingDs ||
+              !Buffer.from(Y.encodeStateAsUpdate(durable)).equals(Buffer.from(Y.encodeStateAsUpdate(candidate))) ||
+              !Buffer.from(Y.encodeStateVector(durable)).equals(Buffer.from(snapshot.stateVector))) {
+            throw new BoardPersistenceError("YJS_RECOVERY_CONFLICT", "Snapshot does not match the committed journal.", 409);
+          }
+        } finally { durable.destroy(); candidate.destroy(); }
+      }
       return this.yjsRepository.saveSnapshot(connection, { ...snapshot, boardId });
     });
   }
@@ -524,7 +863,14 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (!(await actor.authorizeBoard(connection, boardId, "board:read"))) throw forbidden();
-      const snapshot = afterUpdateSeq === 0 ? await this.yjsRepository.loadSnapshot(connection, boardId) : null;
+      const projectionState = await this.#readProjectionState(connection, boardId, board);
+      const storedSnapshot = projectionState || afterUpdateSeq === 0
+        ? await this.yjsRepository.loadSnapshot(connection, boardId) : null;
+      if (projectionState) {
+        const journal = await this.#readRecoveryJournal(connection, boardId, storedSnapshot, 1000);
+        await this.#verifyRecoveredComments(connection, boardId, storedSnapshot, journal, projectionState);
+      }
+      const snapshot = afterUpdateSeq === 0 ? storedSnapshot : null;
       const cursor = snapshot ? Number(snapshot.throughUpdateSeq) : afterUpdateSeq;
       const updates = await this.yjsRepository.listUpdatesAfter(connection, boardId, cursor, limit);
       return { snapshot, updates };
