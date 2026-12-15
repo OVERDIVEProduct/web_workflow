@@ -25,7 +25,7 @@ export default function WorkflowsPage() {
   const query = params.get('q')?.trim().toLocaleLowerCase() ?? '';
   const visibleBoards = boards
     .filter(board => (owner === 'all' || board.owner === owner) && board.name.toLocaleLowerCase().includes(query))
-    .sort((a, b) => sort === 'name' ? a.name.localeCompare(b.name, 'zh-Hant') : sort === 'oldest' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt);
+    .sort((a, b) => Number(b.isFavorite === true) - Number(a.isFavorite === true) || (sort === 'name' ? a.name.localeCompare(b.name, 'zh-Hant') : sort === 'oldest' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt));
 
   return <div className="page-container">
     <PageTitle title="白板清單" />

@@ -46,7 +46,7 @@ export default function DashboardPage() {
         <BoardCards
           list={list}
           boards={[...boards]
-            .sort((a, b) => b.createdAt - a.createdAt)
+            .sort((a, b) => Number(b.isFavorite === true) - Number(a.isFavorite === true) || b.createdAt - a.createdAt)
             .slice(0, 4)}
         />
       </section>

@@ -1,14 +1,12 @@
 import { Link, useNavigate } from 'react-router';
 import { useState } from 'react';
 import { ROUTES } from '../../app/routes';
-import { deleteBoard, renameBoard, type Board } from '../../features/workflow/boards';
+import { deleteBoard, renameBoard, setBoardFavorite, type Board } from '../../features/workflow/boards';
 import FloatingMenu from './FloatingMenu';
 import TeamDialog from '../../features/teams/TeamDialog';
 
 function BoardCard({ board, list }: { board: Board; list: boolean }) {
   const navigate = useNavigate();
-  const favoriteKey = `overdrive:favorite:${board.id}`;
-  const [favorite, setFavorite] = useState(() => localStorage.getItem(favoriteKey) === '1');
   const [deleting, setDeleting] = useState(false);
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState('');
@@ -30,13 +28,11 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
       <span className="board-visibility">{board.owner === 'demo' ? '公開' : '未設定'}</span>
     </div>
     <div className="board-actions">
-      <button type="button" aria-label={`${favorite ? '取消收藏' : '收藏'}「${board.name}」`} aria-pressed={favorite} onClick={() => {
-        try {
-          localStorage.setItem(favoriteKey, favorite ? '0' : '1');
-          setFavorite(!favorite);
-          setError('');
-        } catch { setError('無法儲存收藏狀態，請再試一次。'); }
-      }}><img width={34} height={34} src={`/images/navigation/board-favorite${favorite ? '-active' : ''}.svg`} alt="" /></button>
+      <button type="button" disabled={board.storage !== 'server'} title={board.storage !== 'server' ? '此白板尚未儲存在伺服器，無法收藏' : undefined}
+        aria-label={`${board.isFavorite ? '取消收藏' : '收藏'}「${board.name}」`} aria-pressed={board.isFavorite === true}
+        onClick={() => { setError(''); void setBoardFavorite(board, !board.isFavorite).catch(issue => setError(issue instanceof Error ? issue.message : '無法更新收藏狀態，請再試一次。')); }}>
+        <img width={34} height={34} src={`/images/navigation/board-favorite${board.isFavorite ? '-active' : ''}.svg`} alt="" />
+      </button>
       <FloatingMenu label={`「${board.name}」的更多選項`} items={[
         { label: '開啟白板', icon: 'edit', onSelect: () => navigate(path) },
         ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: '重新命名', icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: '刪除白板', icon: 'trash' as const, onSelect: () => setDeleting(true) }]),

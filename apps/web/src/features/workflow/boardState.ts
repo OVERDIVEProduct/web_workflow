@@ -3,7 +3,12 @@ export type Board = {
   id: string; name: string; owner: 'demo' | 'self'; ownerName?: string;
   createdAt: number; updatedAt?: number; width?: number; height?: number;
   pixelRatio?: number; projectId?: string; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'editor' | 'viewer' | 'guest-editor' | 'guest-viewer';
+  isFavorite?: boolean;
 };
+const boardAccessRoles: readonly NonNullable<Board['accessRole']>[] = ['owner', 'editor', 'viewer', 'guest-editor', 'guest-viewer'];
+function isBoardAccessRole(value: unknown): value is NonNullable<Board['accessRole']> {
+  return boardAccessRoles.some(role => role === value);
+}
 export type BoardMode = 'demo' | 'local' | 'server';
 export function boardMode(id: string, board?: Board): BoardMode {
   if (id === 'demo') return 'demo';
@@ -25,8 +30,9 @@ export function normalizeServerBoard(row: Record<string, unknown>): Board {
   const settings = metadata && typeof metadata === 'object' ? (metadata as { settings?: Record<string, unknown> }).settings ?? {} : {};
   const date = (value: unknown) => { const time = new Date(String(value ?? '')).getTime(); return Number.isFinite(time) ? time : 0; };
   const project = row.projectId ?? row.project_id;
-  return { id: row.id, name: row.name, owner: 'self', ownerName: row.accessRole === 'guest-editor' || row.accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server',
-    ...(['owner', 'editor', 'viewer', 'guest-editor', 'guest-viewer'].includes(String(row.accessRole)) ? { accessRole: row.accessRole } : {}),
+  const accessRole = isBoardAccessRole(row.accessRole) ? row.accessRole : undefined;
+  return { id: row.id, name: row.name, owner: 'self', ownerName: accessRole === 'guest-editor' || accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server', isFavorite: row.isFavorite === true,
+    ...(accessRole ? { accessRole } : {}),
     createdAt: date(row.createdAt ?? row.created_at), updatedAt: date(row.updatedAt ?? row.updated_at),
     ...(typeof project === 'string' ? { projectId: project } : {}),
     ...Object.fromEntries(['width', 'height', 'pixelRatio'].filter(key => typeof settings[key] === 'number' && Number.isFinite(settings[key])).map(key => [key, settings[key]])),

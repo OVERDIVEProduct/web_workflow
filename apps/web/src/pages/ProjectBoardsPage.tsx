@@ -16,7 +16,8 @@ export default function ProjectBoardsPage() {
   const data = readTeamData();
   const project = data.projects.find(item => item.id === projectId);
   const team = data.teams.find(item => item.id === project?.teamId);
-  const projectBoards = useMemo(() => boards.filter(board => board.projectId === projectId), [boards, projectId]);
+  const projectBoards = useMemo(() => boards.filter(board => board.projectId === projectId)
+    .sort((a, b) => Number(b.isFavorite === true) - Number(a.isFavorite === true)), [boards, projectId]);
   const totalPages = Math.max(1, Math.ceil(projectBoards.length / PROJECT_BOARDS_PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const pageBoards = useMemo(
