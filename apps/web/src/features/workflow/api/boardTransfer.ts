@@ -1,4 +1,5 @@
 import { remapBoardGraphIds } from "../../../../../../packages/shared/src/boardGraphRemap.js";
+import { markTemplateGraph } from '../../../../../../packages/shared/src/templateAccess.js';
 import type { WorkflowEdge, WorkflowNode, TemplateGroup } from "../types/workflow";
 
 export const BOARD_JSON_FORMAT = "overdrive.board";
@@ -311,6 +312,6 @@ export function serializeBoardDownload(document: BoardExportDocument): string {
 
 export function remapImportedGraph(graph: TransferGraph): TransferGraph {
   validateGraph(graph);
-  const out = remapBoardGraphIds(graph);
+  const out = markTemplateGraph(remapBoardGraphIds(graph), 'imported');
   validateGraph(out); return out;
 }

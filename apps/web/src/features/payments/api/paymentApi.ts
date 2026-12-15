@@ -20,6 +20,7 @@ export class PaymentApiError extends Error {
 }
 async function request<T>(path: string, method = 'GET', body?: unknown, key?: string): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, { method, credentials: 'include', cache: 'no-store',
+    signal: AbortSignal.timeout(15000),
     headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(key ? { 'Idempotency-Key': key } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body) });
   const result = await response.json().catch(() => null);
@@ -27,6 +28,8 @@ async function request<T>(path: string, method = 'GET', body?: unknown, key?: st
   return result as T;
 }
 export const loadPaymentCatalog = () => request<PaymentCatalog>('/api/payments/catalog');
+export type TemplateEntitlements = { accountId: string; environment: 'stage' | null; checkoutEnabled: boolean; unlocked: string[] };
+export const loadTemplateEntitlements = () => request<TemplateEntitlements>('/api/templates/entitlements');
 export const createTestOrder = (productId: string, key: string) => request<PaymentOrder>('/api/orders', 'POST', { productId, quantity: 1 }, key);
 export const loadOrder = (id: string) => request<PaymentOrder>(`/api/orders/${encodeURIComponent(id)}`);
 export async function goToPayment(id: string) {

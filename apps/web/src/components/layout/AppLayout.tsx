@@ -13,6 +13,8 @@ import { boardsChanged, boardStorageChanged, getBoards, refreshBoardsFromServer,
 import { accountChanged, getRegisteredAccountDetails, getRegisteredAccountId, loadCurrentAccount } from "../../features/profile/api/registrationApi";
 import { FloatingMenuProvider } from "../ui/FloatingMenu";
 import CreateBoardDialog from "./CreateBoardDialog";
+import { ResumedTemplatePurchase } from '../../features/payments/TemplateUnlockDialog';
+import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import OpenNavButton from "./OpenNavButton";
 import "./boardTopbar.css";
 import "./openNav.css";
@@ -49,6 +51,17 @@ export default function AppLayout() {
   );
   const [boards, setBoards] = useState(getBoards);
   const [accountId, setAccountId] = useState(getRegisteredAccountId);
+  const [pendingTemplateId, setPendingTemplateId] = useState<string>();
+  useEffect(() => {
+    if (!accountId) return;
+    try {
+      const intent = JSON.parse(sessionStorage.getItem('overdrive:template-purchase-intent') ?? 'null');
+      if (intent?.returnTo === pathname && paidTemplate(intent.templateId)) {
+        setPendingTemplateId(intent.templateId);
+        sessionStorage.removeItem('overdrive:template-purchase-intent');
+      }
+    } catch { /* no valid purchase intent */ }
+  }, [accountId, pathname]);
   const [authReady, setAuthReady] = useState(false);
   const [boardListError, setBoardListError] = useState("");
   const [boardListLoading, setBoardListLoading] = useState(true);
@@ -105,6 +118,7 @@ export default function AppLayout() {
 
   useEffect(() => {
     setAccountMenuOpen(false);
+    setCreating(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -376,6 +390,7 @@ export default function AppLayout() {
           />
         </main>
       </div>
+      {pendingTemplateId && <ResumedTemplatePurchase templateId={pendingTemplateId} onClose={() => setPendingTemplateId(undefined)} />}
       {creating && (
         <CreateBoardDialog
           projectId={creatingProjectId}

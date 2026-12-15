@@ -26,7 +26,7 @@ export function normalizeServerBoard(row: Record<string, unknown>): Board {
   const date = (value: unknown) => { const time = new Date(String(value ?? '')).getTime(); return Number.isFinite(time) ? time : 0; };
   const project = row.projectId ?? row.project_id;
   return { id: row.id, name: row.name, owner: 'self', ownerName: row.accessRole === 'guest-editor' || row.accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server',
-    ...(['owner', 'editor', 'viewer', 'guest-editor', 'guest-viewer'].includes(String(row.accessRole)) ? { accessRole: row.accessRole } : {}),
+    ...(['owner', 'editor', 'viewer', 'guest-editor', 'guest-viewer'].includes(String(row.accessRole)) ? { accessRole: row.accessRole as Board['accessRole'] } : {}),
     createdAt: date(row.createdAt ?? row.created_at), updatedAt: date(row.updatedAt ?? row.updated_at),
     ...(typeof project === 'string' ? { projectId: project } : {}),
     ...Object.fromEntries(['width', 'height', 'pixelRatio'].filter(key => typeof settings[key] === 'number' && Number.isFinite(settings[key])).map(key => [key, settings[key]])),

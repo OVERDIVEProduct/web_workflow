@@ -34,6 +34,12 @@ export class MysqlPaymentStore {
     const [rows] = await this.db.execute('SELECT id FROM orders WHERE user_account_id = ? AND idempotency_key = ?', [userId, key]);
     return rows[0] ? this.orderById(rows[0].id) : null;
   }
+  async unlockedTemplates(userId, environment) {
+    const [rows] = await this.db.execute(`SELECT DISTINCT i.product_id FROM orders o
+      JOIN order_items i ON i.order_id = o.id
+      WHERE o.user_account_id = ? AND o.environment = ? AND o.status = 'paid'`, [userId, environment]);
+    return rows.map(row => row.product_id).filter(id => id.startsWith('template-')).map(id => id.slice(9));
+  }
   async orderById(id, lock = false) {
     const [rows] = await this.db.execute(`SELECT o.*, i.product_id, i.product_name, i.unit_price, i.quantity
       FROM orders o JOIN order_items i ON i.order_id = o.id WHERE o.id = ?${lock ? ' FOR UPDATE' : ''}`, [id]);

@@ -1,5 +1,5 @@
 import { getAccountSession } from '../accountSessions.js';
-import { getTestProduct } from './catalog.js';
+import { getTestProduct, getTemplateProducts } from './catalog.js';
 import { parseForm } from './ecpay.js';
 import { PaymentError } from './errors.js';
 import { receiveNotification } from './notifications.js';
@@ -30,9 +30,10 @@ export function createPaymentHandler({ store, config, pool, authenticate = getAc
     const path = url.pathname;
     const callback = path === '/api/payments/ecpay/notify';
     const orderMatch = path.match(/^\/api\/orders\/([a-f0-9-]{36})(\/payments)?$/);
-    if (!callback && path !== '/api/payments/catalog' && path !== '/api/orders' && !orderMatch) return false;
+    const entitlements = path === '/api/templates/entitlements';
+    if (!callback && !entitlements && path !== '/api/payments/catalog' && path !== '/api/orders' && !orderMatch) return false;
     try {
-      if (!config) {
+      if (!config && !entitlements) {
         if (path === '/api/payments/catalog' && req.method === 'GET') json(res, 200, { enabled: false });
         else throw new PaymentError(503, '測試金流尚未啟用。');
         return true;
@@ -47,18 +48,23 @@ export function createPaymentHandler({ store, config, pool, authenticate = getAc
         return true;
       }
       // 會員 API 僅允許已設定的前端來源；不沿用全站開發用的 CORS 萬用字元。
+      const appOrigin = config?.appOrigin ?? res.getHeader('Access-Control-Allow-Origin') ?? process.env.APP_PUBLIC_URL;
       res.removeHeader('Access-Control-Allow-Origin');
-      if (req.headers.origin && req.headers.origin !== config.appOrigin) throw new PaymentError(403, '不允許的付款來源。');
-      if (req.method === 'POST' && req.headers.origin !== config.appOrigin) throw new PaymentError(403, '建單請求缺少有效來源。');
-      if (req.headers.origin === config.appOrigin) {
-        res.setHeader('Access-Control-Allow-Origin', config.appOrigin);
+      if (req.headers.origin && req.headers.origin !== appOrigin) throw new PaymentError(403, '不允許的付款來源。');
+      if (req.method === 'POST' && req.headers.origin !== appOrigin) throw new PaymentError(403, '建單請求缺少有效來源。');
+      if (req.headers.origin && req.headers.origin === appOrigin) {
+        res.setHeader('Access-Control-Allow-Origin', appOrigin);
         res.setHeader('Access-Control-Allow-Credentials', 'true');
         res.setHeader('Vary', 'Origin');
       }
       const session = await authenticate(pool, req);
       if (!session) throw new PaymentError(401, '請先登入後再進行付款。');
-      if (path === '/api/payments/catalog' && req.method === 'GET') {
-        json(res, 200, { enabled: true, environment: 'stage', product: getTestProduct() });
+      if (entitlements && req.method === 'GET') {
+        const environment = config?.environment ?? (process.env.ECPAY_ENV === 'stage' ? 'stage' : null);
+        json(res, 200, { accountId: session.id, environment,
+          checkoutEnabled: Boolean(config), unlocked: environment ? await store.unlockedTemplates(session.id, environment) : [] });
+      } else if (path === '/api/payments/catalog' && req.method === 'GET') {
+        json(res, 200, { enabled: true, environment: 'stage', product: getTestProduct(), templates: getTemplateProducts() });
       } else if (path === '/api/orders' && req.method === 'POST') {
         if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') throw new PaymentError(415, '建單需使用 JSON。');
         let input;

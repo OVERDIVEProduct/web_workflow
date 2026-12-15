@@ -16,6 +16,11 @@ export class PaymentMemoryStore {
   }
   async orderByRequest(user, key) { return this.orderById(this.data.keys.get(`${user}:${key}`)); }
   async orderById(id) { return structuredClone(this.data.orders.get(id)); }
+  async unlockedTemplates(userId, environment) {
+    return [...new Set([...this.data.orders.values()].filter(order => order.userId === userId &&
+      order.environment === environment && order.status === 'paid' && order.item.productId.startsWith('template-'))
+      .map(order => order.item.productId.slice(9)))];
+  }
   async insertOrder(order, key) {
     const index = `${order.userId}:${key}`;
     if (this.data.keys.has(index)) throw Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' });
