@@ -1,3 +1,7 @@
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { addCommentHistoryUpdate, beginCommentHistoryDigest } from "../src/boardModules/commentHistoryEvidence.js";
 import test from "node:test";
 import assert from "node:assert/strict";
 import http from "node:http";
@@ -5,7 +9,7 @@ import { once } from "node:events";
 import { execFile, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
-import { randomUUID } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
 import mysql from "mysql2/promise";
 import WebSocket from "ws";
@@ -176,6 +180,56 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
     });
   }
 
+  // Synthetic reference evidence captured before the fault for each disposable fixture.
+  async function fixtureEvidence(boardId) {
+    const state = await persistence.loadCollaborationState(boardId, actor);
+    const boardRevision = Number(state.board.revision);
+    const throughUpdateSeq = Number(state.updates.at(-1)?.updateSeq ?? state.snapshot.throughUpdateSeq);
+    const hash = beginCommentHistoryDigest(boardId, boardRevision, state.snapshot);
+    for (const update of state.updates) {
+      addCommentHistoryUpdate(hash, Number(update.updateSeq), createHash("sha256").update(update.updateData).digest());
+    }
+    return { boardId, boardRevision, throughUpdateSeq, sha256: hash.digest("hex") };
+  }
+
+  await t.test("historical activation rejects lost comment-only tails and synthesized empty baselines", async () => {
+    for (const damage of ["tail", "reseed", "middle"]) {
+      const id = await board(false);
+      const writer = await client(id);
+      addThread(writer.doc, "KeptUntilFault");
+      await confirm(writer, 894);
+      const tailWriter = damage === "middle" ? await client(id) : writer;
+      addThread(tailWriter.doc, "LostTail");
+      await confirm(tailWriter, 895);
+      const evidence = await fixtureEvidence(id);
+      await stop();
+      if (damage === "reseed") {
+        await query("DELETE FROM board_yjs_snapshots WHERE board_id = ?", [id]);
+        await query("DELETE FROM board_yjs_updates WHERE board_id = ?", [id]);
+        await assert.rejects(persistence.reconcileHistoricalComments(id, { apply: true, evidence }),
+          { code: "HISTORY_BASELINE_MISSING" });
+        await persistence.loadCollaborationState(id, actor);
+      } else {
+        const journal = await counts(id);
+        const seq = damage === "middle" ? journal.journal[0].update_seq : evidence.throughUpdateSeq;
+        await query("DELETE FROM board_yjs_updates WHERE board_id = ? AND update_seq = ?", [id, seq]);
+        if (damage === "middle") {
+          assert.equal(await yjsRepository.getCommittedWatermark(pool, id), evidence.throughUpdateSeq);
+        }
+      }
+      const snapshotBefore = await yjsRepository.loadSnapshot(pool, id);
+      const before = await counts(id);
+      await assert.rejects(persistence.reconcileHistoricalComments(id, { apply: true }),
+        { code: "HISTORY_EVIDENCE_REQUIRED" });
+      await assert.rejects(persistence.reconcileHistoricalComments(id, { apply: true, evidence }),
+        { code: "HISTORY_EVIDENCE_MISMATCH" });
+      assert.deepEqual(await counts(id), before);
+      assert.deepEqual(await yjsRepository.loadSnapshot(pool, id), snapshotBefore);
+      assert.equal(await baseline(id), undefined);
+      await start();
+    }
+  });
+
   await t.test("team and invited roles preserve verified authors and reject a queued comment after revocation", async () => {
     await stop();
     await start(true);
@@ -204,8 +258,12 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
     addThread(peer.doc,"InvitedAuthor",author);
     await confirm(peer,851);
     assert.equal((await rows(id))[0].user_account_id,editor.userId);
-    const control = await pool.getConnection();
     const before = await counts(id);
+    const nonOwner = await client(id, identities["member-editor"].cookie);
+    changeThread(nonOwner.doc, "resolve", "InvitedAuthor");
+    await until(() => nonOwner.closed.includes(4403), "editor cannot resolve another user's thread");
+    assert.deepEqual(await counts(id), before);
+    const control = await pool.getConnection();
     try {
       await control.beginTransaction();
       await repository.lockBoard(control,id);
@@ -215,6 +273,33 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
     } finally { await control.rollback(); control.release(); }
     await until(() => peer.closed.includes(4403),"guest is denied after revoke");
     assert.deepEqual(await counts(id),before);
+
+    await query("UPDATE board_team_guest_invitations SET revoked_at = NULL, status = '已接受' WHERE board_id = ? AND email = ?", [id,editor.email]);
+    const inFlight = await client(id, editor.cookie);
+    const entered = Promise.withResolvers();
+    const resume = Promise.withResolvers();
+    const append = yjsRepository.appendUpdate;
+    yjsRepository.appendUpdate = async function (connection, boardId, update) {
+      if (boardId === id) {
+        entered.resolve();
+        await resume.promise;
+      }
+      return append.call(this, connection, boardId, update);
+    };
+    try {
+      addThread(inFlight.doc,"AuthorizedBeforeRevoke",author);
+      await Promise.race([entered.promise, delay(5000).then(() => { throw new Error("Authorized append not reached"); })]);
+      await query("UPDATE board_team_guest_invitations SET revoked_at = NOW(), status = '已撤銷' WHERE board_id = ? AND email = ?", [id,editor.email]);
+      assert.deepEqual(await counts(id),before);
+    } finally { yjsRepository.appendUpdate = append; resume.resolve(); }
+    await until(async () => (await rows(id)).some(row => row.comment_id === "AuthorizedBeforeRevoke"),
+      "previously authorized transaction commits");
+    const committed = await counts(id);
+    assert.equal(committed.journal.length, before.journal.length + 1);
+    assert.equal((await rows(id)).find(row => row.comment_id === "AuthorizedBeforeRevoke").user_account_id,editor.userId);
+    addThread(inFlight.doc,"DeniedOnNextWrite",author);
+    await until(() => inFlight.closed.includes(4403),"subsequent write rechecks revoked invitation");
+    assert.deepEqual(await counts(id),committed);
     await stop();
     await start();
   });
@@ -229,27 +314,28 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
       await confirm(writer, 802 + index);
     }
     const before = await counts(id);
-    assert.equal((await persistence.reconcileHistoricalComments(id)).missing, 2);
+    const evidence = await fixtureEvidence(id);
+    assert.equal((await persistence.reconcileHistoricalComments(id, { evidence })).missing, 2);
     assert.deepEqual(await counts(id), before);
     assert.equal(await baseline(id), undefined);
     const projection = projectComments(id, writer.doc);
     await repository.transaction(connection =>
       persistence.commentRepository.applyChanges(connection, id, [], projection.filter(row => row.comment_id === "Root")));
-    assert.equal((await persistence.reconcileHistoricalComments(id)).missing, 1);
+    assert.equal((await persistence.reconcileHistoricalComments(id, { evidence })).missing, 1);
     const existing = await counts(id);
     const activate = persistence.activateCommentProjection;
     persistence.activateCommentProjection = async () => { throw new Error("test activation failure"); };
     try {
-      await assert.rejects(persistence.reconcileHistoricalComments(id, { apply: true }), /test activation failure/);
+      await assert.rejects(persistence.reconcileHistoricalComments(id, { apply: true, evidence }), /test activation failure/);
       assert.deepEqual(await counts(id), existing);
       assert.equal(await baseline(id), undefined);
     } finally { persistence.activateCommentProjection = activate; }
-    const result = await persistence.reconcileHistoricalComments(id, { apply: true });
+    const result = await persistence.reconcileHistoricalComments(id, { apply: true, evidence });
     assert.equal(result.status, "activated");
     assert.equal(result.throughUpdateSeq, Number(before.journal.at(-1).update_seq));
     assert.deepEqual(await rows(id), projection);
     const fixed = await baseline(id);
-    assert.equal((await persistence.reconcileHistoricalComments(id, { apply: true })).status, "reconciled");
+    assert.equal((await persistence.reconcileHistoricalComments(id, { apply: true, evidence })).status, "reconciled");
     addThread(writer.doc, "AfterActivation");
     await confirm(writer, 807);
     assert.equal((await rows(id)).find(row => row.comment_id === "AfterActivation").user_account_id, owner);
@@ -320,29 +406,190 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
     assert.equal((await rows(result.boardId))[0].comment_id, "ImportedComment");
   });
 
+  await t.test("import and formal copy accept omitted, empty and populated labels, and activation failure rolls back", async () => {
+    const source = await board();
+    const writer = await client(source);
+    addNote(writer.doc, "SourceGraph");
+    addThread(writer.doc, "SourceDiscussion");
+    await confirm(writer, 896);
+    const sourceRows = await rows(source);
+    assert.equal(sourceRows.length, 1);
+    const before = await counts(source);
+    const exportDocument = await persistence.exportBoardJson(source, actor);
+    for (const label of [undefined, "", "Existing"]) {
+      const document = structuredClone(exportDocument);
+      const data = document.modules.canvas.data.objects[0].data;
+      if (label === undefined) delete data.label;
+      else data.label = label;
+      const result = await persistence.importBoardJson({ document }, actor);
+      assert.ok(await baseline(result.boardId));
+      const graph = await persistence.loadReactFlowBoardGraph(result.boardId, actor);
+      assert.equal(graph.graph.nodes[0].data.label, label ?? "");
+      assert.deepEqual(await rows(result.boardId), []);
+      assert.deepEqual(await rows(source), sourceRows);
+      assert.deepEqual(await counts(source), before);
+    }
+    const activate = persistence.activateCommentProjection;
+    const tables = ["boards", "board_modules", "workflows", "board_yjs_snapshots", "board_comment_projection_state"];
+    const totals = () => Promise.all(tables.map(async table => (await query(`SELECT COUNT(*) AS total FROM ${table}`))[0].total));
+    const saved = await totals();
+    persistence.activateCommentProjection = async () => { throw new Error("test import activation failure"); };
+    try {
+      await assert.rejects(persistence.importBoardJson({ document: exportDocument }, actor), /test import activation failure/);
+      assert.deepEqual(await totals(), saved);
+    } finally { persistence.activateCommentProjection = activate; }
+  });
+
+  await t.test("historical SQL extra rows and field differences fail without partial writes", async () => {
+    for (const kind of ["extra", "different"]) {
+      const id = await board(false);
+      const writer = await client(id);
+      addThread(writer.doc, "KnownHistory");
+      addThread(writer.doc, "StillMissing");
+      await confirm(writer, 897);
+      const evidence = await fixtureEvidence(id);
+      const row = projectComments(id, writer.doc).find(row => row.comment_id === "KnownHistory");
+      const injected = kind === "extra" ? { ...row, comment_id: "Extra", thread_id: "Extra" } : { ...row, body: "different" };
+      await repository.transaction(async connection => {
+        await repository.lockBoard(connection, id);
+        await persistence.commentRepository.insertHistoricalMissing(connection, [injected]);
+      });
+      const before = await counts(id);
+      await assert.rejects(persistence.reconcileHistoricalComments(id, { apply: true, evidence }), error =>
+        error.code === "HISTORY_PROJECTION_CONFLICT" && error.issues.some(issue => issue.type === kind));
+      assert.deepEqual(await counts(id), before);
+      assert.equal(await baseline(id), undefined);
+    }
+  });
+
+  await t.test("large committed snapshots reconcile and oversized snapshots leave stored state untouched", async () => {
+    const id = await board(false);
+    const snapshot = await yjsRepository.loadSnapshot(pool, id);
+    const doc = new Y.Doc();
+    let evidence;
+    try {
+      Y.applyUpdate(doc, snapshot.stateUpdate);
+      addThread(doc, "Large");
+      const messages = doc.getMap("commentThreads").get("Large").get("messages");
+      messages.set("Large", { ...messages.get("Large"), body: "a".repeat(2 * 1024 * 1024) });
+      await persistence.saveYjsSnapshot(id, {
+        expectedRevision: Number(snapshot.revision), throughUpdateSeq: 0,
+        stateUpdate: Y.encodeStateAsUpdate(doc), stateVector: Y.encodeStateVector(doc),
+      }, actor);
+      evidence = await fixtureEvidence(id);
+    } finally { doc.destroy(); }
+    assert.equal((await persistence.reconcileHistoricalComments(id, { evidence })).missing, 1);
+    await query("UPDATE board_yjs_snapshots SET state_update = REPEAT('x', 8388609) WHERE board_id = ?", [id]);
+    const before = await counts(id);
+    await assert.rejects(persistence.reconcileHistoricalComments(id, { apply: true, evidence }), {code: "HISTORY_RESOURCE_LIMIT"});
+    assert.deepEqual(await counts(id), before);
+    assert.equal(await baseline(id), undefined);
+    assert.equal(Number((await query("SELECT OCTET_LENGTH(state_update) AS size FROM board_yjs_snapshots WHERE board_id = ?", [id]))[0].size), 8388609);
+  });
+
   await t.test("maintenance CLI has an explicit write gate and returns machine-readable reports", async () => {
     const id = await board(false);
     const command = (...args) => promisify(execFile)(process.execPath, [
       fileURLToPath(new URL("../scripts/backfillComments.js", import.meta.url)), ...args,
     ], { env: { PATH: process.env.PATH, MYSQL_HOST: "127.0.0.1", MYSQL_PORT: String(port),
       MYSQL_DATABASE: "overdrive", MYSQL_USER: "probe", MYSQL_PASSWORD: password } });
-    await assert.rejects(command("--board", id, "--apply"), { code: 2 });
-    assert.equal(JSON.parse((await command("--board", id)).stdout).boards[0].status, "ready");
-    assert.equal(await baseline(id), undefined);
-    const batch = await command("--all", "--apply", "--writers-stopped").catch(error => {
-      assert.equal(error.code, 1);
-      return error;
-    });
-    const report = JSON.parse(batch.stdout);
-    assert.equal(report.boards.find(row => row.boardId === id).status, "activated");
-    assert.doesNotMatch(JSON.stringify(report), new RegExp(password));
-    assert.equal(JSON.parse((await command("--board", id)).stdout).boards[0].status, "reconciled");
-    const concurrent = await board(false);
-    const results = await Promise.all(Array.from({ length: 2 }, () =>
-      command("--board", concurrent, "--apply", "--writers-stopped")));
-    assert.deepEqual(results.map(result => JSON.parse(result.stdout).boards[0].status).sort(),
-      ["activated", "reconciled"]);
+    const dir = await mkdtemp(join(tmpdir(), "comment-evidence-fixture-"));
+    const file = join(dir, "evidence.json");
+    try {
+      await writeFile(file, JSON.stringify({version: 1, boards: [await fixtureEvidence(id)]}));
+      await assert.rejects(command("--board", id, "--apply"), { code: 2 });
+      await assert.rejects(command("--board", id, "--apply", "--writers-stopped"), error =>
+        error.code === 1 && JSON.parse(error.stdout).boards[0].code === "HISTORY_EVIDENCE_REQUIRED");
+      assert.equal(JSON.parse((await command("--board", id, "--evidence", file)).stdout).boards[0].status, "ready");
+      assert.equal(await baseline(id), undefined);
+      const another = await board(false);
+      await writeFile(file, JSON.stringify({version: 1, boards: await Promise.all([id, another].map(fixtureEvidence))}));
+      const batch = await command("--all", "--apply", "--writers-stopped", "--evidence", file).catch(error => {
+        assert.equal(error.code, 1);
+        return error;
+      });
+      const report = JSON.parse(batch.stdout);
+      for (const boardId of [id, another]) {
+        assert.equal(report.boards.find(row => row.boardId === boardId).status, "activated");
+      }
+      assert.doesNotMatch(JSON.stringify(report), new RegExp(password));
+      assert.equal(JSON.parse((await command("--board", id)).stdout).boards[0].status, "reconciled");
+      const concurrent = await board(false);
+      await writeFile(file, JSON.stringify({version: 1, boards: [await fixtureEvidence(concurrent)]}));
+      const results = await Promise.all(Array.from({ length: 2 }, () =>
+        command("--board", concurrent, "--apply", "--writers-stopped", "--evidence", file)));
+      assert.deepEqual(results.map(result => JSON.parse(result.stdout).boards[0].status).sort(),
+        ["activated", "reconciled"]);
+    } finally { await rm(dir, { recursive: true, force: true }); }
 
+  });
+
+  await t.test("CLI SIGKILL rolls back and unconfirmable COMMIT is reported separately", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "comment-cli-fault-"));
+    const manifest = join(dir, "manifest.json");
+    const fault = join(dir, "fault.mjs");
+    const mysqlUrl = import.meta.resolve("mysql2/promise");
+    const cli = new URL("../scripts/backfillComments.js", import.meta.url).pathname;
+    const env = { PATH: process.env.PATH, MYSQL_HOST: "127.0.0.1", MYSQL_PORT: String(port),
+      MYSQL_DATABASE: "overdrive", MYSQL_USER: "probe", MYSQL_PASSWORD: password };
+    try {
+      await writeFile(fault, `
+        import mysql from ${JSON.stringify(mysqlUrl)};
+        const create = mysql.createPool;
+        mysql.createPool = (...args) => {
+          const pool = create(...args);
+          const get = pool.getConnection.bind(pool);
+          let lost = false;
+          pool.getConnection = async () => {
+            if (lost) throw Object.assign(new Error("synthetic disconnect"), {code:"ECONNRESET"});
+            const connection = await get();
+            const commit = connection.commit.bind(connection);
+            connection.commit = async () => {
+              if (process.env.FAULT_MODE === "kill") {
+                console.error("FAULT_BEFORE_COMMIT");
+                await new Promise(resolve => setTimeout(resolve, 30000));
+                return commit();
+              }
+              await commit();
+              lost = true;
+              connection.destroy();
+              throw Object.assign(new Error("COMMIT response lost"), {code:"ECONNRESET"});
+            };
+            return connection;
+          };
+          return pool;
+        };
+      `);
+      for (const mode of ["kill", "unknown"]) {
+        const id = await board(false);
+        const writer = await client(id);
+        addThread(writer.doc, "FaultComment");
+        await confirm(writer, 898);
+        await writeFile(manifest, JSON.stringify({ version: 1, boards: [await fixtureEvidence(id)] }));
+        const args = [cli, "--board", id, "--evidence", manifest, "--apply", "--writers-stopped"];
+        const child = spawn(process.execPath, ["--import", fault, ...args], { env: {...env, FAULT_MODE: mode} });
+        let stdout = "", stderr = "";
+        child.stdout.on("data", chunk => stdout += chunk);
+        child.stderr.on("data", chunk => stderr += chunk);
+        const ended = once(child, "close");
+        if (mode === "kill") {
+          try { await until(() => stderr.includes("FAULT_BEFORE_COMMIT"), "CLI reached COMMIT boundary"); }
+          finally { child.kill("SIGKILL"); }
+          assert.equal((await ended)[1], "SIGKILL");
+          await until(async () => !(await baseline(id)) && (await rows(id)).length === 0, "killed transaction has no partial state");
+        } else {
+          assert.equal((await ended)[0], 2);
+          const report = JSON.parse(stdout);
+          assert.equal(report.boards[0].status, "commit-unknown");
+          assert.equal(report.summary.lastReportedBoardId, id);
+          assert.ok(await baseline(id));
+          assert.equal((await rows(id)).length, 1);
+        }
+        const { stdout: retried } = await promisify(execFile)(process.execPath, args, { env });
+        assert.equal(JSON.parse(retried).boards[0].status, mode === "kill" ? "activated" : "reconciled");
+        assert.equal((await rows(id)).length, 1);
+      }
+    } finally { await rm(dir, { recursive: true, force: true }); }
   });
 
   await t.test("isolated historical datasets of 100, 1000 and 10000 rows reconcile", async () => {
@@ -376,21 +623,26 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
             await yjsRepository.appendUpdate(connection, id, Y.encodeStateAsUpdate(doc, vector));
           }
         });
+        const evidence = await fixtureEvidence(id);
         const start = performance.now();
-        const resultPromise = persistence.reconcileHistoricalComments(id, { apply: true });
+        const resultPromise = persistence.reconcileHistoricalComments(id, { apply: true, evidence });
         const otherBoardStart = performance.now();
         const healthy = await board();
         const otherBoardMs = performance.now() - otherBoardStart;
         const result = await resultPromise;
         assert.equal(result.metrics.projectedRows, size);
         assert.equal(result.metrics.journalRows, size / 2);
-        assert.equal((await persistence.reconcileHistoricalComments(id)).status, "reconciled");
+        const applyMs = performance.now() - start;
+        const recheckStart = performance.now();
+        const rechecked = await persistence.reconcileHistoricalComments(id);
+        assert.equal(rechecked.status, "reconciled");
+        const recheckMs = performance.now() - recheckStart;
         assert.equal((await persistence.commentRepository.countComments(pool, id)).rows, size);
         assert.ok(await baseline(healthy));
         const elapsedMs = performance.now() - start;
         measuredTotalMs += elapsedMs;
         console.info("BACKFILL_MEASUREMENT", JSON.stringify({
-          rows: size, version: identity.version, node: process.version, elapsedMs, otherBoardMs,
+          rows: size, version: identity.version, node: process.version, elapsedMs, applyMs, recheckMs, recheckLockHeldMs: rechecked.metrics.lockHeldMs, otherBoardMs,
           peakRssKiB: process.resourceUsage().maxRSS, ...result.metrics,
         }));
       } finally { doc.destroy(); }
@@ -660,6 +912,7 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
       const waiting = await client(legacy, ownerCookie, { socketPort: apiPort });
       addThread(waiting.doc, "BeforeCutover");
       await confirm(waiting, 831);
+      const evidence = await fixtureEvidence(legacy);
       const entered = Promise.withResolvers();
       const released = Promise.withResolvers();
       const read = persistence.commentRepository.listComments;
@@ -670,7 +923,7 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
         }
         return read.call(this, connection, boardId, ...options);
       };
-      const maintenance = persistence.reconcileHistoricalComments(legacy, { apply: true });
+      const maintenance = persistence.reconcileHistoricalComments(legacy, { apply: true, evidence });
       maintenance.catch(entered.reject);
       try {
         await entered.promise;
@@ -692,6 +945,116 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
       const cutover = await rows(legacy);
       assert.equal(cutover.find(row => row.comment_id === "BeforeCutover").user_account_id, null);
       assert.equal(cutover.find(row => row.comment_id === "DuringCutover").user_account_id, owner);
+
+      const waitForOtherLock = boardId => until(async () => (await query("SHOW FULL PROCESSLIST")).some(
+        row => row.Info?.includes(boardId) && row.Info.includes("deleted_at IS NULL FOR UPDATE")),
+      "independent process reaches the board lock");
+      async function whileHolding(holder, method, run, concurrent) {
+        const entered = Promise.withResolvers(), release = Promise.withResolvers();
+        const original = holder[method];
+        holder[method] = async function (...args) {
+          entered.resolve();
+          await release.promise;
+          return original.apply(this, args);
+        };
+        const work = run();
+        work.catch(entered.reject);
+        try {
+          await entered.promise;
+          await concurrent();
+        } finally {
+          holder[method] = original;
+          release.resolve();
+        }
+        return work;
+      }
+      const compactable = await board();
+      const prior = await client(compactable, ownerCookie, { socketPort: apiPort });
+      const vector = Y.encodeStateVector(prior.doc);
+      addThread(prior.doc, "BeforeCompact");
+      const oldUpdate = Y.encodeStateAsUpdate(prior.doc, vector);
+      await confirm(prior, 833);
+      const base = await yjsRepository.loadSnapshot(pool, compactable);
+      const beforeCompact = await counts(compactable);
+      const through = Number(beforeCompact.journal.at(-1).update_seq);
+      await whileHolding(yjsRepository, "saveSnapshot", () => persistence.saveYjsSnapshot(compactable, {
+        stateUpdate: Y.encodeStateAsUpdate(prior.doc), stateVector: Y.encodeStateVector(prior.doc),
+        throughUpdateSeq: through, expectedRevision: Number(base.revision),
+      }, actor), async () => {
+        addThread(prior.doc, "DuringCompact");
+        sendConfirmation(prior, 834);
+        await waitForOtherLock(compactable);
+        assert.deepEqual(await counts(compactable), beforeCompact);
+      });
+      await until(() => prior.receipts.some(receipt => receipt.id === 834), "write survives snapshot lock");
+      assert.equal(Number((await yjsRepository.loadSnapshot(pool, compactable)).throughUpdateSeq), through);
+      await query("DELETE FROM board_yjs_updates WHERE board_id = ? AND update_seq <= ?", [compactable, through]);
+      const cleaned = await counts(compactable);
+      sendUpdate(prior.provider, oldUpdate);
+      await confirm(prior, 835);
+      assert.deepEqual(await counts(compactable), cleaned);
+
+      const restored = await whileHolding(persistence.commentRepository, "listComments",
+        () => persistence.loadCollaborationState(compactable, actor), async () => {
+          addThread(prior.doc, "DuringRecovery");
+          sendConfirmation(prior, 836);
+          await waitForOtherLock(compactable);
+          assert.equal((await persistence.commentRepository.countComments(pool, compactable)).rows, cleaned.comments.length);
+          assert.equal((await query("SELECT COUNT(*) AS n FROM board_yjs_updates WHERE board_id = ?", [compactable]))[0].n, cleaned.journal.length);
+        });
+      await until(() => prior.receipts.some(receipt => receipt.id === 836), "write survives recovery lock");
+      assert.equal(restored.updates.length, 1);
+      assert.equal((await rows(compactable)).length, 3);
+
+      for (const operation of ["graph", "snapshot", "recover", "rename", "delete"]) {
+        const target = await board(false);
+        const trusted = await fixtureEvidence(target);
+        const before = await yjsRepository.loadSnapshot(pool, target);
+        const url = `http://127.0.0.1:${apiPort}/api/boards/${target}`;
+        let other;
+        await whileHolding(persistence.commentRepository, "listComments",
+          () => persistence.reconcileHistoricalComments(target, {apply:true, evidence:trusted}), async () => {
+            if (operation === "recover") {
+              other = client(target, ownerCookie, { socketPort: apiPort });
+            } else if (operation === "snapshot") {
+              other = promisify(execFile)(process.execPath, ["--input-type=module", "-e", `
+                import mysql from "mysql2/promise";
+                import { createBoardPersistenceService } from "./apps/api/src/boardModules/index.js";
+                import { createMysqlPoolOptions } from "./apps/api/src/mysqlConfig.js";
+                const pool = mysql.createPool(createMysqlPoolOptions());
+                try {
+                  const service = createBoardPersistenceService(pool);
+                  const snap = JSON.parse(process.argv[1]);
+                  await service.saveYjsSnapshot(snap.id, {
+                    expectedRevision: snap.revision, throughUpdateSeq: snap.seq,
+                    stateUpdate: Buffer.from(snap.update,"base64"), stateVector: Buffer.from(snap.vector,"base64"),
+                  }, {userId: snap.owner, authorizeBoard: async () => true});
+                } finally { await pool.end(); }
+              `, JSON.stringify({id:target, owner, revision:Number(before.revision), seq:0,
+                update:before.stateUpdate.toString("base64"), vector:before.stateVector.toString("base64")})], {
+                cwd: fileURLToPath(new URL("../../../", import.meta.url)),
+                env: { PATH: process.env.PATH, MYSQL_HOST:"127.0.0.1", MYSQL_PORT:String(port),
+                  MYSQL_DATABASE:"overdrive", MYSQL_USER:"probe", MYSQL_PASSWORD:password },
+              });
+            } else {
+              other = fetch(url, {
+                method: {graph:"PUT",rename:"PATCH",delete:"DELETE"}[operation],
+                headers: {cookie:ownerCookie,origin,"content-type":"application/json"},
+                body: operation === "delete" ? undefined : JSON.stringify(operation === "rename" ?
+                  {name:"after backfill"} : {graph:{nodes:[{id:"CutoverGraph",type:"stickyNote",
+                    position:{x:0,y:0},data:{ label:"after backfill" }}],edges:[],groups:[]},
+                  moduleRevisions:{canvas:1,workflow:1}}),
+              });
+            }
+            other.catch(() => {});
+            await waitForOtherLock(target);
+            assert.equal(await baseline(target), undefined);
+          });
+        const result = await other;
+        if (["graph","rename","delete"].includes(operation)) assert.equal(result.status, 200, operation);
+        assert.ok(await baseline(target), operation);
+      }
+
 
 
     } finally {
@@ -808,8 +1171,11 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
     const before = await total();
     await pool.query("CREATE TRIGGER test_activation_failure BEFORE INSERT ON board_comment_projection_state FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'test activation failure'");
     try {
-      await assert.rejects(persistence.createReactFlowBoard({ name: "Rollback", graph }, actor), /test activation failure/);
-      assert.deepEqual(await total(), before);
+      const seeded = { ...graph, nodes: [{ id: "seed", type: "stickyNote", position: { x: 0, y: 0 }, data: {} }] };
+      for (const initialGraph of [graph, seeded]) {
+        await assert.rejects(persistence.createReactFlowBoard({ name: "Rollback", graph: initialGraph }, actor), /test activation failure/);
+        assert.deepEqual(await total(), before);
+      }
     } finally { await pool.query("DROP TRIGGER test_activation_failure"); }
   });
 
@@ -823,12 +1189,16 @@ test("comment collaboration over WebSocket and isolated MySQL", { skip: !port, t
     assert.equal((await rows(id))[0].comment_id, "AfterActivation");
   });
 
-  await t.test("client metadata and a seeded graph cannot activate a board", async () => {
+  await t.test("a new seeded board activates from verified state, independently of client metadata", async () => {
     const { boardId } = await persistence.createReactFlowBoard({
-      name: "Seeded", metadata: { commentsReady: true, board_revision: 3, through_update_seq: 0 },
-      graph: { ...graph, nodes: [{ id: "seed", type: "stickyNote", position: { x: 0, y: 0 }, data: { label: "Seed" } }] },
+      name: "Seeded", metadata: { commentsReady: false, board_revision: 99, through_update_seq: 99 },
+      graph: { ...graph, nodes: [{ id: "seed", type: "stickyNote", position: { x: 0, y: 0 }, data: {} }] },
     }, actor);
-    assert.equal(await baseline(boardId), undefined);
+    const state = await baseline(boardId);
+    assert.equal(Number(state.board_revision), 3);
+    assert.equal(Number(state.through_update_seq), 0);
+    assert.equal((await persistence.loadReactFlowBoardGraph(boardId, actor)).graph.nodes[0].data.label, "");
+    assert.deepEqual(await rows(boardId), []);
   });
 
   await t.test("new board uses its own zero Journal baseline after other boards write", async () => {

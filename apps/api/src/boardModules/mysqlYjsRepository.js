@@ -59,10 +59,13 @@ export class MysqlYjsRepository {
     return rows;
   }
 
-  async loadSnapshot(connection, boardId) {
+  async loadSnapshot(connection, boardId, { boundBytes = false } = {}) {
     if (!isBoardId(boardId)) throw invalidBoardId();
     const [rows] = await connection.execute(
-      "SELECT revision, through_update_seq AS throughUpdateSeq, state_update AS stateUpdate, state_vector AS stateVector FROM board_yjs_snapshots WHERE board_id = ?",
+      `SELECT revision, through_update_seq AS throughUpdateSeq,
+        ${boundBytes ? "IF(OCTET_LENGTH(state_update) <= 8388608, state_update, NULL)" : "state_update"} AS stateUpdate,
+        ${boundBytes ? "IF(OCTET_LENGTH(state_vector) <= 4194304, state_vector, NULL)" : "state_vector"} AS stateVector
+       FROM board_yjs_snapshots WHERE board_id = ?`,
       [boardId],
     );
     return rows[0] ?? null;

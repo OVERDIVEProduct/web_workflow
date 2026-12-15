@@ -28,6 +28,7 @@ export function validateCommentUpdate(previous, candidate, actor) {
   const after = candidateStore.toJSON();
   if (isDeepStrictEqual(before, after)) return null;
   const verifiedAuthors = new Map();
+  let requiresOwner = false;
   const authorId = actor.userId ? `account:${actor.userId}` : actor.anonymousSessionId ? `guest:${actor.anonymousSessionId}` : null;
   if (!authorId) fail('Comments require a verified participant.', 403);
   const name = String(actor.displayName ?? '');
@@ -40,6 +41,8 @@ export function validateCommentUpdate(previous, candidate, actor) {
         !Object.hasOwn(thread.messages,id) || !record(thread.deletions) || typeof thread.resolved !== 'boolean') fail('Invalid comment thread.');
     if (old && !isDeepStrictEqual(old.point, thread.point)) fail('Comment coordinates are immutable.',403);
     if ((!old && thread.resolved) || (old && old.resolved !== thread.resolved && !actor.userId)) fail('Only the board owner can resolve an existing discussion.',403);
+    if (old && old.resolved !== thread.resolved) requiresOwner = true;
+    const hidden = old && Object.keys(old.messages).every(mid => Object.hasOwn(old.deletions, mid));
     for (const mid of Object.keys(old?.messages ?? {})) if (!Object.hasOwn(thread.messages,mid)) fail('Comment messages cannot be removed.',403);
     for (const mid of Object.keys(old?.deletions ?? {})) if (thread.deletions[mid] !== true) fail('Deleted messages cannot be restored.',403);
     for (const [mid, deleted] of Object.entries(thread.deletions)) {
@@ -51,6 +54,7 @@ export function validateCommentUpdate(previous, candidate, actor) {
       if (isDeepStrictEqual(prior,message)) continue;
       assertMessage(mid,message);
       if (!prior) {
+        if (hidden) fail("Cannot reply to a deleted discussion.", 403);
         if (message.author.id !== authorId || message.author.name !== name || (old?.resolved && thread.resolved)) fail('Cannot impersonate a participant or reply to a resolved discussion.',403);
         if (actor.userId && !actor.anonymousGuest && !actor.anonymousDev) {
           verifiedAuthors.set(mid, { kind: 'member', userAccountId: actor.userId, authorId });
@@ -63,5 +67,5 @@ export function validateCommentUpdate(previous, candidate, actor) {
     }
     for (const mid of Object.keys(thread.deletions)) if (thread.messages[mid].body !== '') fail('Deleted comment must have empty content.');
   }
-  return verifiedAuthors;
+  return { verifiedAuthors, requiresOwner };
 }

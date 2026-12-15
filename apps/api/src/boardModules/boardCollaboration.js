@@ -285,11 +285,11 @@ export class BoardCollaborationRooms {
         if (Buffer.from(Y.encodeStateAsUpdate(candidate)).equals(Buffer.from(Y.encodeStateAsUpdate(room.doc)))) {
           return { moduleRevisions: { ...room.revisions }, boardRevision: room.boardRevision, updateSeq: room.updateSeq, durable: true, unchanged: true };
         }
-        const verifiedAuthors = validateCommentUpdate(room.doc, candidate, actor);
-        const commentChange = verifiedAuthors === null ? null : {
+        const validation = validateCommentUpdate(room.doc, candidate, actor);
+        const commentChange = validation === null ? null : {
           boardRevision: room.boardRevision,
           throughUpdateSeq: room.updateSeq,
-          verifiedAuthors,
+          ...validation,
           // Only materialize the whole projection once the locked board is ready.
           project: () => ({
             before: projectComments(boardId, room.doc),

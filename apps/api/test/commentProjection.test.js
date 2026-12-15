@@ -172,3 +172,30 @@ for (const [name, damage] of Object.entries(malformed)) {
     assert.throws(() => project(doc), { code: "INVALID_COMMENT_PROJECTION" });
   });
 }
+
+test("resolve and reopen require owner authorization, ordinary replies do not", () => {
+  const actor = { userId: member, displayName: author.name };
+  const sessionAuthor = { id: author.id, name: author.name };
+  for (const resolved of [true, false]) {
+    const before = thread();
+    rawThread(before).set("resolved", !resolved);
+    const candidate = thread();
+    rawThread(candidate).set("resolved", resolved);
+    assert.equal(validateCommentUpdate(before, candidate, actor).requiresOwner, true);
+    assert.throws(() => validateCommentUpdate(before, candidate, { anonymousSessionId: "guest" }), { status: 403 });
+  }
+  const before = thread();
+  const candidate = thread();
+  rawThread(candidate).get("messages").set("New", message("New", { author: sessionAuthor }));
+  assert.equal(validateCommentUpdate(before, candidate, actor).requiresOwner, false);
+});
+
+test("a stale reply cannot unhide a fully deleted discussion, but live replies keep it open", () => {
+  const actor = { userId: member, displayName: author.name };
+  const before = thread(), candidate = thread();
+  for (const doc of [before, candidate]) markDeleted(doc, "Root");
+  rawThread(candidate).get("messages").set("New", message("New", { author: { id: author.id, name: author.name } }));
+  assert.doesNotThrow(() => validateCommentUpdate(before, candidate, actor));
+  for (const doc of [before, candidate]) for (const id of ["Reply", "reply"]) markDeleted(doc, id);
+  assert.throws(() => validateCommentUpdate(before, candidate, actor), { status: 403 });
+});
