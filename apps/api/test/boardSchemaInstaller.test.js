@@ -9,7 +9,7 @@ const read = (path) => readFileSync(new URL(path, root), 'utf8').replace(/\r\n/g
 
 test('Board SQL installer preserves required migrations in order and excludes optional operations', () => {
   execFileSync(process.execPath, [fileURLToPath(new URL('scripts/database/build-board-schema-sql.mjs', root)), '--check']);
-  const installer = read('mysql/board_schema_install.sql');
+  const installer = read('mysql/internal/legacy/board_schema_install.sql');
   const names = [...installer.matchAll(/^-- ===== (.+\.sql) =====$/gm)].map((match) => match[1]);
   assert.deepEqual(names, [
     'migrations/001_board_persistence.sql',
@@ -18,6 +18,7 @@ test('Board SQL installer preserves required migrations in order and excludes op
     'migrations/004_team_project_access.sql',
     'migrations/005_board_team_permissions.sql',
     'migrations/006_board_team_guest_invitations.sql',
+  'migrations/007_board_favorites.sql',
     'migrations/007_comments.sql',
     'migrations/008_board_comment_projection_state.sql',
   ]);
@@ -28,5 +29,6 @@ test('Board SQL installer preserves required migrations in order and excludes op
   assert.doesNotMatch(installer, /ALTER TABLE boards\s+MODIFY COLUMN created_by_user_id/i);
   const compose = read('infra/compose.yaml');
   assert.doesNotMatch(compose, /board_schema_install\.sql/);
-  for (const name of names) assert.ok(compose.includes(`../mysql/${name}`));
+  assert.match(compose, /source: \.\.\/mysql\/OVERDRIVE_V4\.2_S13_全新資料庫初始化\.sql/);
+  for (const name of names) assert.ok(!compose.includes(`../mysql/${name}`), `legacy migration must not also run: ${name}`);
 });

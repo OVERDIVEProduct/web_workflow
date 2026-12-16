@@ -285,7 +285,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
       {!boardId && <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
         邀請協作
       </button>}
-      {sharingOpen && boardId && <BoardSharingDialog boardId={boardId} onClose={() => setSharingOpen(false)} />}
+      {sharingOpen && boardId && canManageSharing && <BoardSharingDialog key={boardId} boardId={boardId} onClose={() => setSharingOpen(false)} />}
       {inviteMessage && (
         <div className="editor-invite-notice" role="status">
           <span>{inviteMessage}</span>

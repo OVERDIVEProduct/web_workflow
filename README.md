@@ -41,9 +41,9 @@ docker compose -f infra/compose.yaml ps
 Invoke-RestMethod 'http://127.0.0.1:8088/backend/healthz'
 ```
 
-首次啟動會下載映像、建置前端和後端、在 `infra/secrets/` 產生兩份 MySQL 密碼檔，並建立 MySQL 和協作資料卷。MySQL 8.4 容器在空資料卷上會執行 `mysql/` 內的資料庫與帳號資料表初始化 SQL，建立 `overdrive`、`workflows`、`members`、`user_accounts` 和應用程式帳號 `overdrive_app`。
+首次啟動會下載映像、建置前端和後端、在 `infra/secrets/` 產生兩份 MySQL 密碼檔，並建立 MySQL 和協作資料卷。MySQL 8.4 容器在空資料卷上只執行 `mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql`，建立 S09 相容的 35 張資料表（含 `schema_migrations`）；應用程式帳號 `overdrive_app` 由 Docker 初始化環境設定建立。既有資料庫／資料卷不會自動升級或清空，請先閱讀 [S09 安裝與升級說明](docs/DATABASE_ARCHITECTURE.md)。
 
-等五個服務都顯示 `healthy`，且健康檢查顯示 `ok = True`、`database = up`，即可開啟 [本機示範工作流程](http://127.0.0.1:8088/workflows/demo)。
+等五個服務都顯示 `healthy`，且健康檢查顯示 `ok = True`、`database = up`，即可開啟 [本機登入頁面](http://127.0.0.1:8088/login)。
 
 | 用途 | 預設位址 |
 | --- | --- |
@@ -69,7 +69,7 @@ SELECT COUNT(*) AS members FROM members;
 SELECT COUNT(*) AS accounts FROM user_accounts;
 ```
 
-新安裝的資料表起初是空的。可從網頁的 `/register` 建立帳號，再走 `/login` 驗證。已有其他主機的資料庫或備份時，請依 [資料還原與 Windows MySQL 匯入說明](infra/README.md#備份和還原) 移轉資料。
+新安裝的業務資料表起初是空的，只有 `schema_migrations` 登記一筆結構版本。可從網頁的 `/register` 建立帳號，再走 `/login` 驗證。已有其他主機的資料庫或備份時，請依 [資料還原與 Windows MySQL 匯入說明](infra/README.md#備份和還原) 移轉資料。
 
 ### 開啟 Google 登入
 
@@ -174,3 +174,7 @@ npm run test:engine
 ```
 
 Vite 開發模式包含 `npm run dev:local` 與 `npm run dev:cloudflare`，另有獨立啟動 API、執行服務及協作服務的指令。這些模式的前置條件和埠號見 [Windows 開發與 Quick Tunnel 說明](docs/QUICK_TUNNEL_WINDOWS.md) 與 [API 文件](apps/api/README.md)。
+
+## S13 資料庫管理
+
+請依 [資料庫操作說明](docs/DATABASE_ARCHITECTURE.md) 使用 npm run db:check、db:setup 與唯一的 S13 初始化／升級入口。舊安裝途徑僅供歷史資料庫維護。

@@ -1,5 +1,5 @@
 import { awaitExecutionVersion } from "../api/executionSnapshot";
-import { currentAnonymousIdentity } from "../api/anonymousSession";
+import { currentAnonymousIdentity, invalidateBoardSession } from "../api/anonymousSession";
 import { accountAvatarVersionKey, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
 import { apiBaseUrl } from "../../profile/api/apiBase";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -499,6 +499,7 @@ export function useCollaborativeWorkflow(
         return;
       }
       if (event?.code === 4401) {
+        if (serverBoard) { provider.disconnect(); invalidateBoardSession(); }
         session.synced = false;
         offlineBootstrapStarted = true;
         setConnected(false);

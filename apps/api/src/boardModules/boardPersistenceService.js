@@ -61,7 +61,8 @@ function requireActor(actor) {
 }
 
 export class BoardPersistenceService {
-  constructor({ repository, registry, yjsRepository, readCommentProjectionState, activateCommentProjection }) {
+  constructor({ repository, registry, yjsRepository, readCommentProjectionState, activateCommentProjection, journal }) {
+    this.journal = journal;
     this.repository = repository;
     this.registry = registry;
     this.yjsRepository = yjsRepository;
@@ -119,6 +120,7 @@ export class BoardPersistenceService {
       await this.activateCommentProjection(connection, boardId, { boardRevision: Number(board.revision), throughUpdateSeq: 0 });
     } finally { doc.destroy(); }
   }
+  async recordMetadata(db,actor,id,action,before,detail) { if(!actor.anonymousDev&&!actor.anonymousGuest)await this.journal?.append(db,{actor,id,type:"board",action,before,detail}); }
 
   async listBoards(rawActor, { projectId } = {}) {
     const actor = requireActor(rawActor);
@@ -137,7 +139,9 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (typeof actor.authorizeBoard !== "function" || !(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
+      const before=actor.anonymousDev?null:await this.journal?.capture(connection,'board',boardId);
       await this.repository.renameBoard(connection, boardId, normalized);
+      await this.recordMetadata(connection,actor,boardId,'board.renamed',before,{nameChanged:true});
       return { id: boardId, name: normalized, revision: Number(board.revision) + 1 };
     });
   }
@@ -150,7 +154,9 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (typeof actor.authorizeBoard !== "function" || !(await actor.authorizeBoard(connection, boardId, "board:delete"))) throw forbidden();
+      const before=actor.anonymousDev?null:await this.journal?.capture(connection,'board',boardId);
       await this.repository.softDeleteBoard(connection, boardId);
+      await this.recordMetadata(connection,actor,boardId,'board.deleted',before);
       return { id: boardId, deleted: true };
     });
   }
@@ -211,6 +217,7 @@ export class BoardPersistenceService {
         boardId: id, ...snapshot, expectedRevision: 0, throughUpdateSeq: 0,
       });
       if (this.activateCommentProjection) await this.#activateNewBoard(connection, id);
+      await this.recordMetadata(connection,actor,id,'board.imported',null);
       return { board: { ...board, id, project_id: targetProjectId, name: imported.board.name }, boardId: id, moduleRevisions };
     });
   }
@@ -245,6 +252,7 @@ export class BoardPersistenceService {
           expectedRevision: 0, updatedByUserId: actor.userId,
         });
       }
+      await this.recordMetadata(connection,actor,id,'board.created',null);
       return { ...board, project_id: targetProjectId, revision: input.workflow ? 2 : 1 };
     });
   }
@@ -293,6 +301,7 @@ export class BoardPersistenceService {
       if (this.activateCommentProjection) {
         await this.#activateNewBoard(connection, id);
       }
+      await this.recordMetadata(connection,actor,id,'board.created',null);
       return { board: { ...board, id, project_id: targetProjectId, name }, boardId: id, moduleRevisions };
     });
   }

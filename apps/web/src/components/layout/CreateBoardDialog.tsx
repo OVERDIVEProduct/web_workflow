@@ -1,6 +1,6 @@
-import { getBoardSession, type BoardSession } from "../../features/workflow/api/anonymousSession";
+import { getBoardSession, boardPrincipal, type BoardSession } from "../../features/workflow/api/anonymousSession";
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { saveBoard, createLocalBoard, type Board } from "../../features/workflow/boards";
+import { saveBoard, type Board } from "../../features/workflow/boards";
 import { boardTemplates } from "../../features/workflow/templates/catalog";
 import { instantiateTemplate, ungroupTemplateNodes } from "../../features/workflow/templates/instantiate";
 import { TemplateCards } from "../../features/workflow/templates/TemplateCards";
@@ -31,11 +31,10 @@ export default function CreateBoardDialog({
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const submitting = useRef(false);
-  const [storage, setStorage] = useState<"server" | "local">("local");
   const [session, setSession] = useState<BoardSession>();
-  const canServer = Boolean(session?.canCreateServer || session?.devAvailable);
-  const canProject = Boolean(session?.devAvailable || (session?.canCreateServer && !session?.personal));
-  useEffect(() => { let active = true; void getBoardSession().then(value => { if (active) { setSession(value); if (value.canCreateServer || value.devAvailable) setStorage("server"); } }).catch(() => {}); return () => { active = false; }; }, []);
+  const canServer = Boolean(boardPrincipal(session) && session?.canCreateServer || session?.devAvailable);
+  const canProject = Boolean(session?.devAvailable || (session?.canCreateServer && (session.projectCreateAvailable ?? !session.personal)));
+  useEffect(() => { let active = true; void getBoardSession().then(value => { if (active) setSession(value); }).catch(() => {}); return () => { active = false; }; }, []);
   const [mode, setMode] = useState<(typeof modes)[number]>("n8n");
   const [fields, setFields] = useState({
     name: "",
@@ -129,14 +128,8 @@ export default function CreateBoardDialog({
     setSaving(true);
     setError("");
     try {
-      if (projectId && !canProject) throw Error("正式專案建立權限尚未整合；可返回白板清單建立個人或本機白板。");
-      if (!projectId && (storage === "local" || !canServer)) {
-        const id = "local-" + crypto.randomUUID();
-        const board: Board = { id, name, owner: "self", storage: "local", createdAt: Date.now(), ...values };
-        await createLocalBoard(board, { id, ...graph });
-        onCreate(board);
-        return;
-      }
+      if (projectId && !canProject) throw Error("目前無法確認正式專案建立能力；請確認登入及伺服器狀態。");
+      if (!canServer) throw Error("請先登入正式會員，並確認伺服器連線。未建立任何本機白板。");
       const result = await createBoardOnServer({ projectId, name, metadata: { settings: values }, graph });
       const board: Board = {
         id: result.boardId,
@@ -148,6 +141,7 @@ export default function CreateBoardDialog({
         createdAt: Date.now(),
         projectId: result.board?.project_id ?? undefined,
         storage: "server",
+        isMine: true, isDirectShare: false, canMove: !projectId,
         ...values,
       };
       saveBoard(board);
@@ -252,13 +246,8 @@ export default function CreateBoardDialog({
             </fieldset>
           </>
         )}
-        {!choosingTemplate && !projectId && <fieldset disabled={saving}>
-          <legend>儲存位置</legend>
-          <label><input type="radio" name="storage" disabled={!canServer} checked={storage === "server" && canServer} onChange={() => setStorage("server")} /> 伺服器共用白板（MySQL）</label>
-          <label><input type="radio" name="storage" checked={storage === "local" || !canServer} onChange={() => setStorage("local")} /> 本機草稿（不與其他裝置同步）</label>
-        </fieldset>}
-        {!projectId && !canServer && <p className="notice">未確認會員身分時只能建立本機白板。正式訪客須透過邀請連結加入。</p>}
-        {projectId && <p className="notice">{canProject ? "正式專案歸屬仍由伺服器授權決定；匿名開發模式建立的白板不屬於正式專案。" : "正式專案建立權限尚未整合；不會以本機白板冒充正式專案。"}</p>}
+        {!canServer && <p className="notice">請先登入並確認伺服器連線，才能建立白板。</p>}
+        {projectId && <p className="notice">{canProject ? "正式專案歸屬仍由伺服器授權決定；匿名開發模式建立的白板不屬於正式專案。" : "目前無法確認正式專案建立能力；不會以本機白板冒充正式專案。"}</p>}
         {error && <p role="alert">{error}</p>}
         {choosingTemplate ? (
           <div className="template-create-actions">
@@ -275,13 +264,13 @@ export default function CreateBoardDialog({
             <button
               type="submit"
               className="primary-button"
-              disabled={!selectedId || saving}
+              disabled={!selectedId || saving || !canServer}
             >
               {saving ? "儲存中…" : "建立"}
             </button>
           </div>
         ) : (
-          <button type="submit" className="primary-button" disabled={saving}>
+          <button type="submit" className="primary-button" disabled={saving || !canServer}>
             {saving ? "儲存中…" : mode === "範本選擇" ? "下一步" : "建立"}
           </button>
         )}

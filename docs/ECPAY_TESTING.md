@@ -29,7 +29,7 @@ node --env-file=.env.local apps/api/scripts/migratePayments.js
 ```
 
 這會在 `MYSQL_DATABASE` 指定的既有資料庫建立五張金流表，不刪除資料，也不自動更改會員表。
-SQL 在 `mysql/建立金流訂單資料表.sql`。先安裝資料表再啟用 API；啟用時 API 會檢查資料表是否存在。
+舊金流 SQL 保留於 `mysql/建立金流訂單資料表.sql`。S09 全新資料庫已由 `mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql` 建立五表；既有資料庫若缺少五表，請在 API 啟動前使用管理者帳號執行舊金流 Migration，並依 [S09 安裝與升級說明](S09_DATABASE.md) 登記版本。
 
 ## 2. 啟動與通知網址
 
@@ -55,7 +55,7 @@ Tunnel 網址改變後需建立新付款嘗試，已建立的綠界交易仍使�
 ## 3. Docker 與受保護的網站入口
 
 - 新 MySQL volume 會在會員表之後初始化金流資料表。既有 volume 不會重新執行初始化 SQL。
-- 既有資料庫先維持 `ECPAY_ENABLED=false`，重建 API 映像後，透過 `docker compose --env-file .env -f infra/compose.yaml exec api npm run migrate:payments --workspace api` 安裝資料表，再設為 true 並重建 API 容器。
+- 既有資料庫先維持 `ECPAY_ENABLED=false`，停止 API／Execution 及其他寫入者，先備份並由管理者安裝缺少的金流表、完成 S09 Schema 驗證與版本登記，再啟動 API。S09 API 不會在缺表時啟動，因此不要依賴 `exec api` 來修復尚未就緒的資料庫。
 - Compose 只把金流環境變數傳給 API，不傳給前端 build。
 - Docker gateway 的通知路徑是 `/backend/api/payments/ecpay/notify`，與直接轉發 8787 的路徑不同。
 - 原本的 ngrok endpoint 有 Google OAuth，綠界無法登入。保留網站的 OAuth，將 `infra/ngrok-payments-endpoint.example.yaml` 的通知 endpoint 合併到未提交的 `infra/secrets/ngrok-endpoint.yaml`，使用另一個已配置的網域。

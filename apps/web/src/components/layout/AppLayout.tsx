@@ -1,15 +1,18 @@
-import { getBoardSession, logoutBoardAccount } from "../../features/workflow/api/anonymousSession";
+import { getBoardSession, logoutBoardAccount, boardPrincipal, boardSessionChanged, currentBoardSession, invalidateBoardSession } from "../../features/workflow/api/anonymousSession";
+import { createMetadataSubscription, metadataSocketUrl, metadataChanged, metadataNoPoll } from "../../features/workflow/api/metadataEvents";
+import { resetTeamData, refreshTeamData, teamStatus, teamDataChanged } from "../../features/teams/teamStore";
 import { Bell, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   NavLink,
+  Link,
   Outlet,
   useLocation,
   useNavigate,
   matchPath,
 } from "react-router";
 import { ROUTES } from "../../app/routes";
-import { boardsChanged, boardStorageChanged, getBoards, refreshBoardsFromServer, resetServerBoards, type Board } from "../../features/workflow/boards";
+import { boardsChanged, boardStorageChanged, getFormalBoards, refreshBoardsFromServer, resetServerBoards, type Board } from "../../features/workflow/boards";
 import { accountChanged, getRegisteredAccountDetails, getRegisteredAccountId, loadCurrentAccount } from "../../features/profile/api/registrationApi";
 import { FloatingMenuProvider } from "../ui/FloatingMenu";
 import CreateBoardDialog from "./CreateBoardDialog";
@@ -47,9 +50,16 @@ export default function AppLayout() {
   const [workflowHeader, setWorkflowHeader] = useState<HTMLDivElement | null>(
     null,
   );
-  const [boards, setBoards] = useState(getBoards);
+  const [boards, setBoards] = useState(getFormalBoards);
+  const [,setTeamRevision]=useState(0);
+  useEffect(()=>{const change=()=>setTeamRevision(n=>n+1);window.addEventListener(teamDataChanged,change);return()=>window.removeEventListener(teamDataChanged,change);},[]);
   const [accountId, setAccountId] = useState(getRegisteredAccountId);
   const [authReady, setAuthReady] = useState(false);
+  const [principal, setPrincipal] = useState<string | null>(null);
+  const principalRef = useRef<string | null>(null);
+  const [metadataReady,setMetadataReady]=useState(false);
+  const accountRef = useRef(getRegisteredAccountId());
+  const protectedBoardRoute = isEditor || isBoardList || pathname === ROUTES.dashboard || pathname === ROUTES.teams || pathname.startsWith("/teams/") || pathname.startsWith("/projects/");
   const [boardListError, setBoardListError] = useState("");
   const [boardListLoading, setBoardListLoading] = useState(true);
   const [creating, setCreating] = useState(false);
@@ -77,16 +87,16 @@ export default function AppLayout() {
 
   useEffect(() => {
     let active = true;
+    invalidateBoardSession(false);
     void loadCurrentAccount()
       .then(profile => {
         if (active) setAccountId(profile?.id ?? null);
       })
       .catch(() => {
-        // 允許 API 尚未啟動時繼續使用目前的本機訪客／帳號工作區。
-        if (active) setAccountId(getRegisteredAccountId());
+        if (active) setAccountId(null);
       })
       .finally(() => {
-        if (active) { resetServerBoards(); setBoards(getBoards()); setAuthReady(true); }
+        if (active) { resetServerBoards(); setBoards(getFormalBoards()); setAuthReady(true); }
       });
     return () => { active = false; };
   }, []);
@@ -145,34 +155,76 @@ export default function AppLayout() {
   }
 
   function openCreate(projectId?: string) {
-    const activeBoardId = editorRoute?.params.id;
-    const activeBoardProjectId = activeBoardId
-      ? sessionStorage.getItem("overdrive:board-project:" + activeBoardId) ?? getBoards().find(board => board.id === activeBoardId)?.projectId
-      : undefined;
-    setCreatingProjectId(projectId ?? activeBoardProjectId ?? undefined);
+    if (!principal) { navigate(ROUTES.login); return; }
+    setCreatingProjectId(projectId);
     setCreating(true);
   }
 
   useEffect(() => {
     if (!authReady) return;
     let active = true;
-    const refreshLocal = () => setBoards(getBoards());
+    const refreshLocal = () => setBoards(boardPrincipal(currentBoardSession()) ? getFormalBoards() : []);
     let requestNumber = 0;
     const refreshRemote = async (force = false) => {
       const number = ++requestNumber;
-      try { await refreshBoardsFromServer(force); if (active && number === requestNumber) setBoardListError(""); }
-      catch (error) { if (active && number === requestNumber) setBoardListError(error instanceof Error ? error.message : "無法更新伺服器白板清單。"); }
+      try { await refreshBoardsFromServer(force); if (active && number === requestNumber) setBoardListError(""); return true; }
+      catch (error) { if (active && number === requestNumber) setBoardListError(error instanceof Error ? error.message : "無法更新伺服器白板清單。"); return false; }
       finally { if (active && number === requestNumber) setBoardListLoading(false); }
     };
-    const refreshAccount = () => { resetServerBoards(); setAccountId(getRegisteredAccountId()); refreshLocal(); setBoardListLoading(true); void refreshRemote(true); };
+    const sessionChanged = () => {
+      const next = boardPrincipal(currentBoardSession());
+      if (principalRef.current !== next) {
+        const previous = principalRef.current;
+        principalRef.current = next;
+        if (previous && !next) resetServerBoards();
+        resetTeamData();
+        if(next?.startsWith("member:")) void refreshTeamData();
+        setBoards([]);
+        setCreating(false); setCreatingProjectId(undefined);
+      }
+      setPrincipal(next);
+    };
+    const refreshAccount = (force = false) => {
+      const next = getRegisteredAccountId();
+      if (force || accountRef.current !== next) {
+        accountRef.current = next;
+        invalidateBoardSession();
+        resetServerBoards();
+        resetTeamData();
+        setCreating(false); setCreatingProjectId(undefined);
+      }
+      setAccountId(next); refreshLocal(); setBoardListLoading(true); void refreshRemote(true);
+    };
+    const onAccountChanged = () => refreshAccount();
     const onStorage = (event: StorageEvent) => {
       if (event.key === null || ["overdrive:boards", "overdrive:deleted-boards", "overdrive:board-names"].some(key => event.key === key || event.key?.startsWith(key + ":account:"))) refreshLocal();
-      if (event.key === null || event.key === "overdrive:registered-account-id") refreshAccount();
+      if (event.key === null || event.key === "overdrive:registered-account-id") refreshAccount(true);
       else if (event.key === boardStorageChanged) void refreshRemote(true);
     };
-    const onFocus = () => { if (document.visibilityState === "visible") void refreshRemote(); };
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void refreshRemote(); }, 15000);
-    window.addEventListener(accountChanged, refreshAccount);
+    const onFocus = () => { if (document.visibilityState === "visible") { void refreshRemote(); if(principalRef.current?.startsWith("member:")) void refreshTeamData(); } };
+    const onLegacyPoll=()=>{if(document.visibilityState==="visible")void refreshRemote();};
+    window.addEventListener("overdrive:legacy-board-poll",onLegacyPoll);
+    let metadataTimer:ReturnType<typeof setTimeout>|undefined, metadataRunning=false, metadataDirty=false, retries=0;
+    const scheduleMetadata = (delay=100) => {
+      if(!active||metadataRunning||metadataTimer)return;
+      metadataTimer=setTimeout(async()=>{
+        metadataTimer=undefined;metadataRunning=true;
+        try{while(active&&metadataDirty){
+          metadataDirty=false;
+          const principal=principalRef.current;
+          if(!principal?.startsWith("member:"))break;
+          const [ok]=await Promise.all([refreshRemote(true),refreshTeamData(true)]);
+          if(!active||principalRef.current!==principal)break;
+          if(!ok||teamStatus().error){if(retries<4){metadataDirty=true;retries++;}break;}
+          retries=0;
+        }}finally{metadataRunning=false;if(metadataDirty)scheduleMetadata(retries?1000*2**(retries-1):100);}
+      },delay);
+    };
+    const onMetadata = () => {metadataDirty=true;retries=0;scheduleMetadata();};
+    window.addEventListener(metadataChanged,onMetadata);
+    window.addEventListener(accountChanged, onAccountChanged);
+    window.addEventListener(boardSessionChanged, sessionChanged);
+    sessionChanged();
     window.addEventListener(boardsChanged, refreshLocal);
     window.addEventListener('storage', onStorage);
     document.addEventListener("visibilitychange", onFocus);
@@ -180,8 +232,11 @@ export default function AppLayout() {
     refreshAccount();
     return () => {
       active = false;
-      window.clearInterval(timer);
-      window.removeEventListener(accountChanged, refreshAccount);
+      clearTimeout(metadataTimer);
+      window.removeEventListener(metadataChanged,onMetadata);
+      window.removeEventListener("overdrive:legacy-board-poll",onLegacyPoll);
+      window.removeEventListener(accountChanged, onAccountChanged);
+      window.removeEventListener(boardSessionChanged, sessionChanged);
       window.removeEventListener(boardsChanged, refreshLocal);
       window.removeEventListener('storage', onStorage);
       document.removeEventListener("visibilitychange", onFocus);
@@ -189,8 +244,25 @@ export default function AppLayout() {
     };
   }, [authReady]);
 
+  useEffect(()=>{
+    setMetadataReady(false);
+    if(!authReady||!principal?.startsWith("member:"))return;
+    const accountId=principal.slice(7);
+    return createMetadataSubscription({url:metadataSocketUrl(window.location.origin),accountId,
+      isCurrent:()=>principalRef.current===principal&&getRegisteredAccountId()===accountId,
+      onReady:setMetadataReady,onInvalidation:()=>window.dispatchEvent(new Event(metadataChanged))});
+  },[authReady,principal]);
+
+  // NEW-04 acceptance gate: until isolated MySQL/browser/real cross-device validation,
+  // default retains the original poll. Opt-in disables it only with a ready metadata stream.
+  useEffect(()=>{
+    if(!authReady||metadataNoPoll&&metadataReady)return;
+    const timer=window.setInterval(()=>{window.dispatchEvent(new Event("overdrive:legacy-board-poll"));},15000);
+    return()=>window.clearInterval(timer);
+  },[authReady,metadataReady]);
+
   useEffect(() => {
-    if (authReady) setBoards(getBoards());
+    if (authReady) setBoards(boardPrincipal(currentBoardSession()) ? getFormalBoards() : []);
   }, [accountId, authReady]);
 
   function openCreateForProject(projectId: string) {
@@ -359,7 +431,7 @@ export default function AppLayout() {
                     >
                       <span>切換帳號</span>
                     </NavLink>
-                    {(member || account) && <button type="button" className="topbar-account-card" role="menuitem" onClick={async () => { try { await logoutBoardAccount(); await loadCurrentAccount(); window.location.assign(ROUTES.login); } catch(error){ setLogoutError(error instanceof Error ? error.message : "登出失敗。"); } }}>登出（保留本機白板）</button>}
+                    {(member || account) && <button type="button" className="topbar-account-card" role="menuitem" onClick={async () => { try { await logoutBoardAccount(); window.location.assign(ROUTES.login); } catch(error){ setLogoutError(error instanceof Error ? error.message : "登出失敗。"); } }}>登出</button>}
                     {logoutError && <p role="alert">{logoutError}</p>}
                     <div className="topbar-account-card topbar-account-card-placeholder" aria-hidden="true" />
                   </div>
@@ -369,19 +441,21 @@ export default function AppLayout() {
           )}
         </header>
         <main className="page-content">
-          <Outlet key={accountId ?? "guest"}
+          {protectedBoardRoute && !principal ? <section className="panel" role="status">
+            {boardListLoading ? "正在確認會員身分…" : <><p>{boardListError || "請先登入正式會員，才能操作白板。"}</p><Link to={ROUTES.login}>前往登入</Link></>}
+          </section> : <Outlet key={principal ?? accountId ?? "guest"}
             context={
               { workflowHeader, boards, boardListError, boardListLoading, openCreate: () => openCreate(), openCreateForProject } satisfies WorkspaceContext
             }
-          />
+          />}
         </main>
       </div>
-      {creating && (
+      {creating && principal && (
         <CreateBoardDialog
           projectId={creatingProjectId}
           onClose={() => setCreating(false)}
           onCreate={(board) => {
-            setBoards(getBoards());
+            setBoards(getFormalBoards());
             setCreating(false);
             setCreatingProjectId(undefined);
             navigate(ROUTES.workflow(board.id));

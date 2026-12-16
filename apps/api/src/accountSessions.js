@@ -40,3 +40,29 @@ export async function getAccountSession(pool, req) {
   );
   return rows[0] ? { ...rows[0], tokenHash } : null;
 }
+
+export function isMemberSession(session) {
+  return typeof session?.id === "string" && session.id.length > 0 && !session.anonymousDev && !session.anonymousGuest;
+}
+
+export function isSameBoardPrincipal(expected, current) {
+  if (!expected || !current) return false;
+  if (expected.anonymousDev || expected.anonymousGuest) {
+    return Boolean(expected.anonymousSessionId)
+      && current.anonymousSessionId === expected.anonymousSessionId
+      && Boolean(current.anonymousDev) === Boolean(expected.anonymousDev)
+      && Boolean(current.anonymousGuest) === Boolean(expected.anonymousGuest)
+      && current.id === expected.id;
+  }
+  return isMemberSession(expected) && isMemberSession(current) && current.id === expected.id
+    && (!Buffer.isBuffer(expected.tokenHash)
+      || (Buffer.isBuffer(current.tokenHash) && expected.tokenHash.equals(current.tokenHash)));
+}
+
+export async function authorizeBoardSession({ adapter, getSession, connection, request, expected, boardId, action, revalidate = adapter.revalidateReads === true }) {
+  const session = revalidate ? await getSession(connection, request) : expected;
+  if (!isSameBoardPrincipal(expected, session)) return false;
+  return adapter.authorizeBoard(connection, {
+    userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId, action,
+  });
+}

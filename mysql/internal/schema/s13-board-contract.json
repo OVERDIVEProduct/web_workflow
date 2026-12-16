@@ -1,0 +1,375 @@
+[
+  {
+    "name": "board_favorites",
+    "collation": "utf8mb4_bin",
+    "ddl": "CREATE TABLE IF NOT EXISTS board_favorites (\n  user_account_id char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  board_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  created_at timestamp NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (user_account_id,board_id),\n  KEY ix_board_favorites_board (board_id),\n  CONSTRAINT fk_board_favorites_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE CASCADE,\n  CONSTRAINT fk_board_favorites_user FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+    "columns": [
+      {
+        "name": "user_account_id",
+        "type": "char(36)",
+        "nullable": false,
+        "default": null,
+        "collation": "utf8mb4_bin",
+        "extra": ""
+      },
+      {
+        "name": "board_id",
+        "type": "varchar(128)",
+        "nullable": false,
+        "default": null,
+        "collation": "ascii_bin",
+        "extra": ""
+      },
+      {
+        "name": "created_at",
+        "type": "timestamp",
+        "nullable": false,
+        "default": "CURRENT_TIMESTAMP",
+        "collation": null,
+        "extra": ""
+      }
+    ],
+    "indexes": [
+      {
+        "name": "ix_board_favorites_board",
+        "unique": false,
+        "columns": [
+          "board_id"
+        ]
+      },
+      {
+        "name": "PRIMARY",
+        "unique": true,
+        "columns": [
+          "user_account_id",
+          "board_id"
+        ]
+      }
+    ],
+    "foreignKeys": [
+      {
+        "name": "fk_board_favorites_board",
+        "table": "boards",
+        "delete": "CASCADE",
+        "columns": [
+          "board_id"
+        ],
+        "refColumns": [
+          "id"
+        ]
+      },
+      {
+        "name": "fk_board_favorites_user",
+        "table": "user_accounts",
+        "delete": "CASCADE",
+        "columns": [
+          "user_account_id"
+        ],
+        "refColumns": [
+          "id"
+        ]
+      }
+    ],
+    "checks": []
+  },
+  {
+    "name": "comments",
+    "collation": "utf8mb4_0900_bin",
+    "ddl": "CREATE TABLE IF NOT EXISTS comments (\n  board_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  comment_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  thread_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  user_account_id char(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin DEFAULT NULL,\n  author_id varchar(128) COLLATE utf8mb4_0900_bin NOT NULL,\n  author_name text COLLATE utf8mb4_0900_bin NOT NULL,\n  author_avatar mediumtext COLLATE utf8mb4_0900_bin,\n  body mediumtext COLLATE utf8mb4_0900_bin NOT NULL,\n  point_x double DEFAULT NULL,\n  point_y double DEFAULT NULL,\n  resolved tinyint unsigned DEFAULT NULL,\n  is_deleted tinyint unsigned NOT NULL DEFAULT '0',\n  created_at_ms bigint unsigned NOT NULL,\n  edited_at_ms bigint unsigned DEFAULT NULL,\n  root_comment_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS ((case when (comment_id = thread_id) then comment_id else NULL end)) STORED,\n  reply_root_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin GENERATED ALWAYS AS ((case when (comment_id <> thread_id) then thread_id else NULL end)) STORED,\n  PRIMARY KEY (board_id,comment_id),\n  UNIQUE KEY uq_comments_board_root (board_id,root_comment_id),\n  KEY idx_comments_reply_root (board_id,reply_root_id),\n  KEY idx_comments_thread_order (board_id,thread_id,created_at_ms,comment_id),\n  KEY idx_comments_user_account (user_account_id),\n  CONSTRAINT fk_comments_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE RESTRICT ON UPDATE RESTRICT,\n  CONSTRAINT fk_comments_v004_thread_root FOREIGN KEY (board_id, reply_root_id) REFERENCES comments (board_id, root_comment_id),\n  CONSTRAINT fk_comments_v004_user_account FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE SET NULL ON UPDATE RESTRICT,\n  CONSTRAINT chk_comments_v004_deleted_body CHECK (((is_deleted = 0) or (length(body) = 0))),\n  CONSTRAINT chk_comments_v004_deleted_flag CHECK ((is_deleted in (0,1))),\n  CONSTRAINT chk_comments_v004_ids CHECK (((char_length(board_id) between 1 and 128) and (not(regexp_like(board_id,_utf8mb4'[^A-Za-z0-9-]',_utf8mb4'c'))) and (char_length(comment_id) between 1 and 128) and (not(regexp_like(comment_id,_utf8mb4'[^A-Za-z0-9-]',_utf8mb4'c'))) and (char_length(thread_id) between 1 and 128) and (not(regexp_like(thread_id,_utf8mb4'[^A-Za-z0-9-]',_utf8mb4'c'))))),\n  CONSTRAINT chk_comments_v004_thread_fields CHECK ((((comment_id = thread_id) and (point_x is not null) and (point_y is not null) and (resolved is not null) and (resolved in (0,1))) or ((comment_id <> thread_id) and (point_x is null) and (point_y is null) and (resolved is null))))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_bin ROW_FORMAT=DYNAMIC",
+    "columns": [
+      {
+        "name": "board_id",
+        "type": "varchar(128)",
+        "nullable": false,
+        "default": null,
+        "collation": "ascii_bin",
+        "extra": ""
+      },
+      {
+        "name": "comment_id",
+        "type": "varchar(128)",
+        "nullable": false,
+        "default": null,
+        "collation": "ascii_bin",
+        "extra": ""
+      },
+      {
+        "name": "thread_id",
+        "type": "varchar(128)",
+        "nullable": false,
+        "default": null,
+        "collation": "ascii_bin",
+        "extra": ""
+      },
+      {
+        "name": "user_account_id",
+        "type": "char(36)",
+        "nullable": true,
+        "default": null,
+        "collation": "utf8mb4_bin",
+        "extra": ""
+      },
+      {
+        "name": "author_id",
+        "type": "varchar(128)",
+        "nullable": false,
+        "default": null,
+        "collation": "utf8mb4_0900_bin",
+        "extra": ""
+      },
+      {
+        "name": "author_name",
+        "type": "text",
+        "nullable": false,
+        "default": null,
+        "collation": "utf8mb4_0900_bin",
+        "extra": ""
+      },
+      {
+        "name": "author_avatar",
+        "type": "mediumtext",
+        "nullable": true,
+        "default": null,
+        "collation": "utf8mb4_0900_bin",
+        "extra": ""
+      },
+      {
+        "name": "body",
+        "type": "mediumtext",
+        "nullable": false,
+        "default": null,
+        "collation": "utf8mb4_0900_bin",
+        "extra": ""
+      },
+      {
+        "name": "point_x",
+        "type": "double",
+        "nullable": true,
+        "default": null,
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "point_y",
+        "type": "double",
+        "nullable": true,
+        "default": null,
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "resolved",
+        "type": "tinyint unsigned",
+        "nullable": true,
+        "default": null,
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "is_deleted",
+        "type": "tinyint unsigned",
+        "nullable": false,
+        "default": "0",
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "created_at_ms",
+        "type": "bigint unsigned",
+        "nullable": false,
+        "default": null,
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "edited_at_ms",
+        "type": "bigint unsigned",
+        "nullable": true,
+        "default": null,
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "root_comment_id",
+        "type": "varchar(128)",
+        "nullable": true,
+        "default": null,
+        "collation": "ascii_bin",
+        "extra": "stored generated"
+      },
+      {
+        "name": "reply_root_id",
+        "type": "varchar(128)",
+        "nullable": true,
+        "default": null,
+        "collation": "ascii_bin",
+        "extra": "stored generated"
+      }
+    ],
+    "indexes": [
+      {
+        "name": "idx_comments_reply_root",
+        "unique": false,
+        "columns": [
+          "board_id",
+          "reply_root_id"
+        ]
+      },
+      {
+        "name": "idx_comments_thread_order",
+        "unique": false,
+        "columns": [
+          "board_id",
+          "thread_id",
+          "created_at_ms",
+          "comment_id"
+        ]
+      },
+      {
+        "name": "idx_comments_user_account",
+        "unique": false,
+        "columns": [
+          "user_account_id"
+        ]
+      },
+      {
+        "name": "PRIMARY",
+        "unique": true,
+        "columns": [
+          "board_id",
+          "comment_id"
+        ]
+      },
+      {
+        "name": "uq_comments_board_root",
+        "unique": true,
+        "columns": [
+          "board_id",
+          "root_comment_id"
+        ]
+      }
+    ],
+    "foreignKeys": [
+      {
+        "name": "fk_comments_board",
+        "table": "boards",
+        "delete": "RESTRICT",
+        "columns": [
+          "board_id"
+        ],
+        "refColumns": [
+          "id"
+        ]
+      },
+      {
+        "name": "fk_comments_v004_thread_root",
+        "table": "comments",
+        "delete": "RESTRICT",
+        "columns": [
+          "board_id",
+          "reply_root_id"
+        ],
+        "refColumns": [
+          "board_id",
+          "root_comment_id"
+        ]
+      },
+      {
+        "name": "fk_comments_v004_user_account",
+        "table": "user_accounts",
+        "delete": "SET NULL",
+        "columns": [
+          "user_account_id"
+        ],
+        "refColumns": [
+          "id"
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "name": "chk_comments_v004_deleted_body",
+        "expression": "((`is_deleted` = 0) or (length(`body`) = 0))"
+      },
+      {
+        "name": "chk_comments_v004_deleted_flag",
+        "expression": "(`is_deleted` in (0,1))"
+      },
+      {
+        "name": "chk_comments_v004_ids",
+        "expression": "((char_length(`board_id`) between 1 and 128) and (not(regexp_like(`board_id`,_utf8mb4\\'[^A-Za-z0-9-]\\',_utf8mb4\\'c\\'))) and (char_length(`comment_id`) between 1 and 128) and (not(regexp_like(`comment_id`,_utf8mb4\\'[^A-Za-z0-9-]\\',_utf8mb4\\'c\\'))) and (char_length(`thread_id`) between 1 and 128) and (not(regexp_like(`thread_id`,_utf8mb4\\'[^A-Za-z0-9-]\\',_utf8mb4\\'c\\'))))"
+      },
+      {
+        "name": "chk_comments_v004_thread_fields",
+        "expression": "(((`comment_id` = `thread_id`) and (`point_x` is not null) and (`point_y` is not null) and (`resolved` is not null) and (`resolved` in (0,1))) or ((`comment_id` <> `thread_id`) and (`point_x` is null) and (`point_y` is null) and (`resolved` is null)))"
+      }
+    ]
+  },
+  {
+    "name": "board_comment_projection_state",
+    "collation": "utf8mb4_unicode_ci",
+    "ddl": "CREATE TABLE IF NOT EXISTS board_comment_projection_state (\n  board_id varchar(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  board_revision bigint unsigned NOT NULL,\n  through_update_seq bigint unsigned NOT NULL,\n  activated_at timestamp(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),\n  PRIMARY KEY (board_id),\n  CONSTRAINT fk_comment_projection_state_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE CASCADE ON UPDATE RESTRICT,\n  CONSTRAINT chk_comment_projection_board_revision CHECK ((board_revision >= 1))\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci",
+    "columns": [
+      {
+        "name": "board_id",
+        "type": "varchar(128)",
+        "nullable": false,
+        "default": null,
+        "collation": "ascii_bin",
+        "extra": ""
+      },
+      {
+        "name": "board_revision",
+        "type": "bigint unsigned",
+        "nullable": false,
+        "default": null,
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "through_update_seq",
+        "type": "bigint unsigned",
+        "nullable": false,
+        "default": null,
+        "collation": null,
+        "extra": ""
+      },
+      {
+        "name": "activated_at",
+        "type": "timestamp(6)",
+        "nullable": false,
+        "default": "CURRENT_TIMESTAMP(6)",
+        "collation": null,
+        "extra": ""
+      }
+    ],
+    "indexes": [
+      {
+        "name": "PRIMARY",
+        "unique": true,
+        "columns": [
+          "board_id"
+        ]
+      }
+    ],
+    "foreignKeys": [
+      {
+        "name": "fk_comment_projection_state_board",
+        "table": "boards",
+        "delete": "CASCADE",
+        "columns": [
+          "board_id"
+        ],
+        "refColumns": [
+          "id"
+        ]
+      }
+    ],
+    "checks": [
+      {
+        "name": "chk_comment_projection_board_revision",
+        "expression": "(`board_revision` >= 1)"
+      }
+    ]
+  }
+]

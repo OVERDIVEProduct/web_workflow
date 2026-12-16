@@ -13,7 +13,7 @@ await once(probe, 'listening');
 const port = probe.address().port;
 await new Promise(resolve => probe.close(resolve));
 const api = spawn(process.execPath, [fileURLToPath(new URL('../../../api/src/executionServer.js', import.meta.url))], {
-  env: { ...process.env, API_PORT: String(port) }, stdio: ['ignore', 'pipe', 'pipe'],
+  env: { ...process.env, API_PORT: String(port), NODE_ENV: "development", OVERDRIVE_LOCAL_EXECUTION_DEV: "1", OVERDRIVE_ANONYMOUS_DEV: "0", EXECUTION_BIND_HOST: "127.0.0.1" }, stdio: ['ignore', 'pipe', 'pipe'],
 });
 const exited = once(api, 'exit');
 let output = '';

@@ -1,7 +1,8 @@
-import { getRegisteredAccountId } from "../profile/api/registrationApi";
+import { getRegisteredAccountId } from "../profile/api/registrationApi.ts";
 import { addLocalDocument, removeLocalDocument } from "./localBoardStore.ts";
-import { fetchBoard } from "./api/anonymousSession.ts";
+import { fetchBoard, getBoardSession, BoardRequestError } from "./api/anonymousSession.ts";
 import { boardMode, normalizeServerBoard, ServerBoardCatalogue, visibleLocalBoards, type Board } from './boardState.ts';
+import { metadataRequestTimeoutMs } from './api/metadataEvents.ts';
 import type { WorkflowDocument } from './types/workflow';
 export type { Board } from './boardState.ts';
 const storageKey = 'overdrive:boards';
@@ -17,6 +18,18 @@ const demoBoard: Board = { id: 'demo', name: '示範工作流程', owner: 'demo'
 const server = new ServerBoardCatalogue();
 const known = new Set<string>();
 let pending: Promise<Board[]> | null = null;
+let catalogueAccount: string | null | undefined;
+let cataloguePrincipal: string | undefined;
+function checkCatalogueAccount() {
+  const account = getRegisteredAccountId();
+  if (catalogueAccount !== account) {
+    server.resolve(server.begin(), []);
+    catalogueAccount = account;
+    cataloguePrincipal = undefined;
+    pending = null;
+  }
+  return account;
+}
 function scopedKey(key: string) {
   const accountId = getRegisteredAccountId();
   return accountId && [storageKey, hiddenKey, namesKey].includes(key) ? key + ":account:" + accountId : key;
@@ -34,36 +47,55 @@ function knownServerIds() {
 function rememberServerIds(ids: string[]) {
   knownServerIds(); for (const id of ids) known.add(id);
   // Cache identity only, not an old authorized list. Cache failure cannot undo a server commit.
-  try { const value = JSON.stringify([...known].sort()); if (localStorage.getItem(knownServerKey) !== value) localStorage.setItem(knownServerKey, value); localStorage.removeItem(legacyServerKey); } catch { /* server remains authoritative */ }
+  try { const value = JSON.stringify([...known].sort()); if (localStorage.getItem(knownServerKey) !== value) localStorage.setItem(knownServerKey, value); /* S10: retain historical server catalogue until reviewed backup. */ } catch { /* server remains authoritative */ }
 }
 function notifyServerMutation() { try { localStorage.setItem(boardStorageChanged, crypto.randomUUID()); } catch { /* other tabs poll */ } emit(); }
 export function getBoards(): Board[] {
+  checkCatalogueAccount();
   const rows = server.current(); const knownIds = knownServerIds();
   const hidden = new Set(readArray<string>(hiddenKey)); const localNames = names();
   return [...rows, ...visibleLocalBoards(readArray<Board>(storageKey), knownIds, hidden, localNames), ...(!getRegisteredAccountId() && !hidden.has('demo') ? [{ ...demoBoard, name: typeof localNames.demo === "string" ? localNames.demo : demoBoard.name }] : [])];
 }
-export function resetServerBoards() { server.resolve(server.begin(), []); pending = null; emit(); }
+// Formal UI never offers legacy local or demo documents. Their data stays intact for S10.
+export function getFormalBoards(): Board[] { checkCatalogueAccount(); return server.current(); }
+export function resetServerBoards() { server.resolve(server.begin(), []); catalogueAccount = getRegisteredAccountId(); cataloguePrincipal = undefined; pending = null; emit(); }
 function updateFavorite(boardId: string, isFavorite: boolean) {
   const rows = server.current();
   server.resolve(server.begin(), rows.map(board => board.id === boardId ? { ...board, isFavorite } : board));
   emit();
 }
 export async function refreshBoardsFromServer(force = false): Promise<Board[]> {
+  const account = checkCatalogueAccount();
   if (force) { server.begin(); pending = null; }
   if (pending) return pending;
   const epoch = server.begin();
   const request = (async () => {
     try {
-      const response = await fetchBoard(`${apiBaseUrl}/api/boards`, { credentials: 'include', cache: 'no-store' });
-      if (!response.ok) throw new Error(`無法載入伺服器白板清單（HTTP ${response.status}）。`);
+      const session = await getBoardSession();
+      if (checkCatalogueAccount() !== account || !server.isCurrent(epoch)) return server.current();
+      // A successful session check can identify a changed/expired principal before list retrieval.
+      const principal = `${session.kind}:${session.principalId ?? ''}`;
+      if (session.kind === 'local' || session.kind === 'guest' || (cataloguePrincipal !== undefined && cataloguePrincipal !== principal)) {
+        server.fail(epoch, true); emit();
+      }
+      if (account && session.kind === 'member' && session.principalId && session.principalId !== account) {
+        throw new BoardRequestError('登入身分已變更，請重新確認帳號。', 401);
+      }
+      cataloguePrincipal = principal;
+      const url = `${apiBaseUrl}/api/boards`;
+      const init: RequestInit = { credentials: 'include', cache: 'no-store', referrerPolicy: 'same-origin', signal: AbortSignal.timeout(metadataRequestTimeoutMs) };
+      const response = await (session.devAvailable ? fetchBoard(url, init) : fetch(url, init));
+      if (!response.ok) throw new BoardRequestError(`無法載入伺服器白板清單（HTTP ${response.status}）。`, response.status);
       const payload = await response.json() as { boards?: Array<Record<string, unknown>> };
       if (!Array.isArray(payload.boards)) throw new Error('伺服器回傳的白板清單格式無效。');
       const boards = payload.boards.map(normalizeServerBoard);
       if (new Set(boards.map(board => board.id)).size !== boards.length) throw new Error('伺服器白板清單含重複 ID。');
-      if (server.resolve(epoch, boards)) { rememberServerIds(boards.map(b => b.id)); emit(); }
+      if (checkCatalogueAccount() === account && server.resolve(epoch, boards)) { rememberServerIds(boards.map(b => b.id)); emit(); }
       return server.current();
     } catch (error) {
-      if (server.fail(epoch)) { emit(); throw error; }
+      if (checkCatalogueAccount() !== account) return server.current();
+      const denied = error instanceof BoardRequestError && error.status >= 400 && error.status < 500 && ![408, 429].includes(error.status);
+      if (server.fail(epoch, denied)) { emit(); throw error; }
       return server.current(); // superseded by a confirmed write
     }
   })();
@@ -88,6 +120,7 @@ export async function setBoardFavorite(board: Board, isFavorite: boolean): Promi
   }
 }
 export function saveBoard(board: Board) {
+  checkCatalogueAccount();
   if (board.storage === 'server') { if (!board.id.startsWith('board-')) throw new Error('伺服器白板 ID 無效。'); rememberServerIds([board.id]); server.upsert(board); pending = null; notifyServerMutation(); return; }
   if (boardMode(board.id, { ...board, storage: 'local' }) !== 'local' || knownServerIds().has(board.id)) throw new Error('不可將伺服器或 Demo 白板改成草稿。');
   localStorage.setItem(scopedKey(storageKey), JSON.stringify([{ ...board, storage: 'local' }, ...readArray<Board>(storageKey).filter(item => item?.id !== board.id)])); emit();
@@ -123,4 +156,22 @@ export async function renameBoard(board: Board, name: string) {
     rememberServerIds([board.id]); server.upsert({ ...board, name: normalizedName, updatedAt: Date.now(), storage: 'server' }); pending = null; notifyServerMutation(); return;
   }
   localStorage.setItem(scopedKey(namesKey), JSON.stringify({ ...names(), [board.id]: normalizedName })); emit();
+}
+
+export type OwnershipTarget = { kind: 'team' | 'project'; teamId: string; projectId?: string };
+export type OwnershipPreview = { token: string; canMove: boolean; conflicts: Array<{email:string;reason:string}>; retained: {allowed:number;overrides:number;invites:number}; notice: string; target: OwnershipTarget & {teamName:string;projectName?:string}; };
+async function ownershipRequest(boardId:string,target:OwnershipTarget,token?:string):Promise<OwnershipPreview> {
+  const account=getRegisteredAccountId(); if(!account)throw Error('請先登入。');
+  const result=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(boardId)}/ownership${token? '':'/preview'}`,{method:token?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...target,token,expectedAccountId:account})});
+  const data=await result.json();
+  if(account!==getRegisteredAccountId())throw Error('帳號已切換。');
+  if(!result.ok)throw Error(data?.error??`白板歸屬操作失敗（HTTP ${result.status}）`);
+  return data;
+}
+export const previewBoardOwnership=(boardId:string,target:OwnershipTarget)=>ownershipRequest(boardId,target);
+export async function moveBoardOwnership(boardId:string,target:OwnershipTarget,token:string) {
+  await ownershipRequest(boardId,target,token);
+  // Remove stale metadata before refetch. Failure to refresh must not undo a committed move.
+  server.remove(boardId);pending=null;notifyServerMutation();
+  try{await refreshBoardsFromServer(true);}catch{/* next focus/poll refreshes the catalogue */}
 }
