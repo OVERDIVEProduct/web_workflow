@@ -2,9 +2,10 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { fetchBoardSharing, inviteBoardGuest, revokeBoardGuest, updateBoardGuest, updateBoardSharing, type BoardSharing, type BoardInviteDuration } from '../api/boardSharing';
 
 import { accountChanged, getRegisteredAccountId } from '../../profile/api/registrationApi';
+import { ROUTES } from '../../../app/routes';
 
 type GuestPermission = '檢視者' | '編輯者';
-export default function BoardSharingDialog({ boardId, onClose }: { boardId: string; onClose: () => void }) {
+export default function BoardSharingDialog({ boardId, boardName, onClose }: { boardId: string; boardName: string; onClose: () => void }) {
   const ref = useRef<HTMLDialogElement>(null);
   const [sharing, setSharing] = useState<BoardSharing | null>(null);
   const [mode, setMode] = useState<BoardSharing['accessMode']>('團隊成員皆可存取');
@@ -23,7 +24,8 @@ export default function BoardSharingDialog({ boardId, onClose }: { boardId: stri
   async function run(task: () => Promise<unknown>, fallback: string) { setBusy(true); setError(''); try { await task(); await reload(); } catch (issue) { setError(issue instanceof Error ? issue.message : fallback); } finally { setBusy(false); } }
   function invite(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void run(async () => { await inviteBoardGuest(boardId, email, permission,duration,principal??''); setEmail(''); }, '邀請外部協作者失敗。'); }
   return <dialog ref={ref} className="board-dialog board-sharing-dialog" aria-labelledby="board-sharing-title" onCancel={event => { event.preventDefault(); onClose(); }}>
-    <div className="section-heading"><h2 id="board-sharing-title">白板分享設定</h2><button type="button" className="icon-control" aria-label="關閉" onClick={onClose}>×</button></div>
+    <div className="section-heading"><h2 id="board-sharing-title">分享</h2><button type="button" className="icon-control" aria-label="關閉" onClick={onClose}>×</button></div>
+    <p style={{ overflowWrap: 'anywhere' }}>{boardName}</p>
     {sharing ? <>
       {sharing.teamId && <><fieldset className="sharing-access-options"><legend>存取模式</legend>
         <label><input type="radio" name="board-access-mode" checked={mode === '團隊成員皆可存取'} onChange={() => setMode('團隊成員皆可存取')} />團隊成員皆可存取</label>
@@ -43,13 +45,19 @@ export default function BoardSharingDialog({ boardId, onClose }: { boardId: stri
         <form onSubmit={invite}><label>Email<input className="field-control" type="email" required value={email} onChange={event => setEmail(event.target.value)} placeholder="name@example.com" /></label>
           <label>白板權限<select className="field-control" value={permission} onChange={event => setPermission(event.target.value as GuestPermission)}><option value="檢視者">檢視者</option><option value="編輯者">編輯者</option></select></label><label>邀請期限<select className="field-control" value={duration} onChange={e=>setDuration(e.target.value as BoardInviteDuration)}><option value="24h">24 小時（預設）</option><option value="3d">3 天</option><option value="7d">7 天</option><option value="30d">30 天</option><option value="forever">永久有效</option></select></label><button className="team-secondary" disabled={busy}>邀請正式會員</button>
         </form><p className="notice">邀請期限只限制接受時間；接受後持續有效。分享不會加入團隊或專案，也不授予分享管理權。</p>
-        <ul>{sharing.guests.map(guest => <li key={guest.id}><span><strong>{guest.email}</strong><small>{guest.status} · {guest.status==='已接受'?'持續授權':guest.expiresAt?'到期 '+new Date(guest.expiresAt).toLocaleString('zh-TW'):'永久邀請'}</small></span>
+        {(['待接受', '已接受'] as const).map(status => {
+          const guests = sharing.guests.filter(guest => guest.status === status);
+          return <section key={status}>
+            <h4>{status === '待接受' ? '待接受的邀請' : '已授權的成員'}</h4>
+            {guests.length ? <ul>{guests.map(guest => <li key={guest.id}><span><strong>{guest.email}</strong><small>{status==='已接受'?'持續授權':guest.expiresAt?'到期 '+new Date(guest.expiresAt).toLocaleString('zh-TW'):'永久邀請'}</small></span>
           <select aria-label={`${guest.email}的白板權限`} value={guest.permission} disabled={busy || guest.status === '已撤銷'} onChange={event => void run(() => updateBoardGuest(boardId, guest.id, event.target.value as GuestPermission,principal??''), '修改外部協作者權限失敗。')}><option value="檢視者">檢視者</option><option value="編輯者">編輯者</option></select>
-          <button type="button" className="team-danger" disabled={busy || guest.status === '已撤銷'} onClick={() => void run(() => revokeBoardGuest(boardId, guest.id,principal??''), '撤銷外部協作者失敗。')}>撤銷／移除</button></li>)}</ul>
+          <button type="button" className="team-danger" disabled={busy} onClick={() => void run(() => revokeBoardGuest(boardId, guest.id,principal??''), '撤銷分享權限失敗。')}>{status === '待接受' ? '撤銷邀請' : '移除權限'}</button></li>)}</ul> : <p className="notice">目前沒有{status === '待接受' ? '待接受的邀請' : '已授權的成員'}。</p>}
+          </section>;
+        })}
       </section>
-      <button type="button" className="team-secondary" onClick={async()=>{try{await navigator.clipboard.writeText(window.location.href);setLinkMessage('連結已複製，不會授予存取權限。');}catch{setLinkMessage('請複製瀏覽器網址；網址不提供權限。');}}}>複製白板連結</button>
+      <button type="button" className="team-secondary" onClick={async()=>{try{await navigator.clipboard.writeText(new URL(ROUTES.workflow(boardId), window.location.origin).href);setLinkMessage('連結已複製，僅有白板權限的會員可開啟。');}catch{setLinkMessage('請複製瀏覽器網址。');}}}>複製白板連結</button>
       {linkMessage&&<p role="status">{linkMessage}</p>}
-    </> : <p className="notice">正在載入分享設定…</p>}
+    </> : !error && <p className="notice">正在載入分享設定…</p>}
     {error && <p className="notice" role="alert">{error}</p>}
   </dialog>;
 }

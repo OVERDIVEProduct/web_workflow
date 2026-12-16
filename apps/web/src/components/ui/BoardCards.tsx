@@ -23,7 +23,7 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
     <div className="board-card-text">
       <h3><Link to={path}>{board.name}</Link></h3>
       <small>開房者：{board.ownerName || '我'}</small>
-      <small>{board.storage === 'server' ? '共用白板 · MySQL' : board.storage === 'local' ? '本機草稿' : 'Demo'}</small>
+      <small>{board.storage === 'server' ? '共用白板' : board.storage === 'local' ? '本機草稿' : 'Demo'}</small>
       {allowOwnership && board.storage==='server' && <small>{boardScopeLabel(board)}</small>}
       <small>n8n</small>
     </div>
@@ -39,7 +39,7 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
       </button>
       <FloatingMenu label={`「${board.name}」的更多選項`} items={[
         { label: '開啟白板', icon: 'edit', onSelect: () => navigate(path) },
-        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:'編輯白板歸屬',icon:'edit' as const,onSelect:()=>setMoving(true)}] : []),
+        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:'移動白板',icon:'edit' as const,onSelect:()=>setMoving(true)}] : []),
         ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: '重新命名', icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: '刪除白板', icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
       ]} />
     </div>

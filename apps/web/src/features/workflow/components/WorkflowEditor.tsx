@@ -2227,8 +2227,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   connectionStatus={collab.connectionStatus}
                   connectionError={collab.connectionError}
                   roomId={collab.roomId}
-                  boardId={mode === "server" && (boardMetadata?.projectId || boardMetadata?.directTeamId) ? workflowId : undefined}
-                  canManageSharing={authorizedMetadata?.accessRole === "owner"}
+                  boardId={mode === "server" ? workflowId : undefined}
+                  boardName={boardMetadata?.name ?? "白板"}
+                  canManageSharing={memberSession?.kind === "member" && authorizedMetadata?.accessRole === "owner"}
                   localDraft={isLocalDraft}
                 />
                 <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"

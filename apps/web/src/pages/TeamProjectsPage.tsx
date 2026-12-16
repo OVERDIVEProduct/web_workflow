@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, MoreHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
@@ -30,6 +30,7 @@ export default function TeamProjectsPage() {
   const [list, setList] = useState(initial?.list ?? true);
   const [page, setPage] = useState(initial?.page ?? 1);
   const [menu, setMenu] = useState<string>();
+  const activeActions = useRef<HTMLDivElement>(null);
   const [deleteProject, setDeleteProject] = useState<Project | null>(null);
   const team = data.teams.find(item => item.id === teamId);
   const account = getRegisteredAccountDetails();
@@ -56,11 +57,35 @@ export default function TeamProjectsPage() {
   const totalPages = Math.max(1, Math.ceil(visibleProjects.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageProjects = visibleProjects.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const activeMenu = pageProjects.some(project => project.id === menu && project.canManage) ? menu : undefined;
   const ownerOptions = [...new Set(allProjects.filter(project => accessFor(project).canView).map(project => project.ownerEmail ? normalizeEmail(project.ownerEmail) : '__unassigned'))];
 
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);
   }, [currentPage, page]);
+
+  useEffect(() => { setMenu(undefined); }, [location.key, currentPage]);
+  useEffect(() => {
+    if (menu && !activeMenu) setMenu(undefined);
+  }, [menu, activeMenu]);
+
+  useEffect(() => {
+    if (!activeMenu) return;
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !activeActions.current?.contains(event.target)) setMenu(undefined);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || !activeActions.current) return;
+      activeActions.current.querySelector('button')?.focus();
+      setMenu(undefined);
+    }
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [activeMenu]);
 
   function listState(): TeamProjectsListState {
     return { teamId, query, privacy, owner, sort, list, page: currentPage };
@@ -140,7 +165,7 @@ export default function TeamProjectsPage() {
           </Link>
           <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
           <div className="team-project-row-meta"><small className="team-project-owner">{ownerLabel(project)}</small>{updated && <small className="team-project-created">建立於 {updated}</small>}</div>
-          {canManage && <div className="team-row-actions">
+          {canManage && <div className="team-row-actions" ref={menu === project.id ? activeActions : undefined}>
             <button type="button" className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20} aria-hidden="true" /></button>
             {menu === project.id && <div className="team-menu">
               {project.canManageMembers && <button type="button" onClick={() => navigateProject(ROUTES.projectMembers(project.id))}>成員管理</button>}

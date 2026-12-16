@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
 import { MoreHorizontal, ChevronDown, ChevronRight } from 'lucide-react';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
@@ -32,6 +32,16 @@ export default function TeamsPage() {
   const query = params.get('q')?.trim().toLocaleLowerCase() ?? '';
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [menu, setMenu] = useState<string>();
+  const projectMenu = useRef<HTMLDivElement>(null);
+  const activeProjectMenu = data.projects.some(project => project.id === menu && project.canManage) ? menu : undefined;
+  useEffect(() => {
+    if (!activeProjectMenu) return;
+    function closeOnOutsideClick(event: PointerEvent) {
+      if (event.target instanceof Node && !projectMenu.current?.contains(event.target)) setMenu(undefined);
+    }
+    document.addEventListener('pointerdown', closeOnOutsideClick, true);
+    return () => document.removeEventListener('pointerdown', closeOnOutsideClick, true);
+  }, [activeProjectMenu]);
   const navigate = useNavigate();
   const overviewState: TeamOverviewState = { search: location.search, teamId, sort, owner, list, expanded };
   const owners = [...new Set(data.teams.map(team => team.owner))];
@@ -116,7 +126,7 @@ export default function TeamsPage() {
               </Link>
               <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
               <div className="team-project-row-meta"><small className="team-project-owner">{projectOwnerLabel(project)}</small>{created && <small className="team-project-created">建立於 {created}</small>}</div>
-              {project.canManage&&<div className="team-row-actions" onClick={event => event.stopPropagation()}><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
+              {project.canManage&&<div className="team-row-actions" ref={menu === project.id ? projectMenu : undefined} onClick={event => event.stopPropagation()}><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
                 {menu === project.id && <div className="team-menu">{project.canManageMembers&&<button onClick={() => { navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>成員管理</button>}<button onClick={() => { navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>專案編輯</button><button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteProject', project }); setMenu(undefined); }}>刪除專案</button></div>}
               </div>}
             </li>;
@@ -134,7 +144,7 @@ export default function TeamsPage() {
             <header><div><strong>外部協作專案</strong><small>{unassigned.length} 個專案</small></div></header>
             <ul className={`team-overview-projects${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>{unassigned.map(project => <li className="team-overview-project" key={project.id}>
               <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}><strong>{project.name}</strong><small>{project.description || '尚無專案簡述'}</small></Link>
-              {project.canManage&&<div className="team-row-actions"><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
+              {project.canManage&&<div className="team-row-actions" ref={menu === project.id ? projectMenu : undefined}><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
                 {menu === project.id && <div className="team-menu">{project.canManageMembers&&<button onClick={() => { navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>成員管理</button>}<button onClick={() => { navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>專案編輯</button><button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteProject', project }); setMenu(undefined); }}>刪除專案</button></div>}
               </div>}
             </li>)}</ul>
