@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { safeOrderReturn } from '../features/payments/orderPresentation';
 import { Eye, EyeOff } from 'lucide-react';
 import { ROUTES } from '../app/routes';
 import { completeGoogleSignIn, createAccount, getGoogleVerification, verifyGoogleCode, verifyRegisteredAccount } from '../features/profile/api/registrationApi';
@@ -31,12 +32,28 @@ function getRegistrationPasswordError(password: string) {
 }
 
 export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
+  const navigate = useNavigate();
+  const [orderReturn] = useState(() => {
+    try { return safeOrderReturn(new URLSearchParams(location.search).get('returnTo')) ?? safeOrderReturn(sessionStorage.getItem('overdrive:orders-return')); }
+    catch { return null; }
+  });
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
   const [googleVerification, setGoogleVerification] = useState<{ email: string; expiresAt: string } | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
+  useEffect(() => {
+    if (orderReturn) {
+      try { sessionStorage.setItem('overdrive:orders-return', orderReturn); } catch { /* return URL remains in this component */ }
+    }
+  }, [orderReturn]);
+  useEffect(() => {
+    if (success && orderReturn) {
+      try { sessionStorage.removeItem('overdrive:orders-return'); } catch { /* navigation is still available */ }
+      navigate(orderReturn, { replace: true });
+    }
+  }, [success, orderReturn, navigate]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

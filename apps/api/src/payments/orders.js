@@ -9,8 +9,20 @@ export function ownedOrder(order, userId, config) {
 }
 export function publicOrder(order, attempt = null) {
   return { id: order.id, totalAmount: order.totalAmount, currency: order.currency, status: order.status,
+    createdAt: order.createdAt ?? null, environment: order.environment,
     paidAt: order.paidAt ?? null, item: order.item,
     payment: attempt ? { merchantTradeNo: attempt.merchantTradeNo, status: attempt.status, rtnCode: attempt.rtnCode ?? null } : null };
+}
+export function orderListQuery(params) {
+  const page = params.get('page') ?? '1';
+  const status = params.get('status') ?? '';
+  const search = (params.get('q') ?? '').trim();
+  if (!/^[1-9]\d{0,5}$/.test(page)) throw new PaymentError(400, '訂單頁碼格式無效。');
+  if (!['', 'pending_payment', 'payment_confirming', 'paid', 'payment_failed'].includes(status)) {
+    throw new PaymentError(400, '訂單狀態格式無效。');
+  }
+  if (search.length > 120) throw new PaymentError(400, '搜尋內容最多 120 個字元。');
+  return { page: Number(page), pageSize: 10, search, status };
 }
 export async function createOrder(store, config, userId, input, key) {
   if (typeof key !== 'string' || !/^[A-Za-z0-9-]{16,80}$/.test(key)) throw new PaymentError(400, '請提供有效的 Idempotency-Key。');

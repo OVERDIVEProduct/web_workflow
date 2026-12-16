@@ -1,6 +1,6 @@
 function orderRow(row) {
   return row && { id: row.id, userId: row.user_account_id, totalAmount: row.total_amount,
-    currency: row.currency, environment: row.environment, status: row.status, paidAt: row.paid_at,
+    currency: row.currency, environment: row.environment, status: row.status, paidAt: row.paid_at, createdAt: row.created_at,
     paidAttemptId: row.paid_attempt_id, item: { productId: row.product_id, name: row.product_name,
       unitPrice: row.unit_price, quantity: row.quantity } };
 }
@@ -39,6 +39,28 @@ export class MysqlPaymentStore {
       JOIN order_items i ON i.order_id = o.id
       WHERE o.user_account_id = ? AND o.environment = ? AND o.status = 'paid'`, [userId, environment]);
     return rows.map(row => row.product_id).filter(id => id.startsWith('template-')).map(id => id.slice(9));
+  }
+  async listOrders(userId, environment, { page, pageSize, search, status }) {
+    if (!Number.isSafeInteger(page) || page < 1 || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 50) throw new TypeError('Invalid order pagination');
+    const clauses = ['o.user_account_id = ?', 'o.environment = ?'];
+    const values = [userId, environment];
+    if (status) { clauses.push('o.status = ?'); values.push(status); }
+    if (search) {
+      // Escape LIKE wildcards as literals, in addition to binding SQL parameters.
+      const pattern = `%${search.replace(/[=%_]/g, value => `=${value}`)}%`;
+      clauses.push("(o.id LIKE ? ESCAPE '=' OR i.product_name LIKE ? ESCAPE '=')");
+      values.push(pattern, pattern);
+    }
+    const from = `FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${clauses.join(' AND ')}`;
+    const [counts] = await this.db.execute(`SELECT COUNT(*) AS total ${from}`, values);
+    const total = Number(counts[0].total);
+    const totalPages = Math.max(1, Math.ceil(total / pageSize));
+    const actualPage = Math.min(page, totalPages);
+    const offset = (actualPage - 1) * pageSize;
+    if (!Number.isSafeInteger(offset) || !Number.isSafeInteger(pageSize) || pageSize < 1 || pageSize > 50) throw new TypeError('Invalid order pagination');
+    const [rows] = await this.db.execute(`SELECT o.*, i.product_id, i.product_name, i.unit_price, i.quantity
+      ${from} ORDER BY o.created_at DESC, o.id DESC LIMIT ${pageSize} OFFSET ${offset}`, values);
+    return { orders: rows.map(orderRow), total, page: actualPage, pageSize, totalPages };
   }
   async orderById(id, lock = false) {
     const [rows] = await this.db.execute(`SELECT o.*, i.product_id, i.product_name, i.unit_price, i.quantity
