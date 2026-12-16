@@ -557,6 +557,12 @@
   border: 1px solid #e9e9ee; border-radius: 16px; background: #fff;
   box-shadow: 0 4px 16px rgba(32,34,53,.08); overflow-x: auto;
 }
+.editor-dock[data-position="side"] {
+  left: auto; right: 20px; top: 50%; bottom: auto; transform: translateY(-50%);
+  width: 50px; max-width: calc(100% - 24px); height: min(530px, calc(100% - 32px));
+  flex-direction: column; justify-content: flex-start; padding: 8px 4px; overflow-x: hidden; overflow-y: auto;
+}
+.editor-dock[data-position="side"] .editor-dock-divider { width: 28px; height: 1px; margin: 5px 0; }
 .editor-dock button {
   display: flex; flex: 0 0 44px; align-items: center; justify-content: center; gap: 8px;
   height: 40px; padding: 0; border: 0; border-radius: 8px; background: transparent;
@@ -619,6 +625,9 @@
   .workflow-header-actions { gap: 12px; }
   .editor-invite-notice, .editor-session-popover { max-width: calc(100vw - 92px); }
   .editor-session-popover { right: auto; left: -58px; }
+}
+@media (max-width: 520px) {
+  .editor-dock[data-position="side"] { right: 8px; width: 46px; }
 }
 
 .workflow-editor-layout { position: relative; }

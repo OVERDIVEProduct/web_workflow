@@ -1687,19 +1687,25 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           const rect = canvas.getBoundingClientRect();
           const overlays = canvas.querySelectorAll('.editor-dock, .editor-durability-status, .react-flow__minimap');
           let bottom = rect.bottom - 24;
+          let right = rect.right - 40;
+          const toolbarOnSide = canvas.querySelector('.editor-dock')?.getAttribute('data-position') === 'side';
           overlays.forEach(element => {
             const box = element.getBoundingClientRect();
             if (box.height) {
               // Storage status can appear after the first save and wrap on narrow screens.
-              const clearance = element.matches('.editor-dock') ? 96 : 24;
-              bottom = Math.min(bottom, box.top - clearance);
+              if (element.matches('.editor-dock') && toolbarOnSide) right = Math.min(right, box.left - 24);
+              else {
+                const clearance = element.matches('.editor-dock') ? 96 : 24;
+                bottom = Math.min(bottom, box.top - clearance);
+              }
             }
           });
           const availableHeight = Math.max(1, bottom - rect.top - 24);
-          const availableWidth = Math.max(1, rect.width - 80);
+          const availableWidth = Math.max(1, right - rect.left - 40);
+          const centerX = toolbarOnSide ? (right - rect.left) / 2 : rect.width / 2;
           const zoom = Math.max(.05, Math.min(1, availableWidth / journeyFitBounds.width, availableHeight / journeyFitBounds.height));
           void flow.setViewport({ zoom,
-            x: rect.width / 2 - (journeyFitBounds.x + journeyFitBounds.width / 2) * zoom,
+            x: centerX - (journeyFitBounds.x + journeyFitBounds.width / 2) * zoom,
             y: 24 + availableHeight / 2 - (journeyFitBounds.y + journeyFitBounds.height / 2) * zoom,
           });
         }
