@@ -236,6 +236,7 @@ export function useCollaborativeWorkflow(
   templateTest = false,
   templatesEnabled = false,
   localOnly = false,
+  mayWrite?: () => boolean,
 ) {
   const serverBoard = !localOnly && !templateTest;
   const active = templateTest ? enabled || templatesEnabled : enabled;
@@ -644,6 +645,7 @@ export function useCollaborativeWorkflow(
 
   const publish = useCallback(
     (next: Graph, previous?: Graph) => {
+      if (mayWrite && !mayWrite()) return;
       const session = sessionRef.current;
       if (session && (serverBoard || templatesEnabled || localOnly) && previous) {
         if (serverBoard && !session.synced) return;
@@ -679,7 +681,7 @@ export function useCollaborativeWorkflow(
       }, localOrigin);
       if (!localOnly || templateTest) rememberWorkflowInitialization(workflowId, next, templateTest);
     },
-    [templateTest, templatesEnabled, workflowId, localOnly, serverBoard],
+    [templateTest, templatesEnabled, workflowId, localOnly, serverBoard, mayWrite],
   );
 
   const stopCapture = useCallback(
@@ -687,21 +689,23 @@ export function useCollaborativeWorkflow(
     [],
   );
   const undo = useCallback(() => {
+    if (mayWrite && !mayWrite()) return;
     const session = sessionRef.current;
     if (!session?.synced) return;
     const manager = session.undoManager;
     manager.stopCapturing();
     manager.undo();
     manager.stopCapturing();
-  }, []);
+  }, [mayWrite]);
   const redo = useCallback(() => {
+    if (mayWrite && !mayWrite()) return;
     const session = sessionRef.current;
     if (!session?.synced) return;
     const manager = session.undoManager;
     manager.stopCapturing();
     manager.redo();
     manager.stopCapturing();
-  }, []);
+  }, [mayWrite]);
   const lastCursor = useRef(0);
   const publishCursor = useCallback((cursor: { x: number; y: number } | null) => {
     const session = sessionRef.current;

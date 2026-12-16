@@ -1,3 +1,4 @@
+import { MemoryRouter } from "react-router";
 import { createRoot } from "react-dom/client";
 import WorkflowEditor from "../features/workflow/components/WorkflowEditor";
 import "@xyflow/react/dist/style.css";
@@ -9,7 +10,7 @@ function TemplateTestPage() {
   return (
     <main className="template-test-page">
       <header className="template-test-header"><h1>白板範本測試</h1></header>
-      <WorkflowEditor workflowId={testWorkflowId} templateTest />
+      <MemoryRouter><WorkflowEditor workflowId={testWorkflowId} templateTest /></MemoryRouter>
     </main>
   );
 }

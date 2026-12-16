@@ -1,9 +1,13 @@
 import { useEffect } from "react";
 import { useReactFlowStoreApi } from "@xyflow/react";
 
-export default function ConnectionKeyboardShortcuts({ onCancel }: { onCancel: () => void }) {
+export default function ConnectionKeyboardShortcuts({ onCancel, disabled }: { disabled: boolean; onCancel: () => void }) {
   const { optionsStore, connectionStore } = useReactFlowStoreApi();
   useEffect(() => {
+    if (disabled) {
+      optionsStore.getState().cancelConnection();
+      optionsStore.getState().updateConnectionClickStart(null);
+    }
     const cancel = (event: KeyboardEvent) => {
       const state = connectionStore.getState();
       if (event.key !== "Escape" || (!state.connection.inProgress && !state.connectionClickStartHandle)) return;
@@ -14,6 +18,6 @@ export default function ConnectionKeyboardShortcuts({ onCancel }: { onCancel: ()
     };
     window.addEventListener("keydown", cancel, true);
     return () => window.removeEventListener("keydown", cancel, true);
-  }, [optionsStore, connectionStore, onCancel]);
+  }, [optionsStore, connectionStore, onCancel, disabled]);
   return null;
 }

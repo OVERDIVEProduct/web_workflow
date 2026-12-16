@@ -59,7 +59,8 @@ export function EditorToolPanel({
             type="button"
             className="editor-tool-card"
             disabled={!ready}
-            onClick={() => onAdd(tool.type)}
+            title={!ready ? "目前無法新增節點" : undefined}
+            onClick={() => ready && onAdd(tool.type)}
             aria-label={`新增${tool.name}`}
           >
             <span className="editor-tool-card-top">
@@ -84,6 +85,7 @@ export function EditorToolPanel({
 }
 
 export function EditorToolbar({
+  readOnly = false,
   mode,
   onMode,
   activeAnnotation,
@@ -97,6 +99,7 @@ export function EditorToolbar({
   commentMode,
   onStartComment,
 }: {
+  readOnly?: boolean;
   mode: "select" | "pan";
   onMode: (mode: "select" | "pan") => void;
   activeAnnotation?: "sticky" | "text" | "shape";
@@ -133,10 +136,11 @@ export function EditorToolbar({
       <span className="editor-dock-divider" />
       <button
         type="button"
-        title="新增便條紙"
+        disabled={readOnly}
+        title={readOnly ? "白板唯讀，無法新增便條紙" : "新增便條紙"}
         aria-label="新增便條紙"
         aria-pressed={!commentMode && activeAnnotation === "sticky"}
-        onClick={() => onAnnotation("sticky")}
+        onClick={() => !readOnly && onAnnotation("sticky")}
       >
         <img src={`${assets}/sticky.svg`} width={24} height={24} alt="" />
       </button>
@@ -145,9 +149,10 @@ export function EditorToolbar({
           key={icon}
           type="button"
           aria-pressed={!commentMode && activeAnnotation === icon}
-          title={["文字", "圖形"][index]}
+          disabled={readOnly}
+          title={readOnly ? "白板唯讀，無法新增" + ["文字", "圖形"][index] : ["文字", "圖形"][index]}
           aria-label={["文字", "圖形"][index]}
-          onClick={() => onAnnotation(icon)}
+          onClick={() => !readOnly && onAnnotation(icon)}
         >
           <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
@@ -180,7 +185,7 @@ export function EditorToolbar({
       >
         <img src={`${assets}/nodes.svg`} width={24} height={24} alt="" />
       </button>
-      <button type="button" className="editor-dock-wide" title="匯入白板 JSON" aria-label="匯入白板 JSON" disabled={!onImport} onClick={onImport}>
+      <button type="button" className="editor-dock-wide" title={readOnly ? "白板唯讀，無法匯入" : "匯入白板 JSON"} aria-label="匯入白板 JSON" disabled={!onImport} onClick={onImport}>
         <Upload size={20} aria-hidden="true" />
       </button>
       <button type="button" className="editor-dock-wide" title="匯出白板 JSON" aria-label="匯出白板 JSON" disabled={!onExport} onClick={onExport}>

@@ -1,7 +1,7 @@
 import { supportsParameterMapping } from "../nodes/shared/parameterMapping";
 import { nodeExecutionKey } from "../../../../../../packages/shared/src/executionGraph.js";
 import { actualInputIsStale, inputEmptyText, resolveUpstreamData, selectViewerRuns, upstreamDistances } from "./node-config/upstreamData";
-import { useRef, useState } from "react";
+import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Square } from "lucide-react";
 import { validViewerItems } from "./data-viewer/dataViewerUtils";
 import { ConditionFieldMapping, useConditionFieldMapping } from "../nodes/shared/conditionFieldMapping";
@@ -22,6 +22,8 @@ type Config = Record<string, unknown>;
 export type ConfigChange = { key: string; expected: unknown; value: unknown };
 export default function NodeConfigEditor({
   node,
+  beforeLock, lockControl,
+  readOnly = false,
   onChange,
   onClose,
   nodeRuns = [],
@@ -43,6 +45,9 @@ export default function NodeConfigEditor({
   onPinnedDataChange,
 }: {
   node: WorkflowNode;
+  readOnly?: boolean;
+  lockControl?: React.ReactNode;
+  beforeLock?: Ref<() => boolean>;
   onChange: (changes: ConfigChange[], defaults: Config) => Config;
   onClose: () => void;
   nodeRuns?: StepEntry[];
@@ -68,6 +73,7 @@ export default function NodeConfigEditor({
   stale?: boolean;
   onPinnedDataChange?: (pinnedData: PinnedData | null) => void;
 }) {
+  const composing = useRef(false);
   const panels = useResizablePanels();
   const [tab, setTab] = useState<"Parameters" | "Settings">("Parameters");
   const flushConfigRef = useRef<() => Config | null>(() => null);
@@ -92,12 +98,15 @@ export default function NodeConfigEditor({
     hidePreviousOutput, setHidePreviousOutput, running, mockMode,
     setMockMode, mockText, setMockText, abort, executeToHere, executeStep,
   } = execution;
-  const draft = useNodeConfigDraft({ node, onChange, onError: setError });
+  const draft = useNodeConfigDraft({ node, readOnly, onChange, onError: setError });
   const {
     config, setConfig, configRef, initialText, setInitialText, jsonMode, raw,
     setRaw, draftChanged, autoSave, update, toggleAdvanced,
   } = draft;
-  flushConfigRef.current = () => autoSave.flush(true);
+  flushConfigRef.current = () => readOnly ? null : autoSave.flush(true);
+  // Unlike step execution, locking must not apply defaults or discard invalid input.
+  useImperativeHandle(beforeLock, () => () =>
+    !composing.current && !readOnly && !running && !executionBusy && (!draftChanged || autoSave.flush() !== null));
   const [historyId, setHistoryId] = useState("");
   const { group: displayedGroup, groupRuns, runs: allRuns, currentRun } = selectViewerRuns({
     groups: viewerRunGroups, historyId, defaultGroupId: defaultViewerGroupId, allNodeRuns, nodeRuns, stepRuns, nodeId: node.id,
@@ -139,7 +148,7 @@ export default function NodeConfigEditor({
   const inputViewKey = JSON.stringify([workflowId, node.id, historyId || defaultViewerGroupId, sourceId, sourceRun?.id, activePort, currentRun?.id]);
   const conditionMapping = useConditionFieldMapping(
     inputViewKey, inputItems,
-    supportsParameterMapping(kind) && validViewerItems(inputItems) && !inputStale &&
+    !readOnly && supportsParameterMapping(kind) && validViewerItems(inputItems) && !inputStale &&
       !mockMode && !jsonMode && tab === "Parameters",
     {
       items: actualStale ? undefined : currentRun?.inputItems,
@@ -160,7 +169,7 @@ export default function NodeConfigEditor({
     if (running || executionBusy) return;
     if (
       !draftChanged ||
-      autoSave.flush() ||
+      (!readOnly && autoSave.flush()) ||
       window.confirm("設定尚未套用。要捨棄未套用的變更並返回畫布嗎？")
     )
       onClose();
@@ -169,10 +178,13 @@ export default function NodeConfigEditor({
     <ConditionFieldMapping.Provider value={conditionMapping}>
     <div
       className="nce-overlay"
+      onCompositionStartCapture={() => { composing.current = true; }}
+      onCompositionEndCapture={() => { composing.current = false; }}
       role="dialog"
       aria-modal="true"
       aria-label={`${title} 設定`}
     >
+      {lockControl}
       <div className="nce-shell">
         <header className="nce-top">
           <button
@@ -184,7 +196,7 @@ export default function NodeConfigEditor({
             <span>返回畫布</span>
           </button>
           <div className="nce-title">
-            <strong>{title}</strong>
+            <strong>{title}{readOnly && "（唯讀）"}</strong>
             <span>
               {node.data.label} · {node.id.slice(0, 10)}
             </span>
@@ -260,21 +272,23 @@ export default function NodeConfigEditor({
             <div className="nce-panel-divider" role="separator" aria-label="調整 INPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={(event) => panels.drag(0, event)} onDoubleClick={panels.reset} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); panels.adjust(0, event.key === "ArrowRight" ? 2 : -2); } }} />
           </>}
           <NodeConfigParametersPanel
+            readOnly={readOnly}
             kind={kind}
             node={node}
             workflowId={workflowId}
             config={config}
             onConfigChange={(next, replace = false) => {
+              if (readOnly) return;
               if (replace) { setConfig(next); configRef.current = next; }
               else update(next);
             }}
             initialText={initialText}
-            onInitialTextChange={setInitialText}
+            onInitialTextChange={value => { if (!readOnly) setInitialText(value); }}
             tab={tab}
             onTabChange={setTab}
             jsonMode={jsonMode}
             raw={raw}
-            onRawChange={setRaw}
+            onRawChange={value => { if (!readOnly) setRaw(value); }}
             onToggleAdvanced={toggleAdvanced}
             error={autoSave.error}
             saveStatus={autoSave.status}

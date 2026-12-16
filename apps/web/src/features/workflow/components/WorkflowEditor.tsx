@@ -5,7 +5,8 @@ import { getBoardSession, guestAccess, type BoardSession } from "../api/anonymou
 import { readLocalDocument } from "../localBoardStore";
 import { useLocalBoardPersistence } from "../useLocalBoardPersistence";
 import { legacyFilterEdges, legacyFilterEdgeMessage, removeLegacyFilterEdges } from "../../../../../../packages/shared/src/filterPorts.js";
-import { CheckCircle, RotateCcw, X } from "lucide-react";
+import { useBoardLock, selectionOnly } from "../useBoardLock";
+import { Lock, LockOpen, CheckCircle, RotateCcw, X } from "lucide-react";
 import {
   Avatar, CommentDiscussion, CommentFloatingPanel, CommentIconButton, CommentMarkers, CommentOverview, CurrentCommentAvatar, useBoardComments,
 } from "../comments/BoardComments";
@@ -18,6 +19,7 @@ import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import {
   useCallback,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,7 +32,7 @@ import { useNavigate, useOutletContext } from "react-router";
 import {
   ReactFlow,
   Background,
-  Controls,
+  Controls, ControlButton,
   MiniMap,
   ViewportPortal,
   ConnectionLineType,
@@ -233,6 +235,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [sharingBusy, setSharingBusy] = useState(false);
   const [inviteLink, setInviteLink] = useState("");
   useEffect(() => { if (templateTest) return; let active = true; void getBoardSession().then(value => { if (active) setMemberSession(value); }).catch(() => {}); return () => { active = false; }; }, [templateTest]);
+  const importing = useRef(false);
   const [transferMode, setTransferMode] = useState<"import" | "export" | null>(null);
   const [catalogueMetadata, setCatalogueMetadata] = useState(() => getBoards().find(board => board.id === workflowId));
   // Freeze storage mode for this route; list refreshes must not reinitialize a live editor.
@@ -246,7 +249,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }, [workflowId]);
   const boardMetadata = mode === "server" ? (authorizedMetadata ? { ...authorizedMetadata, ...(catalogueMetadata?.storage === "server" ? { name: catalogueMetadata.name, updatedAt: catalogueMetadata.updatedAt } : {}) } : undefined) : catalogueMetadata;
   const [localImportNotice, setLocalImportNotice] = useState(() => localStorage.getItem("overdrive:board-import-notice:" + workflowId) ?? "");
-  const [toolMode, setToolMode] = useState<"select" | "pan">("select");
+  const [chosenTool, setToolMode] = useState<"select" | "pan">("select");
   const altPressed = useRef(false);
   const rawDragPositions = useRef<Map<string, { x: number; y: number }> | null>(null);
   const [toolPanelChoice, setToolPanel] = useState<"nodes" | "templates" | null>();
@@ -293,6 +296,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const groupForNode = (id: string) => groups.find(group => group.nodeIds.includes(id));
   const [annotationId, setAnnotationId] = useState<string | null>(null);
   const [retainedAnnotation, setRetainedAnnotation] = useState<WorkflowNode>();
+  const beforeGroupLock = useRef<() => boolean>(null);
+  const beforeStyleLock = useRef<() => boolean>(null);
+  const finishText = useRef<(() => boolean) | null>(null);
   const [editingAnnotationId, setEditingAnnotationId] = useState<string>();
   const [edgePanelId, setEdgePanelId] = useState<string | null>(null);
   const [draftKind, setDraftKind] = useState<AnnotationKind>();
@@ -446,8 +452,19 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     applyGraph(emptyGraph);
   }, [boardAccess, applyGraph]);
 
+  const [deletedDraft, setDeletedDraft] = useState<string>();
   const applyRemote = useCallback(
     (graph: Graph) => {
+      // Do not continue resizing with geometry captured before a peer update.
+      if (templateGesture.current) {
+        templateGesture.current = null;
+        setMeasurementGestureId(undefined);
+      }
+      const input = editorRef.current?.querySelector<HTMLTextAreaElement>(".sticky-note-input");
+      const editingId = input?.closest(".react-flow__node")?.getAttribute("data-id");
+      if (input && editingId && !graph.nodes.some(node => node.id === editingId)) {
+        setDeletedDraft(input.value);
+      }
       // 保留本機選取狀態，避免 A 選取節點會干擾 B 的選取。
       const selectedNodes = new Set(
         nodesRef.current.filter((n) => n.selected).map((n) => n.id),
@@ -473,6 +490,28 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [applyGraph],
   );
 
+  // Only refresh authorization. Graph synchronization belongs to Yjs.
+  const unlocking = useRef(false);
+  const accessCheck = useRef(0);
+  const refreshRole = useCallback(async () => {
+    const request = ++accessCheck.current;
+    try {
+      const result = await fetchWorkflowDocument(workflowId);
+      if (request !== accessCheck.current || !result?.board.accessRole) return false;
+      const accessRole = result.board.accessRole;
+      setAuthorizedMetadata(previous => previous && previous.accessRole !== accessRole
+        ? { ...previous, accessRole } : previous);
+      return true;
+    } catch { return false; }
+  }, [workflowId]);
+  const checkRole = boardAccess === "authorized" && Boolean(remoteProjectId);
+  const readOnlyBoard = authorizedMetadata?.accessRole === "viewer" || authorizedMetadata?.accessRole === "guest-viewer";
+  const [connectionEpoch, setConnectionEpoch] = useState(0);
+  const { isBoardLocked, canEditBoard, mayWrite, toggle } = useBoardLock(
+    workflowId, readOnlyBoard, [boardAccess, authorizedMetadata?.accessRole, connectionEpoch].join(":"),
+  );
+  const toolMode = isBoardLocked ? "pan" : chosenTool;
+  const previousTool = useRef(chosenTool);
   const collab = useCollaborativeWorkflow(
     workflowId,
     saved ?? defaultGraph,
@@ -481,7 +520,23 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     templateTest,
     collaborationTemplatesEnabled,
     isLocalDraft,
+    mayWrite,
   );
+  useEffect(() => {
+    if (!checkRole) return;
+    const check = () => { if (!unlocking.current) void refreshRole(); };
+    check();
+    window.addEventListener("focus", check);
+    const timer = window.setInterval(check, 30000);
+    return () => {
+      accessCheck.current++;
+      window.removeEventListener("focus", check);
+      window.clearInterval(timer);
+    };
+  }, [checkRole, collab.connected, refreshRole]);
+  useLayoutEffect(() => {
+    if (boardAccess === "authorized") setConnectionEpoch(value => value + 1);
+  }, [boardAccess, collab.connected, collab.ready]);
   const threads = useBoardComments(collab.commentStore);
   const currentParticipant = collab.collaborators.find(participant => participant.isSelf);
   const { author: browserCommentAuthor, latestAvatar, role: browserCommentRole } = useCommentIdentity(
@@ -575,7 +630,6 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const ready = collab.ready && (templateTest || boardAccess === "authorized" || boardAccess === "local") && !boardDeleted;
   useEffect(() => { if (!ready) setPreviewOpen(false); }, [ready]);
   const canUseComments = mayUseComments(boardAccess, ready, templateTest, isLocalDraft, Boolean(collab.commentStore), collab.connected, Boolean(commentPrincipal));
-  const readOnlyBoard = authorizedMetadata?.accessRole === "viewer" || authorizedMetadata?.accessRole === "guest-viewer";
   const canExecute = mayExecute(boardAccess, ready, templateTest) && !readOnlyBoard && authorizedMetadata?.accessRole !== "guest-editor";
   const executionGraph = useMemo(() => {
     const graph = { nodes, edges };
@@ -584,6 +638,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const clipboard = useRef<(Graph & { groupName?: string; templateId?: string }) | null>(null);
   const pasteCount = useRef(0);
   // 只控制 HTTP Request 測試設定頁的開關；不更動流程資料。
+  const beforeConfigLock = useRef<() => boolean>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [executionOpen, setExecutionOpen] = useState(false);
   const [run, setRun] = useState<WorkflowRun | null>(null);
@@ -674,7 +729,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     }
     return states;
   }, [run, previousRuns, executionGraph]);
-  const editingNode = nodes.find((node) => node.id === editingNodeId);
+  // Preserve an open draft for copying if a peer deletes the underlying node.
+  const openedNode = useRef<WorkflowNode | null>(null);
+  const liveNode = nodes.find(node => node.id === editingNodeId);
+  const editingNode = liveNode ?? (editingNodeId && boardAccess !== "denied" ? openedNode.current : null);
   const isEditingRunTarget = Boolean(
     editingNodeId && activeTargetId === editingNodeId,
   );
@@ -705,13 +763,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   const updateGraph = useCallback(
     (next: Graph) => {
+      if (!mayWrite()) return;
       if (!templateTest && boardAccess !== "authorized" && boardAccess !== "local") return;
       if (!templateTest && !ready) return;
       const previous = { nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current };
       applyGraph(next);
       publish(next, previous);
     },
-    [applyGraph, publish, boardAccess, templateTest, mode, ready],
+    [mayWrite, applyGraph, publish, boardAccess, templateTest, mode, ready],
   );
 
   const updateNodeConfig = useCallback(
@@ -720,6 +779,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       changes: ConfigChange[],
       defaults: Record<string, unknown>,
     ) => {
+      if (!mayWrite()) throw Error("白板目前無法編輯。");
       const current = nodesRef.current;
       const target = current.find((n) => n.id === id);
       if (!target) throw Error("此節點已被刪除。");
@@ -751,13 +811,15 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       stopCapture();
       updateGraph({ nodes: next, edges: edgesRef.current });
       stopCapture();
+      if (nodesRef.current !== next) throw Error("節點設定尚未套用。");
       return config;
     },
-    [ready, updateGraph, stopCapture],
+    [mayWrite, ready, updateGraph, stopCapture],
   );
 
   const updateNodePinnedData = useCallback(
     (id: string, pinnedData: PinnedData | null) => {
+      if (!mayWrite()) throw Error("白板目前無法編輯。");
       if (!ready) throw Error("協作文件尚未載入。");
       const current = nodesRef.current;
       const target = current.find((node) => node.id === id);
@@ -783,12 +845,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       updateGraph({ nodes: next, edges: edgesRef.current });
       stopCapture();
     },
-    [ready, updateGraph, stopCapture],
+    [mayWrite, ready, updateGraph, stopCapture],
   );
 
   const startWorkflow = useCallback(
     async (targetNodeId?: string) => {
-      if (!canExecute || executing || startingController.current) return;
+      if ((targetNodeId && !mayWrite()) || !canExecute || executing || startingController.current) return;
       const controller = new AbortController();
       startingController.current = controller;
       runStartedHere.current = true;
@@ -809,6 +871,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         const expectedVersion = useBoardSnapshotExecution ? await getExecutionVersion(controller.signal) : undefined;
         const boardRunPath = `/boards/${encodeURIComponent(workflowId)}/runs`;
         const submit = async (confirmWrites: boolean) => {
+          if (targetNodeId && !mayWrite()) throw Error("目前無法執行至指定節點。");
           const response = await fetchExecution(API_BASE, useBoardSnapshotExecution ? boardRunPath : "/runs", {
             method: "POST",
             signal: AbortSignal.timeout(20000),
@@ -856,10 +919,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         setStartingRun(false);
       }
     },
-    [workflowId, executionSession, executing, canExecute, localTemplates, useBoardSnapshotExecution, getExecutionVersion],
+    [mayWrite, workflowId, executionSession, executing, canExecute, localTemplates, useBoardSnapshotExecution, getExecutionVersion],
   );
   const executeNodeStep = useCallback(async (nodeId: string, inputItems: unknown[], signal: AbortSignal) => {
-    if (!canExecute || executing || startingController.current) throw Error("目前白板不允許執行或已有執行進行中。");
+    if (!mayWrite() || !canExecute || executing || startingController.current) throw Error("目前白板不允許執行或已有執行進行中。");
     const node = nodesRef.current.find(item => item.id === nodeId);
     if (!node) throw Error("節點已不存在。");
     const captured = captureExecutionPayload({ node, inputItems });
@@ -867,13 +930,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     const path = useBoardSnapshotExecution ? `/boards/${encodeURIComponent(workflowId)}/steps` : "/steps";
     const payload = useBoardSnapshotExecution ? { nodeId, inputItems: captured.inputItems, expectedVersion } : captured;
     const result = await submitConfirmedExecution(async confirmWrites => {
+      if (!mayWrite()) throw Error("目前無法執行單一節點。");
       const response = await fetchExecution(API_BASE, path, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...payload, confirmWrites }), signal });
       return { response, data: await readExecutionJson(response) };
     }, message => window.confirm(message), signal);
     if (!result) return null;
     if (!result.response.ok) throw Error(result.data.error || "單節點執行失敗");
     return result.data;
-  }, [canExecute, executing, useBoardSnapshotExecution, getExecutionVersion, workflowId]);
+  }, [mayWrite, canExecute, executing, useBoardSnapshotExecution, getExecutionVersion, workflowId]);
   const cancelWorkflow = useCallback(async () => {
     if (startingController.current) { startingController.current.abort(); return; }
     if (!activeRunId) return;
@@ -943,22 +1007,43 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   const doAction = useCallback(
     (next: Graph) => {
+      if (!mayWrite()) return;
       stopCapture();
       updateGraph(next);
       stopCapture();
     },
-    [stopCapture, updateGraph],
+    [mayWrite, stopCapture, updateGraph],
   );
 
   const removeLegacyFilterConnections = useCallback(() => {
-    if (!ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing) return;
+    if (!mayWrite() || !ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing) return;
     const obsolete = legacyFilterEdges(nodesRef.current, edgesRef.current);
     if (!obsolete.length || !window.confirm(`移除 ${obsolete.length} 條 Filter 舊版不相容連線？節點及設定會保留，不會自動改接。`)) return;
     doAction(removeLegacyFilterEdges({ nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current }));
-  }, [ready, boardAccess, templateTest, executing, doAction]);
+  }, [mayWrite, ready, boardAccess, templateTest, executing, doAction]);
 
+  // React Flow discards cached handle bounds when a fresh Yjs projection
+  // lacks measured dimensions. Keep DOM measurements outside the shared graph.
+  const [displaySizes, setDisplaySizes] = useState(() => new Map<string, { width: number; height: number }>());
   const onNodesChange = useCallback(
     (changes: NodeChangeset<WorkflowNode>) => {
+      const sizes = changes.getByType("dimensions").filter(change => change.dimensions && !change.resizing && !change.setAttributes);
+      if (sizes.length) setDisplaySizes(previous => {
+        const next = new Map(previous);
+        for (const change of sizes) next.set(change.id, change.dimensions!);
+        return next;
+      });
+      if (!mayWrite()) {
+        if (isBoardLocked && !readOnlyBoard && (ready || localTemplates)) {
+          const before = nodesRef.current;
+          const next = selectionOnly(before, changes.getByType("select"));
+          if (next !== before) {
+            nodesRef.current = next;
+            setNodes(next);
+          }
+        }
+        return;
+      }
       if (!ready && !localTemplates) return;
 
       const previous = { nodes: nodesRef.current, edges: edgesRef.current };
@@ -996,7 +1081,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       }
       updateGraph({ nodes: nextNodes, edges: previous.edges });
     },
-    [ready, localTemplates, updateGraph],
+    [ready, localTemplates, updateGraph, mayWrite, isBoardLocked, readOnlyBoard, setNodes],
   );
 
   const refreshDragSnap = useCallback(() => {
@@ -1031,6 +1116,17 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   const onEdgesChange = useCallback(
     (changes: EdgeChangeset<WorkflowEdge>) => {
+      if (!mayWrite()) {
+        if (isBoardLocked && !readOnlyBoard && (ready || localTemplates)) {
+          const before = edgesRef.current;
+          const next = selectionOnly(before, changes.getByType("select"));
+          if (next !== before) {
+            edgesRef.current = next;
+            setEdges(next);
+          }
+        }
+        return;
+      }
       if (!ready && !localTemplates) return;
 
       const previous = { nodes: nodesRef.current, edges: edgesRef.current };
@@ -1046,11 +1142,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       }
       updateGraph({ nodes: previous.nodes, edges: nextEdges });
     },
-    [ready, localTemplates, updateGraph],
+    [ready, localTemplates, updateGraph, mayWrite, isBoardLocked, readOnlyBoard, setEdges],
   );
 
   const isValidConnection = useCallback(
     (connection: Connection | WorkflowEdge) => {
+      if (!mayWrite()) return false;
       if (
         !connection.source ||
         !connection.target ||
@@ -1106,12 +1203,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       }
       return true;
     },
-    [ready, localTemplates],
+    [ready, localTemplates, mayWrite],
   );
 
   const onConnect = useCallback(
     (connection: Connection) => {
-      if (connectionCancelled.current || !isValidConnection(connection)) return;
+      if (!mayWrite() || connectionCancelled.current || !isValidConnection(connection)) return;
       const annotation = nodesRef.current.some(node => node.id === connection.source && node.type === "stickyNote");
       doAction({
         nodes: nodesRef.current,
@@ -1122,11 +1219,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         } : connection, edgesRef.current),
       });
     },
-    [isValidConnection, doAction],
+    [mayWrite, isValidConnection, doAction],
   );
 
   const addNode = useCallback(
     (type: WorkflowNodeKind, annotationKind: AnnotationKind = "sticky", at?: { x: number; y: number }) => {
+      if (!mayWrite()) return;
       const canvas = editorRef.current;
       const flow = flowRef.current;
       const offlineShape = !ready && templateTest && type === "stickyNote" && annotationKind === "shape";
@@ -1216,7 +1314,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         setToolPanel(null);
       }
     },
-    [ready, templateTest, doAction, draftStyles],
+    [mayWrite, ready, templateTest, doAction, draftStyles],
   );
 
   const selectedNodes = nodes.filter(node => node.selected);
@@ -1273,7 +1371,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const sizeAnnotation = annotation ?? retainedPanel;
   function sidebarStickyDropTarget(point: { x: number; y: number }): StickyNoteDropTarget | undefined {
     const flow = flowRef.current, canvas = editorRef.current;
-    if (!ready || !flow || !canvas) return;
+    if (!mayWrite() || !ready || !flow || !canvas) return;
     const rect = canvas.getBoundingClientRect();
     if (point.x < rect.left || point.x > rect.right || point.y < rect.top || point.y > rect.bottom) return;
     const element = document.elementFromPoint(point.x, point.y);
@@ -1283,6 +1381,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     return { x: position.x - 80, y: position.y - 80, zoom: flow.getZoom() };
   }
   function createSidebarSticky(target: StickyNoteDropTarget, style: AnnotationStyle) {
+    if (!mayWrite()) return;
     if (!ready) return;
     const config = { ...style, kind: "sticky" };
     delete config.link;
@@ -1298,6 +1397,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setSelectedGroupId(undefined); setClosingStyle(undefined); setToolPanel(null);
   }
   function chooseAnnotation(kind: AnnotationKind) {
+    if (!mayWrite()) return;
     setRetainedAnnotation(undefined);
     setPlacementTemplate(undefined);
     setPlacementPoint(undefined);
@@ -1319,12 +1419,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setToolMode("select");
   }
   function changeEdge(change: Partial<WorkflowEdge>) {
+    if (!mayWrite()) return;
     if (!styledEdge || (!ready && !nodesRef.current.some(node => node.data.templateGeometry &&
       (node.id === styledEdge.source || node.id === styledEdge.target)))) return;
     doAction({ nodes: nodesRef.current, edges: edgesRef.current.map(edge =>
       edge.id === styledEdge.id ? { ...edge, ...change } : edge) });
   }
   function changeAnnotation(change: AnnotationStyle) {
+    if (!mayWrite()) return;
     if (draftKind) {
       setDraftStyles(styles => ({ ...styles, [draftKind]: { ...styles[draftKind], ...change } }));
       return;
@@ -1347,6 +1449,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function changeAnnotationSize(axis: "width" | "height", value: number) {
+    if (!mayWrite()) return;
     const selected = nodesRef.current.filter(node => node.selected);
     const target = selected.length === 1 && selected[0].id === annotation?.id ? selected[0] : undefined;
     if (!target?.data.templateGeometry || !Number.isFinite(value) || value < 24) return;
@@ -1356,42 +1459,77 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   const commitStickyNote = useCallback(
-    (id: string, text: string) => {
+    (id: string, text: string, original?: string) => {
       const current = nodesRef.current;
       const target = current.find(
         (n) => n.id === id && n.type === "stickyNote",
       );
-      if (!target || (!ready && !target.data.templateGeometry)) return;
+      if (!mayWrite() || !target || (!ready && !(templateTest && target.data.templateGeometry))) return false;
+      if (original !== undefined && original !== target.data.label && text !== target.data.label) return false;
       if (templateEditRequest === id) setTemplateEditRequest(undefined);
-      if (target.data.label === text) return;
+      if (target.data.label === text) return true;
       const next = current.map((n) =>
         n.id === id ? { ...n, data: { ...n.data, label: text } } : n,
       );
       doAction({ nodes: next, edges: edgesRef.current });
+      return nodesRef.current === next;
     },
-    [ready, doAction, templateEditRequest],
+    [mayWrite, ready, templateTest, doAction, templateEditRequest],
   );
   const stickyActions = useMemo(
-    () => ({ commitText: commitStickyNote, canResize: ready && toolMode === "select", stopCapture, onEditingChange: setEditingAnnotationId }),
-    [commitStickyNote, ready, toolMode, stopCapture],
+    () => ({ finishText, commitText: commitStickyNote, canEdit: canEditBoard && (ready || localTemplates), canResize: canEditBoard && ready && toolMode === "select", stopCapture, onEditingChange: setEditingAnnotationId }),
+    [canEditBoard, localTemplates, commitStickyNote, ready, toolMode, stopCapture],
   );
 
   const localPersistence = useLocalBoardPersistence(!templateTest && persistenceReady && isLocalDraft && ready, { id: workflowId, nodes, edges, groups });
 
-  async function saveToAccount() {
-    if (sharingBusy || !ready || !isLocalDraft) return;
+  // Creating a separate document never grants write access to the current graph.
+  const copySession = useMemo(() => ({}), [workflowId, ready, boardAccess, memberSession?.principalId]);
+  const activeCopySession = useRef<object | null>(null);
+  const copying = useRef(false);
+  useLayoutEffect(() => {
+    activeCopySession.current = copySession;
+    return () => { activeCopySession.current = null; };
+  }, [copySession]);
+
+  async function saveCopy(destination: "account" | "local") {
+    const valid = () => activeCopySession.current === copySession;
+    if (!valid() || copying.current || !ready || !isLocalDraft || boardAccess !== "local") return;
+    if (destination === "local" && mode !== "demo") return;
+    if (destination === "account" && (!memberSession?.personal || memberSession.kind !== "member" ||
+        !window.confirm("另存至會員帳號？會建立新正式白板，保留原本機資料，不包含留言及 Pin Data。"))) return;
+    copying.current = true;
     setSharingBusy(true);
     try {
-      const current = await getBoardSession();
-      if (current.kind !== "member" || !current.personal) throw Error("請先登入正式個人白板模式。");
-      if (!await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("本機原始白板尚未儲存成功，請先備份或重試。");
-      const boardName = (boardMetadata?.name ?? "白板").slice(0, 110) + "（正式副本）";
-      const document = exportBoardJson({boardName, settings: boardMetadata, graph:{nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current},includePinnedData:false});
-      const result = await importBoardJsonToServer(undefined,document);
-      saveBoard({id:result.boardId,name:boardName,owner:"self",accessRole:"owner",storage:"server",createdAt:Date.now()});
-      navigate("/workflows/" + encodeURIComponent(result.boardId));
-    } catch (error) {setCanvasError(error instanceof Error ? error.message : "正式保存失敗，本機白板仍保留。");}
-    finally {setSharingBusy(false);}
+      if (destination === "account") {
+        const current = await getBoardSession();
+        if (!valid()) return;
+        if (current.kind !== "member" || !current.personal || current.principalId !== memberSession?.principalId)
+          throw Error("請確認登入帳號後再另存。");
+      }
+      const source = { id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current };
+      if (!await localPersistence.flush(source)) throw Error("本機原始白板尚未儲存成功，請先備份或重試。");
+      if (!valid()) return;
+      let id: string;
+      if (destination === "local") {
+        id = "local-" + crypto.randomUUID();
+        const graph = remapImportedGraph({ nodes: source.nodes, edges: source.edges, groups: source.groups });
+        await createLocalBoard({ id, name: "示範工作流程副本", owner: "self", storage: "local", createdAt: Date.now() }, { id, ...graph });
+      } else {
+        const boardName = (boardMetadata?.name ?? "白板").slice(0, 110) + "（正式副本）";
+        const document = exportBoardJson({ boardName, settings: boardMetadata, graph: source, includePinnedData: false });
+        const result = await importBoardJsonToServer(undefined, document);
+        if (!valid()) return;
+        id = result.boardId;
+        saveBoard({ id, name: boardName, owner: "self", accessRole: "owner", storage: "server", createdAt: Date.now() });
+      }
+      if (valid()) navigate("/workflows/" + encodeURIComponent(id));
+    } catch (error) {
+      if (valid()) setCanvasError(error instanceof Error ? error.message : "另存失敗，本機白板仍保留。");
+    } finally {
+      copying.current = false;
+      if (activeCopySession.current) setSharingBusy(false);
+    }
   }
   async function manageGuest(action: "invite" | "revoke") {
     if (sharingBusy) return;
@@ -1439,6 +1577,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setEdges(nextEdges);
   }, [setNodes, setEdges]);
   const deleteSelected = useCallback(() => {
+    if (!mayWrite()) return;
     const current = { nodes: nodesRef.current, edges: edgesRef.current };
     const editable = ready ? current : splitTemplateTestGraph(current).local;
     const nodeIds = new Set(selectedGroup?.nodeIds ??
@@ -1458,7 +1597,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     if (deletedGroups.length) {
       setSelectedGroupId(undefined);
     }
-  }, [ready, doAction, groups, selectedGroup]);
+  }, [mayWrite, ready, doAction, groups, selectedGroup]);
 
   const copySelected = useCallback(() => {
     const selectedNodes = nodesRef.current.filter(node =>
@@ -1477,6 +1616,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     pasteCount.current = 0;
   }, [ready, selectedGroup]);
   const paste = useCallback(() => {
+    if (!mayWrite()) return;
     if (!clipboard.current?.nodes.length) return;
     const localOnly = localTemplates && clipboard.current.nodes.every(node => node.data.templateGeometry);
     if (!ready && !localOnly) return;
@@ -1550,7 +1690,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     } else {
       setSelectedGroupId(undefined);
     }
-  }, [ready, localTemplates, doAction]);
+  }, [mayWrite, ready, localTemplates, doAction]);
 
   const onNodeDragStart = useCallback((_event: MouseEvent | TouchEvent, node: WorkflowNode) => {
     stopCapture();
@@ -1567,6 +1707,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   // 使用 React Flow 畫布根元素範圍，避免攔截其他頁面/表單快捷鍵。
   const handleKeyDown = useCallback(
     (event: ReactKeyboardEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented || event.nativeEvent.isComposing || event.keyCode === 229 || isTypingTarget(event.target)) return;
       if (!persistenceReady && !templateTest) return;
       const modifier = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
@@ -1575,7 +1716,6 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         save();
         return;
       }
-      if (isTypingTarget(event.target)) return;
       if (modifier && key === "a") {
         event.preventDefault();
         selectAll();
@@ -1584,6 +1724,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       if (modifier && key === "c") {
         event.preventDefault();
         copySelected();
+        return;
+      }
+      if (!mayWrite() && (modifier ? ["v", "x", "y", "z"].includes(key) : ["delete", "backspace"].includes(key))) {
+        event.preventDefault();
         return;
       }
       if (modifier && key === "v") {
@@ -1611,7 +1755,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       }
     },
     [
-      persistenceReady, templateTest,
+      mayWrite, persistenceReady, templateTest,
       localTemplates,
       save,
       selectAll,
@@ -1637,6 +1781,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function selectTemplate(template: BoardTemplate) {
+    if (!mayWrite()) return;
     if (!localTemplates) return;
     clearSelection();
     setToolMode("select");
@@ -1649,12 +1794,16 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const placing = Boolean(localTemplates && placementTemplate && toolPanel === "templates");
   const measurement = (ready || localTemplates) && toolMode === "select" && !placing && !selectedGroup && !editingAnnotationId &&
     !edges.some(edge => edge.selected) ? alignmentGuideMembers(nodes, measurementGestureId) : undefined;
-  const canvasNodes = useMemo(() => placing
-    ? nodes.map(node => node.draggable || node.connectable
-      ? { ...node, draggable: false, connectable: false } : node)
-    : nodes, [nodes, placing]);
+  const canvasNodes = useMemo(() => nodes.map(node => {
+    const measured = displaySizes.get(node.id) ?? node.measured;
+    if (placing || !canEditBoard) {
+      return { ...node, measured, draggable: false, connectable: false, className: `${node.className ?? ""} nopan` };
+    }
+    return !node.measured && measured ? { ...node, measured } : node;
+  }), [nodes, placing, canEditBoard, displaySizes]);
 
   function placeTemplate(event: ReactMouseEvent<HTMLDivElement>) {
+    if (!mayWrite()) return;
     if (!placing || !placementTemplate || !flowRef.current || !isPlacementSurface(event.target)) return;
     event.stopPropagation();
     try {
@@ -1722,6 +1871,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function ungroup(group: TemplateGroup) {
+    if (!mayWrite()) return;
     if (!localTemplates) return;
     const next = ungroupTemplateNodes(group, nodesRef.current);
     doAction({
@@ -1733,6 +1883,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   function appendTemplateObjects(newNodes: WorkflowNode[], newEdges: WorkflowEdge[], group?: TemplateGroup,
     updatedMembers?: WorkflowNode[], removedEdges: string[] = [], editNode = newNodes[0], updatedEdges?: WorkflowEdge[]) {
+    if (!mayWrite()) return;
     if (!editNode) return;
     const byId = updatedMembers && new Map(updatedMembers.map(node => [node.id, node]));
     const removed = new Set(removedEdges);
@@ -1828,6 +1979,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function addConnectedObject(nodeId: string, side: Side) {
+    if (!mayWrite()) return;
     const plan = connectedObjectPlan(nodeId, side);
     if (plan) appendTemplateObjects(...plan);
   }
@@ -1852,6 +2004,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function chooseFlowObject(kind: FlowObjectType) {
+    if (!mayWrite()) return;
     if (!flowMenu) return;
     const plan = cachedExpansionPlan(`flow-${kind}`) ?? flowObjectPlan(kind, flowMenu.location);
     if (!plan) {
@@ -1866,6 +2019,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function openFlowMenu(location: FlowAddLocation, point: ExpansionPoint) {
+    if (!mayWrite()) return;
     setExpansionPreview(undefined);
     const flow = flowRef.current;
     const rect = editorRef.current?.getBoundingClientRect();
@@ -1880,11 +2034,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function applyExpansionHover(target?: ExpansionHover) {
+    if (!mayWrite()) return;
     activeExpansion.current = target;
     setExpansionHover(previous => target && sameExpansion(previous, target) && !target.point ? previous : target);
   }
 
   function reconcileExpansionHover() {
+    if (!mayWrite()) return;
     const current = activeExpansion.current;
     if (focusedExpansion.current && ![...expansionButtons.values()].some(button =>
       sameExpansion(focusedExpansion.current, button.hover))) focusedExpansion.current = undefined;
@@ -1903,18 +2059,21 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function enterExpansion(target: ExpansionHover, event: { clientX: number; clientY: number }) {
+    if (!mayWrite()) return;
     pointerExpansion.current = target;
     expansionPointer.current = { x: event.clientX, y: event.clientY };
     reconcileExpansionHover();
   }
 
   function leaveExpansion(target: ExpansionHover, event: { clientX: number; clientY: number }) {
+    if (!mayWrite()) return;
     if (sameExpansion(pointerExpansion.current, target)) pointerExpansion.current = undefined;
     expansionPointer.current = { x: event.clientX, y: event.clientY };
     reconcileExpansionHover();
   }
 
   function focusExpansion(target?: ExpansionHover) {
+    if (!mayWrite()) return;
     focusedExpansion.current = target;
     if (target) {
       if (expansionTimer.current !== null) clearTimeout(expansionTimer.current);
@@ -1936,6 +2095,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       expansionPreview.edges === edgesRef.current && expansionPreview.groups === groupsRef.current ? expansionPreview.plan : undefined;
   }
   function previewExpansion(id: string, calculate: () => ExpansionPlan | undefined) {
+    if (!mayWrite()) return;
     if (cachedExpansionPlan(id)) return;
     const plan = calculate();
     setExpansionPreview(plan ? { id, plan, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current } : undefined);
@@ -2106,6 +2266,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function startTemplateGesture(event: ReactPointerEvent<HTMLButtonElement>, direction?: ResizeDirection) {
+    if (!mayWrite()) return;
     if (!localTemplates || event.button !== 0 || !flowRef.current || !resizeTargetId || !resizeBounds) return;
     event.preventDefault();
     event.stopPropagation();
@@ -2126,6 +2287,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function moveTemplateGesture(event: ReactPointerEvent<HTMLDivElement>) {
+    if (!mayWrite()) return;
     const gesture = templateGesture.current;
     if (!localTemplates || !gesture || gesture.pointerId !== event.pointerId || !flowRef.current) return;
     const point = flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY });
@@ -2176,6 +2338,83 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     stopCapture();
   }
 
+  async function toggleBoardLock() {
+    if (unlocking.current) return;
+    if (isBoardLocked && checkRole) {
+      unlocking.current = true;
+      const confirmed = await refreshRole();
+      unlocking.current = false;
+      if (!confirmed) {
+        setCanvasError("無法確認白板權限，請重新連線後再解除鎖定。");
+        return;
+      }
+    }
+    if (!isBoardLocked) {
+      if (deletedDraft !== undefined) {
+        window.alert("請先複製或關閉已刪除物件的文字草稿。");
+        return;
+      }
+      if (importing.current) {
+        window.alert("正在建立新白板，請等待匯入完成後再鎖定。");
+        return;
+      }
+      if (finishText.current && !finishText.current()) return;
+      if (editingAnnotationId && !finishText.current) {
+        window.alert("請先完成文字編輯，再鎖定白板。");
+        return;
+      }
+      if (nodesRef.current.some(node => node.dragging || node.resizing)) {
+        window.alert("請先放開滑鼠完成拖曳或縮放，再鎖定白板。");
+        return;
+      }
+      if (beforeGroupLock.current && !beforeGroupLock.current()) return;
+      if (beforeStyleLock.current && !beforeStyleLock.current()) {
+        window.alert("連結尚未套用，請確認網址及物件狀態再鎖定。");
+        return;
+      }
+      if (editingNode) {
+        if (!liveNode || !mayWrite() || !beforeConfigLock.current?.()) {
+          window.alert("節點仍在執行或設定尚未套用，請等待執行結束或修正設定後再鎖定。");
+          return;
+        }
+      }
+      // Closing invalidates outstanding file reads. A submitted import must finish first.
+      if (transferMode === "import") setTransferMode(null);
+      previousTool.current = chosenTool;
+      cancelConnection();
+      finishTemplateGesture();
+      rawDragPositions.current = null;
+      setMeasurementGestureId(undefined);
+      setPlacementTemplate(undefined);
+      setPlacementPoint(undefined);
+      placementPointer.current = null;
+      setDraftKind(undefined);
+      setTemplateEditRequest(undefined);
+      clearTimeout(expansionTimer.current ?? undefined);
+      expansionTimer.current = null;
+      activeExpansion.current = pointerExpansion.current = focusedExpansion.current = undefined;
+      setExpansionHover(undefined);
+      setExpansionPreview(undefined);
+      setSelectedExpansionEdge(undefined);
+      setFlowMenu(undefined);
+    } else {
+      setToolMode(previousTool.current);
+    }
+    stopCapture();
+    toggle();
+  }
+  const lockPosition = useRef({ left: 15, bottom: 110 });
+  const lockLabel = isBoardLocked ? "解除個人白板鎖定" : "鎖定個人白板編輯";
+
+  const lockButton = (
+    <ControlButton type="button" data-board-lock="" title={lockLabel}
+      onPointerDown={event => {
+        if (finishText.current) { event.preventDefault(); event.stopPropagation(); }
+      }} aria-label={lockLabel}
+      aria-pressed={isBoardLocked} onClick={toggleBoardLock}>
+      {isBoardLocked ? <Lock /> : <LockOpen />}
+    </ControlButton>
+  );
   return (
     <CurrentCommentAvatar.Provider value={latestAvatar === undefined ? undefined : { authorId: commentAuthor.id, avatar: latestAvatar }}>
     <CommentDrafts.Provider value={commentConfirm.drafts}>
@@ -2209,6 +2448,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             editorRef.current?.focus({ preventScroll: true });
           }
         }}>
+          {deletedDraft !== undefined && <aside className="editor-tool-panel" role="alert">
+            <p>協作者已刪除此物件。請複製未提交的文字，關閉後將捨棄草稿。</p>
+            <textarea readOnly aria-label="已刪除物件的文字草稿" value={deletedDraft} />
+            <button type="button" onClick={() => setDeletedDraft(undefined)}>關閉草稿</button>
+          </aside>}
           {workflowHeader &&
             createPortal(
               <>
@@ -2375,7 +2619,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 const group = groups.find(item => item.edgeIds.includes(edge.id));
                 if (group) {
                   selectGroup(group);
-                  if (localTemplates) setSelectedExpansionEdge(edgeExpansionTarget(edge, event.currentTarget));
+                  if (canEditBoard && localTemplates) setSelectedExpansionEdge(edgeExpansionTarget(edge, event.currentTarget));
                   return;
                 }
                 setSelectedGroupId(undefined);
@@ -2384,23 +2628,28 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 setEdgePanelId(edge.id);
                 setAnnotationId(null);
                 setToolPanel(null);
-                if (localTemplates) setSelectedExpansionEdge(edgeExpansionTarget(edge, event.currentTarget));
+                if (canEditBoard && localTemplates) setSelectedExpansionEdge(edgeExpansionTarget(edge, event.currentTarget));
               }}
               onNodeDoubleClick={(_, node) => {
-                if (!templateTest && node.type !== "stickyNote") setEditingNodeId(node.id);
+                if (ready && !readOnlyBoard && !templateTest && node.type !== "stickyNote") {
+                  const rect = editorRef.current?.querySelector("[data-board-lock]")?.getBoundingClientRect();
+                  if (rect) lockPosition.current = { left: rect.left, bottom: window.innerHeight - rect.bottom };
+                  openedNode.current = node;
+                  setEditingNodeId(node.id);
+                }
               }}
               onNodeDragStart={onNodeDragStart}
               onNodeDragStop={onNodeDragStop}
               deleteKeyCode={null}
-              nodesDraggable={ready && !placing && !readOnlyBoard}
-              nodesConnectable={ready && !placing && !readOnlyBoard}
+              nodesDraggable={ready && !placing && canEditBoard}
+              nodesConnectable={ready && !placing && canEditBoard}
               elementsSelectable={(ready || localTemplates) && !placing && !readOnlyBoard}
               panOnDrag={toolMode === "pan" ? true : [1, 2]}
-              selectionOnDrag={toolMode === "select" && !placing}
+              selectionOnDrag={canEditBoard && toolMode === "select" && !placing}
               fitView
               minZoom={.05}
             >
-              <ConnectionKeyboardShortcuts onCancel={cancelConnection} />
+              <ConnectionKeyboardShortcuts disabled={!canEditBoard} onCancel={cancelConnection} />
               {collab.connected && ready && <ViewportPortal>
                 {collab.collaborators.filter(person => !person.isSelf && person.cursor).map(person => (
                   <div key={person.clientId} className="editor-remote-cursor" style={{ left: person.cursor!.x, top: person.cursor!.y, color: person.color || "#475569" }}>
@@ -2444,7 +2693,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   guard={commentConfirm.guard} confirmDelete={commentConfirm.confirmDelete} />
               </CommentFloatingPanel>}
               <Background gap={18} size={1} color="#dbdbe0" />
-              <Controls className="editor-canvas-controls" />
+              <Controls className="editor-canvas-controls" showInteractive={false}>
+                {!editingNode && lockButton}
+              </Controls>
               <MiniMap zoomable pannable className="editor-canvas-minimap" />
               {measurement && (measurement.target.id === measurementGestureId || measurement.target.dragging || measurement.target.resizing) && (
                 <ViewportPortal><AlignmentGuideLines targets={[measurement.target]} neighbors={measurement.neighbors} zoom={templateZoom} /></ViewportPortal>
@@ -2472,12 +2723,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                     onPointerCancel={finishTemplateGesture}
                     onLostPointerCapture={finishTemplateGesture}
                   >
-                    {selectedGroup && <button className="template-group-move nodrag nopan" type="button"
+                    {canEditBoard && selectedGroup && <button className="template-group-move nodrag nopan" type="button"
                       data-template={groupTemplate}
                       aria-label="移動群組" title="拖曳以移動群組"
                       onPointerDown={event => startTemplateGesture(event)}
                       onClick={event => event.stopPropagation()} />}
-                    {groupResizeDirections.filter(direction => selectedGroup || multiSelectionId || direction.length === 2).map(direction => (
+                    {canEditBoard && groupResizeDirections.filter(direction => selectedGroup || multiSelectionId || direction.length === 2).map(direction => (
                       <button className="template-group-handle nodrag nopan" type="button" key={direction}
                         data-direction={direction}
                         aria-label={`調整${selectedGroup ? "群組" : multiSelectionId ? "所選物件" : resizeNode?.data.config?.kind === "shape" ? "圖形" : "便條紙"}尺寸（${resizeDirectionLabels[direction]}）`}
@@ -2487,7 +2738,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   </div>
                 </ViewportPortal>
               )}
-              {!placing && toolMode === "select" && (axisCaps.length > 0 || expansionButtons.size > 0 || flowMenu) && (
+              {canEditBoard && !placing && toolMode === "select" && (axisCaps.length > 0 || expansionButtons.size > 0 || flowMenu) && (
                 <ViewportPortal>
                   {expansionPreview && cachedExpansionPlan(expansionPreview.id) &&
                     <TemplateExpansionPreview added={expansionPreview.plan[0]} edges={expansionPreview.plan[1]}
@@ -2512,6 +2763,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       onBlur={event => { focusExpansion(); if (!event.currentTarget.matches(":hover")) setExpansionPreview(undefined); }}
                       onClick={event => {
                         event.stopPropagation();
+                        if (!mayWrite()) return;
                         const plan = button.commitPreview && (cachedExpansionPlan(button.id) ?? button.preview());
                         setExpansionPreview(undefined);
                         if (plan) appendTemplateObjects(...plan); else button.add();
@@ -2551,7 +2803,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             </ReactFlow>
             {!templateTest && editingNode && (
               <NodeConfigEditor
-                key={editingNode.id}
+                key={isBoardLocked ? JSON.stringify([editingNode.id, editingNode.data.config]) : editingNode.id}
+                readOnly={!canEditBoard || !liveNode || !ready}
+                lockControl={<div className="react-flow__controls editor-canvas-controls config-open" style={lockPosition.current}>{lockButton}</div>}
+                beforeLock={beforeConfigLock}
                 node={editingNode}
                 nodeRuns={
                   editingRun?.nodeRuns.filter(
@@ -2573,11 +2828,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 onChange={(changes, defaults) =>
                   updateNodeConfig(editingNode.id, changes, defaults)
                 }
-                onPinnedDataChange={(pinnedData) => updateNodePinnedData(editingNode.id, pinnedData)}
-                onClose={() => setEditingNodeId(null)}
+                onPinnedDataChange={canEditBoard && liveNode ? pinnedData => updateNodePinnedData(editingNode.id, pinnedData) : undefined}
+                onClose={() => { openedNode.current = null; setEditingNodeId(null); }}
                 onExecuteToHere={() => startWorkflow(editingNode.id)}
                 onExecuteStep={executeNodeStep}
-                executionAllowed={canExecute}
+                executionAllowed={canExecute && canEditBoard && Boolean(liveNode)}
                 onCancelExecution={() => void cancelWorkflow()}
                 executionBusy={executing}
                 targetStatus={isEditingRunTarget ? run?.status : undefined}
@@ -2616,6 +2871,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             {commentConfirm.confirmation && <CommentConfirm kind={commentConfirm.confirmation.kind}
               onAccept={commentConfirm.accept} onCancel={commentConfirm.cancel} />}
             <EditorToolbar
+              readOnly={!canEditBoard}
               mode={toolMode}
               onMode={mode => changeCommentTool(() => {
                 setRetainedAnnotation(undefined);
@@ -2625,19 +2881,19 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 setToolPanel(null); setAnnotationId(null); setEdgePanelId(null);
               })}
               activeAnnotation={activeStyle && (activeStyle.kind ?? "sticky")}
-              onAnnotation={kind => changeCommentTool(() => chooseAnnotation(kind))}
+              onAnnotation={kind => mayWrite() && changeCommentTool(() => chooseAnnotation(kind))}
               commentMode={commentPanel?.kind === "placing" || commentPanel?.kind === "draft"}
               onStartComment={canUseComments ? startComment : undefined}
               panelOpen={toolPanel === "nodes"}
               onTogglePanel={() => changeCommentTool(() => toggleToolPanel("nodes"))}
               templatePanelOpen={toolPanel === "templates"}
               onToggleTemplatePanel={localTemplates ? () => changeCommentTool(() => toggleToolPanel("templates")) : undefined}
-              onImport={(boardAccess === "local" || boardAccess === "authorized") && !readOnlyBoard ? () => changeCommentTool(() => setTransferMode("import")) : undefined}
+              onImport={(boardAccess === "local" || boardAccess === "authorized") && canEditBoard ? () => changeCommentTool(() => { if (mayWrite()) setTransferMode("import"); }) : undefined}
               onExport={(boardAccess === "local" && ready) || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("export")) : undefined}
             />
           </div>
-          {transferMode && !templateTest && (boardAccess === "local" || boardAccess === "authorized") && <BoardTransferDialog
-            mode={transferMode}
+          {transferMode && (transferMode === "export" || canEditBoard) && !templateTest && (boardAccess === "local" || boardAccess === "authorized") && <BoardTransferDialog
+            key={transferMode} mode={transferMode} mayImport={mayWrite} submitting={importing}
             boardName={boardMetadata?.name ?? "白板"}
             settings={boardMetadata ? { width: boardMetadata.width, height: boardMetadata.height, pixelRatio: boardMetadata.pixelRatio } : undefined}
             graph={{ nodes, edges, groups }}
@@ -2649,6 +2905,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             } : undefined}
             onClose={() => setTransferMode(null)}
             onImport={async (data: ParsedBoardImport) => {
+              if (!mayWrite()) throw Error("白板目前無法匯入。");
               if (serverImportAvailable) {
                 if (!isDurablySaved()) { requestConfirmation(); throw Error("目前白板尚未確認儲存；請先確認或匯出備份再匯入新白板。"); }
                 const document = exportBoardJson({ boardName: data.board.name, settings: data.board.settings, graph: data.graph, includePinnedData: true });
@@ -2662,6 +2919,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               }
               if (boardAccess !== "local" && authorizedMetadata?.accessRole !== "guest-editor") throw new Error("尚未取得白板權限，不能匯入。");
               if (isLocalDraft && !await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("本機原始白板尚未儲存成功，請先備份或重試。");
+              if (!mayWrite()) throw Error("匯入操作已失效。");
               const id = "local-" + crypto.randomUUID();
               const importedGraph = remapImportedGraph(data.graph);
               const imported = { id, nodes: importedGraph.nodes, edges: importedGraph.edges, groups: importedGraph.groups ?? [] };
@@ -2676,14 +2934,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             <strong>Filter 舊版連線需要修復（{legacyEdges.length} 條）</strong>
             <div>不相容連線已暫停顯示及執行，原始資料仍保留。若需分流，請改用 IF False。</div>
             <ul>{legacyEdges.map(edge => <li key={edge.id}>{legacyFilterEdgeMessage(edge)}</li>)}</ul>
-            <button type="button" disabled={!ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing} onClick={removeLegacyFilterConnections}>移除不相容連線</button>
+            <button type="button" disabled={!canEditBoard || !ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing} onClick={removeLegacyFilterConnections}>移除不相容連線</button>
           </div>}
           {!templateTest && isLocalDraft && ready && <div className="editor-durability-status" role="status" data-saved={localPersistence.status === "saved"}>
             {localPersistence.status === "saved" ? "白板已儲存至本機 IndexedDB（不含留言）" : localPersistence.status === "error" ? "本機儲存失敗，請匯出 JSON 備份" : "本機儲存中…"}
             <button type="button" onClick={save}>儲存（Ctrl+S）</button>
-            {memberSession?.kind === "member" && memberSession.personal && <button type="button" disabled={sharingBusy} onClick={() => {if(window.confirm("另存至會員帳號？會建立新正式白板，保留原本機資料，不包含留言及 Pin Data。")) void saveToAccount();}}>另存至帳號</button>}
-            {mode === "demo" && <><button type="button" disabled={executing} onClick={() => { if (window.confirm("恢復 Demo 預設範例？目前示範修改將被取代。")) doAction(clone({ ...demoGraph, groups: [] })); }}>恢復預設</button>
-              <button type="button" onClick={async () => { try { if (!await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("Demo 尚未儲存成功，請先備份或重試。"); const id = "local-" + crypto.randomUUID(); const graph = remapImportedGraph({ nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current }); await createLocalBoard({ id, name: "示範工作流程副本", owner: "self", storage: "local", createdAt: Date.now() }, { id, ...graph }); navigate("/workflows/" + id); } catch (error) { setCanvasError(error instanceof Error ? error.message : "另存失敗。"); } }}>另存本機白板</button></>}
+            {memberSession?.kind === "member" && memberSession.personal && <button type="button" disabled={sharingBusy} onClick={() => void saveCopy("account")}>另存至帳號</button>}
+            {mode === "demo" && <><button type="button" disabled={!canEditBoard || executing} onClick={() => { if (mayWrite() && window.confirm("恢復 Demo 預設範例？目前示範修改將被取代。")) doAction(clone({ ...demoGraph, groups: [] })); }}>恢復預設</button>
+              <button type="button" disabled={sharingBusy} onClick={() => void saveCopy("local")}>另存本機白板</button></>}
           </div>}
           {mode === "server" && !templateTest && boardAccess === "authorized" && <div className="editor-durability-status" role="status" data-saved={collab.durability.saved}>
             {collab.durability.saved ? `MySQL 已確認儲存 · Workflow R${collab.durability.receipt?.moduleRevisions.workflow ?? 0}` : !collab.connected ? "協作未連線 · 不保證儲存，勿關閉頁面" : !collab.durability.synced ? "等待 Yjs 同步" : "等待 MySQL 確認儲存"}
@@ -2703,7 +2961,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               {boardAccessError}
             </div>
           )}
-          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading" && !readOnlyBoard} onAdd={addNode} />}
+          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading" && canEditBoard} onAdd={addNode} />}
           {localTemplates && toolPanel === "templates" && (
             <aside id="editor-template-catalog" className="editor-tool-panel template-test-catalog" aria-label="範本">
               <div className="editor-tool-heading">
@@ -2711,17 +2969,21 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 <p>{placementTemplate ? "點擊畫布放置，或按 Esc 取消。" : "選擇範本後，可在畫布上放置。"}</p>
                 <p>{collab.connected && ready ? "範本會與同一房間的協作者同步。" : "離線變更會在重新連線後同步。"}</p>
               </div>
-              <TemplateCards selectedId={placementTemplate?.id} onSelect={selectTemplate} />
+              <TemplateCards disabled={!canEditBoard} selectedId={placementTemplate?.id} onSelect={selectTemplate} />
             </aside>
           )}
           {selectedGroup && groupBounds && (
-            <TemplateGroupPanel key={selectedGroup.id} group={selectedGroup} nodes={groupNodes} edges={groupEdges}
-              onRename={name => {
-                if (selectedGroup.name === name) return;
+            <TemplateGroupPanel beforeLock={beforeGroupLock} key={selectedGroup.id} group={selectedGroup} nodes={groupNodes} edges={groupEdges}
+              readOnly={!canEditBoard}
+              onRename={(name, expected) => {
+                const current = groupsRef.current.find(group => group.id === selectedGroup.id);
+                if (!mayWrite() || !current || (current.name !== expected && current.name !== name)) return false;
+                if (current.name === name) return true;
                 doAction({
                   nodes: nodesRef.current, edges: edgesRef.current,
                   groups: groupsRef.current.map(group => group.id === selectedGroup.id ? { ...group, name } : group),
                 });
+                return true;
               }}
               onUngroup={() => ungroup(selectedGroup)} />
           )}
@@ -2730,11 +2992,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
           )}
           {(panelStyle || closingStyle) && !toolPanel && !selectedGroup && <div className={`annotation-drawer${panelStyle ? "" : " closing"}`}
             inert={!panelStyle} onAnimationEnd={event => { if (event.target === event.currentTarget && !panelStyle) setClosingStyle(undefined); }}>
-            <AnnotationPanel key={`${annotationId ?? "tool"}-${panelVersion}`} style={(panelStyle ?? closingStyle)!} disabled={!activeStyle}
-              stickyCreation={{ disabled: !ready, getDropTarget: sidebarStickyDropTarget, onCreate: createSidebarSticky }}
+            <AnnotationPanel beforeLock={beforeStyleLock} key={`${annotationId ?? "tool"}-${panelVersion}`} style={(panelStyle ?? closingStyle)!} readOnly={!canEditBoard} disabled={!canEditBoard || !activeStyle}
+              stickyCreation={{ disabled: !canEditBoard || !ready, getDropTarget: sidebarStickyDropTarget, onCreate: createSidebarSticky }}
               onChange={changeAnnotation} onBack={closeStylePanel} />
+            {!canEditBoard && sizeAnnotation && !sizeAnnotation.data.templateGeometry && (
+              <output aria-label="物件尺寸">{Math.round(sizeAnnotation.measured?.width ?? sizeAnnotation.width ?? 0)} × {Math.round(sizeAnnotation.measured?.height ?? sizeAnnotation.height ?? 0)} px</output>
+            )}
             {panelStyle && !draftKind && sizeAnnotation?.data.templateGeometry && (
-              <fieldset className="template-object-size" key={sizeAnnotation.id} disabled={!annotation}>
+              <fieldset className="template-object-size" key={sizeAnnotation.id} disabled={!canEditBoard || !annotation}>
                 <legend>物件尺寸（px）</legend>
                 {(["width", "height"] as const).map(axis => {
                   const value = Number(sizeAnnotation.data.templateGeometry![axis].toFixed(2));
@@ -2753,7 +3018,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               </fieldset>
             )}
           </div>}
-          {styledEdge && !toolPanel && !selectedGroup && <ArrowPanel key={styledEdge.id} edge={styledEdge} onChange={changeEdge} onBack={closeStylePanel} />}
+          {styledEdge && !toolPanel && !selectedGroup && <ArrowPanel readOnly={!canEditBoard} key={styledEdge.id + String(canEditBoard)} edge={styledEdge} onChange={changeEdge} onBack={closeStylePanel} />}
         </div>
         {previewOpen && ready && <TemplateEditRequestContext.Provider value={undefined}>
           <BoardPreviewDialog nodes={nodes} edges={edges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
