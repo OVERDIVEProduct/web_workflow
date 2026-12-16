@@ -43,6 +43,11 @@ export function getBoards(): Board[] {
   return [...rows, ...visibleLocalBoards(readArray<Board>(storageKey), knownIds, hidden, localNames), ...(!getRegisteredAccountId() && !hidden.has('demo') ? [{ ...demoBoard, name: typeof localNames.demo === "string" ? localNames.demo : demoBoard.name }] : [])];
 }
 export function resetServerBoards() { server.resolve(server.begin(), []); pending = null; emit(); }
+function updateFavorite(boardId: string, isFavorite: boolean) {
+  const rows = server.current();
+  server.resolve(server.begin(), rows.map(board => board.id === boardId ? { ...board, isFavorite } : board));
+  emit();
+}
 export async function refreshBoardsFromServer(force = false): Promise<Board[]> {
   if (force) { server.begin(); pending = null; }
   if (pending) return pending;
@@ -64,6 +69,23 @@ export async function refreshBoardsFromServer(force = false): Promise<Board[]> {
   })();
   pending = request;
   try { return await request; } finally { if (pending === request) pending = null; }
+}
+export async function setBoardFavorite(board: Board, isFavorite: boolean): Promise<void> {
+  if (board.storage !== 'server') throw new Error('只有伺服器白板可以收藏。');
+  const previous = board.isFavorite === true;
+  updateFavorite(board.id, isFavorite);
+  try {
+    const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(board.id)}/favorite`, {
+      method: isFavorite ? 'PUT' : 'DELETE', credentials: 'include', cache: 'no-store',
+    });
+    if (!response.ok) {
+      const result = await response.json().catch(() => null) as { error?: string } | null;
+      throw new Error(result?.error || '無法更新白板收藏狀態。');
+    }
+  } catch (error) {
+    updateFavorite(board.id, previous);
+    throw error;
+  }
 }
 export function saveBoard(board: Board) {
   if (board.storage === 'server') { if (!board.id.startsWith('board-')) throw new Error('伺服器白板 ID 無效。'); rememberServerIds([board.id]); server.upsert(board); pending = null; notifyServerMutation(); return; }

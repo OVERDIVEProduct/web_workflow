@@ -16,10 +16,11 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
   const creating = pathname === "/api/boards";
   const importing = pathname === "/api/boards/import";
   const exporting = pathname.match(/^\/api\/boards\/([^/]+)\/export$/);
+  const favorite = pathname.match(/^\/api\/boards\/([^/]+)\/favorite$/);
   const match = pathname.match(/^\/api\/boards\/([^/]+)$/);
-  if (!listing && !creating && !importing && !exporting && !match) return false;
+  if (!listing && !creating && !importing && !exporting && !favorite && !match) return false;
   if (!pool || !service) return false;
-  const allowedMethod = listing || exporting ? req.method === "GET" : creating || importing ? req.method === "POST"
+  const allowedMethod = listing || exporting ? req.method === "GET" : favorite ? ["PUT", "DELETE"].includes(req.method) : creating || importing ? req.method === "POST"
     : match ? ["GET", "PUT", "PATCH", "DELETE"].includes(req.method) : false;
   if (!allowedMethod) {
     json(res, 405, { error: "Method not allowed" });
@@ -60,8 +61,38 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
       }
       const url = new URL(req.url ?? "/", "http://localhost");
       const projectId = url.searchParams.get("projectId") || undefined;
-      const boards = await service.listBoards(actor, { projectId });
+      let boards = await service.listBoards(actor, { projectId });
+      if (session.id && boards.length) {
+        const boardIds = boards.map(board => board.id);
+        const favorites = await service.repository.transaction(async connection => {
+          const [rows] = await connection.execute(
+            `SELECT board_id FROM board_favorites WHERE user_account_id = ? AND board_id IN (${boardIds.map(() => "?").join(",")})`,
+            [session.id, ...boardIds],
+          );
+          return new Set(rows.map(row => row.board_id));
+        });
+        boards = boards.map(board => ({ ...board, isFavorite: favorites.has(board.id) }));
+      }
       json(res, 200, { boards }); return true;
+    }
+    if (favorite) {
+      const boardId = decodeURIComponent(favorite[1]);
+      if (!session.id) { json(res, 403, { error: "請登入帳號後再收藏白板。" }); return true; }
+      const changed = await service.repository.transaction(async connection => {
+        const allowed = await aclAdapter.authorizeBoard(connection, {
+          userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId,
+          boardId, action: "board:read",
+        });
+        if (!allowed) return false;
+        if (req.method === "PUT") {
+          await connection.execute("INSERT IGNORE INTO board_favorites (user_account_id, board_id) VALUES (?, ?)", [session.id, boardId]);
+        } else {
+          await connection.execute("DELETE FROM board_favorites WHERE user_account_id = ? AND board_id = ?", [session.id, boardId]);
+        }
+        return true;
+      });
+      if (!changed) { json(res, 404, { error: "白板不存在或無法讀取。" }); return true; }
+      json(res, 200, { boardId, isFavorite: req.method === "PUT" }); return true;
     }
     if (creating) {
       if (typeof aclAdapter?.authorizeProjectCreate !== "function") {

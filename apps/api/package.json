@@ -7,6 +7,7 @@
     "dev": "node --watch --env-file-if-exists=../../.env src/dev.js",
     "start": "node src/server.js",
     "dev:execution": "node --env-file-if-exists=../../.env --watch src/executionServer.js",
+    "comments:backfill": "node --env-file-if-exists=../../.env scripts/backfillComments.js",
     "migrate:payments": "node scripts/migratePayments.js",
     "test:payments": "node --test test/ecpay.test.js test/payments.test.js test/templateAccess.test.js test/orderHistory.test.js test/payments-mysql.test.js",
     "test": "node --test test/*.test.js ../worker/test/*.test.js"

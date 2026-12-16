@@ -114,11 +114,11 @@ async function harness() {
     const modules = id => { const d = db.get(id); const p = splitReactFlowBoardGraph(d.graph); return ['canvas', 'workflow'].map(type => ({ type, revision: d.rev, data: p[type] })); };
     const service = { repository: { transaction: work => work({}) }, async loadBoard(id, actor) { if (!await actor.authorizeBoard({}, id, 'board:read'))
             throw forbidden(); controls.reads++; if (controls.readDelay)
-            await controls.readDelay; return { board: { id, revision: db.get(id).rev * 2 + 1 }, modules: modules(id) }; }, async loadCollaborationState(id, actor) { const loaded = await this.loadBoard(id, actor); const d = db.get(id); return { ...loaded, graph: structuredClone(d.graph), snapshot: d.snapshot, updates: d.updates.slice() }; }, async persistCollaborativeUpdate(id, update, envelopes, expected, actor) { controls.entered++; if (controls.delay)
+            await controls.readDelay; return { board: { id, revision: db.get(id).rev * 2 + 1 }, modules: modules(id) }; }, async loadCollaborationState(id, actor) { const loaded = await this.loadBoard(id, actor); const d = db.get(id); return { ...loaded, graph: structuredClone(d.graph), snapshot: d.snapshot, updates: d.updates.slice() }; }, async persistCollaborativeUpdate(id, update, envelopes, expected, actor, commentChange) { controls.inspectCommentChange?.(commentChange); controls.entered++; if (controls.delay)
             await controls.delay; if (!await actor.authorizeBoard({}, id, 'board:edit'))
             throw forbidden(); const d = db.get(id); assert.deepEqual(expected, { canvas: d.rev, workflow: d.rev }); const c = envelopes.find(e => e.type === 'canvas').data, w = envelopes.find(e => e.type === 'workflow').data; d.graph = { nodes: [...c.objects, ...w.nodes], edges: [...c.connections, ...w.edges], groups: c.groups }; d.rev++; d.updates.push({ updateSeq: d.rev, updateData: new Uint8Array(update) }); return { updateSeq: d.rev, boardRevision: d.rev * 2 + 1, moduleRevisions: { canvas: d.rev, workflow: d.rev } }; } };
     const server = http.createServer();
-    const gateway = attachBoardCollaborationGateway(server, { pool: {}, service, aclAdapter: { mode: 'personal', authorizeBoard: policy }, getSession: async (_c, req) => { const key = req.headers.cookie; return revoked.has(key) ? null : accounts[key] ?? null; }, allowedOrigins: [origin] });
+    const gateway = attachBoardCollaborationGateway(server, { pool: {}, service, aclAdapter: { mode: 'personal', revalidateReads: true, authorizeBoard: policy }, getSession: async (_c, req) => { const key = req.headers.cookie; return revoked.has(key) ? null : accounts[key] ?? null; }, allowedOrigins: [origin] });
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const port = server.address().port;
     const clients = [];
@@ -138,6 +138,50 @@ async function harness() {
             c.doc.destroy();
         } gateway.close(); await new Promise(r => server.close(r)); } };
 }
+test("real WebSocket forwards only verified new-message evidence to persistence", async () => {
+    const h = await harness();
+    try {
+        const captured = [];
+        h.controls.inspectCommentChange = change => {
+            captured.push(change && { evidence: [...change.verifiedAuthors], ...change.project() });
+        };
+        const owner = h.client("owner");
+        const guest = h.client("guest1");
+        await until(() => owner.provider.synced && guest.provider.synced, "initial sync");
+        note(owner.doc, "graph-only");
+        await until(() => guest.doc.getMap("nodes").has("graph-only"), "graph-only broadcast");
+        assert.equal(captured[0], null);
+
+        owner.doc.getMap("commentThreads").set("Root", new Y.Map([
+            ["point", { x: 0, y: 0 }], ["resolved", false], ["deletions", new Y.Map()],
+            ["messages", new Y.Map([["Root", { id: "Root", author: { id: "account:owner", name: "Owner" }, createdAt: 1, body: "root" }]])],
+        ]));
+        await until(() => guest.doc.getMap("commentThreads").has("Root"), "owner root");
+        assert.deepEqual(captured[1].evidence, [["Root", { kind: "member", userAccountId: "owner", authorId: "account:owner" }]]);
+        assert.deepEqual(captured[1].before, []);
+        assert.equal(captured[1].after[0].user_account_id, null);
+
+        guest.doc.getMap("commentThreads").get("Root").get("messages").set("Guest", {
+            id: "Guest", author: { id: "guest:guest1", name: "Guest One" }, createdAt: 2, body: "reply",
+        });
+        await until(() => owner.doc.getMap("commentThreads").get("Root").get("messages").has("Guest"), "guest reply");
+        assert.deepEqual(captured[2].evidence, []);
+        assert.equal(captured[2].after.length, 2);
+
+        const messages = owner.doc.getMap("commentThreads").get("Root").get("messages");
+        messages.set("Root", { ...messages.get("Root"), body: "edited", editedAt: 3 });
+        await until(() => guest.doc.getMap("commentThreads").get("Root").get("messages").get("Root").body === "edited", "edit");
+        assert.deepEqual(captured[3].evidence, []);
+
+        guest.doc.getMap("commentThreads").get("Root").get("messages").set("Forgery", {
+            id: "Forgery", author: { id: "account:owner", name: "Owner" }, createdAt: 4, body: "forged",
+        });
+        await until(() => guest.closed.includes(4403), "forgery rejection");
+        assert.equal(captured.length, 4);
+        assert.equal(guest.doc.getMap("commentThreads").get("Root").get("messages").has("Forgery"), true);
+        assert.equal(messages.has("Forgery"), false);
+    } finally { await h.close(); }
+});
 test('S12: owner + two anonymous guests share one durable room; independent owner and board remain isolated', async () => { const h = await harness(); try {
     const a = h.client('owner'), g = h.client('guest1'), g2 = h.client('guest2'), other = h.client('other', B);
     await until(() => [a, g, g2, other].every(c => c.provider.synced), 'sync');

@@ -121,3 +121,46 @@ test("soft-deleting a board terminates its room and prevents reopening it", asyn
   await assert.rejects(rooms.open(boardId, actor), error => error.status === 404);
   rooms.close();
 });
+
+test("resolution and reopen reach the locked ACL before Yjs apply or broadcast", async () => {
+  const flags = [];
+  let broadcasts = 0;
+  const service = {
+    async loadReactFlowBoardGraph() {
+      return { board: { revision: 1 }, graph: { nodes: [], edges: [], groups: [] }, modules: [
+        { type: "canvas", revision: 0 }, { type: "workflow", revision: 0 },
+      ] };
+    },
+    async loadYjsRecovery() { return { snapshot: null, updates: [] }; },
+    async persistCollaborativeUpdate(id, update, modules, revisions, principal, change) {
+      flags.push(change.requiresOwner);
+      if (change.requiresOwner && principal !== actor) throw Object.assign(new Error("denied"), { status: 403 });
+      return { updateSeq: flags.length, duplicate: false, moduleRevisions: revisions, boardRevision: 1 };
+    },
+  };
+  const rooms = new BoardCollaborationRooms(service, { onBroadcast: () => broadcasts++ });
+  const client = new Y.Doc();
+  try {
+    const room = await rooms.open(boardId, actor);
+    const editor = { userId: "editor", displayName: "Editor" };
+    const root = new Y.Map([
+      ["point", { x: 1, y: 2 }], ["resolved", false], ["deletions", new Y.Map()],
+      ["messages", new Y.Map([["Root", { id: "Root", author: { id: "account:editor", name: "Editor" }, body: "hello", createdAt: 1 }]])],
+    ]);
+    client.getMap("commentThreads").set("Root", root);
+    await rooms.submitUpdate(boardId, room, Y.encodeStateAsUpdate(client), editor);
+    for (const resolved of [true, false]) {
+      root.set("resolved", resolved);
+      const update = Y.encodeStateAsUpdate(client, Y.encodeStateVector(room.doc));
+      const sent = broadcasts;
+      await assert.rejects(rooms.submitUpdate(boardId, room, update, editor), error => error.cause?.status === 403);
+      const stored = room.doc.getMap("commentThreads").get("Root");
+      assert.equal(stored.get("resolved"), !resolved);
+      assert.equal(broadcasts, sent);
+      await rooms.submitUpdate(boardId, room, update, actor);
+      assert.equal(stored.get("resolved"), resolved);
+      assert.equal(broadcasts, sent + 1);
+    }
+    assert.deepEqual(flags, [false, true, true, true, true]);
+  } finally { client.destroy(); rooms.close(); }
+});
