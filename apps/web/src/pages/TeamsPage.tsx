@@ -121,10 +121,10 @@ export default function TeamsPage() {
               const created = project.createdAt > 1_000_000_000_000 ? new Date(project.createdAt).toLocaleDateString('zh-TW') : '';
               return <li className="team-overview-project" key={project.id}>
               <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}>
-                <strong>{project.name}</strong>
-                <span className="team-result-badges"><span className="privacy-badge">{project.privacy === 'Private' ? '私人' : '公開'}</span>{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>
+                <span className="team-project-identity"><strong>{project.name}</strong>
+                <span className="team-result-badges"><span className="privacy-badge">{project.privacy === 'Private' ? '私人' : '公開'}</span>{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span></span>
+                <span className="team-project-description">{project.description || '尚無專案簡述'}</span>
               </Link>
-              <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
               <div className="team-project-row-meta"><small className="team-project-owner">{projectOwnerLabel(project)}</small>{created && <small className="team-project-created">建立於 {created}</small>}</div>
               {project.canManage&&<div className="team-row-actions" ref={menu === project.id ? projectMenu : undefined} onClick={event => event.stopPropagation()}><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
                 {menu === project.id && <div className="team-menu">{project.canManageMembers&&<button onClick={() => { navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>成員管理</button>}<button onClick={() => { navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>專案編輯</button><button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteProject', project }); setMenu(undefined); }}>刪除專案</button></div>}
