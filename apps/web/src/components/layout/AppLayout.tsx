@@ -1,6 +1,6 @@
 import { getBoardSession, logoutBoardAccount, boardPrincipal, boardSessionChanged, currentBoardSession, invalidateBoardSession } from "../../features/workflow/api/anonymousSession";
 import { createMetadataSubscription, metadataSocketUrl, metadataChanged, metadataNoPoll } from "../../features/workflow/api/metadataEvents";
-import { resetTeamData, refreshTeamData, teamStatus, teamDataChanged } from "../../features/teams/teamStore";
+import { readTeamData, resetTeamData, refreshTeamData, teamStatus, teamDataChanged } from "../../features/teams/teamStore";
 import { Bell, UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -19,6 +19,8 @@ import CreateBoardDialog from "./CreateBoardDialog";
 import { ResumedTemplatePurchase } from '../../features/payments/TemplateUnlockDialog';
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import OpenNavButton from "./OpenNavButton";
+import UserAvatar from '../ui/UserAvatar';
+import { useCurrentAvatar } from '../../features/profile/useCurrentAvatar';
 import "./boardTopbar.css";
 import "./openNav.css";
 
@@ -41,6 +43,7 @@ export type WorkspaceContext = {
 };
 
 export default function AppLayout() {
+  const avatar = useCurrentAvatar();
   const { pathname, search } = useLocation();
   const editorRoute = matchPath("/workflows/:id", pathname);
   const navigate = useNavigate();
@@ -53,6 +56,7 @@ export default function AppLayout() {
     null,
   );
   const [boards, setBoards] = useState(getFormalBoards);
+  const currentBoard = isEditor ? boards.find(board => board.id === editorRoute?.params.id) : undefined;
   const [,setTeamRevision]=useState(0);
   useEffect(()=>{const change=()=>setTeamRevision(n=>n+1);window.addEventListener(teamDataChanged,change);return()=>window.removeEventListener(teamDataChanged,change);},[]);
   const [accountId, setAccountId] = useState(getRegisteredAccountId);
@@ -99,6 +103,10 @@ export default function AppLayout() {
           ? "專案管理"
           : "找不到頁面");
   const account = getRegisteredAccountDetails();
+  const currentProject = currentBoard?.projectId
+    ? readTeamData().projects.find(project => project.id === currentBoard.projectId)
+    : undefined;
+  const projectName = currentProject?.name || currentBoard?.projectName;
 
   useEffect(() => {
     let active = true;
@@ -353,11 +361,14 @@ export default function AppLayout() {
       <div className="main-area">
         <header className={`topbar${isBoardList ? " board-list-topbar" : ""}`}>
           <OpenNavButton expanded={sidebarExpanded} onToggle={() => setSidebarOverride(!sidebarExpanded)} />
-          <span className="topbar-title">
-            {isEditor
-              ? (boards.find((board) => board.id === editorRoute?.params.id)
-                  ?.name ?? "團隊協作白板")
-              : title}
+          <span className={`topbar-title${isEditor ? " editor-title-path" : ""}`}>
+            {isEditor ? <>
+              {currentBoard?.projectId && projectName && <>
+                <Link className="editor-project-link" to={ROUTES.projectBoards(currentBoard.projectId)} title={projectName}>{projectName}</Link>
+                <span className="editor-title-divider" aria-hidden="true">/</span>
+              </>}
+              <span className="editor-board-name" title={currentBoard?.name}>{currentBoard?.name ?? "團隊協作白板"}</span>
+            </> : title}
           </span>
           {isEditor ? (
             <div ref={setWorkflowHeader} className="workflow-header-actions" />
@@ -412,8 +423,8 @@ export default function AppLayout() {
                   title="使用者選單"
                   onClick={() => setAccountMenuOpen(value => !value)}
                 >
-                  <img
-                    src={`${iconRoot}/user.svg`}
+                  <UserAvatar
+                    {...avatar}
                     width={20}
                     height={20}
                     alt=""
@@ -427,7 +438,7 @@ export default function AppLayout() {
                         role="menuitem"
                         onClick={() => setAccountMenuOpen(false)}
                       >
-                        <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
+                        <UserAvatar {...avatar} width={20} height={20} alt="" />
                         <span>{account.displayName}的帳號資訊</span>
                       </NavLink> : <NavLink
                         to={ROUTES.login}
@@ -435,7 +446,7 @@ export default function AppLayout() {
                         role="menuitem"
                         onClick={() => setAccountMenuOpen(false)}
                       >
-                        <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
+                        <UserAvatar {...avatar} width={20} height={20} alt="" />
                         <span>登入帳號</span>
                       </NavLink>}
                     <NavLink to={ROUTES.orders} className="topbar-account-card" role="menuitem" onClick={() => setAccountMenuOpen(false)}>

@@ -3,6 +3,7 @@ import { Link } from 'react-router';
 import { Pencil, X } from 'lucide-react';
 import { ROUTES } from '../app/routes';
 import PageTitle from '../components/ui/PageTitle';
+import UserAvatar from '../components/ui/UserAvatar';
 import {
   changeAccountPassword,
   loadAccountProfile,
@@ -232,8 +233,9 @@ export default function ProfilePage() {
             <div className="profile-account-content">
               <div className="profile-photo-actions">
                 <div className="profile-avatar">
-                  <img
-                    src={profile.hasAvatar ? `${apiBaseUrl}/api/account/avatar?v=${avatarVersion}` : '/images/navigation/user.svg'}
+                  <UserAvatar
+                    kind="member" identity={profile.id}
+                    src={profile.hasAvatar ? `${apiBaseUrl}/api/account/avatar?v=${avatarVersion}` : undefined}
                     crossOrigin="use-credentials"
                     width={profile.hasAvatar ? 96 : 48}
                     height={profile.hasAvatar ? 96 : 48}

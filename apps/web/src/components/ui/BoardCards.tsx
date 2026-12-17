@@ -6,6 +6,7 @@ import FloatingMenu from './FloatingMenu';
 import BoardOwnershipDialog from '../../features/workflow/components/BoardOwnershipDialog';
 import { boardScopeLabel } from '../../features/workflow/boardState';
 import TeamDialog from '../../features/teams/TeamDialog';
+import BoardCardPreview from './BoardCardPreview';
 
 function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolean; allowOwnership:boolean }) {
   const navigate = useNavigate();
@@ -17,9 +18,7 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
   const saved = board.storage === "server" ? board.updatedAt || board.createdAt : Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
   const date = saved ? new Date(saved).toLocaleDateString('zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
   return <><article className="board-card">
-    <div className="board-preview" aria-hidden="true">
-      <img src="/images/navigation/board-preview.svg" width={list ? 60 : 112} height={list ? 39 : 72} alt="" />
-    </div>
+    <BoardCardPreview board={board} list={list} />
     <div className="board-card-text">
       <h3><Link to={path}>{board.name}</Link></h3>
       <small>開房者：{board.ownerName || '我'}</small>

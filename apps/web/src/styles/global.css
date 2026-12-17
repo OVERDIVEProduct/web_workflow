@@ -27,6 +27,7 @@
 }
 
 * { box-sizing: border-box; }
+.user-avatar { border-radius: 50%; object-fit: cover; flex-shrink: 0; }
 
 html, body, #root { height: 100%; margin: 0; }
 a { color: var(--text-primary); }
@@ -207,7 +208,9 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .board-grid-list { grid-template-columns: minmax(0, 1fr); }
 .board-card { display: flex; flex-direction: column; gap: 10px; min-height: 244px; padding: 12px; background: var(--surface); border: 1px solid var(--search-border); border-radius: 12px; overflow: hidden; text-decoration: none; }
 .board-card:hover { border-color: var(--accent-hover); }
-.board-preview { display: grid; place-items: center; height: 131px; background: #fafbfc; border-radius: 8px; }
+.board-preview { position: relative; display: grid; place-items: center; height: 131px; background: #fafbfc; border-radius: 8px; overflow: hidden; }
+.board-card-content-preview { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
+.board-card-content-preview[data-ready=true] { opacity: 1; }
 .board-card-text { min-width: 0; overflow-wrap: anywhere; }
 .board-card h3 { font-size: 18px; line-height: 24px; margin: 0 0 3px; }
 .board-card small, .board-card time { font-size: 12px; line-height: 17px; }

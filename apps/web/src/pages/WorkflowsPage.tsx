@@ -45,7 +45,7 @@ export default function WorkflowsPage() {
       <img src="/images/editor/add.svg" width={24} height={24} alt="" />建立新白板
     </button>
     <section aria-labelledby="boards-heading">
-      <nav aria-label="白板分類" className="board-filters">{([['all','全部白板'],['personal','未分類白板'],['team','團隊白板'],['project','專案白板']] as const).map(([key,label])=><button key={key} type="button" className={scope===key?'primary-button':'team-secondary'} aria-pressed={scope===key} onClick={()=>{setScope(key);setTeamId('');setProjectId('');}}>{label}</button>)}</nav>
+      <nav aria-label="白板分類" className="board-filters board-scope-tabs">{([['all','全部白板'],['personal','未分類白板'],['team','團隊白板'],['project','專案白板']] as const).map(([key,label])=><button key={key} type="button" className="team-secondary" aria-pressed={scope===key} onClick={()=>{setScope(key);setTeamId('');setProjectId('');}}>{label}</button>)}</nav>
       <div className="section-heading">
         <h2 id="boards-heading">{query ? '搜尋結果' : '最近的白板'}</h2>
         <div className="board-filters">

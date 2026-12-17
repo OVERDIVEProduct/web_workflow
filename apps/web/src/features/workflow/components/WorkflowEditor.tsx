@@ -44,19 +44,17 @@ import {
   type Connection,
   type NodeChangeset,
   type EdgeChangeset,
-  type EdgeProps,
-  type NodeTypes,
   type ReactFlowInstance,
 } from "@xyflow/react";
-import WorkflowNodeCard, {
+import {
   NodeExecutionStates,
   type NodeExecutionState,
 } from "../nodes/WorkflowNodeCard";
-import { executableNodeKinds, getNodeDefinition, getTriggerDefinition, isTriggerNode } from "../nodes/registry";
+import { getNodeDefinition, getTriggerDefinition, isTriggerNode } from "../nodes/registry";
 import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./AnnotationPanel";
 import ArrowPanel from "./ArrowPanel";
 import { fixedAspectShapeIndexes } from "./shapeOptions";
-import ArrowEdge from "./ArrowEdge";
+import { nodeTypes, edgeTypes } from '../preview/graphRenderers';
 import ConnectionKeyboardShortcuts from "./ConnectionKeyboardShortcuts";
 import TemplateExpansionPreview from "./TemplateExpansionPreview";
 import AlignmentGuideLines from "./AlignmentGuideLines";
@@ -86,7 +84,7 @@ import {
 } from "../templates/instantiate";
 import "./editorChrome.css";
 import "./httpRequestEditor.css";
-import StickyNoteNode, { TemplateEditRequestContext } from "../nodes/StickyNoteNode";
+import { TemplateEditRequestContext } from "../nodes/StickyNoteNode";
 import { StickyNoteActionsProvider } from "../nodes/StickyNoteActions";
 import {
   readWorkflowInitialization,
@@ -109,19 +107,6 @@ import { boardMode, mayExecute, mayUseComments, type Board } from "../boardState
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
 import { validatePinnedData, validatePinnedDataCollection } from "../../../../../../packages/shared/src/pinnedData.js";
 
-function WorkflowArrowEdge(props: EdgeProps) {
-  const routing = props.data?.flowRouting as { offset?: unknown; stepPosition?: unknown } | undefined;
-  if (typeof routing?.offset === "number" && typeof routing.stepPosition === "number") {
-    return <ArrowEdge {...props} {...{ offset: routing.offset, stepPosition: routing.stepPosition }} />;
-  }
-  return <ArrowEdge {...props} />;
-}
-
-const edgeTypes = { overdrive: WorkflowArrowEdge };
-const nodeTypes: NodeTypes = {
-  ...Object.fromEntries(executableNodeKinds.map((kind) => [kind, WorkflowNodeCard])) as NodeTypes,
-  stickyNote: StickyNoteNode,
-};
 const clone = <T,>(value: T): T => structuredClone(value);
 
 

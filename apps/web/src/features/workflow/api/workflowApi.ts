@@ -21,8 +21,8 @@ export async function createBoardOnServer(input: {
   return result;
 }
 
-export async function fetchWorkflowDocument(id: string): Promise<{ document: WorkflowDocument; moduleRevisions: Record<string, number>; projectId: string | null; board: Board } | null> {
-  const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}`, { credentials: "include" });
+export async function fetchWorkflowDocument(id: string, signal?: AbortSignal): Promise<{ document: WorkflowDocument; moduleRevisions: Record<string, number>; projectId: string | null; board: Board } | null> {
+  const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}`, { credentials: "include", cache: 'no-store', signal });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`Workflow API GET failed: ${response.status}`);
   const payload = (await response.json()) as {

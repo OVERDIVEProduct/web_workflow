@@ -1,6 +1,8 @@
 import { awaitExecutionVersion } from "../api/executionSnapshot";
 import { currentAnonymousIdentity, invalidateBoardSession } from "../api/anonymousSession";
-import { accountAvatarVersionKey, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
+import { accountAvatarVersionKey, accountChanged, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
+import { defaultAvatar, isDefaultAvatar } from '../../profile/defaultAvatar';
+import { currentAvatarIdentity } from '../../profile/useCurrentAvatar';
 import { apiBaseUrl } from "../../profile/api/apiBase";
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { previewHistory } from './previewHistory';
@@ -226,7 +228,7 @@ function collaborationUrl() {
   return resolveCollaborationUrl("/collab");
 }
 
-export type Collaborator = { clientId: number; name: string; isSelf: boolean; avatarUrl?: string; color?: string; cursor?: { x: number; y: number } };
+export type Collaborator = { clientId: number; name: string; isSelf: boolean; avatarUrl?: string; defaultAvatarUrl?: string; color?: string; cursor?: { x: number; y: number } };
 type CollaborationConnectionStatus = "connecting" | "connected" | "disconnected" | "error" | "disabled";
 
 export function useCollaborativeWorkflow(
@@ -421,17 +423,21 @@ export function useCollaborativeWorkflow(
         color: clientId === doc.clientID && anonymous ? anonymous.color : typeof state.user?.color === "string" && /^#[0-9a-f]{6}$/i.test(state.user.color) ? state.user.color : undefined,
         cursor: state.cursor && Number.isFinite(state.cursor.x) && Number.isFinite(state.cursor.y)
           && Math.abs(state.cursor.x) < 1e7 && Math.abs(state.cursor.y) < 1e7 ? { x: Number(state.cursor.x), y: Number(state.cursor.y) } : undefined,
-        avatarUrl: clientId === doc.clientID && typeof state.user?.avatarUrl === "string" ? state.user.avatarUrl : undefined,
+        avatarUrl: (clientId === doc.clientID && typeof state.user?.avatarUrl === "string") || isDefaultAvatar(state.user?.avatarUrl) ? state.user.avatarUrl : undefined,
+        defaultAvatarUrl: isDefaultAvatar(state.user?.defaultAvatarUrl) ? state.user.defaultAvatarUrl : undefined,
       }));
       participants.sort((a, b) => Number(b.isSelf) - Number(a.isSelf) || a.clientId - b.clientId);
       setCollaborators(participants);
     };
     const publishDisplayName = () => {
       const avatarVersion = !templateTest && !anonymous ? localStorage.getItem(accountAvatarVersionKey) : null;
+      const user = currentAvatarIdentity();
+      const fallback = defaultAvatar(templateTest || anonymous ? 'guest' : user.kind, anonymous?.id || user.identity);
       provider.awareness.setLocalStateField("user", {
         name: anonymous?.displayName || (!templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
         color: anonymous?.color,
-        avatarUrl: avatarVersion ? `${apiBaseUrl}/api/account/avatar?v=${encodeURIComponent(avatarVersion)}` : undefined,
+        avatarUrl: avatarVersion ? `${apiBaseUrl}/api/account/avatar?v=${encodeURIComponent(avatarVersion)}` : fallback,
+        defaultAvatarUrl: fallback,
       });
     };
     const snapshotOrigin = {};
@@ -446,6 +452,7 @@ export function useCollaborativeWorkflow(
     };
     publishDisplayName();
     window.addEventListener("storage", onStorageChange);
+    window.addEventListener(accountChanged, publishDisplayName);
     provider.awareness.on("change", updatePresence);
     updatePresence();
     const connectionErrorMessage = "WebSocket \u9023\u7dda\u5931\u6557\u3002\u8acb\u78ba\u8a8d\u767b\u5165 Session\u3001ACL\u3001Origin \u5141\u8a31\u6e05\u55ae\u53ca /collab \u4ee3\u7406\uff1b\u700f\u89bd\u5668\u4e0d\u6703\u63d0\u4f9b\u63e1\u624b HTTP \u72c0\u614b\u78bc\u3002";
@@ -628,6 +635,7 @@ export function useCollaborativeWorkflow(
       document.removeEventListener("click", guardNavigation, true);
       sessionRef.current = null;
       window.removeEventListener("storage", onStorageChange);
+      window.removeEventListener(accountChanged, publishDisplayName);
       provider.awareness.off("change", updatePresence);
       provider.off("sync", onSync);
       provider.off("connection-error", onConnectionError);

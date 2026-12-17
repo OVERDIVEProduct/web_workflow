@@ -9,8 +9,8 @@ import {
   type CommentAuthor, type CommentMessage, type CommentPoint, type CommentStore, type CommentThread,
 } from "./commentStore";
 import "./boardComments.css";
+import UserAvatar from '../../../components/ui/UserAvatar';
 
-const participant = "/images/editor/participant.svg";
 const filters = ["全部", "未解決", "已解決"] as const;
 const pageSize = 5;
 const panelWidth = 360;
@@ -47,17 +47,12 @@ export function useBoardComments(store?: CommentStore) {
 
 export const CurrentCommentAvatar = createContext<{ authorId: string; avatar: string | null } | undefined>(undefined);
 
-function AvatarImage({ source }: { source: string }) {
-  const [failed, setFailed] = useState(false);
-  return <img className="board-comment-avatar" src={failed ? participant : source} width={32} height={32} alt=""
-    onError={() => setFailed(true)} />;
-}
-
 export function Avatar({ author }: { author: CommentAuthor }) {
   const current = useContext(CurrentCommentAvatar);
   const avatar = current?.authorId === author.id ? current.avatar : author.avatar;
-  const source = avatar?.startsWith("data:image/jpeg;base64,") ? avatar : participant;
-  return <AvatarImage key={source} source={source} />;
+  const source = avatar?.startsWith("data:image/jpeg;base64,") ? avatar : undefined;
+  return <UserAvatar kind={author.id.startsWith('account:') ? 'member' : 'guest'} identity={author.id}
+    className="board-comment-avatar" src={source} width={32} height={32} alt="" />;
 }
 
 function CommentBubble({ author }: { author: CommentAuthor }) {
