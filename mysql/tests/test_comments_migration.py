@@ -76,7 +76,7 @@ CREATE TABLE IF NOT EXISTS comments (
   COLLATE = utf8mb4_0900_bin;
 '''
 fresh = (base/'建立資料庫.sql').read_text() + (base/'建立註冊帳號資料表.sql').read_text()
-installer = (base/'board_schema_install.sql').read_text()
+installer = (base/'internal/legacy/board_schema_install.sql').read_text()
 migration = (base/'migrations/007_comments.sql').read_text()
 container = 'comments-v004-test-' + uuid4().hex
 

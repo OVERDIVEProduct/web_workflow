@@ -1,0 +1,2859 @@
+{
+  "version": "V4.2-S06",
+  "tables": [
+    {
+      "name": "user_accounts",
+      "source": "mysql/建立註冊帳號資料表.sql:3",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS user_accounts (\n  id CHAR(36) NOT NULL,\n  email VARCHAR(254) NOT NULL,\n  display_name VARCHAR(40) NOT NULL,\n  password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_verified_at DATETIME NULL,\n  avatar_data MEDIUMBLOB NULL,\n  avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_user_accounts_email (email),\n  UNIQUE KEY uq_user_accounts_google_sub (google_sub)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "definition": "VARCHAR(254) NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "display_name",
+          "definition": "VARCHAR(40) NOT NULL",
+          "type": "varchar(40)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "password_hash",
+          "definition": "VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL",
+          "type": "varchar(255)",
+          "nullable": true,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "google_sub",
+          "definition": "VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL",
+          "type": "varchar(255)",
+          "nullable": true,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "google_verified_at",
+          "definition": "DATETIME NULL",
+          "type": "datetime",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "avatar_data",
+          "definition": "MEDIUMBLOB NULL",
+          "type": "mediumblob",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "avatar_mime_type",
+          "definition": "VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL",
+          "type": "varchar(32)",
+          "nullable": true,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_user_accounts_email",
+          "unique": true,
+          "columns": [
+            "email"
+          ]
+        },
+        {
+          "name": "uq_user_accounts_google_sub",
+          "unique": true,
+          "columns": [
+            "google_sub"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "account_sessions",
+      "source": "mysql/建立註冊帳號資料表.sql:18",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS account_sessions (\n  token_hash BINARY(32) NOT NULL,\n  user_account_id CHAR(36) NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  expires_at DATETIME NOT NULL,\n  PRIMARY KEY (token_hash),\n  KEY ix_account_sessions_user_expiry (user_account_id, expires_at),\n  CONSTRAINT fk_account_sessions_user FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "token_hash",
+          "definition": "BINARY(32) NOT NULL",
+          "type": "binary(32)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "user_account_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "DATETIME NOT NULL",
+          "type": "datetime",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "token_hash"
+          ]
+        },
+        {
+          "name": "ix_account_sessions_user_expiry",
+          "unique": false,
+          "columns": [
+            "user_account_id",
+            "expires_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_account_sessions_user",
+          "columns": [
+            "user_account_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "account_login_verifications",
+      "source": "apps/api/src/server.js:255",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS account_login_verifications (\n  id CHAR(36) NOT NULL,\n  user_account_id CHAR(36) NOT NULL,\n  email VARCHAR(254) NOT NULL,\n  code_hash BINARY(32) NOT NULL,\n  attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,\n  expires_at DATETIME NOT NULL,\n  consumed_at DATETIME NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (id),\n  KEY ix_login_verifications_user_expiry (user_account_id, expires_at),\n  CONSTRAINT fk_login_verifications_user FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "user_account_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "definition": "VARCHAR(254) NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "code_hash",
+          "definition": "BINARY(32) NOT NULL",
+          "type": "binary(32)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "attempts",
+          "definition": "TINYINT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "tinyint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "0",
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "DATETIME NOT NULL",
+          "type": "datetime",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "consumed_at",
+          "definition": "DATETIME NULL",
+          "type": "datetime",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "ix_login_verifications_user_expiry",
+          "unique": false,
+          "columns": [
+            "user_account_id",
+            "expires_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_login_verifications_user",
+          "columns": [
+            "user_account_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "members",
+      "source": "mysql/建立資料庫.sql:19",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS members (\n  id VARCHAR(128) NOT NULL,\n  display_name VARCHAR(40) NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (id)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "VARCHAR(128) NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "utf8mb4_unicode_ci",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "display_name",
+          "definition": "VARCHAR(40) NOT NULL",
+          "type": "varchar(40)",
+          "nullable": false,
+          "collation": "utf8mb4_unicode_ci",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "teams",
+      "source": "mysql/migrations/004_team_project_access.sql:2",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS teams (\n  id CHAR(36) NOT NULL,\n  name VARCHAR(120) NOT NULL,\n  owner_email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  privacy VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'Workspace',\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  owner_user_id CHAR(36) NOT NULL,\n  PRIMARY KEY (id),\n  KEY ix_teams_owner_email (owner_email),\n  KEY ix_teams_owner_user (owner_user_id),\n  CONSTRAINT fk_teams_owner_user FOREIGN KEY (owner_user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "name",
+          "definition": "VARCHAR(120) NOT NULL",
+          "type": "varchar(120)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "owner_email",
+          "definition": "VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "privacy",
+          "definition": "VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT 'Workspace'",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "Workspace",
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        },
+        {
+          "name": "owner_user_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "ix_teams_owner_email",
+          "unique": false,
+          "columns": [
+            "owner_email"
+          ]
+        },
+        {
+          "name": "ix_teams_owner_user",
+          "unique": false,
+          "columns": [
+            "owner_user_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_teams_owner_user",
+          "columns": [
+            "owner_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "team_members",
+      "source": "mysql/migrations/004_team_project_access.sql:10",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS team_members (\n  team_id CHAR(36) NOT NULL,\n  email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  role VARCHAR(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  user_id CHAR(36) NOT NULL,\n  PRIMARY KEY (team_id,email),\n  KEY ix_team_members_email (email),\n  UNIQUE KEY uq_team_members_user (team_id,user_id),\n  KEY ix_team_members_user (user_id),\n  CONSTRAINT fk_team_members_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,\n  CONSTRAINT fk_team_members_user FOREIGN KEY (user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "team_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "definition": "VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "role",
+          "definition": "VARCHAR(24) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(24)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "user_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "team_id",
+            "email"
+          ]
+        },
+        {
+          "name": "ix_team_members_email",
+          "unique": false,
+          "columns": [
+            "email"
+          ]
+        },
+        {
+          "name": "uq_team_members_user",
+          "unique": true,
+          "columns": [
+            "team_id",
+            "user_id"
+          ]
+        },
+        {
+          "name": "ix_team_members_user",
+          "unique": false,
+          "columns": [
+            "user_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_team_members_team",
+          "columns": [
+            "team_id"
+          ],
+          "table": "teams",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        },
+        {
+          "name": "fk_team_members_user",
+          "columns": [
+            "user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "team_invitations",
+      "source": "S05 migration 007",
+      "collation": "utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "team_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "invited_by_user_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "invited_user_id",
+          "definition": "CHAR(36) NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "invitee_email",
+          "definition": "VARCHAR(254) NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "role",
+          "definition": "VARCHAR(24) NOT NULL",
+          "type": "varchar(24)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "definition": "VARCHAR(16) NOT NULL DEFAULT 'pending'",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "pending",
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "responded_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "verification_deferred_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "ix_team_invite_team_email",
+          "unique": false,
+          "columns": [
+            "team_id",
+            "invitee_email",
+            "status"
+          ]
+        },
+        {
+          "name": "ix_team_invite_recipient",
+          "unique": false,
+          "columns": [
+            "invited_user_id",
+            "status"
+          ]
+        },
+        {
+          "name": "ix_team_invite_email",
+          "unique": false,
+          "columns": [
+            "invitee_email",
+            "status"
+          ]
+        },
+        {
+          "name": "ix_team_invite_sender",
+          "unique": false,
+          "columns": [
+            "invited_by_user_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_team_invite_team",
+          "columns": [
+            "team_id"
+          ],
+          "table": "teams",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        },
+        {
+          "name": "fk_team_invite_sender",
+          "columns": [
+            "invited_by_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        },
+        {
+          "name": "fk_team_invite_recipient",
+          "columns": [
+            "invited_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": [],
+      "ddl": "CREATE TABLE IF NOT EXISTS team_invitations (\n  id CHAR(36) NOT NULL,\n  team_id CHAR(36) NOT NULL,\n  invited_by_user_id CHAR(36) NOT NULL,\n  invited_user_id CHAR(36) NULL,\n  invitee_email VARCHAR(254) NOT NULL,\n  role VARCHAR(24) NOT NULL,\n  status VARCHAR(16) NOT NULL DEFAULT 'pending',\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  expires_at DATETIME(3) NULL,\n  responded_at DATETIME(3) NULL,\n  verification_deferred_at DATETIME(3) NULL,\n  PRIMARY KEY (id),\n  KEY ix_team_invite_team_email (team_id,invitee_email,status),\n  KEY ix_team_invite_recipient (invited_user_id,status),\n  KEY ix_team_invite_email (invitee_email,status),\n  KEY ix_team_invite_sender (invited_by_user_id),\n  CONSTRAINT fk_team_invite_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE CASCADE,\n  CONSTRAINT fk_team_invite_sender FOREIGN KEY (invited_by_user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT,\n  CONSTRAINT fk_team_invite_recipient FOREIGN KEY (invited_user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
+    },
+    {
+      "name": "projects",
+      "source": "mysql/migrations/004_team_project_access.sql:18",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS projects (\n  id CHAR(36) NOT NULL,\n  team_id CHAR(36) NOT NULL,\n  name VARCHAR(120) NOT NULL,\n  description TEXT NULL,\n  priority VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  owner_user_id CHAR(36) NULL,\n  visibility VARCHAR(16) NOT NULL DEFAULT 'Private',\n  PRIMARY KEY (id),\n  KEY ix_projects_team (team_id),\n  KEY ix_projects_owner (owner_user_id),\n  CONSTRAINT fk_projects_team FOREIGN KEY (team_id) REFERENCES teams(id) ON DELETE RESTRICT,\n  CONSTRAINT fk_projects_owner FOREIGN KEY (owner_user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "team_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "name",
+          "definition": "VARCHAR(120) NOT NULL",
+          "type": "varchar(120)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "description",
+          "definition": "TEXT NULL",
+          "type": "text",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "priority",
+          "definition": "VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL",
+          "type": "varchar(16)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        },
+        {
+          "name": "owner_user_id",
+          "definition": "CHAR(36) NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "visibility",
+          "definition": "VARCHAR(16) NOT NULL DEFAULT 'Private'",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "Private",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "ix_projects_team",
+          "unique": false,
+          "columns": [
+            "team_id"
+          ]
+        },
+        {
+          "name": "ix_projects_owner",
+          "unique": false,
+          "columns": [
+            "owner_user_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_projects_team",
+          "columns": [
+            "team_id"
+          ],
+          "table": "teams",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        },
+        {
+          "name": "fk_projects_owner",
+          "columns": [
+            "owner_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "project_members",
+      "source": "S06 migration 008",
+      "collation": "utf8mb4_bin",
+      "columns": [
+        {
+          "name": "project_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "user_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "role",
+          "definition": "VARCHAR(24) NOT NULL",
+          "type": "varchar(24)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "source",
+          "definition": "VARCHAR(16) NOT NULL",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "project_id",
+            "user_id"
+          ]
+        },
+        {
+          "name": "ix_project_members_user",
+          "unique": false,
+          "columns": [
+            "user_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_project_members_project",
+          "columns": [
+            "project_id"
+          ],
+          "table": "projects",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        },
+        {
+          "name": "fk_project_members_user",
+          "columns": [
+            "user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": [],
+      "ddl": "CREATE TABLE IF NOT EXISTS project_members (\n  project_id CHAR(36) NOT NULL,\n  user_id CHAR(36) NOT NULL,\n  role VARCHAR(24) NOT NULL,\n  source VARCHAR(16) NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (project_id,user_id),\n  KEY ix_project_members_user (user_id),\n  CONSTRAINT fk_project_members_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,\n  CONSTRAINT fk_project_members_user FOREIGN KEY (user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin"
+    },
+    {
+      "name": "boards",
+      "source": "mysql/migrations/001_board_persistence.sql:6",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS boards (\n  id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  project_id VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,\n  created_by_user_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  name VARCHAR(255) NOT NULL DEFAULT '未命名白板',\n  metadata_json JSON NOT NULL,\n  revision BIGINT UNSIGNED NOT NULL DEFAULT 1,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  deleted_at TIMESTAMP NULL,\n  PRIMARY KEY (id),\n  KEY ix_boards_project_updated (project_id, updated_at),\n  KEY ix_boards_creator_updated (created_by_user_id, updated_at),\n  CONSTRAINT fk_boards_creator FOREIGN KEY (created_by_user_id) REFERENCES user_accounts (id) ON DELETE RESTRICT\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "project_id",
+          "definition": "VARCHAR(128) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL",
+          "type": "varchar(128)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_by_user_id",
+          "definition": "CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "name",
+          "definition": "VARCHAR(255) NOT NULL DEFAULT '未命名白板'",
+          "type": "varchar(255)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "未命名白板",
+          "extra": ""
+        },
+        {
+          "name": "metadata_json",
+          "definition": "JSON NOT NULL",
+          "type": "json",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "revision",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 1",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "1",
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        },
+        {
+          "name": "deleted_at",
+          "definition": "TIMESTAMP NULL",
+          "type": "timestamp",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "ix_boards_project_updated",
+          "unique": false,
+          "columns": [
+            "project_id",
+            "updated_at"
+          ]
+        },
+        {
+          "name": "ix_boards_creator_updated",
+          "unique": false,
+          "columns": [
+            "created_by_user_id",
+            "updated_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_boards_creator",
+          "columns": [
+            "created_by_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_modules",
+      "source": "mysql/migrations/001_board_persistence.sql:23",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_modules (\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  module_type VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  schema_version INT UNSIGNED NOT NULL,\n  revision BIGINT UNSIGNED NOT NULL DEFAULT 1,\n  data_json JSON NOT NULL,\n  updated_by_user_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (board_id, module_type),\n  KEY ix_board_modules_updated_by (updated_by_user_id, updated_at),\n  CONSTRAINT fk_board_modules_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE CASCADE,\n  CONSTRAINT fk_board_modules_updated_by FOREIGN KEY (updated_by_user_id) REFERENCES user_accounts (id) ON DELETE SET NULL\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "module_type",
+          "definition": "VARCHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(64)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "schema_version",
+          "definition": "INT UNSIGNED NOT NULL",
+          "type": "int unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "revision",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 1",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "1",
+          "extra": ""
+        },
+        {
+          "name": "data_json",
+          "definition": "JSON NOT NULL",
+          "type": "json",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "updated_by_user_id",
+          "definition": "CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "board_id",
+            "module_type"
+          ]
+        },
+        {
+          "name": "ix_board_modules_updated_by",
+          "unique": false,
+          "columns": [
+            "updated_by_user_id",
+            "updated_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_board_modules_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        },
+        {
+          "name": "fk_board_modules_updated_by",
+          "columns": [
+            "updated_by_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "SET NULL"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "workflows",
+      "source": "mysql/建立資料庫.sql:7 + mysql/migrations/001_board_persistence.sql + apps/api/src/server.js:migrateGoogleAccountSchema",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS workflows (\n  id VARCHAR(128) NOT NULL,\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,\n  name VARCHAR(255) NOT NULL DEFAULT '未命名工作流程',\n  graph_json JSON NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  schema_version INT UNSIGNED NOT NULL DEFAULT 1,\n  revision BIGINT UNSIGNED NOT NULL DEFAULT 1,\n  updated_by_user_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL,\n  PRIMARY KEY (id),\n  KEY ix_workflows_owner (owner_account_id),\n  UNIQUE KEY uq_workflows_board_id (board_id),\n  CONSTRAINT fk_workflows_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE RESTRICT,\n  CONSTRAINT fk_workflows_updated_by FOREIGN KEY (updated_by_user_id) REFERENCES user_accounts (id) ON DELETE SET NULL,\n  CONSTRAINT fk_workflows_owner FOREIGN KEY (owner_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "VARCHAR(128) NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "utf8mb4_unicode_ci",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NULL",
+          "type": "varchar(128)",
+          "nullable": true,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "owner_account_id",
+          "definition": "CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "name",
+          "definition": "VARCHAR(255) NOT NULL DEFAULT '未命名工作流程'",
+          "type": "varchar(255)",
+          "nullable": false,
+          "collation": "utf8mb4_unicode_ci",
+          "default": "未命名工作流程",
+          "extra": ""
+        },
+        {
+          "name": "graph_json",
+          "definition": "JSON NOT NULL",
+          "type": "json",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        },
+        {
+          "name": "schema_version",
+          "definition": "INT UNSIGNED NOT NULL DEFAULT 1",
+          "type": "int unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "1",
+          "extra": ""
+        },
+        {
+          "name": "revision",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 1",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "1",
+          "extra": ""
+        },
+        {
+          "name": "updated_by_user_id",
+          "definition": "CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "ix_workflows_owner",
+          "unique": false,
+          "columns": [
+            "owner_account_id"
+          ]
+        },
+        {
+          "name": "uq_workflows_board_id",
+          "unique": true,
+          "columns": [
+            "board_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_workflows_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        },
+        {
+          "name": "fk_workflows_updated_by",
+          "columns": [
+            "updated_by_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "SET NULL"
+        },
+        {
+          "name": "fk_workflows_owner",
+          "columns": [
+            "owner_account_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_yjs_snapshots",
+      "source": "mysql/migrations/001_board_persistence.sql:78",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_yjs_snapshots (\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  revision BIGINT UNSIGNED NOT NULL DEFAULT 1,\n  through_update_seq BIGINT UNSIGNED NOT NULL DEFAULT 0,\n  state_update LONGBLOB NOT NULL,\n  state_vector MEDIUMBLOB NOT NULL,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (board_id),\n  CONSTRAINT fk_board_yjs_snapshots_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "revision",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 1",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "1",
+          "extra": ""
+        },
+        {
+          "name": "through_update_seq",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "0",
+          "extra": ""
+        },
+        {
+          "name": "state_update",
+          "definition": "LONGBLOB NOT NULL",
+          "type": "longblob",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "state_vector",
+          "definition": "MEDIUMBLOB NOT NULL",
+          "type": "mediumblob",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "board_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_board_yjs_snapshots_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_yjs_updates",
+      "source": "mysql/migrations/001_board_persistence.sql:89",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_yjs_updates (\n  update_seq BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  update_hash BINARY(32) NOT NULL,\n  update_data MEDIUMBLOB NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (update_seq),\n  UNIQUE KEY uq_board_yjs_update_hash (board_id, update_hash),\n  KEY ix_board_yjs_updates_order (board_id, update_seq),\n  CONSTRAINT fk_board_yjs_updates_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "update_seq",
+          "definition": "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": "auto_increment"
+        },
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "update_hash",
+          "definition": "BINARY(32) NOT NULL",
+          "type": "binary(32)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "update_data",
+          "definition": "MEDIUMBLOB NOT NULL",
+          "type": "mediumblob",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "update_seq"
+          ]
+        },
+        {
+          "name": "uq_board_yjs_update_hash",
+          "unique": true,
+          "columns": [
+            "board_id",
+            "update_hash"
+          ]
+        },
+        {
+          "name": "ix_board_yjs_updates_order",
+          "unique": false,
+          "columns": [
+            "board_id",
+            "update_seq"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_board_yjs_updates_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "anonymous_sessions",
+      "source": "mysql/migrations/002_anonymous_sessions.sql:4",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS anonymous_sessions (\n  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  token_hash BINARY(32) NOT NULL,\n  display_name VARCHAR(40) NOT NULL,\n  color CHAR(7) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  created_at DATETIME(3) NOT NULL,\n  last_seen_at DATETIME(3) NOT NULL,\n  expires_at DATETIME(3) NOT NULL,\n  absolute_expires_at DATETIME(3) NOT NULL,\n  revoked_at DATETIME(3) NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_anonymous_sessions_token (token_hash),\n  KEY ix_anonymous_sessions_expiry (expires_at)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "token_hash",
+          "definition": "BINARY(32) NOT NULL",
+          "type": "binary(32)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "display_name",
+          "definition": "VARCHAR(40) NOT NULL",
+          "type": "varchar(40)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "color",
+          "definition": "CHAR(7) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "char(7)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "DATETIME(3) NOT NULL",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "last_seen_at",
+          "definition": "DATETIME(3) NOT NULL",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "DATETIME(3) NOT NULL",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "absolute_expires_at",
+          "definition": "DATETIME(3) NOT NULL",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "revoked_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_anonymous_sessions_token",
+          "unique": true,
+          "columns": [
+            "token_hash"
+          ]
+        },
+        {
+          "name": "ix_anonymous_sessions_expiry",
+          "unique": false,
+          "columns": [
+            "expires_at"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
+    },
+    {
+      "name": "board_guest_invites",
+      "source": "mysql/migrations/003_board_guest_access.sql:3",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_guest_invites (\n  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY,\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  token_hash BINARY(32) NOT NULL UNIQUE,\n  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  expires_at DATETIME(3) NOT NULL,\n  revoked_at DATETIME(3) NULL,\n  KEY ix_guest_invites_board (board_id, expires_at),\n  UNIQUE KEY uq_guest_invite_board (id, board_id),\n  CONSTRAINT fk_guest_invite_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin PRIMARY KEY",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "token_hash",
+          "definition": "BINARY(32) NOT NULL UNIQUE",
+          "type": "binary(32)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP(3)",
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "DATETIME(3) NOT NULL",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "revoked_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "token_hash",
+          "unique": true,
+          "columns": [
+            "token_hash"
+          ]
+        },
+        {
+          "name": "ix_guest_invites_board",
+          "unique": false,
+          "columns": [
+            "board_id",
+            "expires_at"
+          ]
+        },
+        {
+          "name": "uq_guest_invite_board",
+          "unique": true,
+          "columns": [
+            "id",
+            "board_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_guest_invite_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_guest_grants",
+      "source": "mysql/migrations/003_board_guest_access.sql:14",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_guest_grants (\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  invite_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  anonymous_session_id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  PRIMARY KEY (board_id, invite_id, anonymous_session_id),\n  KEY ix_guest_grant_session (anonymous_session_id, board_id),\n  CONSTRAINT fk_guest_grant_invite FOREIGN KEY (invite_id, board_id) REFERENCES board_guest_invites(id, board_id) ON DELETE CASCADE,\n  CONSTRAINT fk_guest_grant_session FOREIGN KEY (anonymous_session_id) REFERENCES anonymous_sessions(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "invite_id",
+          "definition": "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "anonymous_session_id",
+          "definition": "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP(3)",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "board_id",
+            "invite_id",
+            "anonymous_session_id"
+          ]
+        },
+        {
+          "name": "ix_guest_grant_session",
+          "unique": false,
+          "columns": [
+            "anonymous_session_id",
+            "board_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_guest_grant_invite",
+          "columns": [
+            "invite_id",
+            "board_id"
+          ],
+          "table": "board_guest_invites",
+          "refColumns": [
+            "id",
+            "board_id"
+          ],
+          "delete": "CASCADE"
+        },
+        {
+          "name": "fk_guest_grant_session",
+          "columns": [
+            "anonymous_session_id"
+          ],
+          "table": "anonymous_sessions",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_access_settings",
+      "source": "mysql/migrations/005_board_team_permissions.sql:3",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_access_settings (\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  access_mode VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '團隊成員皆可存取',\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (board_id),\n  CONSTRAINT fk_board_access_settings_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "access_mode",
+          "definition": "VARCHAR(40) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '團隊成員皆可存取'",
+          "type": "varchar(40)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "團隊成員皆可存取",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "board_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_board_access_settings_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_allowed_members",
+      "source": "mysql/migrations/005_board_team_permissions.sql:10",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_allowed_members (\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (board_id,email),\n  KEY ix_board_allowed_email (email),\n  CONSTRAINT fk_board_allowed_members_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "definition": "VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "board_id",
+            "email"
+          ]
+        },
+        {
+          "name": "ix_board_allowed_email",
+          "unique": false,
+          "columns": [
+            "email"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_board_allowed_members_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_member_permissions",
+      "source": "mysql/migrations/005_board_team_permissions.sql:17",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_member_permissions (\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  permission VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  PRIMARY KEY (board_id,email),\n  KEY ix_board_member_permissions_email (email),\n  CONSTRAINT fk_board_member_permissions_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "definition": "VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "permission",
+          "definition": "VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "board_id",
+            "email"
+          ]
+        },
+        {
+          "name": "ix_board_member_permissions_email",
+          "unique": false,
+          "columns": [
+            "email"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_board_member_permissions_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_team_guest_invitations",
+      "source": "mysql/migrations/006_board_team_guest_invitations.sql:2",
+      "collation": "utf8mb4_unicode_ci",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_team_guest_invitations (\n  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  email VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  permission VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL,\n  status VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '待接受',\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  expires_at DATETIME NOT NULL,\n  accepted_at DATETIME NULL,\n  revoked_at DATETIME NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_board_team_guest_email (board_id, email),\n  KEY ix_board_team_guest_inbox (email, status, expires_at),\n  CONSTRAINT fk_board_team_guest_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "email",
+          "definition": "VARCHAR(254) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "permission",
+          "definition": "VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "definition": "VARCHAR(16) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NOT NULL DEFAULT '待接受'",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "待接受",
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "DATETIME NOT NULL",
+          "type": "datetime",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "accepted_at",
+          "definition": "DATETIME NULL",
+          "type": "datetime",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "revoked_at",
+          "definition": "DATETIME NULL",
+          "type": "datetime",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_board_team_guest_email",
+          "unique": true,
+          "columns": [
+            "board_id",
+            "email"
+          ]
+        },
+        {
+          "name": "ix_board_team_guest_inbox",
+          "unique": false,
+          "columns": [
+            "email",
+            "status",
+            "expires_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_board_team_guest_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "orders",
+      "source": "mysql/建立金流訂單資料表.sql:2",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS orders (\n  id CHAR(36) NOT NULL PRIMARY KEY,\n  user_account_id CHAR(36) NOT NULL,\n  idempotency_key VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  total_amount INT UNSIGNED NOT NULL,\n  currency CHAR(3) NOT NULL DEFAULT 'TWD',\n  environment VARCHAR(10) NOT NULL,\n  status VARCHAR(32) NOT NULL DEFAULT 'pending_payment',\n  paid_attempt_id CHAR(36) NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  paid_at TIMESTAMP NULL,\n  UNIQUE KEY uq_orders_request (user_account_id, idempotency_key),\n  CONSTRAINT fk_orders_account FOREIGN KEY (user_account_id) REFERENCES user_accounts(id),\n  CONSTRAINT ck_orders_amount CHECK (total_amount > 0)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL PRIMARY KEY",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "user_account_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "idempotency_key",
+          "definition": "VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(80)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "total_amount",
+          "definition": "INT UNSIGNED NOT NULL",
+          "type": "int unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "currency",
+          "definition": "CHAR(3) NOT NULL DEFAULT 'TWD'",
+          "type": "char(3)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "TWD",
+          "extra": ""
+        },
+        {
+          "name": "environment",
+          "definition": "VARCHAR(10) NOT NULL",
+          "type": "varchar(10)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "definition": "VARCHAR(32) NOT NULL DEFAULT 'pending_payment'",
+          "type": "varchar(32)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "pending_payment",
+          "extra": ""
+        },
+        {
+          "name": "paid_attempt_id",
+          "definition": "CHAR(36) NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "paid_at",
+          "definition": "TIMESTAMP NULL",
+          "type": "timestamp",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_orders_request",
+          "unique": true,
+          "columns": [
+            "user_account_id",
+            "idempotency_key"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_orders_account",
+          "columns": [
+            "user_account_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_orders_amount",
+          "expression": "total_amount > 0"
+        }
+      ]
+    },
+    {
+      "name": "order_items",
+      "source": "mysql/建立金流訂單資料表.sql:18",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS order_items (\n  order_id CHAR(36) NOT NULL PRIMARY KEY,\n  product_id VARCHAR(80) NOT NULL,\n  product_name VARCHAR(200) NOT NULL,\n  unit_price INT UNSIGNED NOT NULL,\n  quantity INT UNSIGNED NOT NULL,\n  CONSTRAINT fk_items_order FOREIGN KEY (order_id) REFERENCES orders(id)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "order_id",
+          "definition": "CHAR(36) NOT NULL PRIMARY KEY",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "product_id",
+          "definition": "VARCHAR(80) NOT NULL",
+          "type": "varchar(80)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "product_name",
+          "definition": "VARCHAR(200) NOT NULL",
+          "type": "varchar(200)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "unit_price",
+          "definition": "INT UNSIGNED NOT NULL",
+          "type": "int unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "quantity",
+          "definition": "INT UNSIGNED NOT NULL",
+          "type": "int unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "order_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_items_order",
+          "columns": [
+            "order_id"
+          ],
+          "table": "orders",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "payment_attempts",
+      "source": "mysql/建立金流訂單資料表.sql:27",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS payment_attempts (\n  sequence BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE,\n  id CHAR(36) NOT NULL PRIMARY KEY,\n  order_id CHAR(36) NOT NULL,\n  environment VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  merchant_id VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  merchant_trade_no VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  trade_no VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  amount INT UNSIGNED NOT NULL,\n  status VARCHAR(32) NOT NULL DEFAULT 'pending',\n  checkout_fields JSON NOT NULL,\n  rtn_code VARCHAR(20) NULL,\n  payment_type VARCHAR(50) NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  UNIQUE KEY uq_attempt_trade (environment, merchant_id, merchant_trade_no),\n  UNIQUE KEY uq_ecpay_trade (environment, merchant_id, trade_no),\n  KEY ix_attempt_order (order_id, created_at),\n  CONSTRAINT fk_attempt_order FOREIGN KEY (order_id) REFERENCES orders(id)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "sequence",
+          "definition": "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT UNIQUE",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": "auto_increment"
+        },
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL PRIMARY KEY",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "order_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "environment",
+          "definition": "VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(10)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "merchant_id",
+          "definition": "VARCHAR(10) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(10)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "merchant_trade_no",
+          "definition": "VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(20)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "trade_no",
+          "definition": "VARCHAR(20) CHARACTER SET ascii COLLATE ascii_bin NULL",
+          "type": "varchar(20)",
+          "nullable": true,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "amount",
+          "definition": "INT UNSIGNED NOT NULL",
+          "type": "int unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "definition": "VARCHAR(32) NOT NULL DEFAULT 'pending'",
+          "type": "varchar(32)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "pending",
+          "extra": ""
+        },
+        {
+          "name": "checkout_fields",
+          "definition": "JSON NOT NULL",
+          "type": "json",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "rtn_code",
+          "definition": "VARCHAR(20) NULL",
+          "type": "varchar(20)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "payment_type",
+          "definition": "VARCHAR(50) NULL",
+          "type": "varchar(50)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "sequence",
+          "unique": true,
+          "columns": [
+            "sequence"
+          ]
+        },
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_attempt_trade",
+          "unique": true,
+          "columns": [
+            "environment",
+            "merchant_id",
+            "merchant_trade_no"
+          ]
+        },
+        {
+          "name": "uq_ecpay_trade",
+          "unique": true,
+          "columns": [
+            "environment",
+            "merchant_id",
+            "trade_no"
+          ]
+        },
+        {
+          "name": "ix_attempt_order",
+          "unique": false,
+          "columns": [
+            "order_id",
+            "created_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_attempt_order",
+          "columns": [
+            "order_id"
+          ],
+          "table": "orders",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "payment_notifications",
+      "source": "mysql/建立金流訂單資料表.sql:47",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS payment_notifications (\n  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY,\n  fingerprint CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE,\n  attempt_id CHAR(36) NOT NULL,\n  outcome VARCHAR(32) NOT NULL,\n  payload JSON NOT NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  CONSTRAINT fk_notification_attempt FOREIGN KEY (attempt_id) REFERENCES payment_attempts(id)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT PRIMARY KEY",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": "auto_increment"
+        },
+        {
+          "name": "fingerprint",
+          "definition": "CHAR(64) CHARACTER SET ascii COLLATE ascii_bin NOT NULL UNIQUE",
+          "type": "char(64)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "attempt_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "outcome",
+          "definition": "VARCHAR(32) NOT NULL",
+          "type": "varchar(32)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "payload",
+          "definition": "JSON NOT NULL",
+          "type": "json",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "fingerprint",
+          "unique": true,
+          "columns": [
+            "fingerprint"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_notification_attempt",
+          "columns": [
+            "attempt_id"
+          ],
+          "table": "payment_attempts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "payment_jobs",
+      "source": "mysql/建立金流訂單資料表.sql:57",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS payment_jobs (\n  attempt_id CHAR(36) NOT NULL PRIMARY KEY,\n  status VARCHAR(20) NOT NULL DEFAULT 'pending',\n  attempts INT UNSIGNED NOT NULL DEFAULT 0,\n  available_at DATETIME NOT NULL,\n  lease_token CHAR(36) NULL,\n  last_error VARCHAR(200) NULL,\n  updated_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,\n  KEY ix_payment_jobs_due (status, available_at),\n  CONSTRAINT fk_job_attempt FOREIGN KEY (attempt_id) REFERENCES payment_attempts(id)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "attempt_id",
+          "definition": "CHAR(36) NOT NULL PRIMARY KEY",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "definition": "VARCHAR(20) NOT NULL DEFAULT 'pending'",
+          "type": "varchar(20)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": "pending",
+          "extra": ""
+        },
+        {
+          "name": "attempts",
+          "definition": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "int unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": "0",
+          "extra": ""
+        },
+        {
+          "name": "available_at",
+          "definition": "DATETIME NOT NULL",
+          "type": "datetime",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "lease_token",
+          "definition": "CHAR(36) NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "last_error",
+          "definition": "VARCHAR(200) NULL",
+          "type": "varchar(200)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "updated_at",
+          "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP",
+          "type": "timestamp",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP",
+          "extra": "on update current_timestamp"
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "attempt_id"
+          ]
+        },
+        {
+          "name": "ix_payment_jobs_due",
+          "unique": false,
+          "columns": [
+            "status",
+            "available_at"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_job_attempt",
+          "columns": [
+            "attempt_id"
+          ],
+          "table": "payment_attempts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "schema_migrations",
+      "source": "S04 version ledger",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS schema_migrations (\n  version VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  checksum BINARY(32) NOT NULL,\n  applied_at DATETIME(3) NOT NULL,\n  PRIMARY KEY (version)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "version",
+          "definition": "VARCHAR(80) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(80)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "checksum",
+          "definition": "BINARY(32) NOT NULL",
+          "type": "binary(32)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "applied_at",
+          "definition": "DATETIME(3) NOT NULL",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "version"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": []
+    }
+  ]
+}

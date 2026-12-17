@@ -6,12 +6,12 @@ import { MysqlCommentProjectionState } from "./mysqlCommentProjectionState.js";
 import { YjsPersistencePipeline } from "./yjsPersistencePipeline.js";
 
 // Internal API composition only. Do not expose HTTP/WS routes until an ACL adapter is supplied.
-export function createBoardPersistenceService(pool, registry = boardModuleRegistry) {
+export function createBoardPersistenceService(pool, registry = boardModuleRegistry, {journal} = {}) {
   const repository = new MysqlBoardRepository(pool);
   const yjsRepository = new MysqlYjsRepository();
   const projectionState = new MysqlCommentProjectionState();
   return new BoardPersistenceService({
-    repository, registry, yjsRepository,
+    repository, registry, yjsRepository, journal,
     readCommentProjectionState: projectionState.read.bind(projectionState),
     activateCommentProjection: projectionState.activate.bind(projectionState),
   });

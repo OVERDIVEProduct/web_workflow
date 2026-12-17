@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import BoardCards from '../components/ui/BoardCards';
 import type { WorkspaceContext } from '../components/layout/AppLayout';
-import { readTeamData } from '../features/teams/teamStore';
+import { useTeamData } from '../features/teams/useTeamData';
 import { ROUTES } from '../app/routes';
 
 const PROJECT_BOARDS_PAGE_SIZE = 15;
@@ -13,7 +13,7 @@ export default function ProjectBoardsPage() {
   const navigate = useNavigate();
   const { boards, boardListError, boardListLoading, openCreateForProject } = useOutletContext<WorkspaceContext>();
   const [page, setPage] = useState(1);
-  const data = readTeamData();
+  const {data,loading,error}=useTeamData();
   const project = data.projects.find(item => item.id === projectId);
   const team = data.teams.find(item => item.id === project?.teamId);
   const projectBoards = useMemo(() => boards.filter(board => board.projectId === projectId)
@@ -32,6 +32,7 @@ export default function ProjectBoardsPage() {
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);
   }, [currentPage, page]);
+  if (!project && (loading||error)) return <div className="page-container"><p role="status">{error||'正在載入專案…'}</p></div>;
   if (!project) return <div className="page-container"><p className="panel">找不到此專案。</p><Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link></div>;
   function goBack() {
     const historyIndex = (window.history.state as { idx?: unknown } | null)?.idx;
@@ -42,11 +43,11 @@ export default function ProjectBoardsPage() {
     <button type="button" className="project-board-back" onClick={goBack}><ArrowLeft size={16} aria-hidden="true" />返回</button>
     <div className="page-heading project-board-heading">
       <div className="project-board-heading-main">
-        <div><h1>{project.name}</h1><p>{team?.name ?? '未歸屬團隊'} · 專案白板</p></div>
+        <div><h1>{project.name}</h1><p>{team?.name ?? project.teamName ?? '所屬團隊'} · 專案白板</p></div>
       </div>
-      <button className="primary-button" onClick={() => openCreateForProject(project.id)}>建立白板</button>
+      {project.canCreateBoard&&<button className="primary-button" onClick={() => openCreateForProject(project.id)}>建立白板</button>}
     </div>
-    <p className="notice team-preview-note">專案管理仍為本機預覽；伺服器白板的專案歸屬以 API 回傳為準。匿名共用白板不隸屬正式專案。</p>
+    <p className="notice team-preview-note">專案與白板資料由伺服器管理。</p>
     {boardListLoading && <p className="notice" role="status">正在載入伺服器白板清單…</p>}
     {boardListError && <p className="notice" role="status">{boardListError}伺服器清單未確認。</p>}
     <BoardCards boards={pageBoards} />

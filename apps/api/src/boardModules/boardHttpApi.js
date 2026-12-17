@@ -1,5 +1,5 @@
 import { readJsonBody } from "../readJsonBody.js";
-import { getAccountSession } from "../accountSessions.js";
+import { getAccountSession, isMemberSession, authorizeBoardSession, isSameBoardPrincipal } from "../accountSessions.js";
 import { persistenceUnavailable } from "./errors.js";
 
 const json = (res, status, value) => {
@@ -11,16 +11,17 @@ function readJson(req, limit = 8 * 1024 * 1024) {
   return readJsonBody(req, limit, { tooLarge: "Board payload exceeds the 8 MB limit.", invalid: "Board payload must be valid JSON." });
 }
 
-export async function handleBoardApiRequest({ req, res, pathname, pool, service, collaborationRooms, aclAdapter, getSession = getAccountSession }) {
+export async function handleBoardApiRequest({ req, res, pathname, pool, service, collaborationRooms, aclAdapter, getSession = getAccountSession, requireMember = false }) {
   const listing = pathname === "/api/boards" && req.method === "GET";
   const creating = pathname === "/api/boards";
   const importing = pathname === "/api/boards/import";
+  const access = pathname.match(/^\/api\/boards\/([^/]+)\/access$/);
   const exporting = pathname.match(/^\/api\/boards\/([^/]+)\/export$/);
   const favorite = pathname.match(/^\/api\/boards\/([^/]+)\/favorite$/);
   const match = pathname.match(/^\/api\/boards\/([^/]+)$/);
-  if (!listing && !creating && !importing && !exporting && !favorite && !match) return false;
+  if (!listing && !creating && !importing && !exporting && !favorite && !access && !match) return false;
   if (!pool || !service) return false;
-  const allowedMethod = listing || exporting ? req.method === "GET" : favorite ? ["PUT", "DELETE"].includes(req.method) : creating || importing ? req.method === "POST"
+  const allowedMethod = listing || exporting || access ? req.method === "GET" : favorite ? ["PUT", "DELETE"].includes(req.method) : creating || importing ? req.method === "POST"
     : match ? ["GET", "PUT", "PATCH", "DELETE"].includes(req.method) : false;
   if (!allowedMethod) {
     json(res, 405, { error: "Method not allowed" });
@@ -28,8 +29,8 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
   }
   try {
     const session = await getSession(pool, req);
-    if (!session) {
-      if (listing && aclAdapter?.supportsPersonalBoards) { json(res, 200, {boards: []}); return true; }
+    if (!session || (requireMember && !isMemberSession(session))) {
+      if (!requireMember && listing && aclAdapter?.supportsPersonalBoards) { json(res, 200, {boards: []}); return true; }
       json(res, 401, { error: "請先登入。" });
       return true;
     }
@@ -48,13 +49,27 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
       anonymousSessionId: session.anonymousSessionId,
       listBoards: projectId => service.repository.transaction(connection =>
         aclAdapter?.listBoards?.(connection, { userId: session.id, anonymousSessionId: session.anonymousSessionId, email: session.email, projectId }) ?? []),
-      authorizeBoard: (connection, id, action) => aclAdapter.authorizeBoard(connection, {
-        userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId: id, action,
+      authorizeBoard: (connection, id, action) => authorizeBoardSession({
+        adapter: aclAdapter, getSession, connection, request: req, expected: session, boardId: id, action,
       }),
       authorizeProjectCreate: (connection, projectId, action) => aclAdapter.authorizeProjectCreate?.(connection, {
         userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, projectId, action,
       }) ?? false,
     };
+    if(access){
+      const boardId=decodeURIComponent(access[1]);
+      const result=await service.repository.transaction(async connection=>{
+        const current=await getSession(connection,req);
+        if (!isMemberSession(current) || !isSameBoardPrincipal(session, current)) return null;
+        const board=await service.repository.lockBoard(connection,boardId);
+        if(!board)return null;
+        const who={userId:current.id,email:current.email,boardId};
+        const role=await aclAdapter.getBoardRole?.(connection,who);
+        if(!role||!await aclAdapter.authorizeBoard(connection,{...who,action:'board:read'}))return null;
+        return {accountId:current.id,boardId,accessRole:role,projectId:board.project_id??null,directTeamId:board.direct_team_id??null};
+      });
+      json(res,result?200:403,result??{error:'沒有白板存取權限。'});return true;
+    }
     if (listing) {
       if (!actor.anonymousDev && typeof aclAdapter?.listBoards !== "function") {
         const error = persistenceUnavailable(); json(res, error.status, { error: error.message }); return true;
@@ -62,7 +77,7 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
       const url = new URL(req.url ?? "/", "http://localhost");
       const projectId = url.searchParams.get("projectId") || undefined;
       let boards = await service.listBoards(actor, { projectId });
-      if (session.id && boards.length) {
+      if (isMemberSession(session) && boards.length) {
         const boardIds = boards.map(board => board.id);
         const favorites = await service.repository.transaction(async connection => {
           const [rows] = await connection.execute(
@@ -77,15 +92,16 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
     }
     if (favorite) {
       const boardId = decodeURIComponent(favorite[1]);
-      if (!session.id) { json(res, 403, { error: "請登入帳號後再收藏白板。" }); return true; }
+      if (!isMemberSession(session)) { json(res, 403, { error: "請登入帳號後再收藏白板。" }); return true; }
       const changed = await service.repository.transaction(async connection => {
+        const current = await getSession(connection, req);
+        if (!isMemberSession(current) || !isSameBoardPrincipal(session, current)) return false;
         const allowed = await aclAdapter.authorizeBoard(connection, {
-          userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId,
-          boardId, action: "board:read",
+          userId: current.id, email: current.email, boardId, action: "board:read",
         });
         if (!allowed) return false;
         if (req.method === "PUT") {
-          await connection.execute("INSERT IGNORE INTO board_favorites (user_account_id, board_id) VALUES (?, ?)", [session.id, boardId]);
+          await connection.execute("INSERT IGNORE INTO board_favorites (user_account_id, board_id) VALUES (?, ?)", [current.id, boardId]);
         } else {
           await connection.execute("DELETE FROM board_favorites WHERE user_account_id = ? AND board_id = ?", [session.id, boardId]);
         }

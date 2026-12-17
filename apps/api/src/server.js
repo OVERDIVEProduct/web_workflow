@@ -1,7 +1,12 @@
+import { createMetadataFeed } from './metadataFeed.js';
+import { attachMetadataGateway } from './metadataGateway.js';
+import { createMetadataJournal } from './metadataJournal.js';
+import { handleBoardOwnershipRequest } from "./boardModules/boardOwnership.js";
 import { readJsonBody } from "./readJsonBody.js";
-import { createTeamBoardAclAdapter } from "./boardModules/teamBoardAcl.js";
+import { createMemberBoardAclAdapter, isLegacyGuestRoute, revokeReplacedAccountSession } from "./boardModules/memberAccessPolicy.js";
+import { handleProjectRequest } from "./projectHttpApi.js";
+import { handleTeamRequest } from "./teamHttpApi.js";
 import { handleTeamProjectAccessRequest } from "./teamProjectAccess.js";
-import { handleGuestAccess } from "./boardModules/guestAccess.js";
 import { handleBoardSharingRequest } from "./boardModules/boardSharing.js";
 import {
   assertAnonymousSessionSchema,
@@ -32,6 +37,7 @@ import {
   verifyAccount,
 } from "./registerAccount.js";
 import { createMysqlPoolOptions } from "./mysqlConfig.js";
+import { assertSchemaVersion, schemaVersion } from "./schemaContract.js";
 import { createBoardPersistenceService } from "./boardModules/index.js";
 import { handleBoardApiRequest } from "./boardModules/boardHttpApi.js";
 import { attachBoardCollaborationGateway } from "./boardModules/boardCollaboration.js";
@@ -68,7 +74,8 @@ const handlePayments = createPaymentHandler({
   config: paymentConfig,
   pool,
 });
-const boardPersistence = createBoardPersistenceService(pool);
+const metadataJournal=createMetadataJournal();
+const boardPersistence = createBoardPersistenceService(pool, undefined, {journal:metadataJournal});
 // Only verified paid orders in the configured environment grant personal access.
 // Team entitlement sharing is intentionally deferred until its roles are finalized.
 const templatePaymentEnvironment = paymentConfig?.environment ?? (process.env.ECPAY_ENV === 'stage' ? 'stage' : null);
@@ -76,7 +83,7 @@ boardPersistence.templateEntitlements = (connection, actor) => templatePaymentEn
   ? new MysqlPaymentStore(pool, connection).unlockedTemplates(actor.userId, templatePaymentEnvironment)
   : Promise.resolve([]);
 // Composite ACL preserves personal boards and adds team/project board authorization.
-let boardAclAdapter = createTeamBoardAclAdapter(pool);
+let boardAclAdapter = createMemberBoardAclAdapter(pool);
 let anonymousDevAdapter = null;
 if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
   if (!["127.0.0.1", "::1", "localhost"].includes(host))
@@ -187,105 +194,6 @@ function readVerificationHandoff(req) {
   }
 }
 
-async function migrateGoogleAccountSchema() {
-  const [columns] = await pool.query(
-    `SELECT COLUMN_NAME, IS_NULLABLE FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_accounts'`,
-  );
-  const byName = new Map(columns.map((column) => [column.COLUMN_NAME, column]));
-  if (!byName.has("google_sub")) {
-    await pool.query(
-      "ALTER TABLE user_accounts ADD COLUMN google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL",
-    );
-  }
-  const [indexes] = await pool.query(
-    `SELECT INDEX_NAME FROM information_schema.STATISTICS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'user_accounts' AND INDEX_NAME = 'uq_user_accounts_google_sub'`,
-  );
-  if (indexes.length === 0) {
-    await pool.query(
-      "ALTER TABLE user_accounts ADD UNIQUE KEY uq_user_accounts_google_sub (google_sub)",
-    );
-  }
-  if (byName.get("password_hash")?.IS_NULLABLE === "NO") {
-    await pool.query(
-      "ALTER TABLE user_accounts MODIFY password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL",
-    );
-  }
-  if (!byName.has("avatar_data"))
-    await pool.query(
-      "ALTER TABLE user_accounts ADD COLUMN avatar_data MEDIUMBLOB NULL",
-    );
-  if (!byName.has("avatar_mime_type")) {
-    await pool.query(
-      "ALTER TABLE user_accounts ADD COLUMN avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL",
-    );
-  }
-  if (!byName.has('google_verified_at')) {
-    await pool.query('ALTER TABLE user_accounts ADD COLUMN google_verified_at DATETIME NULL');
-  }
-  const [workflowColumns] = await pool.query(
-    `SELECT COLUMN_NAME FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND COLUMN_NAME = 'owner_account_id'`,
-  );
-  if (workflowColumns.length === 0) {
-    await pool.query('ALTER TABLE workflows ADD COLUMN owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL AFTER id');
-  }
-  await pool.query('ALTER TABLE workflows MODIFY owner_account_id CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL');
-  const [workflowIndexes] = await pool.query(
-    `SELECT INDEX_NAME FROM information_schema.STATISTICS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND INDEX_NAME = 'ix_workflows_owner'`,
-  );
-  if (workflowIndexes.length === 0) {
-    await pool.query('ALTER TABLE workflows ADD KEY ix_workflows_owner (owner_account_id)');
-  }
-  const [workflowForeignKeys] = await pool.query(
-    `SELECT CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS
-     WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = 'workflows' AND CONSTRAINT_NAME = 'fk_workflows_owner'`,
-  );
-  if (workflowForeignKeys.length === 0) {
-    await pool.query('ALTER TABLE workflows ADD CONSTRAINT fk_workflows_owner FOREIGN KEY (owner_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE');
-  }
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS account_sessions (
-      token_hash BINARY(32) NOT NULL,
-      user_account_id CHAR(36) NOT NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      expires_at DATETIME NOT NULL,
-      PRIMARY KEY (token_hash),
-      KEY ix_account_sessions_user_expiry (user_account_id, expires_at),
-      CONSTRAINT fk_account_sessions_user
-        FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE
-    ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
-  `);
-  await pool.query(`
-    CREATE TABLE IF NOT EXISTS account_login_verifications (
-      id CHAR(36) NOT NULL,
-      user_account_id CHAR(36) NOT NULL,
-      email VARCHAR(254) NOT NULL,
-      code_hash BINARY(32) NOT NULL,
-      attempts TINYINT UNSIGNED NOT NULL DEFAULT 0,
-      expires_at DATETIME NOT NULL,
-      consumed_at DATETIME NULL,
-      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
-      PRIMARY KEY (id),
-      KEY ix_login_verifications_user_expiry (user_account_id, expires_at),
-      CONSTRAINT fk_login_verifications_user
-        FOREIGN KEY (user_account_id) REFERENCES user_accounts (id) ON DELETE CASCADE
-    ) DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin
-  `);
-  await pool.query(`
-    UPDATE user_accounts ua
-    JOIN (
-      SELECT user_account_id, MIN(consumed_at) AS verified_at
-      FROM account_login_verifications
-      WHERE consumed_at IS NOT NULL
-      GROUP BY user_account_id
-    ) verified ON verified.user_account_id = ua.id
-    SET ua.google_verified_at = COALESCE(ua.google_verified_at, verified.verified_at)
-    WHERE ua.google_verified_at IS NULL
-  `);
-}
 
 function setSessionCookie(res, token, maxAge = accountSessionMaxAge) {
   res.setHeader(
@@ -296,6 +204,17 @@ function setSessionCookie(res, token, maxAge = accountSessionMaxAge) {
 
 function readJson(req, limit = 2_000_000) {
   return readJsonBody(req, limit);
+}
+
+function closeMetadataAndBoardSession(hash) {
+  collaborationGateway?.rooms.closeAccountSession(hash);
+  metadataGateway?.closeAccountSession(hash);
+}
+
+async function replaceAccountSession(req, accountId) {
+  const next = await createAccountSession(pool, accountId);
+  await revokeReplacedAccountSession(pool, req, {closeAccountSession: closeMetadataAndBoardSession});
+  return next;
 }
 
 const server = http.createServer(async (req, res) => {
@@ -325,8 +244,9 @@ const server = http.createServer(async (req, res) => {
               ? "member"
               : "local",
         canCreateServer: Boolean(session && !session.anonymousGuest),
-        devAvailable: Boolean(anonymousDevAdapter),
+        devAvailable: Boolean(anonymousDevAdapter?.isTrustedRequest(req)),
         personal: boardAclAdapter.supportsPersonalBoards === true,
+        projectCreateAvailable: boardAclAdapter.supportsProjectBoards === true,
         principalId: session?.id ?? session?.anonymousSessionId ?? null,
         displayName: session?.display_name ?? null,
         ...(session?.anonymousGuest || session?.anonymousDev
@@ -352,24 +272,13 @@ const server = http.createServer(async (req, res) => {
           "DELETE FROM account_sessions WHERE token_hash = ?",
           [session.tokenHash],
         );
-        collaborationGateway?.rooms.closeAccountSession(session.tokenHash);
+        closeMetadataAndBoardSession(session.tokenHash);
       }
       setSessionCookie(res, "", 0);
       return sendJson(res, 200, { ok: true });
     }
-    if (
-      await handleGuestAccess({
-        req,
-        res,
-        pathname: url.pathname,
-        pool,
-        service: boardPersistence,
-        adapter: boardAclAdapter,
-        allowedOrigins: boardOrigins,
-        collaborationRooms: collaborationGateway?.rooms,
-      })
-    )
-      return;
+    if (isLegacyGuestRoute(url.pathname))
+      return sendJson(res, 410, { error: "匿名白板邀請已停用，請使用正式會員邀請。" });
     if (
       boardAclAdapter.supportsPersonalBoards === true &&
       url.pathname.startsWith("/api/boards") &&
@@ -380,11 +289,14 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === "/api/auth/anonymous-session") {
       return await handleAnonymousSessionRequest(req, res, anonymousDevAdapter);
     }
-    if (url.pathname === "/api/teams" || /^\/api\/projects\/[^/]+\/access-context$/.test(url.pathname)) {
+    if (await handleProjectRequest({ req, res, pool, pathname: url.pathname, allowedOrigins: boardOrigins, journal:metadataJournal })) return;
+    if (await handleTeamRequest({ req, res, pool, pathname: url.pathname, allowedOrigins: boardOrigins, journal:metadataJournal })) return;
+    if (/^\/api\/projects\/[^/]+\/access-context$/.test(url.pathname)) {
       const teamSession = await getAccountSession(pool, req);
       if (await handleTeamProjectAccessRequest({ req, res, pool, session: teamSession, pathname: url.pathname })) return;
     }
-    if (await handleBoardSharingRequest({ req, res, pathname: url.pathname, pool, allowedOrigins: boardOrigins })) return;
+    if (await handleBoardOwnershipRequest({ req, res, pathname: url.pathname, pool, repository: boardPersistence.repository, acl: boardAclAdapter, allowedOrigins: boardOrigins, rooms: collaborationGateway?.rooms, journal:metadataJournal })) return;
+    if (await handleBoardSharingRequest({ req, res, pathname: url.pathname, pool, allowedOrigins: boardOrigins, rooms: collaborationGateway?.rooms, journal:metadataJournal })) return;
     if (
       await handleBoardApiRequest({
         req,
@@ -394,6 +306,7 @@ const server = http.createServer(async (req, res) => {
         service: boardPersistence,
         collaborationRooms: collaborationGateway?.rooms,
         aclAdapter: boardAclAdapter,
+        requireMember: !anonymousDevAdapter,
         ...(boardAclAdapter.getSession
           ? { getSession: boardAclAdapter.getSession }
           : {}),
@@ -478,7 +391,7 @@ const server = http.createServer(async (req, res) => {
           displayName: identity.name ?? "",
         });
         if (account.googleVerifiedAt) {
-          const accountSession = await createAccountSession(pool, account.id);
+          const accountSession = await replaceAccountSession(req, account.id);
           res.setHeader('Set-Cookie', [
             `google_oauth_state=; ${cookieOptions(0)}`,
             `google_verification_handoff=; ${cookieOptions(0)}`,
@@ -621,11 +534,11 @@ const server = http.createServer(async (req, res) => {
             "DELETE FROM account_sessions WHERE token_hash = ?",
             [previousSession.tokenHash],
           );
-          collaborationGateway?.rooms.closeAccountSession(
+          closeMetadataAndBoardSession(
             previousSession.tokenHash,
           );
         }
-        const accountSession = await createAccountSession(pool, accounts[0].id);
+        const accountSession = await replaceAccountSession(req, accounts[0].id);
         res.setHeader("Set-Cookie", [
           `google_verification_handoff=; ${cookieOptions(0)}`,
           `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? "; Secure" : ""}`,
@@ -689,11 +602,11 @@ const server = http.createServer(async (req, res) => {
           "DELETE FROM account_sessions WHERE token_hash = ?",
           [previousSession.tokenHash],
         );
-        collaborationGateway?.rooms.closeAccountSession(
+        closeMetadataAndBoardSession(
           previousSession.tokenHash,
         );
       }
-      const accountSession = await createAccountSession(pool, rows[0].id);
+      const accountSession = await replaceAccountSession(req, rows[0].id);
       res.setHeader("Set-Cookie", [
         `google_login_handoff=; ${cookieOptions(0)}`,
         `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? "; Secure" : ""}`,
@@ -834,7 +747,7 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/healthz") {
       await pool.query("SELECT 1");
-      return sendJson(res, 200, { ok: true, database: "up" });
+      return sendJson(res, 200, { ok: true, database: "up", schemaVersion });
     }
 
     if (
@@ -859,11 +772,11 @@ const server = http.createServer(async (req, res) => {
             "DELETE FROM account_sessions WHERE token_hash = ?",
             [previousSession.tokenHash],
           );
-          collaborationGateway?.rooms.closeAccountSession(
+          closeMetadataAndBoardSession(
             previousSession.tokenHash,
           );
         }
-        const accountSession = await createAccountSession(pool, result.body.id);
+        const accountSession = await replaceAccountSession(req, result.body.id);
         setSessionCookie(res, accountSession.token);
       }
       return sendJson(res, result.status, result.body);
@@ -930,6 +843,13 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+try {
+  await assertSchemaVersion(pool, { anonymousDev: Boolean(anonymousDevAdapter) });
+} catch (error) {
+  await pool.end();
+  throw error;
+}
+
 const collaborationGateway = attachBoardCollaborationGateway(server, {
   pool,
   service: boardPersistence,
@@ -953,17 +873,30 @@ if (anonymousDevAdapter) {
     );
   }
 }
-await migrateGoogleAccountSchema();
 if (paymentConfig) await paymentStore.checkSchema();
 const stopPayments = paymentConfig
   ? startReconciliation(paymentStore, paymentConfig)
   : async () => {};
+// Separate formal metadata channel on the existing /collab proxy; not a Yjs room.
+const metadataGateway=anonymousDevAdapter?null:attachMetadataGateway(server,{pool,allowedOrigins:boardOrigins});
+const metadataFeed=metadataGateway?createMetadataFeed(pool,{
+  onState:value=>metadataGateway.setReady(value),
+  onBatch:async events=>{
+    const recipients=new Set(events.flatMap(event=>event.recipients));
+    await collaborationGateway.rooms.recheckMetadataRecipients(recipients);
+    await metadataGateway.publish(events);
+  },
+  onError:()=>console.error('[metadata] event feed unavailable; retrying'),
+}):null;
+metadataFeed?.start();
 server.listen(port, host, () =>
   console.log(`API listening at http://${host}:${port}`),
 );
 
 async function shutdown() {
   await stopPayments();
+  await metadataFeed?.stop();
+  metadataGateway?.close();
   collaborationGateway.close();
   await pool.end();
   server.close(() => process.exit(0));

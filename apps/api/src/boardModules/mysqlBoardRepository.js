@@ -32,8 +32,8 @@ export class MysqlBoardRepository {
   async createBoard(connection, { id = `board-${randomUUID()}`, projectId, createdByUserId, name, metadata = {} }) {
     if (!isBoardId(id)) throw invalidBoardId();
     await connection.execute(
-      "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json) VALUES (?, ?, ?, ?, ?)",
-      [id, projectId, createdByUserId, name, JSON.stringify(metadata)],
+      "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json, owner_user_id) VALUES (?, ?, ?, ?, ?, ?)",
+      [id, projectId, createdByUserId, name, JSON.stringify(metadata), projectId == null ? createdByUserId : null],
     );
     return { id, revision: 1 };
   }
@@ -41,7 +41,7 @@ export class MysqlBoardRepository {
   async listBoards(executor, { projectId, anonymousOnly = false } = {}) {
     const params = [];
     let where = "deleted_at IS NULL";
-    if (anonymousOnly) where += " AND project_id IS NULL AND created_by_user_id IS NULL";
+    if (anonymousOnly) where += " AND project_id IS NULL AND direct_team_id IS NULL AND created_by_user_id IS NULL";
     if (projectId) { where += " AND project_id = ?"; params.push(projectId); }
     const [rows] = await executor.execute(
       `SELECT id, project_id AS projectId, name, metadata_json AS metadata, revision,
@@ -68,7 +68,7 @@ export class MysqlBoardRepository {
   async lockBoard(connection, boardId) {
     if (!isBoardId(boardId)) throw invalidBoardId();
     const [rows] = await connection.execute(
-      "SELECT id, project_id, name, metadata_json, revision FROM boards WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [boardId],
+      "SELECT id, project_id, name, metadata_json, revision, direct_team_id, owner_user_id, created_by_user_id FROM boards WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [boardId],
     );
     return rows[0] ?? null;
   }

@@ -11,7 +11,7 @@ const boardId='board-00000000-4100-4000-8000-000000000001';
 const otherId='board-00000000-4100-4000-8000-000000000002';
 const acl=createPersonalBoardAclAdapter({});
 function policyConnection() {return {async execute(sql,params){
-  if(sql.includes('created_by_user_id = ?')){assert.match(sql,/project_id IS NULL/);return [[...(params[0]===boardId&&params[1]==='owner'?[{id:boardId}]:[])]];}
+  if(sql.includes('owner_user_id = ?')){assert.match(sql,/project_id IS NULL/);return [[...(params[0]===boardId&&params[1]==='owner'?[{id:boardId}]:[])]];}
   if(sql.includes('board_guest_grants')){assert.match(sql,/g.anonymous_session_id = \?/);assert.match(sql,/i.revoked_at IS NULL/);assert.match(sql,/i.expires_at > UTC_TIMESTAMP/);return [[...(params[0]===boardId&&params[1]==='guest'?[{id:boardId}]:[])]];}
   throw Error('Unexpected SQL');
 }};}
@@ -34,7 +34,7 @@ test('S4.1 persistence rejects guest management even with a permissive adapter',
 test('S4.1 personal list requires account or explicit guest grant; anonymous dev list query is scoped to ownerless boards',async()=>{
   const calls=[];const connection={execute:async(sql,params)=>{calls.push({sql,params});return [[]];}};
   assert.deepEqual(await acl.listBoards(connection,{}),[]);assert.equal(calls.length,0);
-  await acl.listBoards(connection,{userId:'owner'});assert.match(calls.at(-1).sql,/created_by_user_id = \?/);
+  await acl.listBoards(connection,{userId:'owner'});assert.match(calls.at(-1).sql,/owner_user_id = \?/);
   await acl.listBoards(connection,{anonymousSessionId:'guest'});assert.match(calls.at(-1).sql,/board_guest_grants/);
   assert.deepEqual(await acl.listBoards(connection,{userId:'owner',projectId:'team'}),[]);
   const dev=createAnonymousDevAclAdapter({}, {NODE_ENV:'development',OVERDRIVE_ANONYMOUS_DEV:'1'});
@@ -57,7 +57,7 @@ test('S4.1 invite flow: owner creates hashed token, guest redeems only valid inv
     if(sql.includes('INSERT INTO anonymous_sessions')){guestSessions++;return [{affectedRows:1}];}
     if(sql.includes('INSERT IGNORE INTO board_guest_grants')){assert.equal(locked,true);grant=params;return [{affectedRows:1}];}
     if(sql.includes('UPDATE board_guest_invites')){assert.equal(locked,true);revoked=true;return [{affectedRows:1}];}
-    if(sql.includes('FROM boards WHERE'))return [[...(params[0]===boardId&&sql.includes('project_id IS NULL AND deleted_at IS NULL')?[{id:boardId,project_id:null,deleted_at:null,created_by_user_id:'owner'}]:[])]];
+    if(sql.includes('FROM boards WHERE'))return [[...(params[0]===boardId&&sql.includes('project_id IS NULL AND direct_team_id IS NULL AND deleted_at IS NULL')?[{id:boardId,project_id:null,deleted_at:null,created_by_user_id:'owner'}]:[])]];
     throw Error('Unexpected SQL '+sql);
   }};
   const service={repository:{async transaction(work){locked=false;try{return await work(pool);}finally{locked=false;}},async lockBoard(_connection,id){assert.equal(id,boardId);locked=true;return {id};}}};

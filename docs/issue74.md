@@ -125,7 +125,7 @@ mysql.exe @conn overdrive -e "SHOW CREATE TABLE board_comment_projection_state; 
 if ($LASTEXITCODE) { throw '008 結構驗證失敗' }
 ```
 
-若 001–006 尚未齊全，先依團隊既有流程補齊。全新環境先依專案說明建立基礎表，再使用 mysql/board_schema_install.sql 安裝 001–008，勿另跑兩次。舊版 SQL 物件名 v004 及輸出 005 projection state verified 是歷史命名，非要求重跑團隊權限 migrations。
+若 001–006 尚未齊全，先依團隊既有流程補齊。全新環境先依專案說明建立基礎表，再使用 mysql/internal/legacy/board_schema_install.sql 安裝 001–008，勿另跑兩次。舊版 SQL 物件名 v004 及輸出 005 projection state verified 是歷史命名，非要求重跑團隊權限 migrations。
 
 ### 4. 歷史補建及故障處置
 
