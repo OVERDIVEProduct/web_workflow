@@ -40,7 +40,7 @@ export class YjsPersistencePipeline {
     };
   }
 
-  async submit({ boardId, update, modules, expectedRevisions, actor }) {
+  async submit({ boardId, update, modules, expectedRevisions, actor, commentChange }) {
     if (typeof boardId !== "string" || !boardId) throw new TypeError("A boardId is required.");
     const queue = this.#queue(boardId);
     await queue.wait;
@@ -49,7 +49,7 @@ export class YjsPersistencePipeline {
     try {
       // The caller should bind this to BoardPersistenceService.appendYjsUpdate,
       // which performs server-side board authorization and durable MySQL append.
-      receipt = await this.persist({ boardId, update, modules, expectedRevisions, actor });
+      receipt = await this.persist({ boardId, update, modules, expectedRevisions, actor, commentChange });
     } catch (cause) {
       queue.release();
       throw new YjsPersistencePipelineError("persist", { durable: false, applied: false, cause });

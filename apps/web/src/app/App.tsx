@@ -1,4 +1,5 @@
-import { Route, Routes } from "react-router";
+import { Navigate, Route, Routes } from "react-router";
+import { paymentTestPageEnabled } from '../features/payments/paymentFeatures';
 import { ROUTES } from "./routes";
 import AppLayout from "../components/layout/AppLayout";
 import DashboardPage from "../pages/DashboardPage";
@@ -7,6 +8,7 @@ import WorkflowPage from "../pages/WorkflowPage";
 import SettingsPage from "../pages/SettingsPage";
 import PaymentTestPage from "../pages/PaymentTestPage";
 import OrderPage from "../pages/OrderPage";
+import OrdersPage from '../pages/OrdersPage';
 import ProfilePage from "../pages/ProfilePage";
 import RegisterPage from "../pages/RegisterPage";
 import LandingPage from "../pages/LandingPage";
@@ -34,8 +36,9 @@ export default function App() {
         <Route path={ROUTES.workflows} element={<WorkflowsPage />} />
         <Route path="/workflows/:id" element={<WorkflowPage />} />
         <Route path={ROUTES.settings} element={<SettingsPage />} />
-        <Route path={ROUTES.paymentTest} element={<PaymentTestPage />} />
+        <Route path={ROUTES.paymentTest} element={paymentTestPageEnabled ? <PaymentTestPage /> : <Navigate to={ROUTES.settings} replace />} />
         <Route path="/orders/:id" element={<OrderPage />} />
+        <Route path={ROUTES.orders} element={<OrdersPage />} />
         <Route path={ROUTES.profile} element={<ProfilePage />} />
         <Route path="*" element={<NotFoundPage />} />
       </Route>

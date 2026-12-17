@@ -1,8 +1,9 @@
 import { awaitExecutionVersion } from "../api/executionSnapshot";
-import { currentAnonymousIdentity } from "../api/anonymousSession";
+import { currentAnonymousIdentity, invalidateBoardSession } from "../api/anonymousSession";
 import { accountAvatarVersionKey, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
 import { apiBaseUrl } from "../../profile/api/apiBase";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
+import { previewHistory } from './previewHistory';
 import * as Y from "yjs";
 import * as encoding from "lib0/encoding";
 import * as decoding from "lib0/decoding";
@@ -236,6 +237,7 @@ export function useCollaborativeWorkflow(
   templateTest = false,
   templatesEnabled = false,
   localOnly = false,
+  historyGuard?: RefObject<(before: Graph, after: Graph) => boolean>,
 ) {
   const serverBoard = !localOnly && !templateTest;
   const active = templateTest ? enabled || templatesEnabled : enabled;
@@ -499,6 +501,7 @@ export function useCollaborativeWorkflow(
         return;
       }
       if (event?.code === 4401) {
+        if (serverBoard) { provider.disconnect(); invalidateBoardSession(); }
         session.synced = false;
         offlineBootstrapStarted = true;
         setConnected(false);
@@ -690,18 +693,20 @@ export function useCollaborativeWorkflow(
     const session = sessionRef.current;
     if (!session?.synced) return;
     const manager = session.undoManager;
+    if (historyGuard && !historyGuard.current(readGraph(session), previewHistory(session.doc, manager, 'undo', Boolean(session.groups)) as Graph)) return;
     manager.stopCapturing();
     manager.undo();
     manager.stopCapturing();
-  }, []);
+  }, [historyGuard]);
   const redo = useCallback(() => {
     const session = sessionRef.current;
     if (!session?.synced) return;
     const manager = session.undoManager;
+    if (historyGuard && !historyGuard.current(readGraph(session), previewHistory(session.doc, manager, 'redo', Boolean(session.groups)) as Graph)) return;
     manager.stopCapturing();
     manager.redo();
     manager.stopCapturing();
-  }, []);
+  }, [historyGuard]);
   const lastCursor = useRef(0);
   const publishCursor = useCallback((cursor: { x: number; y: number } | null) => {
     const session = sessionRef.current;

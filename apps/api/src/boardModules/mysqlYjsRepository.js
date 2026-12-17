@@ -35,22 +35,37 @@ export class MysqlYjsRepository {
     return { updateSeq: rows[0]?.updateSeq, duplicate: insertResult.affectedRows === 0 };
   }
 
-  async listUpdatesAfter(connection, boardId, updateSeq = 0, limit = 1000) {
+  async getCommittedWatermark(connection, boardId) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const [[row]] = await connection.execute(
+      `SELECT GREATEST(
+        COALESCE((SELECT MAX(update_seq) FROM board_yjs_updates WHERE board_id = ?), 0),
+        COALESCE((SELECT through_update_seq FROM board_yjs_snapshots WHERE board_id = ?), 0)
+      ) AS updateSeq`,
+      [boardId, boardId],
+    );
+    return Number(row.updateSeq);
+  }
+
+  async listUpdatesAfter(connection, boardId, updateSeq = 0, limit = 1000, { includeHash = false } = {}) {
     if (!isBoardId(boardId)) throw invalidBoardId();
     if (!Number.isSafeInteger(updateSeq) || updateSeq < 0 || !Number.isInteger(limit) || limit < 1 || limit > 10_000) {
       throw new TypeError("Invalid Yjs update cursor or page size.");
     }
     const [rows] = await connection.execute(
-      "SELECT update_seq AS updateSeq, update_data AS updateData FROM board_yjs_updates WHERE board_id = ? AND update_seq > ? ORDER BY update_seq LIMIT ?",
+      `SELECT update_seq AS updateSeq, update_data AS updateData${includeHash ? ", update_hash AS updateHash" : ""} FROM board_yjs_updates WHERE board_id = ? AND update_seq > ? ORDER BY update_seq LIMIT ?`,
       [boardId, updateSeq, limit],
     );
     return rows;
   }
 
-  async loadSnapshot(connection, boardId) {
+  async loadSnapshot(connection, boardId, { boundBytes = false } = {}) {
     if (!isBoardId(boardId)) throw invalidBoardId();
     const [rows] = await connection.execute(
-      "SELECT revision, through_update_seq AS throughUpdateSeq, state_update AS stateUpdate, state_vector AS stateVector FROM board_yjs_snapshots WHERE board_id = ?",
+      `SELECT revision, through_update_seq AS throughUpdateSeq,
+        ${boundBytes ? "IF(OCTET_LENGTH(state_update) <= 8388608, state_update, NULL)" : "state_update"} AS stateUpdate,
+        ${boundBytes ? "IF(OCTET_LENGTH(state_vector) <= 4194304, state_vector, NULL)" : "state_vector"} AS stateVector
+       FROM board_yjs_snapshots WHERE board_id = ?`,
       [boardId],
     );
     return rows[0] ?? null;

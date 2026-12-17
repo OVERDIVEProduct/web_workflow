@@ -1,4 +1,4 @@
-import { apiBaseUrl } from './apiBase';
+import { apiBaseUrl } from './apiBase.ts';
 
 export const accountNameKey = 'overdrive:registered-display-name';
 export const accountAvatarVersionKey = 'overdrive:registered-avatar-version';

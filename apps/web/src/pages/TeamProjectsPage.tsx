@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowLeft, MoreHorizontal } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
 import TeamDialog from '../features/teams/TeamDialog';
-import { readTeamData, writeTeamData, type Project } from '../features/teams/teamStore';
+import { mutateProject, type Project } from '../features/teams/teamStore';
+import { useTeamData } from '../features/teams/useTeamData';
 import { getRegisteredAccountDetails } from '../features/profile/api/registrationApi';
 import { ROUTES, type TeamProjectsListState, type TeamRouteState } from '../app/routes';
 
@@ -21,7 +22,7 @@ export default function TeamProjectsPage() {
   const navigate = useNavigate();
   const routeState = location.state as TeamRouteState | null;
   const initial = routeState?.teamProjects?.teamId === teamId ? routeState.teamProjects : undefined;
-  const [data, setData] = useState(readTeamData);
+  const {data,loading,error}=useTeamData();
   const [query, setQuery] = useState(initial?.query ?? '');
   const [privacy, setPrivacy] = useState(initial?.privacy ?? 'all');
   const [owner, setOwner] = useState(initial?.owner ?? '');
@@ -29,27 +30,20 @@ export default function TeamProjectsPage() {
   const [list, setList] = useState(initial?.list ?? true);
   const [page, setPage] = useState(initial?.page ?? 1);
   const [menu, setMenu] = useState<string>();
+  const activeActions = useRef<HTMLDivElement>(null);
   const [deleteProject, setDeleteProject] = useState<Project | null>(null);
   const team = data.teams.find(item => item.id === teamId);
   const account = getRegisteredAccountDetails();
   const email = normalizeEmail(account?.email ?? undefined);
   const teamMember = team?.members.find(member => normalizeEmail(member.email) === email);
   const teamOwner = Boolean(team && ((email && normalizeEmail(team.ownerEmail) === email) ||
-    (account?.displayName && team.owner.toLocaleLowerCase() === account.displayName.toLocaleLowerCase()) || teamMember?.role === '擁有者'));
+    teamMember?.role === '擁有者'));
 
   const allProjects = useMemo(() => data.projects.filter(project => project.teamId === teamId)
     .sort((a, b) => sortProjects(a, b, sort)), [data.projects, sort, teamId]);
 
   function accessFor(project: Project) {
-    const explicitRoleEntry = Object.entries(project.authorizedMemberRoles ?? {}).find(([key]) => normalizeEmail(key) === email);
-    const explicitRole = explicitRoleEntry?.[1];
-    const projectTeamMember = team?.members.find(member => member.projectId === project.id && normalizeEmail(member.email) === email);
-    const externalMember = project.externalMembers?.find(member => normalizeEmail(member.email) === email);
-    const projectOwner = Boolean(email && normalizeEmail(project.ownerEmail) === email);
-    const isProjectMember = Boolean(email && ((project.authorizedMemberEmails ?? []).some(item => normalizeEmail(item) === email) || projectTeamMember || externalMember));
-    const canManage = teamOwner || projectOwner || teamMember?.role === '編輯者' || projectTeamMember?.role === '擁有者' || projectTeamMember?.role === '編輯者' || explicitRole === '編輯者' || externalMember?.role === '編輯者';
-    const canViewPrivate = canManage || isProjectMember;
-    return { canManage, canView: project.privacy !== 'Private' || canViewPrivate };
+    return {canManage:project.canManage===true,canView:true};
   }
 
   const visibleProjects = allProjects.filter(project => {
@@ -63,11 +57,35 @@ export default function TeamProjectsPage() {
   const totalPages = Math.max(1, Math.ceil(visibleProjects.length / pageSize));
   const currentPage = Math.min(page, totalPages);
   const pageProjects = visibleProjects.slice((currentPage - 1) * pageSize, currentPage * pageSize);
+  const activeMenu = pageProjects.some(project => project.id === menu && project.canManage) ? menu : undefined;
   const ownerOptions = [...new Set(allProjects.filter(project => accessFor(project).canView).map(project => project.ownerEmail ? normalizeEmail(project.ownerEmail) : '__unassigned'))];
 
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);
   }, [currentPage, page]);
+
+  useEffect(() => { setMenu(undefined); }, [location.key, currentPage]);
+  useEffect(() => {
+    if (menu && !activeMenu) setMenu(undefined);
+  }, [menu, activeMenu]);
+
+  useEffect(() => {
+    if (!activeMenu) return;
+    function outside(event: PointerEvent) {
+      if (event.target instanceof Node && !activeActions.current?.contains(event.target)) setMenu(undefined);
+    }
+    function escape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || !activeActions.current) return;
+      activeActions.current.querySelector('button')?.focus();
+      setMenu(undefined);
+    }
+    document.addEventListener('pointerdown', outside, true);
+    document.addEventListener('keydown', escape);
+    return () => {
+      document.removeEventListener('pointerdown', outside, true);
+      document.removeEventListener('keydown', escape);
+    };
+  }, [activeMenu]);
 
   function listState(): TeamProjectsListState {
     return { teamId, query, privacy, owner, sort, list, page: currentPage };
@@ -85,15 +103,14 @@ export default function TeamProjectsPage() {
     setMenu(undefined);
   }
 
-  function removeProject() {
+  async function removeProject() {
     if (!deleteProject) return;
-    const next = { ...data, projects: data.projects.filter(project => project.id !== deleteProject.id) };
-    writeTeamData(next);
-    setData(next);
+    await mutateProject(`/api/projects/${encodeURIComponent(deleteProject.id)}`,'DELETE');
     setDeleteProject(null);
     setMenu(undefined);
   }
 
+  if (!team && (loading||error)) return <div className="page-container"><p role="status">{error||'正在載入團隊…'}</p></div>;
   if (!team) return <div className="page-container">
     <p className="panel">找不到此團隊。</p>
     <Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link>
@@ -101,7 +118,7 @@ export default function TeamProjectsPage() {
 
   const myRole = teamOwner ? '擁有者' : teamMember?.role;
   const ownerLabel = (project: Project) => {
-    if (!project.ownerEmail) return '未指派擁有者';
+    if (!project.ownerEmail) return '沿用團隊管理權限';
     const member = team.members.find(item => normalizeEmail(item.email) === normalizeEmail(project.ownerEmail));
     return member?.name || project.ownerEmail;
   };
@@ -128,7 +145,7 @@ export default function TeamProjectsPage() {
       </select>
       <select className="field-control" aria-label="擁有者" value={owner} onChange={event => { setOwner(event.target.value); setPage(1); }}>
         <option value="">所有擁有者</option>
-        {ownerOptions.map(value => <option key={value} value={value}>{value === '__unassigned' ? '未指派擁有者' : team.members.find(member => normalizeEmail(member.email) === value)?.name || value}</option>)}
+        {ownerOptions.map(value => <option key={value} value={value}>{value === '__unassigned' ? '沿用團隊管理權限' : team.members.find(member => normalizeEmail(member.email) === value)?.name || value}</option>)}
       </select>
       <select className="field-control" aria-label="排序" value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
         <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option>
@@ -148,10 +165,10 @@ export default function TeamProjectsPage() {
           </Link>
           <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
           <div className="team-project-row-meta"><small className="team-project-owner">{ownerLabel(project)}</small>{updated && <small className="team-project-created">建立於 {updated}</small>}</div>
-          {canManage && <div className="team-row-actions">
+          {canManage && <div className="team-row-actions" ref={menu === project.id ? activeActions : undefined}>
             <button type="button" className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20} aria-hidden="true" /></button>
             {menu === project.id && <div className="team-menu">
-              <button type="button" onClick={() => navigateProject(ROUTES.projectMembers(project.id))}>成員管理</button>
+              {project.canManageMembers && <button type="button" onClick={() => navigateProject(ROUTES.projectMembers(project.id))}>成員管理</button>}
               <button type="button" onClick={() => navigateProject(ROUTES.projectEdit(project.id))}>專案編輯</button>
               <button type="button" className="team-menu-danger" onClick={() => { setDeleteProject(project); setMenu(undefined); }}>刪除專案</button>
             </div>}

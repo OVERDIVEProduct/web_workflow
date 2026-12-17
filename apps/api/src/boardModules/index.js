@@ -2,13 +2,19 @@ import { boardModuleRegistry } from "./moduleRegistry.js";
 import { BoardPersistenceService } from "./boardPersistenceService.js";
 import { MysqlBoardRepository } from "./mysqlBoardRepository.js";
 import { MysqlYjsRepository } from "./mysqlYjsRepository.js";
+import { MysqlCommentProjectionState } from "./mysqlCommentProjectionState.js";
 import { YjsPersistencePipeline } from "./yjsPersistencePipeline.js";
 
 // Internal API composition only. Do not expose HTTP/WS routes until an ACL adapter is supplied.
-export function createBoardPersistenceService(pool, registry = boardModuleRegistry) {
+export function createBoardPersistenceService(pool, registry = boardModuleRegistry, {journal} = {}) {
   const repository = new MysqlBoardRepository(pool);
   const yjsRepository = new MysqlYjsRepository();
-  return new BoardPersistenceService({ repository, registry, yjsRepository });
+  const projectionState = new MysqlCommentProjectionState();
+  return new BoardPersistenceService({
+    repository, registry, yjsRepository, journal,
+    readCommentProjectionState: projectionState.read.bind(projectionState),
+    activateCommentProjection: projectionState.activate.bind(projectionState),
+  });
 }
 
 export function createBoardYjsPersistencePipeline(service, { apply, broadcast }) {
@@ -16,8 +22,8 @@ export function createBoardYjsPersistencePipeline(service, { apply, broadcast })
     throw new TypeError("A BoardPersistenceService with collaborative persistence is required.");
   }
   return new YjsPersistencePipeline({
-    persist: ({ boardId, update, modules, expectedRevisions, actor }) =>
-      service.persistCollaborativeUpdate(boardId, update, modules, expectedRevisions, actor),
+    persist: ({ boardId, update, modules, expectedRevisions, actor, commentChange }) =>
+      service.persistCollaborativeUpdate(boardId, update, modules, expectedRevisions, actor, commentChange),
     apply,
     broadcast,
   });

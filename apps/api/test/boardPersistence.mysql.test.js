@@ -178,6 +178,14 @@ async function runV41Migration(connection) {
   assert.ok(ALLOWED_SCHEMAS.has(identity.schemaName), `Refusing migration outside test schemas: ${identity.schemaName}.`);
   const source = await readFile(resolve(root, "mysql/migrations/001_board_persistence.sql"), "utf8");
   for (const statement of validateMigrationStatements(source)) await connection.query(statement);
+  // After independently checking V4.1 DDL, add the current repository's parent tables/scope columns in this isolated fixture.
+  const [[scopeColumn]]=await connection.query("SELECT COUNT(*) AS n FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='boards' AND COLUMN_NAME='owner_user_id'");
+  if(!Number(scopeColumn.n)) {
+    const {schemaContract}=await import('../src/schemaContract.js');
+    for(const t of schemaContract.tables.filter(t=>['teams','team_members','projects','project_members'].includes(t.name))) await connection.query(t.ddl);
+    const ownership=await readFile(resolve(root,'mysql/migrations/009_board_ownership.sql'),'utf8');
+    for(const statement of ownership.replace(/^--.*$/gm,'').split(';').map(s=>s.trim()).filter(Boolean))await connection.query(statement);
+  }
 }
 
 async function tableNames(connection) {
@@ -257,8 +265,8 @@ async function runSchemaIntegration({ pool, connection, repository, service, yjs
     }
 
     await connection.execute(
-      "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json) VALUES (?, NULL, ?, ?, JSON_OBJECT())",
-      [boardId, userId, upgrade ? "Legacy board" : "Fresh board"],
+      "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json, owner_user_id) VALUES (?, NULL, ?, ?, JSON_OBJECT(), ?)",
+      [boardId, userId, upgrade ? "Legacy board" : "Fresh board", userId],
     );
     boardInserted = true;
     await runV41Migration(connection);
@@ -404,6 +412,84 @@ async function runSchemaIntegration({ pool, connection, repository, service, yjs
   }
 }
 
+// S01: run only allowlisted CREATE TABLE statements against the explicitly isolated
+// schemas. Never execute the source files' USE overdrive directive against a live DB.
+const teamMigrationTables = [
+  ["004_team_project_access.sql", ["teams", "team_members", "projects"]],
+  ["005_board_team_permissions.sql", ["board_access_settings", "board_allowed_members", "board_member_permissions"]],
+  ["006_board_team_guest_invitations.sql", ["board_team_guest_invitations"]],
+];
+async function teamMigrationStatements() {
+  const result = [];
+  for (const [file, names] of teamMigrationTables) {
+    const statements = splitSqlStatements(await readFile(resolve(root, "mysql/migrations", file), "utf8"));
+    assert.match(statements.shift() ?? "", /^USE\s+overdrive$/i);
+    assert.deepEqual(statements.map(tableName), names, `Unexpected SQL in ${file}`);
+    for (const statement of statements) {
+      assert.doesNotMatch(statement, /\b(?:DROP|TRUNCATE|DELETE\s+FROM|INSERT\s+INTO|UPDATE\s+[^ ]+\s+SET|GRANT)\b/i);
+      result.push(statement);
+    }
+  }
+  return result;
+}
+test("S01 PR89 test DDL is limited to seven allowlisted table definitions", async () => {
+  assert.equal((await teamMigrationStatements()).length, 7);
+});
+async function runTeamSchemaIntegration({ pool, connection, service, schema }) {
+  await assertSafeConnection(connection, schema, username);
+  const { schemaContract } = await import('../src/schemaContract.js');
+  const statements = schemaContract.tables.filter(t=>['teams','team_members','team_invitations','projects','project_members','board_access_settings','board_allowed_members','board_member_permissions','board_team_guest_invitations','board_invitations','board_members','board_member_rules'].includes(t.name)).map(t=>t.ddl);
+  for (let pass = 0; pass < 2; pass++) for (const sql of statements) await connection.query(sql);
+  const tables = await tableNames(connection);
+  for (const [, names] of teamMigrationTables) for (const name of names) assert.ok(tables.has(name), `Missing ${name}`);
+  const { createTeamBoardAclAdapter } = await import("../src/boardModules/teamBoardAcl.js");
+  const acl = createTeamBoardAclAdapter(pool);
+  const users = Array.from({ length: 3 }, () => ({ userId: randomUUID(), email: `${randomUUID()}@invalid.example` }));
+  const [owner, editor, viewer] = users;
+  const teamId = randomUUID(), projectId = randomUUID();
+  const insertedUsers = [];
+  let boardId, teamInserted = false;
+  const actor = principal => ({ ...principal, personalBoard: true,
+    authorizeProjectCreate: (tx, target, action) => acl.authorizeProjectCreate(tx, { ...principal, projectId: target, action }),
+    authorizeBoard: (tx, id, action) => acl.authorizeBoard(tx, { ...principal, boardId: id, action }),
+  });
+  try {
+    for (const user of users) {
+      await connection.execute("INSERT INTO user_accounts (id,email,display_name) VALUES (?,?,?)", [user.userId,user.email,"S01 isolated fixture"]);
+      insertedUsers.push(user.userId);
+    }
+    await connection.execute("INSERT INTO teams (id,name,owner_email,owner_user_id) VALUES (?,?,?,?)", [teamId,"S01 fixture",owner.email,owner.userId]); teamInserted=true;
+    await connection.execute("INSERT INTO team_members (team_id,email,role,user_id) VALUES (?,?,?,?),(?,?,?,?),(?,?,?,?)", [teamId,owner.email,"擁有者",owner.userId,teamId,editor.email,"編輯者",editor.userId,teamId,viewer.email,"檢視者",viewer.userId]);
+    await connection.execute("INSERT INTO projects (id,team_id,name,visibility) VALUES (?,?,?,'Public')", [projectId,teamId,"S01 fixture"]);
+    const created = await service.createReactFlowBoard({projectId,name:"S01 isolated board",graph:{nodes:[],edges:[],groups:[]}}, actor(editor));
+    boardId=created.boardId;
+    assert.equal(created.board.project_id,projectId);
+    await assert.rejects(service.createReactFlowBoard({projectId,name:"Denied"},actor(viewer)),{code:"BOARD_FORBIDDEN"});
+    await service.assertWorkflowExecutionAccess(boardId,actor(editor));
+    await assert.rejects(service.assertWorkflowExecutionAccess(boardId,actor(viewer)),{code:"BOARD_FORBIDDEN"});
+    // An accepted guest grant must not override a restrictive team membership.
+    const inviteId=randomUUID();
+    await connection.execute("INSERT INTO board_invitations (id,board_id,invited_user_id,email_snapshot,invited_by_user_id,role,status,origin,created_at,expires_at,responded_at) VALUES (?,?,?,?,?,?,'已接受','live',CURRENT_TIMESTAMP(3),DATE_ADD(CURRENT_TIMESTAMP,INTERVAL 1 DAY),CURRENT_TIMESTAMP(3))", [inviteId,boardId,viewer.userId,viewer.email,owner.userId,"編輯者"]);
+    await connection.execute("INSERT INTO board_members (board_id,user_id,source_invitation_id,role,granted_at,updated_at) VALUES (?,?,?,?,CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))",[boardId,viewer.userId,inviteId,'編輯者']);
+    let listed = await acl.listBoards(connection,viewer);
+    assert.equal(listed.filter(b=>b.id===boardId).length,1);
+    assert.equal(listed.find(b=>b.id===boardId).accessRole,"viewer");
+    await connection.execute("INSERT INTO board_access_settings (board_id,access_mode) VALUES (?,?)", [boardId,"僅限指定成員"]);
+    listed = await acl.listBoards(connection,viewer);
+    assert.equal(listed.some(b=>b.id===boardId),false);
+    assert.equal(await acl.authorizeBoard(connection,{...viewer,boardId,action:"board:read"}),false);
+    tDiagnostic(`${schema}: S01 seven tables, reapply, project creation, effective role and duplicate grants verified.`);
+  } finally {
+    // Clean up only the UUID fixtures created above; no schema/table drop.
+    if (boardId) {
+      await connection.execute("DELETE FROM workflows WHERE board_id=?", [boardId]);
+      await connection.execute("DELETE FROM boards WHERE id=?", [boardId]);
+    }
+    if(teamInserted) { await connection.execute("DELETE FROM projects WHERE id=?",[projectId]); await connection.execute("DELETE FROM teams WHERE id=?",[teamId]); }
+    for(const id of insertedUsers) await connection.execute("DELETE FROM user_accounts WHERE id=?",[id]);
+  }
+}
+
 function tDiagnostic(message) { console.log(`# ${message}`); }
 
 test("real MySQL schemas initialize, migrate, upgrade legacy Workflow data, and exercise Board/Yjs repositories", {
@@ -431,6 +517,7 @@ test("real MySQL schemas initialize, migrate, upgrade legacy Workflow data, and 
     try {
       await assertSafeConnection(connection, schema, username);
       await runSchemaIntegration({ pool, connection, repository, service, yjsRepository, schema, upgrade: schema === upgradeDatabase });
+      await runTeamSchemaIntegration({ pool, connection, service, schema });
     } finally {
       connection.release();
       await pool.end();

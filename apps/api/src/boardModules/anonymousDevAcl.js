@@ -53,7 +53,7 @@ export function createAnonymousDevAclAdapter(pool, env = process.env) {
     },
     async authorizeBoard(connection, { boardId, anonymousSessionId }) {
       if (!await activePrincipal(connection, anonymousSessionId)) return false;
-      const [rows] = await connection.execute("SELECT id FROM boards WHERE id = ? AND deleted_at IS NULL AND project_id IS NULL AND created_by_user_id IS NULL", [boardId]);
+      const [rows] = await connection.execute("SELECT id FROM boards WHERE id = ? AND deleted_at IS NULL AND project_id IS NULL AND direct_team_id IS NULL AND created_by_user_id IS NULL", [boardId]);
       return rows.length === 1;
     },
     async authorizeProjectCreate(connection, { anonymousSessionId }) { return activePrincipal(connection, anonymousSessionId); },

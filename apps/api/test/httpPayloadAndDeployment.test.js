@@ -61,20 +61,15 @@ test('S13: exact UTF-8 byte limit and invalid UTF-8 are checked before parsing',
   assert.equal((await send(port, [bytes])).status, 200);
 });
 
-test('S13: deployment manifests include ordered guest migrations and exact shared origins', () => {
+test('S13: deployment manifests use the single schema installer and exact shared origins', () => {
   const root = new URL('../../../', import.meta.url);
   const compose = readFileSync(new URL('infra/compose.yaml', root), 'utf8');
   const nginx = readFileSync(new URL('infra/nginx/default.conf', root), 'utf8');
   const startup = readFileSync(new URL('scripts/start-local.ps1', root), 'utf8');
   const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/(\d+)-[^\n]+/g)];
-  assert.deepEqual(init.map(m => m[2]), ['10', '20', '30', '35', '40', '50']);
-  assert.deepEqual(init.filter(m => m[1].startsWith('migrations/')).map(m => m[1].replace(/\r$/, '').replace(/^migrations\//, '')), [
-    '001_board_persistence.sql', '002_anonymous_sessions.sql', '003_board_guest_access.sql',
-  ]);
-  assert.equal(new Set(init.map(m => m[2])).size, init.length, 'init migration order prefixes must be unique');
-  for (const m of init) assert.ok(existsSync(new URL(`mysql/${m[1]}`, root)), m[1]);
-  assert.match(init[4][1], /002_anonymous_sessions/);
-  assert.match(init[5][1], /003_board_guest_access/);
+  assert.deepEqual(init.map(m => [m[1].trim(), m[2]]), [['OVERDRIVE_V4.2_S13_全新資料庫初始化.sql', '10']]);
+  for (const m of init) assert.ok(existsSync(new URL(`mysql/${m[1].trim()}`, root)), m[1]);
+  assert.match(compose, /schema_migrations WHERE version='V4.2-S13'/);
   const origins = [...compose.matchAll(/^\s*OVERDRIVE_BOARD_ALLOWED_ORIGINS: "([^"]+)"/gm)].map(m => m[1]);
   assert.equal(origins.length, 2);
   assert.equal(origins[0], origins[1]);

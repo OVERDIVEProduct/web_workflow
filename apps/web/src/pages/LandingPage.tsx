@@ -48,7 +48,7 @@ export default function LandingPage() {
         <div className="panel public-template">
           <Boxes size={28} aria-hidden="true" />
           <div><h3>示範工作流程</h3><p>從手動觸發、HTTP Request 到 Output，了解節點如何傳遞資料。</p></div>
-          <Link className="team-secondary" to={ROUTES.workflow('demo')}>開啟示範白板</Link>
+          <Link className="team-secondary" to={ROUTES.login}>登入後建立白板</Link>
         </div>
       </section>
       <section className="public-section" id="faq">

@@ -467,3 +467,195 @@ test('S11 import rolls back new board and modules if initial snapshot fails', as
   await assert.rejects(persistence.importBoardJson({projectId:'project-1',document},allowActor),/snapshot failed/);
   assert.equal(repository.boards.size,0);assert.equal(repository.modules.size,0);assert.equal(repository.workflows.size,0);
 });
+
+test("comment readiness, journal cutover and writes use the locked collaboration transaction", async () => {
+  const repository = new MemoryRepository();
+  const events = [];
+  let ready = null;
+  let lookupError;
+  let duplicate = null;
+  let tx;
+  const transaction = repository.transaction.bind(repository);
+  repository.transaction = work => transaction(async connection => {
+    tx = connection;
+    try {
+      return await work(connection);
+    } finally { tx = undefined; }
+  });
+  const lockBoard = repository.lockBoard.bind(repository);
+  repository.lockBoard = async (connection, id) => {
+    assert.equal(connection, tx);
+    events.push("lock");
+    return lockBoard(connection, id);
+  };
+  const persistence = new BoardPersistenceService({
+    repository, registry: boardModuleRegistry,
+    yjsRepository: {
+      async getCommittedWatermark(connection) {
+        assert.equal(connection, tx);
+        return 4;
+      },
+      async findUpdate(connection) {
+        assert.equal(connection, tx);
+        events.push("dedupe");
+        return duplicate;
+      },
+      async appendUpdate(connection) {
+        assert.equal(connection, tx);
+        events.push("journal");
+        return { updateSeq: 4, duplicate: false };
+      },
+    },
+    async readCommentProjectionState(connection) {
+      assert.equal(connection, tx);
+      events.push("state");
+      if (lookupError) throw lookupError;
+      return ready;
+    },
+  });
+  const { id } = await persistence.createBoard({ projectId: "project-1" }, allowActor);
+  const parts = splitReactFlowBoardGraph({ nodes: [], edges: [], groups: [] });
+  const modules = ["canvas", "workflow"].map(type => ({ type, schemaVersion: 1, data: parts[type] }));
+  const write = (revision, change, principal = allowActor) => persistence.persistCollaborativeUpdate(
+    id, new Uint8Array([1]), modules, { canvas: revision, workflow: revision }, principal, change,
+  );
+  persistence.commentRepository.applyChanges = async (connection, boardId, before, after, options) => {
+    assert.equal(connection, tx);
+    assert.equal(boardId, id);
+    assert.deepEqual([before, after], [[], ["projected"]]);
+    assert.equal(options.verifiedAuthors.size, 0);
+    events.push("comments");
+  };
+  const commentChange = {
+    boardRevision: 3, throughUpdateSeq: 3, verifiedAuthors: new Map(),
+    project() { events.push("project"); return { before: [], after: ["projected"] }; },
+  };
+
+  // Editing a board alone must not grant the owner-only resolution action.
+  await assert.rejects(write(0, { ...commentChange, requiresOwner: true }), { code: "BOARD_FORBIDDEN" });
+  assert.deepEqual(events.splice(0), ["lock"]);
+  await write(0, commentChange);
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state", "journal"]);
+  ready = { boardRevision: 3, throughUpdateSeq: 3 };
+  lookupError = Error("readiness lookup failed");
+  await assert.rejects(write(1, commentChange), lookupError);
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  assert.equal(repository.boards.get(id).revision, 3);
+  lookupError = undefined;
+  duplicate = { updateSeq: 3, duplicate: true };
+  assert.equal((await write(1, commentChange)).commentJournal, "pre-activation");
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  duplicate = null;
+  await assert.rejects(write(1, { ...commentChange, boardRevision: 1 }), { code: "REVISION_CONFLICT" });
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  await assert.rejects(write(1, { ...commentChange, requiresOwner: true }), { code: "BOARD_FORBIDDEN" });
+  assert.deepEqual(events.splice(0), ["lock"]);
+  const actions = [];
+  await write(1, { ...commentChange, requiresOwner: true }, {
+    ...allowActor,
+    async authorizeBoard(connection, target, action) {
+      assert.equal(connection, tx);
+      assert.equal(target, id);
+      actions.push(action);
+      return true;
+    },
+  });
+  assert.deepEqual(actions, ["board:edit", "board:delete"]);
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state", "journal", "project", "comments"]);
+  assert.equal(repository.boards.get(id).revision, 5);
+  await assert.rejects(write(2), { code: "COLLABORATIVE_WRITE_REQUIRED" });
+  assert.deepEqual(events.splice(0), ["lock", "dedupe", "state"]);
+  await write(2, null);
+  assert.deepEqual(events, ["lock", "dedupe", "state", "journal"]);
+});
+
+test("new template stores matching modules and Yjs before activating comments in the same transaction", async () => {
+  for (const scenario of ["success", "activation-error", "snapshot-mismatch"]) {
+    const repository = new MemoryRepository();
+    let activeConnection;
+    let snapshot;
+    let activation;
+    const transaction = repository.transaction.bind(repository);
+    repository.transaction = work => transaction(async connection => {
+      activeConnection = connection;
+      connection.execute = async () => [[{ rows_total: 0 }]];
+      try { return await work(connection); }
+      catch (error) { snapshot = undefined; throw error; }
+      finally { activeConnection = undefined; }
+    });
+    const persistence = new BoardPersistenceService({
+      repository, registry: boardModuleRegistry,
+      yjsRepository: {
+        async saveSnapshot(connection, value) {
+          assert.equal(connection, activeConnection);
+          snapshot = { ...value, revision: 1 };
+        },
+        async loadSnapshot(connection) {
+          assert.equal(connection, activeConnection);
+          if (scenario === "snapshot-mismatch") return { ...snapshot, stateVector: Uint8Array.of(0) };
+          return snapshot;
+        },
+        async listUpdatesAfter(connection) {
+          assert.equal(connection, activeConnection);
+          return [];
+        },
+      },
+      async activateCommentProjection(connection, id, baseline) {
+        assert.equal(connection, activeConnection);
+        assert.equal(snapshot.boardId, id);
+        assert.equal(repository.modules.get(id).get("canvas").revision, 1);
+        assert.equal(repository.workflows.get(id).revision, 1);
+        if (scenario === "activation-error") throw new Error("activation insert failed");
+        activation = baseline;
+      },
+    });
+    const graph = {
+      nodes: [
+        { id: "start", type: "manualTrigger", position: { x: 10, y: 20 }, data: { label: "Start", config: {} } },
+        { id: "note", type: "stickyNote", selected: true, position: { x: 0, y: 0 }, data: { templateGeometry: { width: 100, height: 50 } } },
+      ],
+      edges: [{ id: "edge", source: "start", target: "note", selected: true }],
+      groups: [{ id: "group", name: "Template", nodeIds: ["start", "note"], edgeIds: ["edge"] }],
+    };
+    if (scenario !== "success") {
+      const { exportBoardTransfer } = await import("../src/boardModules/boardTransfer.js");
+      const document = exportBoardTransfer({ board: { name: "Rollback" }, graph });
+      await assert.rejects(persistence.importBoardJson({ projectId: "project-1", document }, allowActor),
+        scenario === "activation-error" ? /activation insert failed/ : { code: "COMMENT_PROJECTION_NOT_READY" });
+      assert.deepEqual([repository.boards.size, repository.modules.size, repository.workflows.size], [0, 0, 0]);
+      assert.equal(snapshot, undefined);
+    } else {
+      const { exportBoardTransfer } = await import("../src/boardModules/boardTransfer.js");
+      const document = exportBoardTransfer({ board: { name: "Official copy" }, graph });
+      const { boardId: copyId } = await persistence.importBoardJson({ projectId: "project-1", document }, allowActor);
+      const copy = (await persistence.loadReactFlowBoardGraph(copyId, allowActor)).graph;
+      const note = copy.nodes.find(node => node.type === "stickyNote");
+      assert.equal(note.data.label, "");
+      assert.equal(note.data.templateGrouped, true);
+      assert.equal(note.selected, undefined);
+      assert.ok(copy.groups[0].nodeIds.includes(note.id));
+      assert.deepEqual(activation, { boardRevision: 3, throughUpdateSeq: 0 });
+      activation = undefined;
+    }
+    const creation = persistence.createReactFlowBoard({ name: "Template", projectId: "project-1", graph }, allowActor);
+    if (scenario !== "success") {
+      await assert.rejects(creation, scenario === "activation-error"
+        ? /activation insert failed/
+        : { code: "COMMENT_PROJECTION_NOT_READY" });
+      assert.deepEqual([repository.boards.size, repository.modules.size, repository.workflows.size], [0, 0, 0]);
+      assert.equal(snapshot, undefined);
+      assert.equal(activation, undefined);
+    } else {
+      const { boardId: id } = await creation;
+      assert.deepEqual(activation, { boardRevision: 3, throughUpdateSeq: 0 });
+      const stored = (await persistence.loadReactFlowBoardGraph(id, allowActor)).graph;
+      assert.deepEqual(stored.groups, graph.groups);
+      assert.deepEqual(stored.edges, [{ id: "edge", source: "start", target: "note" }]);
+      assert.equal(stored.nodes.find(node => node.id === "note").data.label, "");
+      assert.equal(stored.nodes.find(node => node.id === "note").data.templateGrouped, true);
+      assert.equal(stored.nodes.find(node => node.id === "start").data.label, "Start");
+      assert.equal(graph.nodes[1].data.label, undefined);
+      assert.equal(graph.nodes[1].selected, true);
+    }
+  }
+});

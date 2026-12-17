@@ -3,7 +3,7 @@ import { assertExpectedVersion, validateExpectedVersion, snapshotVersion as getS
 import { publicHttpFetch } from "../../../worker/src/publicHttp.js";
 import { randomUUID } from "node:crypto";
 import { planExecutionTarget, runWorkflow, validateGraph, runNodeStep } from "../../../worker/src/engine.js";
-import { getAccountSession } from "../accountSessions.js";
+import { getAccountSession, authorizeBoardSession } from "../accountSessions.js";
 import { RunStore } from "../runStore.js";
 import { boardRunOwner } from "./boardRunOwnership.js";
 
@@ -14,13 +14,17 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
     const origin = req.headers.origin;
     if (origin && !boardExecutionOrigins.has(origin)) return json(res, 403, { error: "Board execution origin is not allowed." });
     try {
-      const session = anonymousDevAdapter
-        ? await anonymousDevAdapter.getSession(mysqlPool, req)
-        : await (boardAclAdapter?.getSession ?? getAccountSession)(mysqlPool, req);
+      const getSession = (db, request) => anonymousDevAdapter
+        ? anonymousDevAdapter.getSession(db, request)
+        : (boardAclAdapter?.getSession ?? getAccountSession)(db, request);
+      const session = await getSession(mysqlPool, req);
       if (session?.anonymousGuest) return json(res, 403, { error: "匿名訪客未獲授權執行工作流程。" });
       if (!session) return json(res, 401, { error: "請重新進入白板或登入。" });
       if (typeof boardAclAdapter?.authorizeBoard !== "function") {
         return json(res, 503, { error: "Workflow execution is unavailable until Board ACL integration is configured." });
+      }
+      if (req.method === "POST" && !boardRunMatch[3] && !/^application\/json(?:\s*;|$)/i.test(req.headers["content-type"] ?? "")) {
+        return json(res, 415, { error: "Board execution requires application/json." });
       }
       const boardId = decodeURIComponent(boardRunMatch[1]);
       const principal = boardRunOwner(session, boardId);
@@ -28,8 +32,8 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
         userId: session.id,
         anonymousDev: session.anonymousDev === true,
         anonymousSessionId: session.anonymousSessionId,
-        authorizeBoard: (connection, id, action) => boardAclAdapter.authorizeBoard(connection, {
-          userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId: id, action,
+        authorizeBoard: (connection, id, action) => authorizeBoardSession({
+          adapter: boardAclAdapter, getSession, connection, request: req, expected: session, boardId: id, action,
         }),
       };
       // Re-check permission for run access as well as at run creation so revoked
@@ -66,9 +70,10 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
         if (!runStore.reserveStep(stepId, controller)) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
         const abort = () => controller.abort();
         res.once("close", abort);
-        const stopDeletionWatch = watchBoardDeletion(boardId, controller);
+        const stopDeletionWatch = watchBoardDeletion(boardId, controller, req, session);
         try {
-          const result = await runNodeStep(node, payload.inputItems, { signal: controller.signal, fetchImpl: (url, init) => publicHttpFetch(new URL(String(url)), init), allowAnyHost: false, usePinnedData: true });
+          if(stopDeletionWatch.check&&!await stopDeletionWatch.check())return json(res,403,{error:"白板執行權限已撤銷。"});
+          const result = await runNodeStep(node, payload.inputItems, { signal: controller.signal, fetchImpl: async(url, init) => {if(stopDeletionWatch.check&&!await stopDeletionWatch.check())throw Error("白板執行權限已撤銷。");return publicHttpFetch(new URL(String(url)), init);}, allowAnyHost: false, usePinnedData: true });
           if (!res.destroyed) {
             if (Buffer.byteLength(JSON.stringify(result)) > runStore.maxRunBytes) return json(res, 413, { code: "RUN_RESULT_LIMIT", error: "單節點結果超過大小上限。" });
             return json(res, 200, { ...result, snapshotVersion });
@@ -95,10 +100,11 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
       const runId = randomUUID();
       const controller = new AbortController();
       if (!runStore.begin({ id: runId, owner: principal, workflowId: graph.id, targetNodeId: payload.targetNodeId, snapshotVersion, controller })) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
-      const stopDeletionWatch = watchBoardDeletion(boardId, controller);
+      const stopDeletionWatch = watchBoardDeletion(boardId, controller, req, session);
       void runWorkflow(graph, {
         triggerId: payload.triggerId, targetNodeId: payload.targetNodeId,
-        previousRuns, runId, signal: controller.signal, fetchImpl: (url, init) => publicHttpFetch(new URL(String(url)), init),
+        previousRuns, runId, signal: controller.signal, beforeTask:stopDeletionWatch.check,
+        fetchImpl:async(url,init)=>{if(stopDeletionWatch.check&&!await stopDeletionWatch.check())throw Error("白板執行權限已撤銷。");return publicHttpFetch(new URL(String(url)), init);},
         allowAnyHost: false, usePinnedData: true,
         onEvent: run => runStore.update(runId, run),
       }).catch(error => runStore.fail(runId, error)).finally(() => { stopDeletionWatch(); runStore.finish(runId); });
