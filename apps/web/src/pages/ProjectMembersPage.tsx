@@ -25,7 +25,7 @@ export default function ProjectMembersPage() {
     navigate(returnPath,{state:returnState});
   }
   return <div className="page-container">
-    <PageTitle title="專案成員管理" subtitle={`${team?.name ?? '未歸屬團隊'} · ${project.name}`} actions={<Link className="team-secondary" to={returnPath} state={returnState}>{returnState?.teamProjects ? '返回專案列表' : '返回團隊管理'}</Link>} />
+    <PageTitle title="專案成員管理" subtitle={`${team?.name ?? '未歸屬團隊'} · ${project.name}`} back={<Link to={returnPath} state={returnState}>{returnState?.teamProjects ? '返回專案列表' : '返回團隊管理'}</Link>} />
     <p className="notice">成員與權限僅套用於此專案；白板沿用專案權限。資料儲存在伺服器。</p>
     <ProjectMembersEditor project={project} team={team} onSubmit={save} />
   </div>;

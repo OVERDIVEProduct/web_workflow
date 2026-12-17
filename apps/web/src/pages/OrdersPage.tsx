@@ -52,9 +52,7 @@ export default function OrdersPage() {
   const loginReturn = ROUTES.orders + (params.size ? `?${params}` : '');
 
   return <div className="page-container orders-page">
-    <Link className="orders-back" to={ROUTES.settings}>返回設定</Link>
-    <PageTitle title="我的訂單" />
-    <p className="orders-intro">查看範本購買紀錄、付款進度與解鎖狀態。</p>
+    <PageTitle title="我的訂單" subtitle="查看範本購買紀錄、付款進度與解鎖狀態。" back={<Link to={ROUTES.settings}>返回設定</Link>} />
     <section className="payment-card orders-card" aria-label="訂單清單" aria-busy={loading}>
       <form className="orders-filters" onSubmit={submit}>
         <div className="orders-search-field">
