@@ -13,11 +13,12 @@ function createConfig(node: WorkflowNode): Config {
 }
 
 export function useNodeConfigDraft({
-  node,
+  node, readOnly,
   onChange,
   onError,
 }: {
   node: WorkflowNode;
+  readOnly: boolean;
   onChange: (changes: ConfigChange[], defaults: Config) => Config;
   onError: (message: string) => void;
 }) {
@@ -59,12 +60,13 @@ export function useNodeConfigDraft({
 
   const autoSave = useNodeConfigAutoSave(
     JSON.stringify([config, jsonMode, raw, initialText]),
-    draftChanged,
+    draftChanged && !readOnly,
     () => {
       try { return { value: prepareConfig() }; }
       catch (cause) { return { error: cause instanceof Error ? cause.message : String(cause) }; }
     },
     (next) => {
+      if (readOnly) throw Error("節點目前唯讀。");
       const previous = appliedConfig.current;
       const keys = new Set([...Object.keys(previous), ...Object.keys(next)]);
       const changes = [...keys]

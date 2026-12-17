@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Braces, CircleHelp } from "lucide-react";
 import HttpRequestEditor, { type Config as HttpConfig } from "../../nodes/httpRequest/HttpRequestEditor";
 import ManualTriggerSettings from "../../nodes/manualTrigger/ManualTriggerSettings";
@@ -6,6 +7,7 @@ import { getNodeDefinition } from "../../nodes/registry";
 
 type Config = Record<string, unknown>;
 type Props = {
+  readOnly: boolean;
   kind: string;
   node: WorkflowNode;
   workflowId: string;
@@ -29,6 +31,27 @@ export default function NodeConfigParametersPanel(props: Props) {
     onInitialTextChange, tab, onTabChange, jsonMode, raw, onRawChange,
     onToggleAdvanced, error, saveStatus,
   } = props;
+  // Node plug-ins render different native controls, including dynamic field rows.
+  // Scope the UI restriction to the form so tabs and result viewers stay usable.
+  const form = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const root = form.current;
+    if (!root || !props.readOnly) return;
+    const restrict = () => {
+      root.querySelectorAll("input,textarea,button,select,[contenteditable=true]").forEach(field => {
+        if (field instanceof HTMLTextAreaElement || (field instanceof HTMLInputElement &&
+          !["checkbox", "radio", "range", "color", "file", "button", "submit", "reset"].includes(field.type))) {
+          if (!field.readOnly) field.readOnly = true;
+        } else if (field instanceof HTMLButtonElement || field instanceof HTMLInputElement || field instanceof HTMLSelectElement) {
+          if (!field.disabled) field.disabled = true;
+        } else if (field instanceof HTMLElement) field.contentEditable = "false";
+      });
+    };
+    restrict();
+    const observer = new MutationObserver(restrict);
+    observer.observe(root, { childList: true, subtree: true, attributeFilter: ["disabled", "readonly", "contenteditable"] });
+    return () => observer.disconnect();
+  }, [props.readOnly]);
   const definition = getNodeDefinition(kind);
   const Settings = definition?.Settings;
   return (
@@ -38,7 +61,7 @@ export default function NodeConfigParametersPanel(props: Props) {
         <button className={tab === "Settings" ? "active" : ""} onClick={() => onTabChange("Settings")}>Settings</button>
         {kind !== "httpRequest" && <button className="nce-advanced" onClick={onToggleAdvanced}><Braces size={15} />{jsonMode ? "表單模式" : "進階 JSON"}</button>}
       </div>
-      <div className="nce-scroll">
+      <div ref={form} key={String(props.readOnly)} className="nce-scroll">
         {kind === "httpRequest" ? <HttpRequestEditor workflowId={workflowId} nodeId={node.id} embedded onClose={() => {}} initialConfig={config} activeTab={tab} onConfigChange={(value: HttpConfig) => onConfigChange(value as unknown as Config, true)} />
           : jsonMode ? <div className="nce-control"><label>進階設定 JSON</label><textarea className="nce-json nce-field-control" value={raw} spellCheck={false} onChange={(event) => onRawChange(event.target.value)} /></div>
           : tab === "Settings" ? <div className="nce-message"><CircleHelp size={20} /><div><strong>執行設定</strong><p>此節點使用後端工作流程引擎的預設執行規則。</p></div></div>

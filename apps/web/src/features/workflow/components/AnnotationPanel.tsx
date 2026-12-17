@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { CSSProperties } from "react";
 import ColorEditor from "./ColorEditor";
 import ColorOpenButton from "./ColorOpenButton";
@@ -29,11 +29,13 @@ const palette = ["#FFFFFF", "#E6E6E6", "#FFAFA3", "#FFD3A8", "#FFE299",
   "#B3EFBD", "#B3F4EF", "#A8DAFF", "#D3BDFF", "#FFA8DB"];
 const alignments = [["left", "靠左"], ["center", "置中"], ["right", "靠右"], ["justify", "左右對齊（末行靠左）"]] as const;
 
-export function AnnotationPanel({ style, onChange: commitChange, onBack, disabled = false, stickyCreation }: {
+export function AnnotationPanel({ beforeLock, style, onChange: commitChange, onBack, disabled = false, readOnly = false, stickyCreation }: {
+  beforeLock?: Ref<() => boolean>;
   style: AnnotationStyle;
   onChange: (change: AnnotationStyle) => void;
   onBack: () => void;
   disabled?: boolean;
+  readOnly?: boolean;
   stickyCreation?: {
     disabled: boolean;
     getDropTarget: (point: { x: number; y: number }) => StickyNoteDropTarget | undefined;
@@ -47,8 +49,18 @@ export function AnnotationPanel({ style, onChange: commitChange, onBack, disable
   }, [disabled]);
   const sticky = !style.kind || style.kind === "sticky";
   const onChange = (change: AnnotationStyle) => {
+    if (readOnly) return;
     if (!disabled || (sticky && Object.keys(change).every(key => key === "backgroundColor" || key === "opacity"))) commitChange(change);
   };
+  const link = useRef<HTMLInputElement>(null);
+  useImperativeHandle(beforeLock, () => () => {
+    const input = link.current;
+    if (!input || input.value === input.defaultValue) return true;
+    if (!input.reportValidity()) return false;
+    if (disabled || readOnly) return false;
+    onChange({ link: input.value.trim() });
+    return true;
+  });
   const background = style.backgroundColor ?? (style.kind === "shape" ? "#FFFFFF" : "#FFF2A8");
   const foreground = style.color ?? (style.kind === "sticky" || !style.kind ? "#625629" : "#444445");
   const stroke = style.borderColor ?? "#444445";
@@ -59,15 +71,15 @@ export function AnnotationPanel({ style, onChange: commitChange, onBack, disable
   const colors = (field: NonNullable<typeof colorField>, label: string, value: string) =>
     <div className="annotation-color-row"><span>{label}</span><button type="button" onClick={() => setColorField(field)} aria-label={`編輯${label}`}><i style={{ backgroundColor: value }} />＋</button></div>;
   return <aside className={`editor-tool-panel annotation-panel${sticky ? " annotation-panel-sticky" : ""}`} aria-label="樣式修改">
-    {colorField ? <fieldset className="annotation-edit-controls" disabled={disabled && !(sticky && colorField === "backgroundColor")}><ColorEditor color={currentColor === "transparent" ? "#FFFFFF" : currentColor} opacity={opacity} palette={palette}
+    {colorField ? <fieldset className="annotation-edit-controls" disabled={readOnly || (disabled && !(sticky && colorField === "backgroundColor"))}><ColorEditor color={currentColor === "transparent" ? "#FFFFFF" : currentColor} opacity={opacity} palette={palette}
       onBack={() => setColorField(null)} onColor={color => onChange({ [colorField]: color })}
       onOpacity={value => onChange({ opacity: value / 100 })} /></fieldset> : <>
       <div className="style-panel-heading">
         <ColorOpenButton onBack={onBack} />
         <h2>{style.kind === "text" ? "文字編輯" : style.kind === "shape" ? "圖形編輯" : "便利貼"}</h2>
       </div>
-      {disabled && <p className="annotation-selection-hint" role="status">請先選取{style.kind === "shape" ? "形狀" : style.kind === "text" ? "文字" : "便條紙"}以編輯</p>}
-      <fieldset className="annotation-edit-controls annotation-fill-controls" disabled={disabled && !sticky}>
+      {readOnly ? <p className="annotation-selection-hint" role="status">唯讀，無法修改物件樣式</p> : disabled && <p className="annotation-selection-hint" role="status">請先選取{style.kind === "shape" ? "形狀" : style.kind === "text" ? "文字" : "便條紙"}以編輯</p>}
+      <fieldset className="annotation-edit-controls annotation-fill-controls" disabled={readOnly || (disabled && !sticky)}>
       {style.kind !== "text" && <>
         {style.kind !== "shape" && <>{colors("backgroundColor", "填滿顏色", background)}
         <div className="annotation-palette">{palette.map(color => <button key={color} type="button" aria-label={color} aria-pressed={color === background} style={{ backgroundColor: color }} onClick={() => onChange({ backgroundColor: color })} />)}</div>
@@ -96,7 +108,7 @@ export function AnnotationPanel({ style, onChange: commitChange, onBack, disable
         </>}
       </>}
       </fieldset>
-      <fieldset className="annotation-edit-controls" disabled={disabled}>
+      <fieldset className="annotation-edit-controls" disabled={readOnly || disabled}>
       <section className="annotation-text-controls" aria-label="文字編輯">
         <h2>文字編輯</h2>
         <div className="shape-color-chips" role="group" aria-label="文字顏色">
@@ -116,7 +128,7 @@ export function AnnotationPanel({ style, onChange: commitChange, onBack, disable
           <button title="超連結" aria-label="超連結" aria-expanded={editingLink} aria-pressed={!!style.link} onClick={() => setEditingLink(!editingLink)}><img src="/images/editor/text-link.svg" width="16" height="16" alt="" /></button>
         </div>
         {editingLink && <form onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("url") as HTMLInputElement; onChange({link:input.value.trim()}); setEditingLink(false); }}>
-          <input aria-label="連結網址" name="url" type="url" pattern="https?://.+" defaultValue={style.link ?? ""} placeholder="https://" autoFocus /><button>套用</button>
+          <input ref={link} aria-label="連結網址" name="url" type="url" pattern="https?://.+" defaultValue={style.link ?? ""} placeholder="https://" autoFocus /><button>套用</button>
         </form>}
         <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={textAlign === value} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
       </section>

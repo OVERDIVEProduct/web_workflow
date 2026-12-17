@@ -13,9 +13,11 @@ export default function WorkflowNodeCard({
   data,
   type,
   selected,
+  isConnectable,
 }: NodeProps<WorkflowNode>) {
   const result = useContext(NodeExecutionStates).get(id);
   const definition = getNodeDefinition(type);
+  const port = { isConnectable, isConnectableStart: isConnectable, isConnectableEnd: isConnectable };
   let state = "enable";
   if (result?.status === "running") state = "activate";
   if (result?.status === "success") state = "success";
@@ -24,7 +26,7 @@ export default function WorkflowNodeCard({
   return (
     <div className="workflow-node" data-kind={type} data-state={state} title={data.label}>
       {(definition?.inputHandles.length ?? 0) > 0 && (
-        <Handle type="target" position={Position.Left} />
+        <Handle {...port} type="target" position={Position.Left} />
       )}
       <span className="workflow-node-icon" aria-hidden="true" style={{ maskImage: `url(/images/editor/node-${definition?.icon ?? type}.svg)` }} />
       <div className="workflow-node-label">{type === "stickyNote" ? stickyNoteName : definition?.displayName ?? "Node"}</div>
@@ -33,7 +35,7 @@ export default function WorkflowNodeCard({
       {definition?.outputHandles.length === 2 ? (
         <>
           {definition.outputHandles.map((handle, index) => (
-            <Handle
+            <Handle {...port}
               key={handle}
               type="source"
               id={handle}
@@ -45,7 +47,7 @@ export default function WorkflowNodeCard({
           <div className="if-port-label">{definition.outputHandles.map((handle) => handle[0].toUpperCase() + handle.slice(1)).join(" / ")}</div>
         </>
       ) : (
-        definition?.outputHandles.map((handle) => <Handle key={handle} type="source" id={handle} position={Position.Right} />)
+        definition?.outputHandles.map((handle) => <Handle {...port} key={handle} type="source" id={handle} position={Position.Right} />)
       )}
     </div>
   );

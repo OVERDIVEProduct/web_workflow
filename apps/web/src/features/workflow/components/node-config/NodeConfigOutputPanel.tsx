@@ -71,7 +71,7 @@ export default function NodeConfigOutputPanel(props: Props) {
       <div className="nce-column-head">
         OUTPUT {kind === "output" ? "(終點接收資料)" : ""} <span>{currentRun?.durationMs ?? "—"} ms · {currentRun?.status || "未執行"}</span>
         <button type="button" className="nce-panel-action" onClick={() => panels.setFocus(panels.focus === "output" ? null : "output")}>{panels.focus === "output" ? "恢復" : "最大化"}</button>
-        {canPin && <button type="button" className="nce-panel-action nce-pin-data" disabled={running || executionBusy || (!pinnedData && (stale || currentRun?.status !== "success"))} onClick={pinnedData ? unpin : pinCurrentRun}>
+        {canPin && <button type="button" className="nce-panel-action nce-pin-data" disabled={!onPinData || running || executionBusy || (!pinnedData && (stale || currentRun?.status !== "success"))} onClick={pinnedData ? unpin : pinCurrentRun}>
           {pinnedData ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
           {pinnedData ? "取消釘選" : "釘選資料"}
         </button>}
