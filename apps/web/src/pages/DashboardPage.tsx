@@ -10,7 +10,7 @@ import type { WorkspaceContext } from "../components/layout/AppLayout";
 
 export default function DashboardPage() {
   const { boards, boardListError, boardListLoading, openCreate } = useOutletContext<WorkspaceContext>();
-  const [list, setList] = useState(true);
+  const [list, setList] = useState(false);
   const {data:teamData,loading:teamLoading,error:teamError}=useTeamData();
   const name = localStorage.getItem(accountNameKey)?.trim();
   return (
@@ -47,8 +47,11 @@ export default function DashboardPage() {
         <BoardCards
           list={list}
           boards={[...boards]
-            .sort((a, b) => Number(b.isFavorite === true) - Number(a.isFavorite === true) || b.createdAt - a.createdAt)
-            .slice(0, 4)}
+            .map((board, index) => ({ board, index }))
+            .sort((a, b) => Number(b.board.isFavorite === true) - Number(a.board.isFavorite === true) || (b.board.updatedAt || b.board.createdAt) - (a.board.updatedAt || a.board.createdAt) || a.index - b.index)
+            .map(({ board }) => board)
+            .slice(0, 5)}
+          showMore={boards.length > 5}
         />
       </section>
     </div>

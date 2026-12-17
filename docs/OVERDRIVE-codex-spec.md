@@ -418,6 +418,8 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 ## 8 導覽與面板資料
 
+2026-12-17 合併後分類按鈕覆寫：依使用者最新確認，白板分類使用新版 `board-scope-button`（固定寬 112px、高 37px、13px 一般文字，選取 `is-active` 為主色黃底），保留新版位置及切換時清空團隊／專案篩選並回第 1 頁的行為，每頁 15 筆。移除舊分類區塊，不套回先前灰白分類樣式。
+
 2026-12-17 側欄 Logo 連結覆寫：展開及收合共用連結改至 `ROUTES.home`，使用 `target="_blank"`、`rel="noopener noreferrer"`，提供另開分頁前往官網首頁的 title 及無障礙名稱；原分頁狀態與 Logo 尺寸不變。
 
 2026-12-17 品牌標誌：共用 `BrandLogo` 使用 `public/images/brand` 的兩份原始 SVG；展開側欄及公開導覽採 `LOGO-OVERDRIVE.svg`，收合採 `LOGO-OD.svg`。側欄完整圖寬 156px、小圖 32 × 30px；公開頁面完整圖寬 180px，均等比例 contain 顯示。移除舊品牌底板與文字，連結保留原目的地且提供 OVERDRIVE 首頁的無障礙名稱。

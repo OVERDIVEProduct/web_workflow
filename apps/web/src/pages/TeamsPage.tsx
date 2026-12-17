@@ -122,10 +122,11 @@ export default function TeamsPage() {
               const created = project.createdAt > 1_000_000_000_000 ? new Date(project.createdAt).toLocaleDateString('zh-TW') : '';
               return <li className="team-overview-project" key={project.id}>
               <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}>
-                <strong>{project.name}</strong>
+                <span className="team-project-identity"><strong>{project.name}</strong>
                 {(project.privacy === 'Public' || project.priority) && <span className="team-result-badges">{project.privacy === 'Public' && <span className="visibility-badge" data-privacy="Public">公開</span>}{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>}
+                </span>
+                <span className="team-project-description">{project.description || '尚無專案簡述'}</span>
               </Link>
-              <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
               <div className="team-project-row-meta"><small className="team-project-owner">{projectOwnerLabel(project)}</small>{created && <small className="team-project-created">建立於 {created}</small>}</div>
               {project.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
                 <FloatingMenu label={project.name + '更多選項'} items={projectMenuItems(project)} />

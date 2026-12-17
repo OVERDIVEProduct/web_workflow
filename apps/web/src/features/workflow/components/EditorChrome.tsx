@@ -4,6 +4,8 @@ import type { WorkflowNodeKind } from "../types/workflow";
 import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
 import { Download, Upload } from "lucide-react";
 import BoardSharingDialog from "./BoardSharingDialog";
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { fetchBoardSharing } from "../api/boardSharing";
 import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import UserAvatar from '../../../components/ui/UserAvatar';
@@ -114,12 +116,13 @@ export function EditorToolbar({
   commentMode?: boolean;
   onStartComment?: () => void;
 }) {
+  const { language, toolbarPosition } = usePreferences();
   return (
-    <div className="editor-dock" role="toolbar" aria-label="白板工具">
+    <div className="editor-dock" data-position={toolbarPosition} role="toolbar" aria-label={t(language, "toolbarLabel")}>
       <button
         type="button"
-        title="選取"
-        aria-label="選取"
+        title={t(language, "select")}
+        aria-label={t(language, "select")}
         aria-pressed={!commentMode && !activeAnnotation && mode === "select"}
         onClick={() => onMode("select")}
       >
@@ -127,8 +130,8 @@ export function EditorToolbar({
       </button>
       <button
         type="button"
-        title="移動畫布"
-        aria-label="移動畫布"
+        title={t(language, "pan")}
+        aria-label={t(language, "pan")}
         aria-pressed={!commentMode && !activeAnnotation && mode === "pan"}
         onClick={() => onMode("pan")}
       >
@@ -137,8 +140,8 @@ export function EditorToolbar({
       <span className="editor-dock-divider" />
       <button
         type="button"
-        title="新增便條紙"
-        aria-label="新增便條紙"
+        title={t(language, "sticky")}
+        aria-label={t(language, "sticky")}
         aria-pressed={!commentMode && activeAnnotation === "sticky"}
         onClick={() => onAnnotation("sticky")}
       >
@@ -149,14 +152,14 @@ export function EditorToolbar({
           key={icon}
           type="button"
           aria-pressed={!commentMode && activeAnnotation === icon}
-          title={["文字", "圖形"][index]}
-          aria-label={["文字", "圖形"][index]}
+          title={[t(language, "text"), t(language, "shape")][index]}
+          aria-label={[t(language, "text"), t(language, "shape")][index]}
           onClick={() => onAnnotation(icon)}
         >
           <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
       ))}
-      <button type="button" title="新增留言" aria-label="新增留言"
+      <button type="button" title={t(language, "comment")} aria-label={t(language, "comment")}
         aria-pressed={commentMode} disabled={!onStartComment} onClick={onStartComment}>
         <img src={`${assets}/comment.svg`} width={24} height={24} alt="" />
       </button>
@@ -165,8 +168,8 @@ export function EditorToolbar({
         type="button"
         className="editor-dock-wide"
         disabled={!onToggleTemplatePanel}
-        title={onToggleTemplatePanel ? "範本" : "範本（尚未開放）"}
-        aria-label={onToggleTemplatePanel ? "範本" : "範本（尚未開放）"}
+        title={onToggleTemplatePanel ? t(language, "template") : t(language, "templateUnavailable")}
+        aria-label={onToggleTemplatePanel ? t(language, "template") : t(language, "templateUnavailable")}
         aria-expanded={onToggleTemplatePanel ? templatePanelOpen : undefined}
         aria-controls={templatePanelOpen ? "editor-template-catalog" : undefined}
         onClick={onToggleTemplatePanel}
@@ -178,16 +181,16 @@ export function EditorToolbar({
         className="editor-dock-wide"
         aria-expanded={panelOpen}
         aria-controls="editor-node-tools"
-        aria-label="節點工具"
-        title="節點工具"
+        aria-label={t(language, "nodes")}
+        title={t(language, "nodes")}
         onClick={onTogglePanel}
       >
         <img src={`${assets}/nodes.svg`} width={24} height={24} alt="" />
       </button>
-      <button type="button" className="editor-dock-wide" title="匯入白板 JSON" aria-label="匯入白板 JSON" disabled={!onImport} onClick={onImport}>
+      <button type="button" className="editor-dock-wide" title={t(language, "import")} aria-label={t(language, "import")} disabled={!onImport} onClick={onImport}>
         <Upload size={20} aria-hidden="true" />
       </button>
-      <button type="button" className="editor-dock-wide" title="匯出白板 JSON" aria-label="匯出白板 JSON" disabled={!onExport} onClick={onExport}>
+      <button type="button" className="editor-dock-wide" title={t(language, "export")} aria-label={t(language, "export")} disabled={!onExport} onClick={onExport}>
         <Download size={20} aria-hidden="true" />
       </button>
     </div>

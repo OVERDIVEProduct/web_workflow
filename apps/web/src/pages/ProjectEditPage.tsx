@@ -54,7 +54,7 @@ export default function ProjectEditPage() {
     save(form);
   }
   return <div className="page-container">
-    <PageTitle title="專案編輯" subtitle={`${team?.name ?? '未歸屬團隊'} · ${project.name}`} actions={<Link className="team-secondary" to={returnPath} state={returnState}>{returnState?.teamProjects ? '返回專案列表' : '返回團隊管理'}</Link>} />
+    <PageTitle title="專案編輯" subtitle={`${team?.name ?? '未歸屬團隊'} · ${project.name}`} back={<Link to={returnPath} state={returnState}>{returnState?.teamProjects ? '返回專案列表' : '返回團隊管理'}</Link>} />
     <form className="panel project-edit-form" onSubmit={submit}>
       <label>團隊名稱<select className="field-control" name="teamId" required value={activeTeam} onChange={e=>{setSelectedTeam(e.target.value);setSelectedOwner('');}}>{!data.teams.some(item=>item.id===project.teamId)&&<option value={project.teamId}>{project.teamName??'所屬團隊'}</option>}{data.teams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
       <label>專案擁有者（選填）<select className="field-control" name="ownerEmail" value={activeOwner} onChange={e=>setSelectedOwner(e.target.value)}><option value="">沿用團隊管理權限（預設）</option>{!data.teams.some(t=>t.id===activeTeam)&&activeOwner&&<option value={activeOwner}>{activeOwner}</option>}{(data.teams.find(item=>item.id===activeTeam)?.members??[]).map(member=><option key={member.userId??member.email} value={member.email}>{member.name||member.email}</option>)}</select></label>

@@ -48,7 +48,6 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
   }
 
   return <div className="project-member-page-form">
-    <p className="notice project-members-context">{team?.name ?? '未歸屬團隊'} · {project.name}</p>
     <p className="notice">成員權限只套用於此專案，不會變更團隊角色。變更會儲存在伺服器。外部成員須為已驗證的正式會員。</p>
     <section className="project-member-manager" aria-label="專案成員清單">
       <h3>目前專案成員（{members.length}）</h3>
