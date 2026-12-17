@@ -1,5 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { Project, ProjectMemberRole, Team } from './teamStore';
+import UserAvatar from '../../components/ui/UserAvatar';
+import { getRegisteredAccountDetails, getRegisteredAccountId } from '../profile/api/registrationApi';
 
 type ManagedMember = { email: string; name?: string; role: ProjectMemberRole; source: 'team' | 'external' };
 
@@ -50,7 +52,10 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
     <section className="project-member-manager" aria-label="專案成員清單">
       <h3>目前專案成員（{members.length}）</h3>
       {members.length ? <ul className="project-member-list">{members.map(member => <li key={member.email}>
-        <span className="team-avatar" aria-hidden="true">{(member.name || member.email).slice(0, 1).toUpperCase()}</span>
+        <UserAvatar className="team-avatar" kind="member"
+          identity={team?.members.find(item => item.email.toLowerCase() === member.email.toLowerCase())?.userId
+            || (getRegisteredAccountDetails()?.email?.toLowerCase() === member.email.toLowerCase() ? getRegisteredAccountId() : null)
+            || member.email.toLowerCase()} width={36} height={36} alt="" />
         <span className="project-member-identity"><strong>{member.name || member.email}</strong><small>{member.email}</small></span>
         <select className="field-control" aria-label={`${member.email}的專案權限`} value={member.role} onChange={event => {
           setMembers(current => current.map(item => item.email === member.email ? { ...item, role: event.target.value as ProjectMemberRole } : item));

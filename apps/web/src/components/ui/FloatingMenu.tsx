@@ -9,7 +9,7 @@ export function FloatingMenuProvider({ children }: { children: ReactNode }) {
   return <MenuContext.Provider value={{ active, setActive }}>{children}</MenuContext.Provider>;
 }
 
-export type MenuItem = { label: string; icon: 'edit' | 'rename' | 'trash'; onSelect: () => void };
+export type MenuItem = { label: string; icon: 'edit' | 'rename' | 'trash' | 'members'; onSelect: () => void };
 
 export default function FloatingMenu({ label, items, className = '' }: { label: string; items: MenuItem[]; className?: string }) {
   const id = useId();
@@ -73,7 +73,7 @@ export default function FloatingMenu({ label, items, className = '' }: { label: 
         }
       }}>
       {items.map(item => <button key={item.label} type="button" role="menuitem" onClick={() => { setActive(undefined); trigger.current?.focus(); item.onSelect(); }}>
-        <img src={`/images/navigation/menu-${item.icon}.svg`} width={20} height={20} alt="" /><span>{item.label}</span>
+        <img src={`/images/navigation/${item.icon === 'members' ? 'user' : `menu-${item.icon}`}.svg`} width={20} height={20} alt="" /><span>{item.label}</span>
       </button>)}
     </div>, document.body)}
   </>;

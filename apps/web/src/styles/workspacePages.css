@@ -6,6 +6,10 @@
   text-decoration: none; white-space: nowrap; font-size: 13px;
 }
 .team-secondary:hover { background: var(--surface-subtle); border-color: var(--accent-hover); }
+.board-filters.board-scope-tabs > button { background: var(--surface-subtle); color: var(--input-border-hover); border-color: var(--surface-active); }
+.board-filters.board-scope-tabs > button[aria-pressed=true] { background: var(--surface); color: var(--text-primary); }
+.board-filters.board-scope-tabs > button:hover, .board-filters.board-scope-tabs > button:active { background: var(--surface-active); border-color: var(--surface-active); }
+.board-filters.board-scope-tabs > button:focus-visible { outline: 2px solid var(--version-text); outline-offset: 2px; }
 .team-danger { border-color: #e05454; background: #e05454; color: #fff; }
 .team-danger:hover { background: #e05454; }
 .team-preview-note { margin-bottom: 16px; }

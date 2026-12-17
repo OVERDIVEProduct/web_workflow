@@ -3,15 +3,8 @@ import { apiBaseUrl } from "../../profile/api/apiBase";
 import { accountAvatarVersionKey, getRegisteredAccountDetails } from "../../profile/api/registrationApi";
 import { readTeamData, type Role } from "../../teams/teamStore";
 import { getBoards } from "../boards";
+import { guestAvatarIdentity } from '../../profile/defaultAvatar';
 
-function guestId() {
-  const key = "overdrive:comment-guest-id";
-  const stored = localStorage.getItem(key);
-  if (stored) return stored;
-  const id = crypto.randomUUID();
-  localStorage.setItem(key, id);
-  return id;
-}
 
 function commentRole(boardId: string, email: string | null, name?: string): Role {
   const board = getBoards().find(item => item.id === boardId);
@@ -33,7 +26,7 @@ function commentRole(boardId: string, email: string | null, name?: string): Role
 export function useCommentIdentity(boardId: string, presenceName?: string) {
   const account = getRegisteredAccountDetails();
   const accountId = account && localStorage.getItem("overdrive:registered-account-id");
-  const [guest] = useState(guestId);
+  const [guest] = useState(guestAvatarIdentity);
   const [thumbnail, setThumbnail] = useState<{ accountId: string; data: string | null }>();
 
   useEffect(() => {

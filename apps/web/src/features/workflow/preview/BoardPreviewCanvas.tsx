@@ -1,4 +1,4 @@
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Background, ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes } from "@xyflow/react";
 import { StickyNoteActionsProvider } from "../nodes/StickyNoteActions";
 import type { WorkflowEdge, WorkflowNode } from "../types/workflow";
@@ -19,9 +19,11 @@ const noEditActions = {
   onEditingChange: () => {},
 };
 
-export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes, settings, offset }: PreviewGraph & {
+export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes, settings, offset, thumbnail = false, onReadyChange }: PreviewGraph & {
   settings: PreviewSettings;
   offset: { x: number; y: number };
+  thumbnail?: boolean;
+  onReadyChange?: (ready: boolean) => void;
 }) {
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
@@ -42,7 +44,12 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
     bounds: ReturnType<typeof measurePreviewBounds>;
   }>();
   const bounds = measurement?.graph === graph ? measurement.bounds : undefined;
-  const layout = calculatePreviewLayout(settings, bounds ?? null, offset);
+  const previewSettings: PreviewSettings = thumbnail && area.width > 0 && area.height > 0 ? {
+    ...settings,
+    pageSize: { preset: 'custom', width: area.width * 4, height: area.height * 4 },
+    orientation: area.width >= area.height ? 'landscape' : 'portrait',
+  } : settings;
+  const layout = calculatePreviewLayout(previewSettings, bounds ?? null, offset);
   const display = layout.status !== "invalid" ? calculatePageDisplay(layout.page, area) : null;
 
   useLayoutEffect(() => {
@@ -121,13 +128,14 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
   } : { x: 0, y: 0, zoom: 1 };
   const representable = Number.isFinite(viewport.x) && Number.isFinite(viewport.y) && Number.isFinite(zoom) && zoom > 0;
   const visible = !!ready && representable;
+  useEffect(() => { onReadyChange?.(visible); }, [visible, onReadyChange]);
   const status = layout.status === "invalid" || !representable ? "無法顯示目前的頁面範圍。"
     : bounds === undefined ? "正在量測白板內容…" : bounds === null ? "目前白板尚無可預覽的內容" : null;
 
   return (
-    <div className="board-preview-stage">
+    <div className={`board-preview-stage${thumbnail ? ' board-thumbnail-stage' : ''}`}>
       <div ref={areaRef} className="board-preview-area" aria-label="白板內容預覽">
-        {display && <div className="board-preview-paper" style={{
+        {!thumbnail && display && <div className="board-preview-paper" style={{
           left: display.x, top: display.y, width: display.width, height: display.height,
         }} />}
         <div ref={canvasRef} className="board-preview-flow editor-wrap" inert data-ready={visible} style={visible && clip && display ? {
@@ -153,11 +161,11 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
             </StickyNoteActionsProvider>
           </ReactFlowProvider>
         </div>
-        {status && <div className="board-preview-message" role="status">{status}</div>}
+        {!thumbnail && status && <div className="board-preview-message" role="status">{status}</div>}
       </div>
-      <div className="board-preview-overflow" role="status">
+      {!thumbnail && <div className="board-preview-overflow" role="status">
         {layout.status === "ready" && layout.overflows ? "部分內容超出頁面，將以單頁範圍裁切。" : ""}
-      </div>
+      </div>}
     </div>
   );
 }

@@ -8,6 +8,8 @@ import { usePreferences } from "../../preferences/preferences";
 import { t } from "../../preferences/translations";
 import { fetchBoardSharing } from "../api/boardSharing";
 import { getRegisteredAccountId } from "../../profile/api/registrationApi";
+import UserAvatar from '../../../components/ui/UserAvatar';
+import { useCurrentAvatar } from '../../profile/useCurrentAvatar';
 
 const assets = "/images/editor";
 const tools = executableNodeKinds.map((type) => {
@@ -205,6 +207,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
   connectionStatus: "connecting" | "connected" | "disconnected" | "error" | "disabled";
   connectionError: string; roomId: string; boardId?: string; boardName: string; canManageSharing: boolean; localDraft?: boolean;
 }) {
+  const currentAvatar = useCurrentAvatar();
   const online = connected && ready ? collaborators : [];
   const onlineCount = online.length;
   const connectionLabel = localDraft ? "本機草稿" : connectionError || connectionStatus === "error" ? "連線錯誤" : connectionStatus === "connected" ? "即時連線" : connectionStatus === "connecting" ? "連線中" : connectionStatus === "disabled" ? "未啟用" : "已斷線";
@@ -235,19 +238,9 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
       setInviteMessage("複製下方連結，邀請夥伴一起協作");
     }
   }
-  const avatarImage = (avatarUrl: string | undefined, size: number) => (
-    <img
-      src={avatarUrl || `${assets}/participant.svg`}
-      width={size}
-      height={size}
-      alt=""
-      className={avatarUrl ? "editor-user-avatar" : undefined}
-      onError={(event) => {
-        if (event.currentTarget.src.endsWith("/participant.svg")) return;
-        event.currentTarget.src = `${assets}/participant.svg`;
-        event.currentTarget.classList.remove("editor-user-avatar");
-      }}
-    />
+  const avatarImage = (avatarUrl: string | undefined, fallbackSrc: string | undefined, identity: string, size: number) => (
+    <UserAvatar kind="guest" identity={identity} src={avatarUrl} fallbackSrc={fallbackSrc}
+      width={size} height={size} alt="" className="editor-user-avatar" />
   );
   return (
     <>
@@ -257,17 +250,17 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           title={`目前 ${onlineCount} 人在線；查看在線協作者`}
         >
           <span className="editor-avatars">
-            {online.slice(0, 3).map(({ clientId, avatarUrl, color }, index) => (
+            {online.slice(0, 3).map(({ clientId, avatarUrl, defaultAvatarUrl, color }, index) => (
               <span
                 className={`editor-avatar editor-avatar-${index}`}
                 key={clientId}
                 style={color ? { borderColor: color, boxShadow: `0 0 0 1px ${color}` } : undefined}
               >
-                {avatarImage(avatarUrl, 24)}
+                {avatarImage(avatarUrl, defaultAvatarUrl, String(clientId), 24)}
               </span>
             ))}
             {onlineCount === 0 && (
-              <span className="editor-avatar">{avatarImage(undefined, 24)}</span>
+              <span className="editor-avatar"><UserAvatar {...currentAvatar} width={24} height={24} alt="" className="editor-user-avatar" /></span>
             )}
             {onlineCount > 3 && (
               <span className="editor-avatar editor-avatar-more">
@@ -291,10 +284,10 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           {connectionError && <p role="alert">{connectionError}</p>}
           {onlineCount > 0 && (
             <ul className="editor-collaborator-list" aria-label="在線使用者">
-              {online.map(({ clientId, name, isSelf, avatarUrl, color }) => (
+              {online.map(({ clientId, name, isSelf, avatarUrl, defaultAvatarUrl, color }) => (
                 <li key={clientId}>
                   {color && <span className="editor-anonymous-color" style={{ backgroundColor: color }} aria-hidden="true" />}
-                  {avatarImage(avatarUrl, 20)}
+                  {avatarImage(avatarUrl, defaultAvatarUrl, String(clientId), 20)}
                   <span>{name}</span>
                   {isSelf && <small>你</small>}
                 </li>

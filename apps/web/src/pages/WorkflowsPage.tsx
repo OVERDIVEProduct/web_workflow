@@ -47,7 +47,6 @@ export default function WorkflowsPage() {
     {boardListError && <p className="notice" role="status">{boardListError}伺服器清單未確認；若保留上次清單，僅供暫時顯示，實際權限以伺服器為準。</p>}
     {principal===getRegisteredAccountId() && invitations.length > 0 && <section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title"><h2 id="board-guest-invitations-title">白板分享邀請</h2>{invitations.map(invite => <article key={invite.id}><div><strong>{invite.boardName}</strong><p>{invite.email} · {invite.permission} · {invite.expiresAt?'到期 '+new Date(invite.expiresAt).toLocaleString('zh-TW'):'永久有效'}</p></div><div><button type="button" className="primary-button" disabled={invitationBusy} onClick={() => void respond(invite.id, 'accept')}>接受</button><button type="button" className="team-secondary" disabled={invitationBusy} onClick={() => void respond(invite.id, 'reject')}>拒絕</button></div></article>)}{invitationError && <p className="notice" role="alert">{invitationError}</p>}</section>}
     <section aria-labelledby="boards-heading">
-
       <div className="section-heading">
         <h2 id="boards-heading">{query ? '搜尋結果' : '最近的白板'}</h2>
         <div className="board-section-tools">

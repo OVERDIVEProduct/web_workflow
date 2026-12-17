@@ -1,4 +1,9 @@
 .board-list-topbar .topbar-title { flex-shrink: 0; font-size: 16px; line-height: 1.4; }
+.topbar-title.editor-title-path { display: flex; align-items: center; gap: 12px; min-width: 0; overflow: visible; }
+.editor-title-path .editor-project-link { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #bcbcc9; background: transparent; text-decoration: none; font: inherit; letter-spacing: inherit; }
+.editor-title-path .editor-project-link:hover, .editor-title-path .editor-project-link:focus-visible { color: #444445; background: transparent; text-decoration: none; }
+.editor-title-divider { flex: 0 0 auto; color: #444445; font-weight: 400; }
+.editor-board-name { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .board-list-topbar .topbar-search { flex: 0 1 320px; gap: 4px; }
 .board-list-topbar .topbar-search .field-control { height: 36px; min-height: 36px; border-color: var(--surface-subtle); }
 .board-list-topbar .topbar-search .field-control:hover { border-color: var(--input-border-hover); }

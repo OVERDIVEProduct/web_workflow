@@ -112,14 +112,18 @@ async function accountRequest<T>(path: string, method = 'GET', body?: unknown): 
   return payload;
 }
 
-export async function loadAccountProfile() {
-  const profile = await accountRequest<AccountProfile>('/api/account/profile');
-  saveAccountDetails(profile);
-  if (profile.hasAvatar && !localStorage.getItem(accountAvatarVersionKey)) {
+function cacheAvatarState(profile: AccountProfile) {
+  if (profile.hasAvatar && (getRegisteredAccountId() !== profile.id || !localStorage.getItem(accountAvatarVersionKey))) {
     localStorage.setItem(accountAvatarVersionKey, String(Date.now()));
   } else if (!profile.hasAvatar) {
     localStorage.removeItem(accountAvatarVersionKey);
   }
+}
+
+export async function loadAccountProfile() {
+  const profile = await accountRequest<AccountProfile>('/api/account/profile');
+  cacheAvatarState(profile);
+  saveAccountDetails(profile);
   return profile;
 }
 
@@ -136,6 +140,7 @@ export async function loadCurrentAccount(): Promise<AccountProfile | null> {
   if (!response.ok || !payload?.id || !payload.displayName || !payload.email) {
     throw new Error(payload?.error ?? '無法確認登入狀態。');
   }
+  cacheAvatarState(payload);
   saveAccountDetails(payload);
   return payload;
 }
@@ -171,5 +176,6 @@ export async function uploadAccountAvatar(file: File) {
   const dataUrl = await readFileAsDataUrl(file);
   const result = await accountRequest<{ ok: true }>('/api/account/avatar', 'PUT', { dataUrl });
   localStorage.setItem(accountAvatarVersionKey, String(Date.now()));
+  window.dispatchEvent(new Event(accountChanged));
   return result;
 }
