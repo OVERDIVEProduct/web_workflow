@@ -160,10 +160,10 @@ export default function TeamProjectsPage() {
         const updated = project.createdAt > 1_000_000_000_000 ? new Date(project.createdAt).toLocaleDateString('zh-TW') : '';
         return <li className={`team-overview-project${canManage ? ' has-actions' : ''}`} key={project.id}>
           <Link className="team-project-main" to={ROUTES.projectBoards(project.id)} state={projectsRouteState}>
-            <strong>{project.name}</strong>
-            <span className="team-result-badges"><span className="privacy-badge">{project.privacy === 'Private' ? '私人' : '公開'}</span>{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>
+            <span className="team-project-identity"><strong>{project.name}</strong>
+            <span className="team-result-badges"><span className="privacy-badge">{project.privacy === 'Private' ? '私人' : '公開'}</span>{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span></span>
+            <span className="team-project-description">{project.description || '尚無專案簡述'}</span>
           </Link>
-          <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
           <div className="team-project-row-meta"><small className="team-project-owner">{ownerLabel(project)}</small>{updated && <small className="team-project-created">建立於 {updated}</small>}</div>
           {canManage && <div className="team-row-actions" ref={menu === project.id ? activeActions : undefined}>
             <button type="button" className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20} aria-hidden="true" /></button>
