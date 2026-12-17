@@ -26,6 +26,52 @@
   text-rendering: optimizeLegibility;
 }
 
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --surface: #17191d;
+  --text-primary: #e5e7eb;
+  --surface-subtle: #22252b;
+  --surface-active: #343841;
+  --input-border-hover: #4b505a;
+  --input-border-error: #f08080;
+  --text-placeholder: #a1a7b2;
+  --search-border: #414650;
+  --accent: #a89b45;
+  --accent-hover: #c1b35b;
+  --primary-pressed: #d2c467;
+  --secondary-hover-bg: #363326;
+  --secondary-pressed-bg: #49422b;
+  --secondary-interaction-text: #d8cb71;
+  --icon-focus-bg: #49422b;
+  --version-text: #89a4ff;
+}
+
+:root[data-theme="dark"] body,
+:root[data-theme="dark"] #root,
+:root[data-theme="dark"] .app-shell,
+:root[data-theme="dark"] .sidebar,
+:root[data-theme="dark"] .topbar,
+:root[data-theme="dark"] .main-area,
+:root[data-theme="dark"] .page-content,
+:root[data-theme="dark"] .panel,
+:root[data-theme="dark"] .editor-dock,
+:root[data-theme="dark"] .editor-tool-panel,
+:root[data-theme="dark"] .editor-session-popover,
+:root[data-theme="dark"] .editor-invite-notice,
+:root[data-theme="dark"] .board-dialog,
+:root[data-theme="dark"] dialog {
+  background-color: var(--surface);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] :is(input, select, textarea, button, .field-control) {
+  color: var(--text-primary);
+  border-color: var(--input-border-hover);
+}
+:root[data-theme="dark"] :is(input, select, textarea, .field-control) { background-color: var(--surface-subtle); }
+:root[data-theme="dark"] .editor-dock button { color: var(--text-primary); }
+:root[data-theme="dark"] .editor-dock-divider { background: var(--surface-active); }
+:root[data-theme="dark"] dialog::backdrop { background: rgb(0 0 0 / .58); }
+
 * { box-sizing: border-box; }
 
 html, body, #root { height: 100%; margin: 0; }
