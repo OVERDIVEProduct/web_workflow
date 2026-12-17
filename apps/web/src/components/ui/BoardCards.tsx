@@ -3,11 +3,14 @@ import { useState } from 'react';
 import { ROUTES } from '../../app/routes';
 import { deleteBoard, renameBoard, setBoardFavorite, type Board } from '../../features/workflow/boards';
 import FloatingMenu from './FloatingMenu';
+import BoardOwnershipDialog from '../../features/workflow/components/BoardOwnershipDialog';
+import { boardScopeLabel } from '../../features/workflow/boardState';
 import TeamDialog from '../../features/teams/TeamDialog';
 
-function BoardCard({ board, list }: { board: Board; list: boolean }) {
+function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolean; allowOwnership:boolean }) {
   const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
+  const [moving,setMoving]=useState(false);
   const [renaming, setRenaming] = useState(false);
   const [error, setError] = useState('');
   const path = ROUTES.workflow(board.id);
@@ -20,7 +23,8 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
     <div className="board-card-text">
       <h3><Link to={path}>{board.name}</Link></h3>
       <small>開房者：{board.ownerName || '我'}</small>
-      <small>{board.storage === 'server' ? '共用白板 · MySQL' : board.storage === 'local' ? '本機草稿' : 'Demo'}</small>
+      <small>{board.storage === 'server' ? '共用白板' : board.storage === 'local' ? '本機草稿' : 'Demo'}</small>
+      {allowOwnership && board.storage==='server' && <small>{boardScopeLabel(board)}</small>}
       <small>n8n</small>
     </div>
     <div className="board-details">
@@ -35,11 +39,13 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
       </button>
       <FloatingMenu label={`「${board.name}」的更多選項`} items={[
         { label: '開啟白板', icon: 'edit', onSelect: () => navigate(path) },
+        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:'移動白板',icon:'edit' as const,onSelect:()=>setMoving(true)}] : []),
         ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: '重新命名', icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: '刪除白板', icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
       ]} />
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
   </article>
+  {moving && <BoardOwnershipDialog board={board} onClose={()=>setMoving(false)}/>}
   {deleting && <TeamDialog title="刪除白板" action="確認刪除" danger
     onClose={() => setDeleting(false)} onSubmit={() => deleteBoard(board)}>
     <p>確定要刪除「{board.name}」？{board.storage === 'server' ? '此白板會從共用清單移除，並停止目前開啟的協作連線。' : '此白板將從目前瀏覽器的清單移除。'}</p>
@@ -52,12 +58,12 @@ function BoardCard({ board, list }: { board: Board; list: boolean }) {
   </>;
 }
 
-export default function BoardCards({ boards, list = false }: { boards: Board[]; list?: boolean }) {
+export default function BoardCards({ boards, list = false, allowOwnership=false }: { boards: Board[]; list?: boolean; allowOwnership?:boolean }) {
   if (!boards.length) return <p className="panel">沒有符合條件的白板。</p>;
 
   return <ul className={`board-grid${list ? ' board-grid-list' : ''}`}>
     {boards.map(board => <li key={board.id}>
-      <BoardCard board={board} list={list} />
+      <BoardCard board={board} list={list} allowOwnership={allowOwnership}/>
     </li>)}
   </ul>;
 }

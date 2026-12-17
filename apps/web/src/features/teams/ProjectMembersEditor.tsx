@@ -24,13 +24,15 @@ function getMembers(project: Project, team?: Team): ManagedMember[] {
 export default function ProjectMembersEditor({ project, team, onSubmit }: {
   project: Project;
   team?: Team;
-  onSubmit: (members: ManagedMember[]) => void;
+  onSubmit: (members: ManagedMember[]) => void | Promise<void>;
 }) {
   const initialMembers = useMemo(() => getMembers(project, team), [project, team]);
   const [members, setMembers] = useState<ManagedMember[]>(initialMembers);
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<ProjectMemberRole>('檢視者');
   const [error, setError] = useState('');
+  const [busy,setBusy]=useState(false);
+  async function save(){if(busy)return;setBusy(true);setError('');try{await onSubmit(members);}catch(e){setError(e instanceof Error?e.message:'無法儲存。');}finally{setBusy(false);}}
   const memberByEmail = new Map((team?.members ?? []).map(member => [member.email.trim().toLowerCase(), member]));
 
   function addMember() {
@@ -45,7 +47,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
 
   return <div className="project-member-page-form">
     <p className="notice project-members-context">{team?.name ?? '未歸屬團隊'} · {project.name}</p>
-    <p className="notice">成員權限只套用於此專案，不會變更團隊角色。變更會儲存在此瀏覽器的預覽資料。</p>
+    <p className="notice">成員權限只套用於此專案，不會變更團隊角色。變更會儲存在伺服器。外部成員須為已驗證的正式會員。</p>
     <section className="project-member-manager" aria-label="專案成員清單">
       <h3>目前專案成員（{members.length}）</h3>
       {members.length ? <ul className="project-member-list">{members.map(member => <li key={member.email}>
@@ -68,7 +70,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
       </div>
       {error && <p role="alert">{error}</p>}
     </section>
-    <button type="button" className="primary-button" onClick={() => onSubmit(members)}>儲存變更</button>
+    <button type="button" className="primary-button" disabled={busy} onClick={()=>void save()}>{busy?'儲存中…':'儲存變更'}</button>
   </div>;
 }
 

@@ -18,7 +18,7 @@ MySQL Server 必須已啟動並監聽 `127.0.0.1:3306`：
 Test-NetConnection 127.0.0.1 -Port 3306
 ```
 
-第一次使用時，先依 README 的順序執行 `mysql/` 目錄中的初始化 SQL。
+第一次使用時，空資料庫只匯入 `mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql`；既有資料庫依 [S09 安裝與升級說明](S09_DATABASE.md) 處理。
 
 ## 統一啟動入口
 

@@ -12,7 +12,7 @@ docker compose -f infra/compose.yaml ps
 docker compose -f infra/compose.yaml logs --tail 100 gateway api execution collaboration mysql
 ```
 
-首次啟動會建立本機密碼檔和兩個資料卷，並執行 `mysql/` 內的資料表初始化腳本。密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
+首次啟動會建立本機密碼檔和兩個資料卷，並在空 MySQL 資料卷只執行 `mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql`。S09 既有資料卷必須先備份及依 [安全升級說明](../docs/DATABASE_ARCHITECTURE.md) 登記相容 Schema 版本；不可刪除資料卷來解決版本錯誤。密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
 
 | 網站路徑 | 服務 |
 | --- | --- |
@@ -88,6 +88,8 @@ powershell -ExecutionPolicy Bypass -File infra/backup.ps1
 
 ### 先還原到獨立環境
 
+**S09 注意：** 完整舊版資料庫備份應先還原到未執行 S09 init 的全新隔離 MySQL instance，再依 [S09 安全升級](../docs/DATABASE_ARCHITECTURE.md) 驗證與登記版本。以下原 Compose 復原流程只適用已核對結構及備份內容的獨立同版環境，不應將舊版完整備份直接覆寫到 S09 已初始化的資料庫。
+
 用新的 Compose 專案名稱和連接埠，便可先檢查備份內容。以下範例假設原 Compose 已建置，並使用一個新的 `overdrive-recovery` 專案。每次演練請使用尚未有資料卷的專案名稱，讓協作壓縮檔能解開到空資料卷。
 
 ```powershell
@@ -113,4 +115,4 @@ Remove-Item Env:OVERDRIVE_WEB_PORT, Env:OVERDRIVE_MYSQL_PORT
 
 ### 匯入原 Windows MySQL 資料
 
-在 Workbench 連原本的 `3306` 資料庫，透過 **Data Export** 把 `overdrive` 的三張表匯出成單一 SQL 檔。全新 Docker 資料庫已建立相同的表，可選擇僅匯出資料。用新建的 `3307` 連線選擇 **Data Import**，確認目標為 `overdrive` 後匯入。若之前已使用 Docker 版，請先做一份備份，並確認要處理哪些重複的 ID 或帳號。原網站的瀏覽器資料可在原來源查看。
+S09 使用 Workbench 的 **Data Export** 備份完整 `overdrive` schema（不是只有三張表），並依 [S09 安裝與升級說明](../docs/DATABASE_ARCHITECTURE.md) 在未初始化的獨立 MySQL instance 還原及驗證，再執行對應 Migration。不要直接覆寫已初始化的資料庫或省略會員、權限、Yjs、金流資料。原網站的瀏覽器資料仍保留，後續依 S10 規劃處理。

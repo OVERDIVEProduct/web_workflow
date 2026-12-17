@@ -12,12 +12,14 @@ function sourceContextFor(run, nodeRun, node, outputPort) {
   };
 }
 
-export async function scheduleWorkflow({ run, nodes, edges, queued, cached, signal, execute, notify }) {
+export async function scheduleWorkflow({ run, nodes, edges, queued, cached, signal, execute, notify, beforeTask }) {
   while (queued.length) {
     if (signal.aborted) {
       run.status = "cancelled";
       break;
     }
+    // Optional server-owned authorization gate. Public/offline execution does not supply it.
+    if (beforeTask && (!await beforeTask() || signal.aborted)) {run.status="cancelled";break;}
     if (run.nodeRuns.length >= MAX_TASKS) throw Error("Execution task limit exceeded");
     const task = queued.shift();
     const node = nodes.get(task.nodeId);

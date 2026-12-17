@@ -1,0 +1,115 @@
+{
+  "schemaVersion": "V4.2-S13",
+  "migrations": [
+    {
+      "id": "legacy.board.persistence",
+      "path": "migrations/001_board_persistence.sql",
+      "dependsOn": [],
+      "sha256": "9560604d2866b8d93318bb0a2b3a578c495ee097f3c18d6b1ff0806c72a7da71"
+    },
+    {
+      "id": "legacy.board.anonymous-sessions",
+      "path": "migrations/002_anonymous_sessions.sql",
+      "dependsOn": [
+        "legacy.board.persistence"
+      ],
+      "sha256": "d7736f0fc24394a8a2f334a084a085d8b93795e73f7df1e54503707c841a491e"
+    },
+    {
+      "id": "legacy.board.guest-access",
+      "path": "migrations/003_board_guest_access.sql",
+      "dependsOn": [
+        "legacy.board.anonymous-sessions"
+      ],
+      "sha256": "2672da39215e78c35bcd4b0e698b74499f809f34ecdd5f5a3052b9d1a91c9ef0"
+    },
+    {
+      "id": "legacy.org.team-project-access",
+      "path": "migrations/004_team_project_access.sql",
+      "dependsOn": [
+        "legacy.board.guest-access"
+      ],
+      "sha256": "d8e5cbcbca7e5b1e1a66e20e33f37a540a0a944563452e1fa277eaf3a30e6f44"
+    },
+    {
+      "id": "legacy.org.board-team-permissions",
+      "path": "migrations/005_board_team_permissions.sql",
+      "dependsOn": [
+        "legacy.org.team-project-access"
+      ],
+      "sha256": "ca1a032e2e3b19649b28d4921ed1dddb7ee816e624dee5b4ce7a7be445375218"
+    },
+    {
+      "id": "legacy.org.board-team-guest-invitations",
+      "path": "migrations/006_board_team_guest_invitations.sql",
+      "dependsOn": [
+        "legacy.org.board-team-permissions"
+      ],
+      "sha256": "2859d71dac33b537566365b5a5094ef5620c207ba211191ee3d194f35a8be3a0"
+    },
+    {
+      "id": "main.board.favorites",
+      "path": "migrations/007_board_favorites.sql",
+      "dependsOn": [
+        "legacy.board.persistence"
+      ],
+      "sha256": "9c0dd197731c6847ff0516851b101e9414e869ced43675dbbb0ec19ebb4a9e20"
+    },
+    {
+      "id": "main.board.comments",
+      "path": "migrations/007_comments.sql",
+      "dependsOn": [
+        "legacy.board.persistence"
+      ],
+      "sha256": "85d7022b51acc62a3e6c12a67c54a5994b0b590db92b901e9131ae7164cc63a6"
+    },
+    {
+      "id": "main.board.comment-projection",
+      "path": "migrations/008_board_comment_projection_state.sql",
+      "dependsOn": [
+        "main.board.comments"
+      ],
+      "sha256": "73aad683e318ad4fa5f980bdbb68a4267b313f4833d06f12343fc433a03d1168"
+    },
+    {
+      "id": "v42.s05.team-member-identity",
+      "path": "migrations/007_team_member_identity.sql",
+      "dependsOn": [
+        "legacy.org.board-team-guest-invitations"
+      ],
+      "sha256": "26745d8ab5a2d64781088ef33281c9205a5dc358b848e13ea23c1d3eff86899a"
+    },
+    {
+      "id": "v42.s06.project-membership",
+      "path": "migrations/008_project_membership.sql",
+      "dependsOn": [
+        "v42.s05.team-member-identity"
+      ],
+      "sha256": "d977c05e3216524d8731f18d689bc3f49510c6eb760607d675e8108a8014b6a9"
+    },
+    {
+      "id": "v42.s07.board-ownership",
+      "path": "migrations/009_board_ownership.sql",
+      "dependsOn": [
+        "v42.s06.project-membership"
+      ],
+      "sha256": "74062a9f7b307420cab1fa5a4083ddc7d105e4bd736b0011cfb2689e17dcb61c"
+    },
+    {
+      "id": "v42.s08.board-member-sharing",
+      "path": "migrations/010_board_member_sharing.sql",
+      "dependsOn": [
+        "v42.s07.board-ownership"
+      ],
+      "sha256": "f3253e2eec158bd61740e09162c0e252ee0c9ce9faca99a616add01086365f31"
+    },
+    {
+      "id": "v42.s09.metadata-events",
+      "path": "migrations/011_metadata_events.sql",
+      "dependsOn": [
+        "v42.s08.board-member-sharing"
+      ],
+      "sha256": "9cc492ac3e5c9bc90bfa2079a06c3bb6b1d39b031a88894fefdbc58ee40a85b3"
+    }
+  ]
+}

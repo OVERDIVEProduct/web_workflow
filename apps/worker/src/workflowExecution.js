@@ -20,6 +20,7 @@ export async function runWorkflow(graph, {
   usePinnedData = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
   onEvent = () => {},
+  beforeTask,
   runId = randomUUID(),
 } = {}) {
   const snapshot = clone(graph);
@@ -59,6 +60,7 @@ export async function runWorkflow(graph, {
       queued,
       cached,
       signal: execution.signal,
+      beforeTask,
       notify,
       execute: (node, inputItems, reportHttp, nodeContext) => executeNode(node, inputItems, {
         workflowId: run.workflowId,

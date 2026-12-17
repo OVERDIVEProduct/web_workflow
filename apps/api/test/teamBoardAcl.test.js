@@ -5,13 +5,12 @@ import { createTeamBoardAclAdapter } from "../src/boardModules/teamBoardAcl.js";
 function fakeConnection({ role = "編輯者", mode = "團隊成員皆可存取", override = null, allowed = false, creator = false } = {}) {
   return {
     async execute(sql, params) {
-      if (sql.includes("SELECT project_id AS projectId FROM boards")) return [[{ projectId: "project-1" }]];
+      if (sql.includes("SELECT project_id AS projectId, direct_team_id AS directTeamId FROM boards")) return [[{ projectId: "project-1" }]];
       if (sql.includes("FROM boards b") && sql.includes("JOIN projects p")) return [[{
         id: "board-1", projectId: "project-1", creatorId: creator ? "user-1" : "other-user",
-        teamId: "team-1", ownerEmail: "owner@example.com", teamRole: role, accessMode: mode,
+        teamId: "team-1", ownerEmail: "owner@example.com", teamRole: role, projectVisibility: "Public", accessMode: mode,
       }]];
-      if (sql.includes("SELECT permission FROM board_member_permissions")) return [override ? [{ permission: override }] : []];
-      if (sql.includes("SELECT 1 FROM board_allowed_members")) return [allowed ? [{ 1: 1 }] : []];
+      if (sql.includes("SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules")) return [allowed || override ? [{ permission: override, isAllowed: Number(allowed) }] : []];
       throw new Error(`Unexpected SQL: ${sql} (${params})`);
     },
   };
@@ -49,12 +48,12 @@ test("accepted external guest can only use the invited board permission", async 
   const acl = createTeamBoardAclAdapter({});
   const guestDb = {
     async execute(sql) {
-      if (sql.includes("SELECT project_id AS projectId FROM boards")) return [[{ projectId: "project-1" }]];
+      if (sql.includes("SELECT project_id AS projectId, direct_team_id AS directTeamId FROM boards")) return [[{ projectId: "project-1" }]];
       if (sql.includes("FROM boards b") && sql.includes("JOIN projects p")) return [[{
         id: "board-1", projectId: "project-1", creatorId: "owner-id", teamId: "team-1",
         ownerEmail: "owner@example.com", teamRole: null, accessMode: "僅限指定成員",
       }]];
-      if (sql.includes("FROM board_team_guest_invitations")) return [[{ permission: "檢視者" }]];
+      if (sql.includes("FROM board_members")) return [[{ permission: "檢視者" }]];
       throw new Error(`Unexpected SQL: ${sql}`);
     },
   };

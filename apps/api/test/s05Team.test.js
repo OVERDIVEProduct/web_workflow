@@ -1,0 +1,121 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { createServer } from 'node:http';
+import { createTeamRepository, teamVerifiedEmailSql, invitationDays } from '../src/teamRepository.js';
+import { handleTeamRequest, allowsUnverifiedTeamInvitation } from '../src/teamHttpApi.js';
+import { hashSessionToken } from '../src/accountSessions.js';
+import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
+import { schemaContract } from '../src/schemaContract.js';
+import { execFileSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
+const owner={id:'owner-id',email:'owner@example.invalid'}, viewer={id:'viewer-id',email:'viewer@example.invalid'}, other={id:'other-id',email:'other@example.invalid'};
+// SQL protocol fixture: every unrecognized query fails. It is not a MySQL implementation.
+function fixture({memberRole='檢視者',project=false,inviteVerified=true,invitedUserId=viewer.id,inviteStatus='pending',duplicate=false,existingMember=false,allowUnverifiedInvitation=false,expired=false,projectOwner=false,directBoard=false}={}) {
+ const writes=[],events=[];
+ const pool={async getConnection(){return {async beginTransaction(){events.push('begin');},async commit(){events.push('commit');},async rollback(){events.push('rollback');},release(){events.push('release');},execute:pool.execute};},async execute(sql,params){
+   if(sql.startsWith('SELECT id, owner_user_id FROM teams')){events.push('lock-team');return [[{id:'team',owner_user_id:owner.id}]];}
+   if(sql.startsWith('SELECT role FROM team_members'))return [params[1]===owner.id?[{role:'擁有者'}]:params[1]===viewer.id&&memberRole?[{role:memberRole}]:[]];
+   if(sql.startsWith('SELECT id FROM boards WHERE direct_team_id'))return [directBoard?[{id:'b'}]:[]];
+   if(sql.startsWith('SELECT id FROM projects'))return [(sql.includes('owner_user_id')?projectOwner:project)?[{id:'p'}]:[]];
+   if(sql.startsWith('SELECT id FROM user_accounts'))return [params[0]===viewer.email?[{id:viewer.id}]:[]];
+   if(sql.startsWith('SELECT 1 FROM team_members'))return [existingMember?[{1:1}]:[]];
+   if(sql.startsWith('SELECT 1 FROM team_invitations'))return [duplicate?[{1:1}]:[]];
+   if(sql.startsWith('SELECT team_id FROM team_invitations'))return [[{team_id:'team'}]];
+   if(sql.startsWith('SELECT i.*,u.email')){assert.match(sql,/FOR UPDATE/);assert.match(sql,/expires_at>CURRENT_TIMESTAMP/);return [inviteStatus==='pending'&&!expired?[{id:'invite',team_id:'team',invitee_email:viewer.email,invited_user_id:invitedUserId,current_email:params[0]===viewer.id?viewer.email:other.email,email_verified:inviteVerified,role:'檢視者'}]:[]];}
+   if(/^\s*(INSERT|UPDATE|DELETE)/.test(sql)){writes.push({sql,params});return [{affectedRows:1}];}
+   throw Error('Unexpected SQL: '+sql);
+ }};
+ return {repo:createTeamRepository(pool,{allowUnverifiedInvitation}),pool,writes,events};
+}
+test('S05 create uses transaction, server member ID and atomic invitation queue; ignores client owner',async()=>{
+ const f=fixture();const {id}=await f.repo.create(owner,{name:' Team ',ownerUserId:other.id,invitations:[{email:viewer.email}]});
+ assert.match(id,/^[a-f0-9-]{36}$/);assert.deepEqual(f.events,['begin','commit','release']);
+ assert.deepEqual(f.writes[0].params,[id,'Team',owner.email,owner.id]);assert.deepEqual(f.writes[1].params,[id,owner.email,'擁有者',owner.id]);
+ const invite=f.writes.find(x=>x.sql.startsWith('INSERT INTO team_invitations'));assert.deepEqual(invite.params.slice(1),[id,owner.id,viewer.id,viewer.email,'檢視者',7]);
+});
+test('S05 duplicate invitation rolls back; self-invite and role escalation rejected',async()=>{
+ for(const [options,input] of [[{duplicate:true},{email:viewer.email}],[{}, {email:owner.email}],[{}, {email:viewer.email,role:'擁有者'}]]){
+  const f=fixture(options);await assert.rejects(f.repo.create(owner,{name:'team',invitations:[input]}));assert.ok(f.events.includes('rollback'));assert.ok(!f.events.includes('commit'));
+ }
+});
+test('S05 team rename allowed only managers; viewer and cross-team outsider cannot mutate',async()=>{
+ for(const actor of [viewer,other]){const f=fixture();await assert.rejects(f.repo.update(actor,'team',{name:'New'}),e=>e.status===(actor===viewer?403:404));assert.equal(f.writes.length,0);}
+ const f=fixture();await f.repo.update(owner,'team',{name:'New'});assert.deepEqual(f.writes[0].params,['New','team']);assert.ok(f.events.includes('lock-team'));
+});
+test('S05 delete refuses team with a project and requires owner; empty team may be deleted',async()=>{
+ const f=fixture({project:true});await assert.rejects(f.repo.remove(owner,'team'),{status:409});assert.equal(f.writes.length,0);
+ const g=fixture({memberRole:'admin'});await assert.rejects(g.repo.remove(viewer,'team'),{status:403});assert.equal(g.writes.length,0);
+ const h=fixture();await h.repo.remove(owner,'team');assert.match(h.writes[0].sql,/DELETE FROM teams WHERE id=\?/);
+});
+test('S05 member mutations cannot change owner, manager, own role or grant owner; owner can update/remove ordinary member',async()=>{
+ const f=fixture();await assert.rejects(f.repo.memberChange(owner,'team',owner.id,'檢視者'),{status:403});await assert.rejects(f.repo.memberChange(owner,'team',viewer.id,'擁有者'),{status:400});
+ await assert.rejects(f.repo.memberChange(viewer,'team',viewer.id,'編輯者'),{status:403});
+ await f.repo.memberChange(owner,'team',viewer.id,'編輯者');await f.repo.memberChange(owner,'team',viewer.id,undefined,true);
+ assert.deepEqual(f.writes.map(x=>x.params),[['編輯者','team',viewer.id],['team',viewer.id]]);
+ const g=fixture({memberRole:'admin'});await assert.rejects(g.repo.memberChange(owner,'team',viewer.id,'檢視者'),{status:403});
+});
+test('S05 acceptance checks recipient, current email, verified ownership and pending status, then commits membership and response together',async()=>{
+ const f=fixture();await f.repo.respond(viewer,'invite',true);assert.deepEqual(f.writes.map(x=>x.params),[['team',viewer.email,'檢視者',viewer.id],['accepted',viewer.id,'invite']]);assert.deepEqual(f.events,['begin','lock-team','commit','release']);
+ for(const [opts,actor,status] of [[{},other,404],[{inviteVerified:false},viewer,403],[{inviteStatus:'accepted'},viewer,404],[{existingMember:true},viewer,409],[{invitedUserId:null,inviteVerified:false},viewer,404]]){
+  const g=fixture(opts);await assert.rejects(g.repo.respond(actor,'invite',true),{status});assert.equal(g.writes.length,0);assert.ok(g.events.includes('rollback'));
+ }
+ const g=fixture({invitedUserId:null});await g.repo.respond(viewer,'invite',true);assert.equal(g.writes[0].params.at(-1),viewer.id);
+ assert.match(teamVerifiedEmailSql,/attempts<5/);assert.match(teamVerifiedEmailSql,/LOWER\(v.email\)=LOWER\(u.email\)/);assert.match(teamVerifiedEmailSql,/consumed_at<=v.expires_at/);
+});
+test('S05 rejection and revoke do not create membership',async()=>{
+ const f=fixture({inviteVerified:false});await f.repo.respond(viewer,'invite',false);assert.equal(f.writes.length,1);assert.equal(f.writes[0].params[0],'rejected');
+ await f.repo.revoke(owner,'team','invite');assert.match(f.writes[1].sql,/status='revoked'/);
+});
+test('S05 roster and list query scope uses current member ID, not old email snapshot',async()=>{
+ const queries=[];const p={async execute(s,a){queries.push([s,a]);if(s.includes('FROM teams t JOIN user_accounts'))return [[{id:'team',ownerUserId:owner.id,role:'擁有者',createdAt:new Date(1)}]];if(s.includes('FROM team_members m JOIN user_accounts'))return [[{userId:owner.id,email:'new@example.invalid',name:'owner',role:'擁有者',createdAt:new Date(2)}]];if(s.includes('FROM projects p LEFT JOIN project_members'))return [[]];throw Error(s);}};
+ const teams=await createTeamRepository(p).list(owner);assert.equal(teams[0].members[0].email,'new@example.invalid');assert.ok(teams[0].canDelete);assert.deepEqual(queries[0][1],[owner.id,owner.id]);for(const [s,a] of queries.slice(1)){assert.match(s,/m.user_id=\?/);assert.deepEqual(a,s.includes('project_members')?[owner.id,owner.id,'team',owner.id]:['team',owner.id,'team',owner.id]);}
+});
+test('S05 HTTP cookie, origin, expected-account binding, CRUD and invitation routing',async()=>{
+ const requests=[];const fakeRepo=new Proxy({}, {get:(_,name)=>async(...args)=>{requests.push([name,args]);return name==='list'?[{id:'team',members:[]}]:name==='inbox'?[]:{ok:true};}});
+ const pool={async execute(s,a){assert.match(s,/FROM account_sessions/);return [a[0].equals(hashSessionToken('s05'))?[owner]:[]];}};
+ const origin='http://localhost:5173';const server=createServer((req,res)=>void handleTeamRequest({req,res,pool,pathname:new URL(req.url,'http://x').pathname,allowedOrigins:new Set([origin]),repository:fakeRepo}));await new Promise(r=>server.listen(0,'127.0.0.1',r));const base=`http://127.0.0.1:${server.address().port}`;
+ const headers={cookie:'overdrive_account_session=s05',origin,'content-type':'application/json'};
+ try{
+  assert.equal((await fetch(base+'/api/teams')).status,401);
+  const post=(path,body,h=headers,method='POST')=>fetch(base+path,{method,headers:h,body:JSON.stringify(body)});
+  assert.equal((await post('/api/teams',{expectedAccountId:owner.id},{...headers,origin:'https://bad.invalid'})).status,403);
+  assert.equal((await post('/api/teams',{expectedAccountId:other.id})).status,409);assert.equal(requests.length,0);
+  assert.equal((await(await fetch(base+'/api/teams',{headers})).json()).accountId,owner.id);
+  for(const [path,method,op] of [['/api/teams','POST','create'],['/api/teams/team','PATCH','update'],['/api/teams/team','DELETE','remove'],['/api/teams/team/members/viewer-id','PATCH','memberChange'],['/api/teams/team/invitations','POST','sendInvite'],['/api/teams/team/invitations/invite','DELETE','revoke'],['/api/team-invitations/invite/accept','POST','respond'],['/api/team-invitations/invite/reject','POST','respond']]){
+   const r=await post(path,{expectedAccountId:owner.id},headers,method);assert.ok(r.ok,`${method} ${path}`);assert.equal(requests.at(-1)[0],op);assert.equal(requests.at(-1)[1][0].id,owner.id);
+  }
+ }finally{await new Promise(r=>server.close(r));}
+});
+test('S05 team ACL matches owner and member IDs, not a recycled email',async()=>{
+ const calls=[];const p={async execute(s,a){calls.push([s,a]);if(s.includes('SELECT project_id AS projectId'))return [[{projectId:'p'}]];if(s.includes('JOIN projects p'))return [[{creatorId:'someone',ownerId:owner.id,ownerEmail:viewer.email,teamRole:null}]];if(s.includes('board_members'))return [[]];throw Error(s);}};
+ const acl=createTeamBoardAclAdapter(p);assert.equal(await acl.authorizeBoard(p,{userId:viewer.id,email:viewer.email,boardId:'b',action:'board:delete'}),false);assert.equal(await acl.authorizeBoard(p,{userId:owner.id,email:'changed@example.invalid',boardId:'b',action:'board:delete'}),true);
+ assert.ok(calls.some(([s,a])=>s.includes('tm.user_id = ?')&&a.includes(viewer.id)));
+});
+test('S05 schema preserves old email columns, stable member ID unique and restricts project deletion',()=>{
+ const by=Object.fromEntries(schemaContract.tables.map(t=>[t.name,t]));assert.ok(by.teams.columns.some(c=>c.name==='owner_email'));assert.ok(by.team_members.columns.some(c=>c.name==='email'));assert.ok(by.team_members.indexes.some(i=>i.unique&&i.columns.join(',')==='team_id,user_id'));assert.equal(by.projects.foreignKeys.find(f=>f.table==='teams').delete,'RESTRICT');
+});
+test('S05 migration refuses apply without identity/backup confirmation before connecting',()=>{
+ const script=fileURLToPath(new URL('../scripts/migrateS05.js',import.meta.url));const env={...process.env,MYSQL_DATABASE:'overdrive_test'};
+ assert.throws(()=>execFileSync(process.execPath,[script,'--database=wrong','--apply'],{env,stdio:'pipe'}),/must match MYSQL_DATABASE/);
+ assert.throws(()=>execFileSync(process.execPath,[script,'--database=overdrive_test','--apply'],{env,stdio:'pipe'}),/identity-confirmed/);
+});
+
+test('S05.13 invitation options use explicit durations and permanent null; unknown durations rejected',async()=>{
+ for(const [duration,days] of [[undefined,7],['24h',1],['3d',3],['7d',7],['30d',30],['forever',null]]){
+   const f=fixture();await f.repo.sendInvite(owner,'team',{email:viewer.email,duration});const insert=f.writes.find(x=>x.sql.startsWith('INSERT INTO team_invitations'));assert.equal(insert.params.at(-1),days);assert.match(insert.sql,/TIMESTAMPADD/);
+ }
+ for(const bad of ['0d','7','__proto__',null,999])assert.throws(()=>invitationDays(bad),{status:400});
+});
+test('S05.13 dev exception requires explicit loopback, development flag and no proxy',()=>{
+ const env={NODE_ENV:'development',OVERDRIVE_UNVERIFIED_TEAM_INVITE_DEV:'1',API_BIND_HOST:'127.0.0.1'},req={headers:{host:'localhost:8787',origin:'http://localhost:5173'},socket:{remoteAddress:'127.0.0.1'}};
+ assert.equal(allowsUnverifiedTeamInvitation(env,req),true);
+ assert.equal(allowsUnverifiedTeamInvitation(env,{...req,headers:{host:req.headers.host}}),false);
+ for(const e of [{...env,NODE_ENV:'production'},{...env,OVERDRIVE_UNVERIFIED_TEAM_INVITE_DEV:'0'},{...env,API_BIND_HOST:'0.0.0.0'}])assert.equal(allowsUnverifiedTeamInvitation(e,req),false);
+ for(const headers of [{...req.headers,host:'public.invalid'},{...req.headers,origin:'https://public.invalid'},{...req.headers,'x-forwarded-for':'127.0.0.1'},{...req.headers,forwarded:'for=127.0.0.1'},{...req.headers,'cf-ray':'x'}])assert.equal(allowsUnverifiedTeamInvitation(env,{...req,headers}),false);
+ assert.equal(allowsUnverifiedTeamInvitation(env,{...req,socket:{remoteAddress:'192.0.2.1'}}),false);
+});
+test('S05.13 dev deferral only accepts exact bound ID, logs deferral without verifying account',async()=>{
+ const f=fixture({inviteVerified:false,allowUnverifiedInvitation:true});await f.repo.respond(viewer,'invite',true);assert.match(f.writes[1].sql,/verification_deferred_at=CURRENT_TIMESTAMP/);assert.equal(f.writes.length,2);assert.ok(f.writes.every(x=>!x.sql.includes('user_accounts')));
+ for(const opts of [{invitedUserId:null},{invitedUserId:other.id},{expired:true},{inviteStatus:'revoked'},{inviteStatus:'rejected'},{inviteStatus:'accepted'}]){const g=fixture({inviteVerified:false,allowUnverifiedInvitation:true,...opts});await assert.rejects(g.repo.respond(viewer,'invite',true),{status:404});assert.equal(g.writes.length,0);}
+});
+test('S06 team member removal protects current project owner',async()=>{const f=fixture({projectOwner:true});await assert.rejects(f.repo.memberChange(owner,'team',viewer.id,undefined,true),{status:409});assert.equal(f.writes.length,0);});

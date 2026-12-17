@@ -1,7 +1,9 @@
+import { authorizeBoardSession } from "./accountSessions.js";
+import { createMetadataFeed } from "./metadataFeed.js";
 import { readJsonBody } from "./readJsonBody.js";
 import { RunStore, validExecutionSession } from "./runStore.js";
 import { requiresWriteConfirmation } from "./boardModules/executionSnapshot.js";
-import { createPersonalBoardAclAdapter } from "./boardModules/personalBoardAcl.js";
+import { createMemberBoardAclAdapter, allowsLocalExecutionDev, isPublicExecutionRoute } from "./boardModules/memberAccessPolicy.js";
 import { assertAnonymousSessionSchema } from "./anonymousSessions.js";
 import { createBoardRunHandler } from "./boardModules/boardRunHandler.js";
 import { createServer } from "node:http";
@@ -15,6 +17,7 @@ import {
 import { publicHttpFetch } from "../../worker/src/publicHttp.js";
 import mysql from "mysql2/promise";
 import { createMysqlPoolOptions } from "./mysqlConfig.js";
+import { assertSchemaVersion, isOfflineExecutionDev, schemaVersion } from "./schemaContract.js";
 import { createBoardPersistenceService } from "./boardModules/index.js";
 
 const runs = new RunStore();
@@ -22,11 +25,13 @@ const boardRuns = new RunStore();
 const publicRuns = new RunStore({ ttlMs: 5 * 60_000, maxRuns: 8, maxActive: 2, maxBytes: 16_000_000 });
 const port = Number(process.env.API_PORT || 3001);
 const host = process.env.EXECUTION_BIND_HOST ?? "127.0.0.1";
+if (process.env.OVERDRIVE_LOCAL_EXECUTION_DEV === "1" && process.env.NODE_ENV === "development" && !["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Local development execution must bind to loopback.");
 const publicNodeTypes = new Set(["manualTrigger", "httpRequest", "filter", "set", "sort", "limit", "if", "output", "splitOut", "stickyNote"]);
 const mysqlPool = mysql.createPool(createMysqlPoolOptions());
+const offlineExecutionDev = isOfflineExecutionDev(process.env, host);
 const boardPersistence = createBoardPersistenceService(mysqlPool);
-// Personal board ACL only; Team/Project ACL remains a separate integration.
-let boardAclAdapter = createPersonalBoardAclAdapter(mysqlPool);
+// Match Main API ACL for personal and project boards; anonymous development remains separate.
+let boardAclAdapter = createMemberBoardAclAdapter(mysqlPool);
 let anonymousDevAdapter = null;
 if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
   if (!["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Anonymous development API must bind to loopback behind the trusted proxy.");
@@ -35,23 +40,29 @@ if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
   boardAclAdapter = anonymousDevAdapter;
 }
 
-function watchBoardDeletion(boardId, controller) {
-  let checking = false;
-  const check = async () => {
-    if (checking || controller.signal.aborted) return;
-    checking = true;
-    try {
-      const [rows] = await mysqlPool.execute("SELECT deleted_at FROM boards WHERE id = ? LIMIT 1", [boardId]);
-      if (!rows.length || rows[0].deleted_at) controller.abort();
-    } catch {
-      // A run may continue only while the server can confirm its Board remains active.
-      controller.abort();
-    } finally { checking = false; }
+const activeAccessChecks=new Set();
+function watchBoardDeletion(boardId, controller, request, principal) {
+  let pending=null;
+  const check=()=>{
+    if(controller.signal.aborted)return Promise.resolve(false);
+    if(pending)return pending;
+    pending=(async()=>{
+      try{
+        const allowed = await boardPersistence.repository.transaction(connection => authorizeBoardSession({
+          adapter: boardAclAdapter, getSession: (db, req) => boardAclAdapter.getSession(db, req),
+          connection, request, expected: principal, boardId, action: "workflow:execute", revalidate: true,
+        }));
+        if(!allowed)controller.abort();
+      }catch{controller.abort();}
+      return !controller.signal.aborted;
+    })().finally(()=>{pending=null;});
+    return pending;
   };
   void check();
-  const timer = setInterval(() => { void check(); }, 1500);
-  timer.unref?.();
-  return () => clearInterval(timer);
+  const timer=setInterval(()=>{void check();},1500);timer.unref?.();
+  const registration={userId:principal.id,check};activeAccessChecks.add(registration);
+  const stop=()=>{clearInterval(timer);activeAccessChecks.delete(registration);};
+  stop.check=check;return stop;
 }
 const boardExecutionOrigins = new Set(anonymousDevAdapter
   ? anonymousDevAdapter.allowedOrigins
@@ -97,8 +108,13 @@ const server = createServer(async (req, res) => {
   let url;
   try { url = new URL(req.url ?? "/", "http://localhost"); }
   catch { return json(res, 400, { error: "Invalid request URL" }); }
+  // Legacy contract is available only in an explicitly enabled, loopback development process.
+  const localDev = allowsLocalExecutionDev(process.env, req);
+  if (isPublicExecutionRoute(url.pathname) && !localDev) return json(res, 410, { error: "公開 Workflow 執行已停用。" });
   const publicRequest = /^\/api\/public\/(?:steps|runs(?:\/[a-z0-9-]+(?:\/cancel)?)?)$/i.test(url.pathname);
   const boardRunRequest = /^\/api\/boards\/[^/]+\/(?:steps|runs(?:\/[^/]+(?:\/cancel)?)?)$/i.test(url.pathname);
+  if (!boardRunRequest && url.pathname !== "/health" && !localDev)
+    return json(res, 403, { error: "本機執行僅限明確啟用的隔離開發模式。" });
   const runStore = publicRequest ? publicRuns : runs;
   const sessionKey = req.headers["x-execution-session"];
   const owner = validExecutionSession(sessionKey) ? { kind: publicRequest ? "public" : "local", id: sessionKey } : null;
@@ -118,11 +134,21 @@ const server = createServer(async (req, res) => {
     });
     return res.end();
   }
-  if (url.pathname === "/health") return json(res, 200, { ok: true });
+  if (url.pathname === "/health") {
+    if (offlineExecutionDev) return json(res, 200, { ok: true, mode: "offline-development", schemaVersion: null });
+    try { await mysqlPool.query("SELECT 1"); }
+    catch { return json(res, 503, { ok: false, database: "down" }); }
+    return json(res, 200, { ok: true, database: "up", schemaVersion });
+  }
   const boardRunMatch = url.pathname.match(/^\/api\/boards\/([^/]+)\/runs(?:\/([^/]+)(\/cancel)?)?$/);
-  if (boardRunMatch) return handleBoardRun(req, res, boardRunMatch);
   const boardStepMatch = url.pathname.match(/^\/api\/boards\/([^/]+)\/steps$/);
-  if (boardStepMatch) return handleBoardRun(req, res, boardStepMatch, { step: true });
+  if (boardRunMatch || boardStepMatch) {
+    if (offlineExecutionDev) {
+      try { await assertSchemaVersion(mysqlPool); }
+      catch { return json(res, 503, { error: "S04 schema unavailable or incompatible" }); }
+    }
+    return boardRunMatch ? handleBoardRun(req, res, boardRunMatch) : handleBoardRun(req, res, boardStepMatch, { step: true });
+  }
   // This demo API is intentionally loopback-only, not production authentication.
   if (pathname === "/api/runs/history" && req.method === "GET") {
     const workflowId = url.searchParams.get("workflowId");
@@ -235,6 +261,10 @@ const server = createServer(async (req, res) => {
   }
   json(res, 404, { error: "Not found" });
 });
+if (!offlineExecutionDev) {
+  try { await assertSchemaVersion(mysqlPool, { anonymousDev: Boolean(anonymousDevAdapter) }); }
+  catch (error) { await mysqlPool.end(); throw error; }
+}
 if (anonymousDevAdapter) {
   await assertAnonymousSessionSchema(mysqlPool);
   const [creatorColumns] = await mysqlPool.query(
@@ -245,12 +275,18 @@ if (anonymousDevAdapter) {
     throw new Error("Anonymous development requires mysql/development/anonymous_dev.sql; no automatic database change was made.");
   }
 }
+const metadataFeed=offlineExecutionDev||anonymousDevAdapter?null:createMetadataFeed(mysqlPool,{
+  onBatch:async events=>{const ids=new Set(events.flatMap(e=>e.recipients));await Promise.all([...activeAccessChecks].filter(w=>ids.has(w.userId)).map(w=>w.check()));},
+  onError:()=>console.error('[execution metadata] feed unavailable; existing ACL safety check remains active'),
+});
+metadataFeed?.start();
 server.listen(port, host, () =>
   console.log(`Execution API http://${host}:${port}`),
 );
 
 async function shutdown() {
   clearInterval(pruneTimer);
+  await metadataFeed?.stop();
   for (const store of [runs, publicRuns, boardRuns]) store.abortAll();
   server.close(async () => {
     await mysqlPool.end();

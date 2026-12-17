@@ -17,10 +17,11 @@ Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
 Object.defineProperty(globalThis, 'window', { configurable: true, value: new EventTarget() });
 const json = (data, status = 200) => new Response(JSON.stringify(data), { status, headers: {'content-type':'application/json'} });
 let respond = () => json({ boards: [] });
+let sessionResponse = () => json({kind:'member',canCreateServer:true,devAvailable:false,personal:true});
 const calls = [];
 globalThis.fetch = async (url, options) => {
   calls.push({ url, options });
-  if (url.endsWith('/api/auth/board-session')) return json({kind:'member',canCreateServer:true,devAvailable:false,personal:true});
+  if (url.endsWith('/api/auth/board-session')) return sessionResponse();
   if (url.endsWith('/api/auth/anonymous-session')) throw Error('normal session must not bootstrap dev'); // normal non-anonymous mode
   return respond(url, options);
 };
@@ -93,7 +94,7 @@ test('S3 actual catalogue: initial stale cached server rows hidden; successful r
   assert.deepEqual(ids(),['draft','demo']);
   respond = () => json({boards:[row('board-a','A')]});
   await refreshBoardsFromServer(); assert.deepEqual(ids(),['board-a','draft','demo']);
-  assert.equal(localStorage.getItem('overdrive:server-boards'),null);
+  assert.equal(localStorage.getItem('overdrive:server-boards'),JSON.stringify([remote('cached-legacy','secret-old-name'), remote('board-old','old')]));
   respond = () => json({},403); await assert.rejects(refreshBoardsFromServer(),/403/);
   assert.deepEqual(ids(),['draft','demo']);
   assert.equal(boardMode('cached-legacy',getBoards().find(b => b.id==='cached-legacy')),'server');
@@ -153,4 +154,69 @@ test('S3 actual list: confirmed write remains successful when browser cache is f
   failKey='overdrive:known-server-board-ids';
   try { saveBoard(remote('board-server-commit','Committed')); assert.ok(ids().includes('board-server-commit')); }
   finally { failKey=undefined; }
+});
+
+// S01: temporary errors preserve confirmed catalogue; authorization failures do not.
+test('S01 transient list errors preserve confirmed rows, recovery and denial replace them', async () => {
+  respond = () => json({boards:[row('board-s01','confirmed')]}); await refreshBoardsFromServer();
+  respond = () => json({},503); await assert.rejects(refreshBoardsFromServer(), /503/);
+  assert.ok(ids().includes('board-s01'));
+  respond = () => { throw new TypeError('network unavailable'); }; await assert.rejects(refreshBoardsFromServer(), /network unavailable/);
+  assert.ok(ids().includes('board-s01'));
+  respond = () => json({},401); await assert.rejects(refreshBoardsFromServer(), /401/);
+  assert.ok(!ids().includes('board-s01'));
+  respond = () => json({boards:[row('board-s01','confirmed')]}); await refreshBoardsFromServer();
+  respond = () => json({boards:[]}); await refreshBoardsFromServer(); assert.ok(!ids().includes('board-s01'));
+});
+
+
+test('S01 account switch and expired session cannot expose an old catalogue', async () => {
+  const accountKey = 'overdrive:registered-account-id';
+  const member = id => json({kind:'member',canCreateServer:true,devAvailable:false,personal:true,principalId:id});
+  try {
+    storage.set(accountKey,'s01-a'); sessionResponse = () => member('s01-a');
+    respond = () => json({boards:[row('board-private-a')]}); await refreshBoardsFromServer();
+    let release;
+    respond = () => new Promise(resolve => {release = resolve;});
+    const old = refreshBoardsFromServer(); await new Promise(resolve => setImmediate(resolve));
+    assert.equal(typeof release,'function');
+    storage.set(accountKey,'s01-b'); assert.ok(!ids().includes('board-private-a'));
+    sessionResponse = () => member('s01-b'); respond = () => json({boards:[row('board-private-b')]}); await refreshBoardsFromServer();
+    release(json({boards:[row('board-private-a')]})); await old;
+    assert.ok(!ids().includes('board-private-a')); assert.ok(ids().includes('board-private-b'));
+    sessionResponse = () => json({},403); await assert.rejects(refreshBoardsFromServer(), /403/);
+    assert.ok(!ids().includes('board-private-b'));
+    sessionResponse = () => member('s01-b'); respond = () => json({boards:[row('board-private-b')]}); await refreshBoardsFromServer();
+    sessionResponse = () => json({kind:'local',canCreateServer:false,devAvailable:false,personal:true,principalId:null}); respond = () => json({},503);
+    await assert.rejects(refreshBoardsFromServer(), /503/); assert.ok(!ids().includes('board-private-b'));
+    sessionResponse = () => member('s01-a'); respond = () => json({boards:[row('board-private-a')]});
+    await assert.rejects(refreshBoardsFromServer(), /登入身分已變更/); assert.ok(!ids().includes('board-private-a'));
+  } finally { storage.delete(accountKey); sessionResponse = () => member('default'); respond = () => json({boards:[]}); await refreshBoardsFromServer(); }
+});
+
+test('S01 role normalization accepts only real role strings', () => {
+  for (const role of ['owner','editor','viewer','guest-editor','guest-viewer']) assert.equal(normalizeServerBoard({...row('board-role'),accessRole:role}).accessRole,role);
+  for (const role of [null,123,['owner'],{toString:()=> 'owner'},'admin']) assert.equal(normalizeServerBoard({...row('board-role'),accessRole:role}).accessRole,undefined);
+});
+
+test('S12 a timed-out catalogue read releases the refresh and retains the last confirmed list', async () => {
+  respond = () => json({boards:[row('board-timeout','Confirmed')]});
+  await refreshBoardsFromServer(true);
+  const originalTimeout=AbortSignal.timeout;
+  const controller=new AbortController();
+  AbortSignal.timeout=()=>controller.signal;
+  try {
+    respond=(_url,{signal})=>new Promise((resolve,reject)=>{
+      assert.equal(signal,controller.signal);
+      signal.addEventListener('abort',()=>reject(signal.reason),{once:true});
+      controller.abort(new DOMException('Synthetic read deadline','TimeoutError'));
+    });
+    await assert.rejects(refreshBoardsFromServer(true), {name:'TimeoutError'});
+    assert.ok(getBoards().some(board=>board.id==='board-timeout'&&board.name==='Confirmed'));
+  } finally {
+    AbortSignal.timeout=originalTimeout;
+  }
+  respond=()=>json({boards:[row('board-timeout','Recovered')]});
+  await refreshBoardsFromServer();
+  assert.ok(getBoards().some(board=>board.id==='board-timeout'&&board.name==='Recovered'));
 });

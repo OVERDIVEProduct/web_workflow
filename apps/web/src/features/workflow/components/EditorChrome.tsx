@@ -1,9 +1,11 @@
 import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
 import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
 import { Download, Upload } from "lucide-react";
 import BoardSharingDialog from "./BoardSharingDialog";
+import { fetchBoardSharing } from "../api/boardSharing";
+import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 
 const assets = "/images/editor";
 const tools = executableNodeKinds.map((type) => {
@@ -195,10 +197,10 @@ export function EditorToolbar({
   );
 }
 
-export function EditorHeaderActions({ connected, ready, collaborators, connectionStatus, connectionError, roomId, boardId, canManageSharing = true, localDraft = false }: {
+export function EditorHeaderActions({ connected, ready, collaborators, connectionStatus, connectionError, roomId, boardId, boardName, canManageSharing, localDraft = false }: {
   connected: boolean; ready: boolean; collaborators: Collaborator[];
   connectionStatus: "connecting" | "connected" | "disconnected" | "error" | "disabled";
-  connectionError: string; roomId: string; boardId?: string; canManageSharing?: boolean; localDraft?: boolean;
+  connectionError: string; roomId: string; boardId?: string; boardName: string; canManageSharing: boolean; localDraft?: boolean;
 }) {
   const online = connected && ready ? collaborators : [];
   const onlineCount = online.length;
@@ -206,6 +208,20 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
   const [inviteMessage, setInviteMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
   const [sharingOpen, setSharingOpen] = useState(false);
+  const [verifiedShare, setVerifiedShare] = useState<{ boardId: string; account: string }>();
+  const account = getRegisteredAccountId();
+  const sharingVerified = Boolean(canManageSharing && account && verifiedShare?.account === account && verifiedShare.boardId === boardId);
+  useEffect(() => {
+    setVerifiedShare(undefined);
+    setSharingOpen(false);
+    if (!boardId || !account || !canManageSharing || localDraft) return;
+    let current = true;
+    // 分享管理權由既有分享 API 確認，畫布的擁有者角色僅作為初步條件。
+    void fetchBoardSharing(boardId, account).then(() => {
+      if (current) setVerifiedShare({ boardId, account });
+    }).catch(() => { /* 未確認分享權限時不顯示管理入口。 */ });
+    return () => { current = false; };
+  }, [boardId, account, canManageSharing, localDraft]);
   async function invite() {
     const link = window.location.href;
     try {
@@ -284,13 +300,13 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           )}
         </div>
       </details>
-      {boardId && canManageSharing && !localDraft && <button type="button" className="editor-invite" onClick={() => setSharingOpen(true)} disabled={!ready}>
-        分享設定
+      {boardId && sharingVerified && !localDraft && <button type="button" className="editor-invite" onClick={() => setSharingOpen(true)} disabled={!ready}>
+        分享
       </button>}
       {!boardId && <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
-        邀請協作
+        分享
       </button>}
-      {sharingOpen && boardId && <BoardSharingDialog boardId={boardId} onClose={() => setSharingOpen(false)} />}
+      {sharingOpen && boardId && sharingVerified && <BoardSharingDialog key={boardId} boardId={boardId} boardName={boardName} onClose={() => setSharingOpen(false)} />}
       {inviteMessage && (
         <div className="editor-invite-notice" role="status">
           <span>{inviteMessage}</span>

@@ -9,7 +9,7 @@ import { createBoardYjsPersistencePipeline, splitReactFlowBoardGraph } from "./i
 import { projectYjsGraph, YJS_DURABILITY_MESSAGE } from "../../../../packages/shared/src/yjsDurability.js";
 import { validateCommentUpdate } from "./commentAccess.js";
 import { projectComments } from "./commentProjection.js";
-import { getAccountSession } from "../accountSessions.js";
+import { getAccountSession, authorizeBoardSession, isSameBoardPrincipal } from "../accountSessions.js";
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -118,11 +118,19 @@ export class BoardCollaborationRooms {
         if (receipt.duplicate) throw Object.assign(new Error("A durable update is missing from the room; reload the journal."), { code: "REVISION_CONFLICT", status: 409 });
         Y.applyUpdate(room.doc, update, "mysql-pipeline");
       },
-      broadcast: ({ boardId, update }) => {
+      broadcast: async ({ boardId, update }) => {
         const room = this.#rooms.get(boardId);
         onBroadcast({ boardId, update, graph: room ? graphFromDoc(room.doc) : null });
         if (!room) return;
-        for (const socket of room.connections) sendUpdate(socket, update);
+        // Revalidate formal recipients before sending newly committed content. Existing
+        // metadata events handle idle connections; this also covers dispatcher lag.
+        for (const socket of [...room.connections]) {
+          if(socket.boardActor?.revalidateReads&&this.service.repository?.transaction){
+            try{if(!await this.service.repository.transaction(db=>socket.boardActor.authorizeBoard(db,boardId,"board:read")))throw Error("Access revoked");}
+            catch{this.#disconnect(room,socket,4403,"Board access revoked or unverifiable");continue;}
+          }
+          if(room.connections.has(socket))sendUpdate(socket,update);
+        }
       },
     });
   }
@@ -383,6 +391,25 @@ export class BoardCollaborationRooms {
     this.#rooms.clear();
   }
 
+  async recheckBoardAccess(boardId, recipients) {
+    const room = this.#rooms.get(boardId);
+    for (const socket of [...(room?.connections ?? [])]) {
+      const actor=socket.boardActor;
+      if(recipients && !recipients.has(actor?.userId))continue;
+      // The common ACL decides effective access, including any surviving inheritance.
+      try {
+        if(this.service.repository?.transaction&&actor?.authorizeBoard){
+          if(!await this.service.repository.transaction(db=>actor.authorizeBoard(db,boardId,"board:read")))throw Error("Access revoked");
+        }else await this.service.loadBoard(boardId,actor);
+      }
+      catch { this.#disconnect(room,socket,4403,"Board access revoked or unverifiable"); }
+    }
+  }
+
+  async recheckMetadataRecipients(recipients) {
+    for(const [id,room] of this.#rooms)if(!id.startsWith("loading:")&&room?.connections?.size)await this.recheckBoardAccess(id,recipients);
+  }
+
   closeBoard(boardId) {
     this.#deleted.add(boardId);
     const room = this.#rooms.get(boardId);
@@ -488,7 +515,7 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
     let url, roomName;
     try {
       url = new URL(request.url ?? "/", "http://localhost");
-      if (!url.pathname.startsWith("/collab/")) return;
+      if (!url.pathname.startsWith("/collab/") || url.pathname === "/collab/metadata") return;
       roomName = decodeURIComponent(url.pathname.slice("/collab/".length));
     } catch { socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
     const boardId = roomName.startsWith("overdrive-") ? roomName.slice("overdrive-".length) : "";
@@ -511,14 +538,9 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
         accountTokenHash: session.tokenHash,
         revalidateReads: aclAdapter.revalidateReads === true,
         color: session.color,
-        authorizeBoard: async (connection, id, action) => {
-          if (aclAdapter.revalidateReads === true) {
-            // Recheck the original handshake credential on each durable operation.
-            const current = await getSession(connection, request);
-            if (!current || current.id !== session.id || current.anonymousSessionId !== session.anonymousSessionId) return false;
-          }
-          return aclAdapter.authorizeBoard(connection, { userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId: id, action });
-        },
+        authorizeBoard: (connection, id, action) => authorizeBoardSession({
+          adapter: aclAdapter, getSession, connection, request, expected: session, boardId: id, action,
+        }),
       };
       const room = await rooms.open(boardId, actor);
       // Recheck after all asynchronous room loading has completed, immediately
@@ -543,7 +565,7 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
             checking = true;
             try {
               const current = await getSession(pool, request);
-              if (!current || current.id !== actor.userId || current.anonymousSessionId !== actor.anonymousSessionId) { ws.close(4401, "Session expired"); return; }
+              if (!isSameBoardPrincipal(session, current)) { ws.close(4401, "Session expired"); return; }
               if (aclAdapter.revalidateReads === true && !await service.repository.transaction(connection => actor.authorizeBoard(connection, boardId, "board:read"))) ws.close(4403, "Board access revoked");
             } catch { ws.close(1011, "Unable to verify collaboration session"); }
             finally { checking = false; }

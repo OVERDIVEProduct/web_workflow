@@ -2,7 +2,7 @@
 export type Board = {
   id: string; name: string; owner: 'demo' | 'self'; ownerName?: string;
   createdAt: number; updatedAt?: number; width?: number; height?: number;
-  pixelRatio?: number; projectId?: string; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'editor' | 'viewer' | 'guest-editor' | 'guest-viewer';
+  pixelRatio?: number; projectId?: string; directTeamId?: string; teamId?: string; teamName?: string; projectName?: string; isMine?: boolean; isDirectShare?: boolean; canMove?: boolean; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'editor' | 'viewer' | 'guest-editor' | 'guest-viewer';
   isFavorite?: boolean;
 };
 const boardAccessRoles: readonly NonNullable<Board['accessRole']>[] = ['owner', 'editor', 'viewer', 'guest-editor', 'guest-viewer'];
@@ -30,11 +30,18 @@ export function normalizeServerBoard(row: Record<string, unknown>): Board {
   const settings = metadata && typeof metadata === 'object' ? (metadata as { settings?: Record<string, unknown> }).settings ?? {} : {};
   const date = (value: unknown) => { const time = new Date(String(value ?? '')).getTime(); return Number.isFinite(time) ? time : 0; };
   const project = row.projectId ?? row.project_id;
-  const accessRole = isBoardAccessRole(row.accessRole) ? row.accessRole : undefined;
-  return { id: row.id, name: row.name, owner: 'self', ownerName: accessRole === 'guest-editor' || accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server', isFavorite: row.isFavorite === true,
-    ...(accessRole ? { accessRole } : {}),
+  const directTeam = row.directTeamId ?? row.direct_team_id;
+  const team = row.teamId ?? directTeam;
+  const flag = (key: string) => row[key] === true || row[key] === 1;
+  return { id: row.id, name: row.name, owner: 'self', ownerName: row.accessRole === 'guest-editor' || row.accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server', isFavorite: flag('isFavorite'),
+    ...(isBoardAccessRole(row.accessRole) ? { accessRole: row.accessRole } : {}),
     createdAt: date(row.createdAt ?? row.created_at), updatedAt: date(row.updatedAt ?? row.updated_at),
     ...(typeof project === 'string' ? { projectId: project } : {}),
+    ...(typeof directTeam === 'string' ? { directTeamId: directTeam } : {}),
+    ...(typeof team === 'string' ? { teamId: team } : {}),
+    ...(typeof row.teamName === 'string' ? { teamName: row.teamName } : {}),
+    ...(typeof row.projectName === 'string' ? { projectName: row.projectName } : {}),
+    isMine: flag('isMine'), isDirectShare: flag('isDirectShare'), canMove: flag('canMove'),
     ...Object.fromEntries(['width', 'height', 'pixelRatio'].filter(key => typeof settings[key] === 'number' && Number.isFinite(settings[key])).map(key => [key, settings[key]])),
   };
 }
@@ -50,7 +57,19 @@ export class ServerBoardCatalogue {
   begin() { return ++this.epoch; }
   current() { return this.rows.slice(); }
   resolve(epoch: number, rows: Board[]) { if (epoch !== this.epoch) return false; this.rows = rows; return true; }
-  fail(epoch: number) { return this.resolve(epoch, []); }
+  isCurrent(epoch: number) { return epoch === this.epoch; }
+  fail(epoch: number, clear = false) {
+    if (!this.isCurrent(epoch)) return false;
+    if (clear) this.rows = [];
+    return true;
+  }
   upsert(board: Board) { this.epoch++; this.rows = [board, ...this.rows.filter(row => row.id !== board.id)]; }
   remove(id: string) { this.epoch++; this.rows = this.rows.filter(row => row.id !== id); }
+}
+
+export type BoardScope = 'personal' | 'team' | 'project';
+export function boardScope(board: Board): BoardScope { return board.projectId ? 'project' : board.directTeamId ? 'team' : 'personal'; }
+export function boardScopeLabel(board: Board) { const scope=boardScope(board);return scope==='personal'?'未分類白板':scope==='team'?`團隊白板 · ${board.teamName??board.directTeamId}`:`專案白板 · ${board.teamName??'團隊'} / ${board.projectName??board.projectId}`; }
+export function filterBoardList(boards: Board[], scope: 'all'|BoardScope, access: string, query: string, teamId='', projectId='') {
+  return boards.filter(b=>(scope==='all'||boardScope(b)===scope)&&(access==='all'||(access==='mine'?b.isMine:access==='shared'&&b.isDirectShare))&&(!teamId||b.teamId===teamId)&&(!projectId||b.projectId===projectId)&&b.name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase()));
 }

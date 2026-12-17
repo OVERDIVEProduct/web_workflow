@@ -21,7 +21,7 @@ export async function handleGuestAccess({req, res, pathname, pool, service, adap
         // Serialize invitation changes with durable writes and board deletion.
         if (!await service.repository.lockBoard(connection, boardId)) return null;
         if (!await adapter.authorizeBoard(connection,{userId:member.id,email:member.email,boardId,action:'board:delete'})) return null;
-        const [personalBoard] = await connection.execute('SELECT id FROM boards WHERE id = ? AND project_id IS NULL AND deleted_at IS NULL LIMIT 1', [boardId]);
+        const [personalBoard] = await connection.execute('SELECT id FROM boards WHERE id = ? AND project_id IS NULL AND direct_team_id IS NULL AND deleted_at IS NULL LIMIT 1', [boardId]);
         if (!personalBoard.length) return null;
         if (req.method === 'DELETE') {
           await connection.execute('UPDATE board_guest_invites SET revoked_at = UTC_TIMESTAMP(3) WHERE board_id = ? AND revoked_at IS NULL',[boardId]);
@@ -40,12 +40,12 @@ export async function handleGuestAccess({req, res, pathname, pool, service, adap
     catch (error) { return reply(error.status === 413 ? 413 : 400, {error:'邀請格式錯誤或超過大小限制。'}); }
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) return reply(400,{error:'邀請格式錯誤。'});
     // Check the invite before issuing any anonymous DB session.
-    const [active] = await pool.execute(`SELECT i.id FROM board_guest_invites i JOIN boards b ON b.id=i.board_id WHERE i.board_id=? AND i.token_hash=? AND i.revoked_at IS NULL AND i.expires_at>UTC_TIMESTAMP(3) AND b.deleted_at IS NULL AND b.project_id IS NULL AND b.created_by_user_id IS NOT NULL LIMIT 1`,[boardId,hashSessionToken(token)]);
+    const [active] = await pool.execute(`SELECT i.id FROM board_guest_invites i JOIN boards b ON b.id=i.board_id WHERE i.board_id=? AND i.token_hash=? AND i.revoked_at IS NULL AND i.expires_at>UTC_TIMESTAMP(3) AND b.deleted_at IS NULL AND b.project_id IS NULL AND b.direct_team_id IS NULL AND b.created_by_user_id IS NOT NULL LIMIT 1`,[boardId,hashSessionToken(token)]);
     if (!active.length) return reply(403,{error:'邀請無效或已失效。'});
     const identity = await establishAnonymousSession(pool,req,{secure:req.headers.origin.startsWith('https:')});
     const granted = await service.repository.transaction(async connection => {
       if (!await service.repository.lockBoard(connection, boardId)) return false;
-      const [rows] = await connection.execute(`SELECT i.id FROM board_guest_invites i JOIN boards b ON b.id=i.board_id WHERE i.board_id=? AND i.token_hash=? AND i.revoked_at IS NULL AND i.expires_at>UTC_TIMESTAMP(3) AND b.deleted_at IS NULL AND b.project_id IS NULL AND b.created_by_user_id IS NOT NULL FOR UPDATE`,[boardId,hashSessionToken(token)]);
+      const [rows] = await connection.execute(`SELECT i.id FROM board_guest_invites i JOIN boards b ON b.id=i.board_id WHERE i.board_id=? AND i.token_hash=? AND i.revoked_at IS NULL AND i.expires_at>UTC_TIMESTAMP(3) AND b.deleted_at IS NULL AND b.project_id IS NULL AND b.direct_team_id IS NULL AND b.created_by_user_id IS NOT NULL FOR UPDATE`,[boardId,hashSessionToken(token)]);
       if (!rows.length) return false;
       await connection.execute('INSERT IGNORE INTO board_guest_grants (board_id,invite_id,anonymous_session_id) VALUES (?,?,?)',[boardId,rows[0].id,identity.session.anonymousSessionId]);
       return true;

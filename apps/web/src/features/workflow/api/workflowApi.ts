@@ -79,3 +79,11 @@ export async function importBoardJsonToServer(targetProjectId: string | undefine
   if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new Error("伺服器匯入回應缺少有效 Board ID；請重新整理清單確認結果，不要直接重試。");
   return result;
 }
+
+export async function fetchBoardAccess(id:string,accountId:string):Promise<{accessRole:NonNullable<Board['accessRole']>;projectId:string|null;directTeamId:string|null}> {
+  const response=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}/access`,{cache:'no-store'});
+  if(!response.ok)throw Error(`白板權限重查失敗（HTTP ${response.status}）`);
+  const value=await response.json();
+  if(value?.boardId!==id||value.accountId!==accountId||!['owner','editor','viewer','guest-editor','guest-viewer'].includes(value.accessRole)||![value.projectId,value.directTeamId].every(v=>v===null||typeof v==='string'))throw Error('白板權限回應不一致。');
+  return value;
+}

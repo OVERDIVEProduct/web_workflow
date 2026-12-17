@@ -84,11 +84,11 @@ function Wait-ForApi([int]$Port, [int]$Timeout) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200) { return $health.Content }
+      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S09") { return $health.Content }
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
-  throw "API did not pass the database health check within $Timeout seconds. Check the API terminal."
+  throw "API did not pass the database health check within $Timeout seconds. Check the API terminal and stop any older API process."
 }
 
 function Wait-ForExecution([int]$Port, [int]$Timeout) {
@@ -96,11 +96,11 @@ function Wait-ForExecution([int]$Port, [int]$Timeout) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200) { return $health.Content }
+      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S09") { return $health.Content }
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
-  throw "Execution API did not pass the health check within $Timeout seconds. Check the execution API terminal."
+  throw "Execution API did not pass the health check within $Timeout seconds. Check the execution API terminal and stop any older execution process."
 }
 
 function Read-TunnelLogContent([string[]]$LogPaths) {

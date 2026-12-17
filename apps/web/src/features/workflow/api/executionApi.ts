@@ -1,15 +1,14 @@
-import { ensureAnonymousSession } from "./anonymousSession";
+import { ensureAnonymousSession, captureBoardSessionGeneration, assertBoardSessionGeneration, invalidateBoardSession } from "./anonymousSession";
 const unavailableMessage =
   "無法連線到工作流程執行 API。請確認 npm run dev:execution 已啟動（預設 3001 埠）。";
 
-function usesPublicExecution(base: string, path: string) {
-  return base === "/api" && !path.startsWith("/boards/") && !["127.0.0.1", "localhost"].includes(window.location.hostname);
-}
-
 export async function fetchExecution(base: string, path: string, init: RequestInit) {
-  const executionBase = usesPublicExecution(base, path) ? "/api/public" : base;
+  const executionBase = base;
+  const boardRequest = path.startsWith("/boards/");
+  const epoch = captureBoardSessionGeneration();
 
   if (path.startsWith("/boards/") && (path.endsWith("/runs") || path.endsWith("/steps")) && init.method === "POST") await ensureAnonymousSession();
+  if (boardRequest) assertBoardSessionGeneration(epoch);
   let response: Response;
   try {
     response = await fetch(`${executionBase}${path}`, { ...init, ...(path.startsWith("/boards/") ? { credentials: "include", referrerPolicy: "same-origin" } : {}) });
@@ -18,6 +17,10 @@ export async function fetchExecution(base: string, path: string, init: RequestIn
     throw new Error(unavailableMessage, { cause: error });
   }
 
+  if (boardRequest) {
+    assertBoardSessionGeneration(epoch);
+    if (response.status === 401) invalidateBoardSession();
+  }
   if (response.status >= 500 && !response.headers.get("content-type")?.includes("application/json")) {
     throw new Error(unavailableMessage);
   }
