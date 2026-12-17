@@ -58,12 +58,17 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
   </>;
 }
 
-export default function BoardCards({ boards, list = false, allowOwnership=false }: { boards: Board[]; list?: boolean; allowOwnership?:boolean }) {
+export default function BoardCards({ boards, list = false, allowOwnership=false, showMore=false }: { boards: Board[]; list?: boolean; allowOwnership?:boolean; showMore?: boolean }) {
   if (!boards.length) return <p className="panel">沒有符合條件的白板。</p>;
 
   return <ul className={`board-grid${list ? ' board-grid-list' : ''}`}>
     {boards.map(board => <li key={board.id}>
       <BoardCard board={board} list={list} allowOwnership={allowOwnership}/>
     </li>)}
+    {showMore && <li><Link className="board-more-card" to={ROUTES.workflows}>
+      <svg className="board-more-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h11M18 9l3 3-3 3" /></svg>
+      <strong>顯示更多白板</strong>
+      <small>查看所有白板與收藏</small>
+    </Link></li>}
   </ul>;
 }

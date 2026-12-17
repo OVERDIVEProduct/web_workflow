@@ -264,6 +264,14 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .board-card { position: relative; }
 .board-card h3 a { text-decoration: none; }
 .board-card h3 a::after { content: ''; position: absolute; inset: 0; }
+.board-more-card { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; box-sizing: border-box; min-height: 244px; padding: 12px; border: 1px dashed #e3dfd2; border-radius: 12px; background: #fffdf7; color: var(--text-primary); text-align: center; text-decoration: none; transition: background-color .18s ease, border-color .18s ease; }
+.board-more-card:hover { border-color: #d8ca9a; background: #fff9e8; }
+.board-more-card strong { font-size: 16px; }
+.board-more-card small { color: #737373; font-size: 12px; }
+.board-more-icon { width: 25px; height: 25px; fill: none; stroke: #77766e; stroke-linecap: round; stroke-linejoin: round; stroke-width: 1.7; }
+.board-grid-list .board-more-card { min-height: 100px; }
+.board-actions { z-index: 1; }
+.board-pagination { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 24px; }
 .board-card-text small + small { margin-inline-start: 12px; color: var(--text-primary); }
 .board-details { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
 .board-details small { display: block; }

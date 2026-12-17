@@ -18,6 +18,7 @@ export default function WorkflowsPage() {
   const [owner, setOwner] = useState('all');
   const [sort, setSort] = useState('newest');
   const [list, setList] = useState(false);
+  const [page, setPage] = useState(1);
   const [invitations, setInvitations] = useState<BoardGuestInvitation[]>([]);
   const [invitationError, setInvitationError] = useState('');
   const [invitationBusy, setInvitationBusy] = useState(false);
@@ -33,8 +34,12 @@ export default function WorkflowsPage() {
   const query = params.get('q')?.trim().toLocaleLowerCase() ?? '';
   const teams=[...new Map(boards.filter(b=>b.teamId).map(b=>[b.teamId!,b.teamName??b.teamId!])).entries()];
   const projects=[...new Map(boards.filter(b=>b.projectId&&(!teamId||b.teamId===teamId)).map(b=>[b.projectId!,b.projectName??b.projectId!])).entries()];
-  const visibleBoards = filterBoardList(boards,scope,owner,query,teamId,projectId)
-    .sort((a, b) => Number(b.isFavorite === true) - Number(a.isFavorite === true) || (sort === 'name' ? a.name.localeCompare(b.name, 'zh-Hant') : sort === 'oldest' ? a.createdAt - b.createdAt : b.createdAt - a.createdAt));
+  const sortedBoards = filterBoardList(boards,scope,owner,query,teamId,projectId)
+    .map((board, index) => ({ board, index }))
+    .sort((a, b) => Number(b.board.isFavorite === true) - Number(a.board.isFavorite === true) || (sort === 'name' ? a.board.name.localeCompare(b.board.name, 'zh-Hant') : sort === 'oldest' ? a.board.createdAt - b.board.createdAt : (b.board.updatedAt || b.board.createdAt) - (a.board.updatedAt || a.board.createdAt)) || a.index - b.index)
+    .map(({ board }) => board);
+  const pageCount = Math.max(1, Math.ceil(sortedBoards.length / 15));
+  const visibleBoards = sortedBoards.slice((page - 1) * 15, page * 15);
 
   return <div className="page-container">
     <PageTitle title="白板清單" />
@@ -45,22 +50,23 @@ export default function WorkflowsPage() {
       <img src="/images/editor/add.svg" width={24} height={24} alt="" />建立新白板
     </button>
     <section aria-labelledby="boards-heading">
-      <nav aria-label="白板分類" className="board-filters">{([['all','全部白板'],['personal','未分類白板'],['team','團隊白板'],['project','專案白板']] as const).map(([key,label])=><button key={key} type="button" className={scope===key?'primary-button':'team-secondary'} aria-pressed={scope===key} onClick={()=>{setScope(key);setTeamId('');setProjectId('');}}>{label}</button>)}</nav>
+      <nav aria-label="白板分類" className="board-filters">{([['all','全部白板'],['personal','未分類白板'],['team','團隊白板'],['project','專案白板']] as const).map(([key,label])=><button key={key} type="button" className={scope===key?'primary-button':'team-secondary'} aria-pressed={scope===key} onClick={()=>{setScope(key);setTeamId('');setProjectId('');setPage(1);}}>{label}</button>)}</nav>
       <div className="section-heading">
         <h2 id="boards-heading">{query ? '搜尋結果' : '最近的白板'}</h2>
         <div className="board-filters">
-          <select className="field-control" aria-label="白板存取來源" value={owner} onChange={event => setOwner(event.target.value)}>
+          <select className="field-control" aria-label="白板存取來源" value={owner} onChange={event => { setOwner(event.target.value); setPage(1); }}>
             <option value="all">所有白板</option><option value="mine">我的白板</option><option value="shared">與我分享</option>
           </select>
-          {(scope==='team'||scope==='project')&&<select className="field-control" aria-label="篩選團隊" value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');}}><option value="">所有團隊</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
-          {scope==='project'&&<select className="field-control" aria-label="篩選專案" value={projectId} onChange={e=>setProjectId(e.target.value)}><option value="">所有專案</option>{projects.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
-          <select className="field-control" aria-label="排序" value={sort} onChange={event => setSort(event.target.value)}>
+          {(scope==='team'||scope==='project')&&<select className="field-control" aria-label="篩選團隊" value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');setPage(1);}}><option value="">所有團隊</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
+          {scope==='project'&&<select className="field-control" aria-label="篩選專案" value={projectId} onChange={e=>{setProjectId(e.target.value);setPage(1);}}><option value="">所有專案</option>{projects.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
+          <select className="field-control" aria-label="排序" value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
             <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option><option value="name">名稱排序</option>
           </select>
           <BoardViewToggle list={list} onChange={setList} />
         </div>
       </div>
       <BoardCards boards={visibleBoards} list={list} allowOwnership />
+      {sortedBoards.length > 15 && <nav className="board-pagination" aria-label="白板分頁"><button type="button" className="team-secondary" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} / {pageCount} 頁</span><button type="button" className="team-secondary" disabled={page===pageCount} onClick={()=>setPage(p=>p+1)}>下一頁</button></nav>}
     </section>
   </div>;
 }
