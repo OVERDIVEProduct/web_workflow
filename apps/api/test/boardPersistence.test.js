@@ -100,6 +100,18 @@ test("anonymous development creates an unowned board without inventing a member 
   assert.equal(snapshots.length, 1);
 });
 
+test("React Flow creation rejects team-only targets and forwards team/project pairing to authorization", async () => {
+  const repository = new MemoryRepository();
+  const { service: persistence } = service(repository, { async saveSnapshot() {} });
+  let authorizedPair;
+  const actor = { ...allowActor, async authorizeProjectCreate(_connection, projectId, action, teamId) { authorizedPair = { projectId, action, teamId }; return teamId === "team-1"; } };
+  await assert.rejects(persistence.createReactFlowBoard({ team_id: "team-1", name: "Invalid", graph: { nodes: [], edges: [] } }, actor), error => error.code === "INVALID_PROJECT_ID");
+  assert.equal(repository.boards.size, 0);
+  await assert.rejects(persistence.createReactFlowBoard({ teamId: "other-team", projectId: "project-1", name: "Mismatch", graph: { nodes: [], edges: [] } }, actor), error => error.status === 403);
+  assert.deepEqual(authorizedPair, { projectId: "project-1", action: "board:create", teamId: "other-team" });
+  assert.equal(repository.boards.size, 0);
+});
+
 test("anonymous server board list, rename, and soft delete never hard-delete board modules", async () => {
   const repository = new MemoryRepository();
   const { service: persistence } = service(repository, { async saveSnapshot() {} });

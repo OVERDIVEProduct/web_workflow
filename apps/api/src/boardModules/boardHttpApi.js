@@ -52,8 +52,8 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
       authorizeBoard: (connection, id, action) => authorizeBoardSession({
         adapter: aclAdapter, getSession, connection, request: req, expected: session, boardId: id, action,
       }),
-      authorizeProjectCreate: (connection, projectId, action) => aclAdapter.authorizeProjectCreate?.(connection, {
-        userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, projectId, action,
+      authorizeProjectCreate: (connection, projectId, action, teamId = null) => aclAdapter.authorizeProjectCreate?.(connection, {
+        userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, projectId, teamId, action,
       }) ?? false,
     };
     if(access){

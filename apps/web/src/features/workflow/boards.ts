@@ -158,8 +158,8 @@ export async function renameBoard(board: Board, name: string) {
   localStorage.setItem(scopedKey(namesKey), JSON.stringify({ ...names(), [board.id]: normalizedName })); emit();
 }
 
-export type OwnershipTarget = { kind: 'team' | 'project'; teamId: string; projectId?: string };
-export type OwnershipPreview = { token: string; canMove: boolean; conflicts: Array<{email:string;reason:string}>; retained: {allowed:number;overrides:number;invites:number}; notice: string; target: OwnershipTarget & {teamName:string;projectName?:string}; };
+export type OwnershipTarget = { kind: 'personal' } | { kind: 'project'; teamId: string; projectId: string };
+export type OwnershipPreview = { token: string; canMove: boolean; conflicts: Array<{email:string;reason:string}>; retained: {allowed:number;overrides:number;invites:number}; notice: string; target: OwnershipTarget & {teamName?:string;projectName?:string}; };
 async function ownershipRequest(boardId:string,target:OwnershipTarget,token?:string):Promise<OwnershipPreview> {
   const account=getRegisteredAccountId(); if(!account)throw Error('請先登入。');
   const result=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(boardId)}/ownership${token? '':'/preview'}`,{method:token?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...target,token,expectedAccountId:account})});
