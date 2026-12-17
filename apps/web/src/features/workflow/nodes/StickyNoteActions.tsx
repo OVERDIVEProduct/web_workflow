@@ -1,7 +1,9 @@
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, type ReactNode, type RefObject } from "react";
 
 type Actions = {
-  commitText: (id: string, text: string) => void;
+  readOnly?: boolean;
+  finishText?: RefObject<(() => boolean) | null>;
+  commitText: (id: string, text: string, original?: string) => boolean | void;
   canResize: boolean;
   stopCapture: () => void;
   onEditingChange: (id: string | undefined) => void;

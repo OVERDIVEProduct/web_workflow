@@ -14,9 +14,11 @@ export function arrowValue(edge: WorkflowEdge, side: "start" | "end"): number {
   return typeof marker === "object" ? marker.type === MarkerType.ArrowClosed ? 3 : 1 : 0;
 }
 
-export default function ArrowPanel({ edge, onChange, onBack }: {
+export default function ArrowPanel({ edge, onChange: commit, onBack, readOnly = false }: {
+  readOnly?: boolean;
   edge: WorkflowEdge; onChange: (change: Partial<WorkflowEdge>) => void; onBack: () => void;
 }) {
+  const onChange = (change: Partial<WorkflowEdge>) => { if (!readOnly) commit(change); };
   const [editingColor, setEditingColor] = useState(false);
   const linked = edge.data?.arrowLinked === true;
   const color = String(edge.style?.stroke ?? "#444445");
@@ -28,11 +30,13 @@ export default function ArrowPanel({ edge, onChange, onBack }: {
         arrowEnd: side === "end" || linked ? value : end } });
   }
   return <aside className="editor-tool-panel annotation-panel arrow-panel" aria-label="箭頭樣式">
-    {editingColor ? <ColorEditor color={color} opacity={Math.round(Number(edge.style?.opacity ?? 1) * 100)} palette={colors}
+    {editingColor && !readOnly ? <ColorEditor color={color} opacity={Math.round(Number(edge.style?.opacity ?? 1) * 100)} palette={colors}
       onBack={() => setEditingColor(false)} onColor={stroke => onChange({style: {...edge.style, stroke}})}
       onOpacity={opacity => onChange({style: {...edge.style, opacity: opacity / 100}})} /> : <>
       <div className="style-panel-heading"><ColorOpenButton onBack={onBack} /><h2>箭頭樣式</h2></div>
-      <input className="arrow-text" aria-label="箭頭文字" placeholder="輸入文字" value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
+      <input readOnly={readOnly} className="arrow-text" aria-label="箭頭文字" placeholder="輸入文字" value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
+      {readOnly && <p className="annotation-selection-hint" role="status">唯讀，無法修改連線</p>}
+      <fieldset className="annotation-edit-controls" disabled={readOnly}>
       <section className="arrow-lines" aria-label="線條樣式">
         <h3>線條樣式</h3>
         <label className="arrow-width">線寬
@@ -70,6 +74,7 @@ export default function ArrowPanel({ edge, onChange, onBack }: {
             <img src={`/images/editor/arrow-${side}-${index}.svg`} width="23" height="19" alt="" /></button>)}
         </div>)}
       </section>
+      </fieldset>
     </>}
   </aside>;
 }
