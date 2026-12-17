@@ -3,6 +3,7 @@ import { Link, useNavigate } from 'react-router';
 import { safeOrderReturn } from '../features/payments/orderPresentation';
 import { Eye, EyeOff } from 'lucide-react';
 import { ROUTES } from '../app/routes';
+import BrandLogo from '../components/ui/BrandLogo';
 import { completeGoogleSignIn, createAccount, getGoogleVerification, verifyGoogleCode, verifyRegisteredAccount } from '../features/profile/api/registrationApi';
 import { apiBaseUrl } from '../features/profile/api/apiBase';
 import { paidTemplate } from '../../../../packages/shared/src/templateAccess.js';
@@ -136,9 +137,8 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
 
   return <div className="registration-page">
     <header className="registration-bar">
-      <Link className="brand" to={ROUTES.home}>
-        <span className="brand-mark"><img src="/images/navigation/zap.svg" width={18} height={18} alt="" /></span>
-        LooGoo
+      <Link className="brand" to={ROUTES.home} aria-label="OVERDRIVE 官網首頁">
+        <BrandLogo />
       </Link>
     </header>
     <main className="registration-main">

@@ -20,6 +20,7 @@ import { ResumedTemplatePurchase } from '../../features/payments/TemplateUnlockD
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import OpenNavButton from "./OpenNavButton";
 import UserAvatar from '../ui/UserAvatar';
+import BrandLogo from '../ui/BrandLogo';
 import { useCurrentAvatar } from '../../features/profile/useCurrentAvatar';
 import "./boardTopbar.css";
 import "./openNav.css";
@@ -301,14 +302,14 @@ export default function AppLayout() {
       <aside className="sidebar" id="app-sidebar">
         <div className="sidebar-content">
           <NavLink
-            to={ROUTES.dashboard}
+            to={ROUTES.home}
             className="brand"
-            aria-label="LooGoo 首頁"
+            target="_blank"
+            rel="noopener noreferrer"
+            aria-label="另開分頁前往 OVERDRIVE 官網首頁"
+            title="另開分頁前往官網首頁"
           >
-            <span className="brand-mark">
-              <img src={`${iconRoot}/zap.svg`} width={18} height={18} alt="" />
-            </span>
-            <span>LooGoo</span>
+            <BrandLogo compact={!sidebarExpanded} />
           </NavLink>
           <nav className="nav-list" aria-label="主要導覽">
             {nav.map(({ to, label, icon }, index) => (

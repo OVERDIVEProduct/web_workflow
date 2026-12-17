@@ -69,20 +69,14 @@ button:disabled { cursor: not-allowed; }
   text-decoration: none;
   flex-shrink: 0;
 }
-.brand-mark {
-  width: 30px;
-  height: 30px;
-  border-radius: 8px;
-  display: grid;
-  place-items: center;
-  background: var(--text-primary);
-  flex-shrink: 0;
-}
-.brand-mark img, .nav-item img { display: block; flex-shrink: 0; }
+.brand-logo { display: block; width: 180px; max-width: 100%; height: auto; object-fit: contain; }
+.sidebar .brand { min-height: 50px; padding: 2px 0 18px; }
+.sidebar .brand-logo { width: 156px; }
+.sidebar .brand-logo-compact { width: 32px; height: 30px; }
+.nav-item img { display: block; flex-shrink: 0; }
 .nav-list { display: flex; flex-direction: column; flex: 1; gap: 12px; width: 100%; padding-right: 8px; }
 .nav-account { margin-top: auto; }
 .app-shell:not(.sidebar-expanded) .brand { justify-content: center; padding-inline: 0; }
-.app-shell:not(.sidebar-expanded) .brand > span:last-child,
 .app-shell:not(.sidebar-expanded) .nav-item > span { display: none; }
 .app-shell:not(.sidebar-expanded) .nav-item { justify-content: center; padding-inline: 0; }
 .nav-item {

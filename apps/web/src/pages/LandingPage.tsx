@@ -1,13 +1,13 @@
 import { Link } from 'react-router';
 import { ArrowRight, Boxes, Network, UsersRound } from 'lucide-react';
 import { ROUTES } from '../app/routes';
+import BrandLogo from '../components/ui/BrandLogo';
 
 export default function LandingPage() {
   return <div className="public-site">
     <header className="public-navbar">
-      <Link className="brand" to={ROUTES.home} aria-label="LooGoo 官網首頁">
-        <span className="brand-mark"><img src="/images/navigation/zap.svg" width={18} height={18} alt="" /></span>
-        <span>LooGoo</span>
+      <Link className="brand" to={ROUTES.home} aria-label="OVERDRIVE 官網首頁">
+        <BrandLogo />
       </Link>
       <nav aria-label="官網導覽">
         <a href="#features">產品特色</a><a href="#templates">模板介紹</a><a href="#faq">常見問題</a>

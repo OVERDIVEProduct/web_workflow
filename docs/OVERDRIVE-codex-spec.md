@@ -418,6 +418,10 @@ Figma 檔案：[OVERDRIVE 網站設計](https://www.figma.com/design/asSuQYRvW3F
 
 ## 8 導覽與面板資料
 
+2026-12-17 側欄 Logo 連結覆寫：展開及收合共用連結改至 `ROUTES.home`，使用 `target="_blank"`、`rel="noopener noreferrer"`，提供另開分頁前往官網首頁的 title 及無障礙名稱；原分頁狀態與 Logo 尺寸不變。
+
+2026-12-17 品牌標誌：共用 `BrandLogo` 使用 `public/images/brand` 的兩份原始 SVG；展開側欄及公開導覽採 `LOGO-OVERDRIVE.svg`，收合採 `LOGO-OD.svg`。側欄完整圖寬 156px、小圖 32 × 30px；公開頁面完整圖寬 180px，均等比例 contain 顯示。移除舊品牌底板與文字，連結保留原目的地且提供 OVERDRIVE 首頁的無障礙名稱。
+
 2026-12-17 預設頭像：共用 `defaultAvatar` 依會員 ID／訪客 ID 穩定偽隨機分配會員四圖、訪客兩圖，來源為 `public/images/userimag`。`UserAvatar` 優先顯示自訂圖，失敗回退對應預設圖，保持圓形及原位置尺寸。頂欄與帳號頁、協作者、留言及專案成員清單共用。協作 awareness 只接受六個精確預設路徑，其他人的自訂帳戶圖片 URL 不直接使用；自訂圖更新與身分切換同步更新本人的顯示。無可用身分時建立穩定訪客 UUID，儲存不可用時保留本次執行的身分。資料庫及留言格式不變。
 
 2026-12-17 白板卡片內容預覽：`BoardCardPreview` 讀取既有授權文件，重用 `BoardPreviewCanvas` 及共用 `graphRenderers`，唯讀呈現全部可見節點與有效連線；維持原節點、範本及箭頭外觀。縮圖依區域比例及實際內容外框置中縮放，關閉格線與編輯控制，隱藏選取、游標、工具列及狀態。空白、隱藏內容、載入中、失敗及無權限使用原圖示，不沿用舊圖。以 board ID／儲存時間重建預覽，切換身分清除內容；文件只保留元件記憶體，不寫入 localStorage／IndexedDB 縮圖快取。接近畫面時載入，離開後釋放，請求最多並行四份，離頁取消並設 10 秒上限。既有卡片尺寸與收藏／更多操作不變，無資料庫結構異動。
