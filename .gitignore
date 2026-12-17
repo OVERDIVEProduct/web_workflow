@@ -15,3 +15,5 @@ apps/web/.env.local
 .idea/
 .DS_Store
 Thumbs.db
+/docs/ECPAY_TESTING.md
+/scripts/start-local.ps1

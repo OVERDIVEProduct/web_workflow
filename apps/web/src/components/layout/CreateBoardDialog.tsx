@@ -1,4 +1,7 @@
 import { getBoardSession, type BoardSession } from "../../features/workflow/api/anonymousSession";
+import TemplateUnlockDialog from '../../features/payments/TemplateUnlockDialog';
+import { useTemplateAccess } from '../../features/payments/useTemplateAccess';
+import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { saveBoard, createLocalBoard, type Board } from "../../features/workflow/boards";
 import { boardTemplates } from "../../features/workflow/templates/catalog";
@@ -27,6 +30,8 @@ export default function CreateBoardDialog({
   projectId?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const templateAccess = useTemplateAccess();
+  const [unlockTemplateId, setUnlockTemplateId] = useState<string>();
   const creatingTemplate = useRef(false);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -45,10 +50,7 @@ export default function CreateBoardDialog({
   });
   const [choosingTemplate, setChoosingTemplate] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
-  const localTemplates =
-    import.meta.env.DEV &&
-    window.location.protocol === "http:" &&
-    ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  const localTemplates = true;
   const enabled = (item: (typeof modes)[number]) =>
     item === "n8n" ||
     (localTemplates &&
@@ -104,6 +106,9 @@ export default function CreateBoardDialog({
           ? directTemplates[mode]
           : undefined;
     const template = boardTemplates.find((item) => item.id === templateId);
+    if (template && paidTemplate(template.id) && !templateAccess.unlocked.includes(template.id)) {
+      setUnlockTemplateId(template.id); return;
+    }
     if (mode !== "n8n" && !template) {
       setError("請選擇一個範本。");
       return;
@@ -185,7 +190,10 @@ export default function CreateBoardDialog({
           <TemplateCards
             columns={3}
             selectedId={selectedId}
+            unlocked={templateAccess.unlocked}
+            checking={templateAccess.status === 'loading'}
             onSelect={(item) => {
+              if (paidTemplate(item.id) && !templateAccess.unlocked.includes(item.id)) { setUnlockTemplateId(item.id); return; }
               setError("");
               setSelectedId(item.id);
             }}
@@ -286,6 +294,8 @@ export default function CreateBoardDialog({
           </button>
         )}
       </form>
+      {unlockTemplateId && <TemplateUnlockDialog key={unlockTemplateId} templateId={unlockTemplateId}
+        access={templateAccess} onClose={() => setUnlockTemplateId(undefined)} />}
     </dialog>
   );
 }

@@ -11,6 +11,7 @@ export const ROUTES = {
   workflow: (id: string) => `/workflows/${encodeURIComponent(id)}`,
   settings: "/settings",
   paymentTest: "/payment-test",
+  orders: "/orders",
   order: (id: string) => `/orders/${encodeURIComponent(id)}`,
   profile: "/profile",
   register: "/register",

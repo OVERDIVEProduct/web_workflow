@@ -24,7 +24,7 @@ export default function StickyNoteNode({
   selected,
   isConnectable,
 }: NodeProps<WorkflowNode>) {
-  const { commitText, canResize, stopCapture, onEditingChange } = useStickyNoteActions();
+  const { commitText, canResize, stopCapture, onEditingChange, canEdit } = useStickyNoteActions();
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
   const geometry = data.templateGeometry;
@@ -88,8 +88,8 @@ export default function StickyNoteNode({
   }, [data.label, editing]);
 
   useEffect(() => {
-    if (requestedEdit) setEditing(true);
-  }, [requestedEdit]);
+    if (requestedEdit && (!canEdit || canEdit(id))) setEditing(true);
+  }, [requestedEdit, canEdit, id]);
 
   useEffect(() => {
     if (!editing) return;
@@ -145,6 +145,7 @@ export default function StickyNoteNode({
       onDoubleClick={(event) => {
         event.stopPropagation();
         if (editing) return;
+        if (canEdit && !canEdit(id)) return;
         setDraft(data.label);
         setEditing(true);
       }}

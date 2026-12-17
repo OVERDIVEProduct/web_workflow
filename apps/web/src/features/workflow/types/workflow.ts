@@ -16,6 +16,7 @@ export type WorkflowNodeData = {
   label: string;
   config?: Record<string, unknown>;
   templateGeometry?: { width: number; height: number };
+  templateAccess?: import('../../../../../../packages/shared/src/templateAccess.js').TemplateAccess;
   templateTextScale?: number;
   templateGrouped?: boolean;
   templateAddedToGroup?: string;

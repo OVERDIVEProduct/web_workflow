@@ -1,4 +1,6 @@
 import { useId } from "react";
+import { Check, LockKeyhole } from 'lucide-react';
+import { paidTemplate } from '../../../../../../packages/shared/src/templateAccess.js';
 import { getBezierPath, getSmoothStepPath, getStraightPath, Position } from "@xyflow/react";
 import { boardTemplates, templateLineColor, type BoardTemplate } from "./catalog";
 import { templateEndpoint, templateShapeIndex } from "./instantiate";
@@ -47,18 +49,26 @@ export function TemplateThumbnail({ template, placement = false }: { template: B
   );
 }
 
-export function TemplateCards({ selectedId, onSelect, columns = 2 }: {
+export function TemplateCards({ selectedId, onSelect, columns = 2, unlocked, checking = false }: {
   selectedId?: string;
   onSelect: (template: BoardTemplate) => void;
   columns?: 2 | 3;
+  unlocked?: readonly string[];
+  checking?: boolean;
 }) {
   return (
     <div className="template-cards" data-columns={columns} role="group" aria-label="範本">
       {boardTemplates.map(template => (
         <button className="template-card" key={template.id} type="button"
-          aria-pressed={template.id === selectedId} onClick={() => onSelect(template)}>
+          aria-pressed={template.id === selectedId} onClick={event => {
+            event.currentTarget.focus({ preventScroll: true }); onSelect(template);
+          }}>
           <TemplateThumbnail template={template} />
           <span>{template.name}</span>
+          {unlocked && paidTemplate(template.id) && <small className="template-card-access">
+            {unlocked.includes(template.id) ? <Check size={13} /> : <LockKeyhole size={13} />}
+            {checking ? '確認權限中' : unlocked.includes(template.id) ? '已解鎖' : '付費解鎖'}
+          </small>}
         </button>
       ))}
     </div>

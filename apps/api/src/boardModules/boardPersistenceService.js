@@ -10,6 +10,7 @@ import { addCommentHistoryUpdate, beginCommentHistoryDigest } from "./commentHis
 import { commentColumns, compareCommentRows, projectComments } from "./commentProjection.js";
 import { projectYjsGraph } from "../../../../packages/shared/src/yjsDurability.js";
 import { exportBoardTransfer, parseBoardTransfer, remapBoardGraph } from "./boardTransfer.js";
+import { markTemplateGraph, nodeTemplateId, paidTemplate, templateMutationIssue } from '../../../../packages/shared/src/templateAccess.js';
 
 function initialYjsSnapshot(graph, { includeProjection = false } = {}) {
   const doc = new Y.Doc();
@@ -61,13 +62,28 @@ function requireActor(actor) {
 }
 
 export class BoardPersistenceService {
-  constructor({ repository, registry, yjsRepository, readCommentProjectionState, activateCommentProjection }) {
+  constructor({ repository, registry, yjsRepository, templateEntitlements = async () => [], readCommentProjectionState, activateCommentProjection }) {
     this.repository = repository;
     this.registry = registry;
     this.yjsRepository = yjsRepository;
+    this.templateEntitlements = templateEntitlements;
     this.readCommentProjectionState = readCommentProjectionState;
     this.activateCommentProjection = activateCommentProjection;
     this.commentRepository = new MysqlCommentRepository();
+  }
+
+  async assertTemplateWrite(connection, actor, before, after) {
+    if (![...before.nodes, ...after.nodes].some(node => paidTemplate(nodeTemplateId(node,
+      [...(before.groups ?? []), ...(after.groups ?? [])])))) return;
+    const unlocked = await this.templateEntitlements(connection, actor);
+    const issue = templateMutationIssue(before, after, unlocked);
+    if (issue) throw new BoardPersistenceError('TEMPLATE_LOCKED', '此操作需要購買對應範本解鎖。', 403);
+  }
+
+  async assertCanvasWrite(connection, boardId, actor, data) {
+    const current = await this.repository.getModule(connection, boardId, 'canvas');
+    const graph = value => ({ nodes: value?.objects ?? [], edges: value?.connections ?? [], groups: value?.groups ?? [] });
+    await this.assertTemplateWrite(connection, actor, graph(current?.data), graph(data));
   }
 
   async #readProjectionState(connection, boardId, board) {
@@ -173,7 +189,7 @@ export class BoardPersistenceService {
       throw new BoardPersistenceError("INVALID_PROJECT_ID", "A permitted target Project ID is required.");
     }
     const imported = await parseBoardTransfer(document, this.registry);
-    const graph = remapBoardGraph(imported.graph);
+    const graph = markTemplateGraph(remapBoardGraph(imported.graph), 'imported');
     for (const node of graph.nodes) node.data.label ??= "";
     assertJsonSize(graph);
     // Store the same durable graph as template creation. UI selection flags
@@ -274,6 +290,7 @@ export class BoardPersistenceService {
     return this.repository.transaction(async connection => {
       if (typeof actor.authorizeProjectCreate !== "function") throw persistenceUnavailable();
       if (!(await actor.authorizeProjectCreate(connection, targetProjectId, "board:create"))) throw forbidden();
+      await this.assertTemplateWrite(connection, actor, { nodes: [], edges: [] }, graph);
       const board = await this.repository.createBoard(connection, {
         id, projectId: targetProjectId, createdByUserId: actor.anonymousDev ? null : actor.userId, name, metadata,
       });
@@ -565,6 +582,7 @@ export class BoardPersistenceService {
       const current = await this.repository.getModule(connection, boardId, envelope.type);
       const moduleRevision = current?.revision ?? 0;
       if (moduleRevision !== expectedRevision) throw new BoardPersistenceError("REVISION_CONFLICT", "Board module changed; reload before saving.", 409);
+      if (envelope.type === 'canvas') await this.assertCanvasWrite(connection, boardId, actor, prepared);
       const nextRevision = await adapter.save(boardId, prepared, {
         repository: this.repository, executor: connection, expectedRevision, actor,
       });
@@ -601,6 +619,7 @@ export class BoardPersistenceService {
       if (!(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
       await this.#requireCollaborativeWrite(connection, boardId, board);
       const revisions = {};
+      for (const item of prepared) if (item.type === 'canvas') await this.assertCanvasWrite(connection, boardId, actor, item.data);
       for (const item of prepared) {
         const current = await this.repository.getModule(connection, boardId, item.type);
         if ((current?.revision ?? 0) !== item.expectedRevision) {
@@ -705,6 +724,7 @@ export class BoardPersistenceService {
       }
       const moduleRevisions = {};
       for (const item of prepared) {
+        if (item.type === 'canvas') await this.assertCanvasWrite(connection, boardId, actor, item.data);
         moduleRevisions[item.type] = await item.adapter.save(boardId, item.data, {
           repository: this.repository,
           executor: connection,

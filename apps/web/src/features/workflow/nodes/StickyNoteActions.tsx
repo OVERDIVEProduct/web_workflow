@@ -5,6 +5,7 @@ type Actions = {
   canResize: boolean;
   stopCapture: () => void;
   onEditingChange: (id: string | undefined) => void;
+  canEdit?: (id: string) => boolean;
 };
 const Context = createContext<Actions | null>(null);
 
