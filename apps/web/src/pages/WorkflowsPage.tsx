@@ -42,27 +42,56 @@ export default function WorkflowsPage() {
   const visibleBoards = sortedBoards.slice((page - 1) * 15, page * 15);
 
   return <div className="page-container">
-    <PageTitle title="白板清單" />
+    <PageTitle title="白板清單" actions={<button type="button" className="primary-button" onClick={openCreate}>建立新白板</button>} />
     {boardListLoading && <p className="notice" role="status">正在載入伺服器白板清單…</p>}
     {boardListError && <p className="notice" role="status">{boardListError}伺服器清單未確認；若保留上次清單，僅供暫時顯示，實際權限以伺服器為準。</p>}
     {principal===getRegisteredAccountId() && invitations.length > 0 && <section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title"><h2 id="board-guest-invitations-title">白板分享邀請</h2>{invitations.map(invite => <article key={invite.id}><div><strong>{invite.boardName}</strong><p>{invite.email} · {invite.permission} · {invite.expiresAt?'到期 '+new Date(invite.expiresAt).toLocaleString('zh-TW'):'永久有效'}</p></div><div><button type="button" className="primary-button" disabled={invitationBusy} onClick={() => void respond(invite.id, 'accept')}>接受</button><button type="button" className="team-secondary" disabled={invitationBusy} onClick={() => void respond(invite.id, 'reject')}>拒絕</button></div></article>)}{invitationError && <p className="notice" role="alert">{invitationError}</p>}</section>}
-    <button type="button" className="create-tile" onClick={openCreate}>
-      <img src="/images/editor/add.svg" width={24} height={24} alt="" />建立新白板
-    </button>
     <section aria-labelledby="boards-heading">
-      <nav aria-label="白板分類" className="board-filters">{([['all','全部白板'],['personal','未分類白板'],['team','團隊白板'],['project','專案白板']] as const).map(([key,label])=><button key={key} type="button" className={scope===key?'primary-button':'team-secondary'} aria-pressed={scope===key} onClick={()=>{setScope(key);setTeamId('');setProjectId('');setPage(1);}}>{label}</button>)}</nav>
+
       <div className="section-heading">
         <h2 id="boards-heading">{query ? '搜尋結果' : '最近的白板'}</h2>
-        <div className="board-filters">
-          <select className="field-control" aria-label="白板存取來源" value={owner} onChange={event => { setOwner(event.target.value); setPage(1); }}>
-            <option value="all">所有白板</option><option value="mine">我的白板</option><option value="shared">與我分享</option>
-          </select>
+        <div className="board-section-tools">
+          <nav aria-label="白板分類" className="board-filters board-scope-filters">
+            {([['all','全部白板'],['personal','未分類白板'],['team','團隊白板'],['project','專案白板']] as const).map(([key,label]) => (
+              <button
+                key={key}
+                type="button"
+                className={`board-scope-button ${scope===key?'is-active':''}`}
+                aria-pressed={scope===key}
+                onClick={() => {
+                  setScope(key);
+                  setTeamId('');
+                  setProjectId('');
+                  setPage(1);
+                }}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+
+          <div className="board-filters board-filter-row">
+            <select
+              className="field-control"
+              aria-label="白板存取來源"
+              value={owner}
+              onChange={event => {
+                setOwner(event.target.value);
+                setPage(1);
+              }}
+            >
+              <option value="all">所有白板</option>
+              <option value="mine">我的白板</option>
+              <option value="shared">與我分享</option>
+            </select>
+
           {(scope==='team'||scope==='project')&&<select className="field-control" aria-label="篩選團隊" value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');setPage(1);}}><option value="">所有團隊</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
           {scope==='project'&&<select className="field-control" aria-label="篩選專案" value={projectId} onChange={e=>{setProjectId(e.target.value);setPage(1);}}><option value="">所有專案</option>{projects.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
           <select className="field-control" aria-label="排序" value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
             <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option><option value="name">名稱排序</option>
           </select>
           <BoardViewToggle list={list} onChange={setList} />
+          </div>
         </div>
       </div>
       <BoardCards boards={visibleBoards} list={list} allowOwnership />

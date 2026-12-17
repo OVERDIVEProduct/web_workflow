@@ -75,8 +75,7 @@ export default function OrderPage() {
     } finally { submitting.current = false; setBusy(false); }
   }
   return <div className="page-container payment-page">
-    <Link className="orders-back" to={ROUTES.orders}>返回我的訂單</Link>
-    <PageTitle title="訂單明細" />
+    <PageTitle title="訂單明細" back={<Link to={ROUTES.orders}>返回我的訂單</Link>} />
     <section className="payment-card order-detail-card" aria-busy={busy || loading}>
       {!online && <p role="status">訂單查詢需要網路連線，請連線後再試。</p>}
       {online && loading && <p role="status">正在載入訂單…</p>}
