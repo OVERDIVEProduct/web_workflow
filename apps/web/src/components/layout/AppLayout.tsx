@@ -391,7 +391,6 @@ export default function AppLayout() {
               </form>
               {!isBoardList && (
                 <>
-                  <span className="topbar-tag">開發版本</span>
                   <button
                     type="button"
                     className="icon-control"

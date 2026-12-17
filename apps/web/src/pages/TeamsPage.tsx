@@ -1,6 +1,7 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router';
-import { MoreHorizontal, ChevronDown, ChevronRight } from 'lucide-react';
+import { ChevronDown, ChevronRight } from 'lucide-react';
+import FloatingMenu, { type MenuItem } from '../components/ui/FloatingMenu';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
 import PageTitle from '../components/ui/PageTitle';
 import TeamDialog, { MemberQueue } from '../features/teams/TeamDialog';
@@ -31,17 +32,6 @@ export default function TeamsPage() {
   const [params] = useSearchParams();
   const query = params.get('q')?.trim().toLocaleLowerCase() ?? '';
   const [dialog, setDialog] = useState<Dialog | null>(null);
-  const [menu, setMenu] = useState<string>();
-  const projectMenu = useRef<HTMLDivElement>(null);
-  const activeProjectMenu = data.projects.some(project => project.id === menu && project.canManage) ? menu : undefined;
-  useEffect(() => {
-    if (!activeProjectMenu) return;
-    function closeOnOutsideClick(event: PointerEvent) {
-      if (event.target instanceof Node && !projectMenu.current?.contains(event.target)) setMenu(undefined);
-    }
-    document.addEventListener('pointerdown', closeOnOutsideClick, true);
-    return () => document.removeEventListener('pointerdown', closeOnOutsideClick, true);
-  }, [activeProjectMenu]);
   const navigate = useNavigate();
   const overviewState: TeamOverviewState = { search: location.search, teamId, sort, owner, list, expanded };
   const owners = [...new Set(data.teams.map(team => team.owner))];
@@ -56,23 +46,31 @@ export default function TeamsPage() {
     if (!name && !dialog.kind.startsWith('delete')) throw new Error('請輸入名稱。');
     if (dialog.kind === 'team') {
       await mutateTeam('/api/teams','POST',{name,invitations:inviteEmails.map(email=>({email,role:'檢視者',duration:String(form.get('duration')??'7d')}))});
-      setDialog(null);setMenu(undefined);return;
+      setDialog(null);return;
     } else if (dialog.kind === 'project') {
       const teamId = String(form.get('teamId') ?? '');
       const ownerEmail = String(form.get('ownerEmail') ?? '') || undefined;
       if (ownerEmail && !data.teams.find(team => team.id === teamId)?.members.some(member => member.email === ownerEmail)) throw new Error('專案擁有者必須是所屬團隊成員。');
-      await mutateProject('/api/projects','POST',{teamId,name,description:String(form.get('description')??'').trim(),ownerEmail,priority:null,privacy:'Public'});
+      await mutateProject('/api/projects','POST',{teamId,name,description:String(form.get('description')??'').trim(),ownerEmail,priority:null,privacy:'Private'});
     } else if (dialog.kind === 'editTeam') {
       await mutateTeam(`/api/teams/${encodeURIComponent(dialog.team.id)}`,'PATCH',{name});
-      setDialog(null);setMenu(undefined);return;
+      setDialog(null);return;
     } else if (dialog.kind === 'deleteTeam') {
       if(hasLegacyProjectsForTeam(dialog.team.id))throw Error('此團隊可能仍有舊本機專案，請先備份並確認資料歸屬。');
       await mutateTeam(`/api/teams/${encodeURIComponent(dialog.team.id)}`,'DELETE');
-      setDialog(null);setMenu(undefined);return;
+      setDialog(null);return;
     } else if (dialog.kind === 'deleteProject') {
       await mutateProject(`/api/projects/${encodeURIComponent(dialog.project.id)}`,'DELETE');
     }
-    setDialog(null); setMenu(undefined);
+    setDialog(null);
+  }
+
+  function projectMenuItems(project: Project): MenuItem[] {
+    return [
+      ...(project.canManageMembers ? [{ label: '成員管理', icon: 'members' as const, onSelect: () => navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }) }] : []),
+      { label: '專案編輯', icon: 'edit', onSelect: () => navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }) },
+      { label: '刪除專案', icon: 'trash', onSelect: () => setDialog({ kind: 'deleteProject', project }) },
+    ];
   }
 
   async function respond(id:string,action:'accept'|'reject'){
@@ -104,7 +102,6 @@ export default function TeamsPage() {
             .sort((a, b) => sort === 'oldest' ? a.createdAt - b.createdAt : sort === 'az' ? a.name.localeCompare(b.name, 'zh-Hant') : sort === 'za' ? b.name.localeCompare(a.name, 'zh-Hant') : b.createdAt - a.createdAt);
           const projects = allTeamProjects.filter(project => !query || teamMatchesQuery || `${project.name} ${project.description}`.toLocaleLowerCase().includes(query));
           const isOpen = expanded.includes(team.id);
-          const teamMenu = `team-${team.id}`;
           const projectOwnerLabel = (project: Project) => {
             if (!project.ownerEmail) return '沿用團隊管理權限';
             const member = team.members.find(item => normalizeEmail(item.email) === normalizeEmail(project.ownerEmail));
@@ -113,8 +110,12 @@ export default function TeamsPage() {
           return <li className="panel team-overview-group" key={team.id}>
             <header className={`team-overview-header${isOpen ? ' is-expanded' : ''}`} onClick={() => setExpanded(value => isOpen ? value.filter(id => id !== team.id) : [...value, team.id])}>
               <button type="button" className="team-disclosure" aria-expanded={isOpen}>{isOpen ? <ChevronDown size={19}/> : <ChevronRight size={19}/>}<span><strong>{team.name}</strong><small>{projects.length} 個專案 · {team.owner}</small></span></button>
-              {team.canManage&&<div className="team-row-actions" onClick={event => event.stopPropagation()}><button className="icon-control" aria-label={`${team.name}更多選項`} aria-expanded={menu === teamMenu} onClick={event => { event.stopPropagation(); setMenu(menu === teamMenu ? undefined : teamMenu); }}><MoreHorizontal size={20}/></button>
-                {menu === teamMenu && <div className="team-menu"><button onClick={()=>{setMemberTeamId(team.id);setMenu(undefined);}}>成員管理</button><button onClick={() => { setDialog({ kind: 'editTeam', team }); setMenu(undefined); }}>重新命名</button>{team.canDelete&&<button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteTeam', team }); setMenu(undefined); }}>刪除團隊</button>}</div>}
+              {team.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
+                <FloatingMenu label={team.name + '更多選項'} items={[
+                  { label: '成員管理', icon: 'members', onSelect: () => setMemberTeamId(team.id) },
+                  { label: '重新命名', icon: 'rename', onSelect: () => setDialog({ kind: 'editTeam', team }) },
+                  ...(team.canDelete ? [{ label: '刪除團隊', icon: 'trash' as const, onSelect: () => setDialog({ kind: 'deleteTeam', team }) }] : []),
+                ]} />
               </div>}
             </header>
             {isOpen && <><ul className={`team-overview-projects${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>{projects.length ? projects.slice(0, 5).map(project => {
@@ -122,12 +123,12 @@ export default function TeamsPage() {
               return <li className="team-overview-project" key={project.id}>
               <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}>
                 <strong>{project.name}</strong>
-                <span className="team-result-badges"><span className="privacy-badge">{project.privacy === 'Private' ? '私人' : '公開'}</span>{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>
+                {(project.privacy === 'Public' || project.priority) && <span className="team-result-badges">{project.privacy === 'Public' && <span className="visibility-badge" data-privacy="Public">公開</span>}{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>}
               </Link>
               <p className="team-project-description">{project.description || '尚無專案簡述'}</p>
               <div className="team-project-row-meta"><small className="team-project-owner">{projectOwnerLabel(project)}</small>{created && <small className="team-project-created">建立於 {created}</small>}</div>
-              {project.canManage&&<div className="team-row-actions" ref={menu === project.id ? projectMenu : undefined} onClick={event => event.stopPropagation()}><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
-                {menu === project.id && <div className="team-menu">{project.canManageMembers&&<button onClick={() => { navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>成員管理</button>}<button onClick={() => { navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>專案編輯</button><button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteProject', project }); setMenu(undefined); }}>刪除專案</button></div>}
+              {project.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
+                <FloatingMenu label={project.name + '更多選項'} items={projectMenuItems(project)} />
               </div>}
             </li>;
             }) : <li className="team-overview-empty">{query ? '沒有符合搜尋條件的專案。' : '此團隊目前沒有專案。'}</li>}</ul>
@@ -144,8 +145,8 @@ export default function TeamsPage() {
             <header><div><strong>外部協作專案</strong><small>{unassigned.length} 個專案</small></div></header>
             <ul className={`team-overview-projects${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>{unassigned.map(project => <li className="team-overview-project" key={project.id}>
               <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}><strong>{project.name}</strong><small>{project.description || '尚無專案簡述'}</small></Link>
-              {project.canManage&&<div className="team-row-actions" ref={menu === project.id ? projectMenu : undefined}><button className="icon-control" aria-label={`${project.name}更多選項`} aria-expanded={menu === project.id} onClick={() => setMenu(menu === project.id ? undefined : project.id)}><MoreHorizontal size={20}/></button>
-                {menu === project.id && <div className="team-menu">{project.canManageMembers&&<button onClick={() => { navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>成員管理</button>}<button onClick={() => { navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }); setMenu(undefined); }}>專案編輯</button><button className="team-menu-danger" onClick={() => { setDialog({ kind: 'deleteProject', project }); setMenu(undefined); }}>刪除專案</button></div>}
+              {project.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
+                <FloatingMenu label={project.name + '更多選項'} items={projectMenuItems(project)} />
               </div>}
             </li>)}</ul>
           </li>;

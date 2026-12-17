@@ -29,7 +29,7 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
     </div>
     <div className="board-details">
       <span>{list && <small>最近更新</small>}{date}</span>
-      <span className="board-visibility">{board.owner === 'demo' ? '公開' : '未設定'}</span>
+      {board.owner === 'demo' && <span className="board-visibility visibility-badge" data-privacy="Public">公開</span>}
     </div>
     <div className="board-actions">
       <button type="button" disabled={board.storage !== 'server'} title={board.storage !== 'server' ? '此白板尚未儲存在伺服器，無法收藏' : undefined}
