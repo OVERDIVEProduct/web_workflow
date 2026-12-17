@@ -24,7 +24,7 @@ export default function StickyNoteNode({
   selected,
   isConnectable,
 }: NodeProps<WorkflowNode>) {
-  const { commitText, canResize, stopCapture, onEditingChange, canEdit } = useStickyNoteActions();
+  const { finishText, commitText, canEdit, canResize, stopCapture, onEditingChange, readOnly } = useStickyNoteActions();
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
   const geometry = data.templateGeometry;
@@ -60,14 +60,16 @@ export default function StickyNoteNode({
     const enabled = Boolean(isConnectable && !editing && annotationPortEnabled(node, type, side));
     return <Handle key={`${type}-${side}`} type={type} position={templatePorts[side]} id={handleId}
       className={`annotation-port ${geometry ? "template-annotation-port " : ""}${portClass(side) ?? ""}${connectedHandles.has(handleId) ? " connected" : ""}`}
-      isConnectable={enabled} isConnectableStart={type === "source"} isConnectableEnd={type === "target"}
+      isConnectable={enabled} isConnectableStart={enabled && type === "source"} isConnectableEnd={enabled && type === "target"}
       tabIndex={enabled && type === "source" ? 0 : -1}
       aria-label={`${({ left: "左", right: "右", top: "上", bottom: "下" } as const)[side]}側${type === "source" ? "起點" : "終點"}連接點`} />;
   };
+  const composing = useRef(false);
+  const original = useRef(data.label);
   const [draft, setDraft] = useState(data.label);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
-  const displayText = data.label || (geometry ? "" : "雙擊輸入內容...");
+  const displayText = data.label || (geometry || readOnly ? "" : "雙擊輸入內容...");
   const content = <MarkdownText text={displayText} bullets={appearance.bullets} />;
   const textBounds = useShapeTextBounds({
     root: noteRef, index: kind === "shape" ? shapeIndex : undefined,
@@ -84,7 +86,11 @@ export default function StickyNoteNode({
     : body;
 
   useEffect(() => {
-    if (!editing) setDraft(data.label);
+    if (!editing) {
+      original.current = data.label;
+      composing.current = false;
+      setDraft(data.label);
+    }
   }, [data.label, editing]);
 
   useEffect(() => {
@@ -113,6 +119,8 @@ export default function StickyNoteNode({
   useEffect(() => {
     if (!editing) return;
     const blurOutside = (event: PointerEvent) => {
+      // The lock button asks the editor to finish synchronously, before changing permissions.
+      if (event.target instanceof Element && event.target.closest("[data-board-lock]")) return;
       if (event.target instanceof Node && !noteRef.current?.contains(event.target)) {
         inputRef.current?.blur();
       }
@@ -122,10 +130,25 @@ export default function StickyNoteNode({
   }, [editing]);
 
   const finish = () => {
-    if (!editing) return;
+    const input = inputRef.current;
+    if (!editing || !input) return false;
+    if (composing.current) {
+      window.alert("輸入法仍在組字，請先完成選字再鎖定。");
+      input.focus({ preventScroll: true });
+      return false;
+    }
+    if ((canEdit && !canEdit(id)) || commitText(id, input.value, original.current) === false) {
+      window.alert("文字尚未儲存，請確認白板權限、連線或協作者的修改。可先複製輸入內容。");
+      return false;
+    }
     setEditing(false);
-    commitText(id, draft);
+    return true;
   };
+  useLayoutEffect(() => {
+    if (!editing || !finishText) return;
+    finishText.current = finish;
+    return () => { if (finishText.current === finish) finishText.current = null; };
+  });
 
   return (
     <div
@@ -158,7 +181,7 @@ export default function StickyNoteNode({
           inputRef.current?.focus();
         }
       }}
-      title={editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯") : kind === "sticky" ? "雙擊編輯便條紙（支援 Markdown）" : "雙擊編輯文字（支援 Markdown）"}
+      title={readOnly ? "唯讀" : editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯") : kind === "sticky" ? "雙擊編輯便條紙（支援 Markdown）" : "雙擊編輯文字（支援 Markdown）"}
     >
       {kind === "sticky" && <div className="sticky-note-paper-shadow" aria-hidden="true">
         <div className="sticky-note-paper" style={{ backgroundColor: appearance.backgroundColor ?? "var(--note-bg)" }} />
@@ -173,14 +196,19 @@ export default function StickyNoteNode({
           aria-label={kind === "sticky" ? "便條紙內容（Markdown）" : kind === "shape" ? "形狀文字內容（Markdown）" : "文字內容（Markdown）"}
           className="sticky-note-input nodrag nopan nowheel"
           value={draft}
+          onCompositionStart={() => { composing.current = true; }}
+          onCompositionEnd={event => {
+            composing.current = false;
+            setDraft(event.currentTarget.value);
+          }}
           onChange={(event) => setDraft(event.target.value)}
           onBlur={(event) => {
-            if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) finish();
+            if (!composing.current && !event.currentTarget.parentElement?.contains(event.relatedTarget)) finish();
           }}
           onKeyDown={(event) => {
             // 輸入模式不讓編輯器 Delete、複製貼上等快捷鍵接管。
             event.stopPropagation();
-            if (event.nativeEvent.isComposing) return;
+            if (composing.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
             if (event.key === "Escape") {
               event.preventDefault();
               setDraft(data.label);

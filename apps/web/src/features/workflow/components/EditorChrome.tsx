@@ -63,7 +63,8 @@ export function EditorToolPanel({
             type="button"
             className="editor-tool-card"
             disabled={!ready}
-            onClick={() => onAdd(tool.type)}
+            title={!ready ? "目前無法新增節點" : undefined}
+            onClick={() => ready && onAdd(tool.type)}
             aria-label={`新增${tool.name}`}
           >
             <span className="editor-tool-card-top">
@@ -88,6 +89,7 @@ export function EditorToolPanel({
 }
 
 export function EditorToolbar({
+  readOnly = false,
   mode,
   onMode,
   activeAnnotation,
@@ -101,6 +103,7 @@ export function EditorToolbar({
   commentMode,
   onStartComment,
 }: {
+  readOnly?: boolean;
   mode: "select" | "pan";
   onMode: (mode: "select" | "pan") => void;
   activeAnnotation?: "sticky" | "text" | "shape";
@@ -138,21 +141,23 @@ export function EditorToolbar({
       <span className="editor-dock-divider" />
       <button
         type="button"
-        title={t(language, "sticky")}
+        title={readOnly ? t(language, "stickyDisabled") : t(language, "sticky")}
         aria-label={t(language, "sticky")}
+        disabled={readOnly}
         aria-pressed={!commentMode && activeAnnotation === "sticky"}
-        onClick={() => onAnnotation("sticky")}
+        onClick={() => !readOnly && onAnnotation("sticky")}
       >
         <img src={`${assets}/sticky.svg`} width={24} height={24} alt="" />
       </button>
-      {(["text", "shape"] as const).map((icon, index) => (
+      {(["text", "shape"] as const).map((icon) => (
         <button
           key={icon}
           type="button"
           aria-pressed={!commentMode && activeAnnotation === icon}
-          title={[t(language, "text"), t(language, "shape")][index]}
-          aria-label={[t(language, "text"), t(language, "shape")][index]}
-          onClick={() => onAnnotation(icon)}
+          title={readOnly ? t(language, icon === "text" ? "textDisabled" : "shapeDisabled") : t(language, icon)}
+          aria-label={t(language, icon)}
+          onClick={() => !readOnly && onAnnotation(icon)}
+          disabled={readOnly}
         >
           <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
@@ -185,7 +190,7 @@ export function EditorToolbar({
       >
         <img src={`${assets}/nodes.svg`} width={24} height={24} alt="" />
       </button>
-      <button type="button" className="editor-dock-wide" title={t(language, "import")} aria-label={t(language, "import")} disabled={!onImport} onClick={onImport}>
+      <button type="button" className="editor-dock-wide" title={readOnly ? t(language, "importDisabled") : t(language, "import")} aria-label={t(language, "import")} disabled={readOnly || !onImport} onClick={readOnly ? undefined : onImport}>
         <Upload size={20} aria-hidden="true" />
       </button>
       <button type="button" className="editor-dock-wide" title={t(language, "export")} aria-label={t(language, "export")} disabled={!onExport} onClick={onExport}>

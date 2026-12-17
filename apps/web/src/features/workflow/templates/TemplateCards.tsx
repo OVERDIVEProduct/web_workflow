@@ -49,7 +49,8 @@ export function TemplateThumbnail({ template, placement = false }: { template: B
   );
 }
 
-export function TemplateCards({ selectedId, onSelect, columns = 2, unlocked, checking = false }: {
+export function TemplateCards({ disabled = false, selectedId, onSelect, columns = 2, unlocked, checking = false }: {
+  disabled?: boolean;
   selectedId?: string;
   onSelect: (template: BoardTemplate) => void;
   columns?: 2 | 3;
@@ -60,8 +61,9 @@ export function TemplateCards({ selectedId, onSelect, columns = 2, unlocked, che
     <div className="template-cards" data-columns={columns} role="group" aria-label="範本">
       {boardTemplates.map(template => (
         <button className="template-card" key={template.id} type="button"
+          disabled={disabled} title={disabled ? "白板唯讀，無法套用範本" : undefined}
           aria-pressed={template.id === selectedId} onClick={event => {
-            event.currentTarget.focus({ preventScroll: true }); onSelect(template);
+            if (!disabled) { event.currentTarget.focus({ preventScroll: true }); onSelect(template); }
           }}>
           <TemplateThumbnail template={template} />
           <span>{template.name}</span>

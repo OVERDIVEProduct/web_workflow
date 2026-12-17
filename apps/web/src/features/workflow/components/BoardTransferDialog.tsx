@@ -1,7 +1,9 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { exportBoardJson, MAX_BOARD_JSON_BYTES, parseBoardJson, serializeBoardDownload, type BoardExportDocument, type BoardSettings, type ParsedBoardImport, type TransferGraph } from "../api/boardTransfer";
 
 type Props = {
+  mayImport: () => boolean;
+  submitting: RefObject<boolean>;
   mode: "import" | "export";
   boardName: string;
   settings?: BoardSettings;
@@ -12,7 +14,7 @@ type Props = {
   serverExportAvailable?: boolean;
   serverImportAvailable?: boolean;
 };
-export default function BoardTransferDialog({ mode, boardName, settings, graph, onClose, onImport, onExport, serverExportAvailable, serverImportAvailable }: Props) {
+export default function BoardTransferDialog({ mayImport, submitting, mode, boardName, settings, graph, onClose, onImport, onExport, serverExportAvailable, serverImportAvailable }: Props) {
   const [includePins, setIncludePins] = useState(false);
   const [parsed, setParsed] = useState<ParsedBoardImport>();
   const [error, setError] = useState("");
@@ -20,12 +22,18 @@ export default function BoardTransferDialog({ mode, boardName, settings, graph, 
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const fileSequence = useRef(0);
+  useLayoutEffect(() => () => { ++fileSequence.current; }, [mayImport, mode]);
   async function chooseFile(file?: File) {
+    if (!mayImport() || inFlight.current) return;
     const sequence = ++fileSequence.current;
     setError(""); setMessage(""); setParsed(undefined);
     if (!file) return;
     if (file.size > MAX_BOARD_JSON_BYTES) { setError("檔案超過 8 MB 上限。"); return; }
-    try { const data = parseBoardJson(await file.text()); if (sequence === fileSequence.current) setParsed(data); }
+    try {
+      const text = await file.text();
+      if (sequence !== fileSequence.current || !mayImport()) return;
+      setParsed(parseBoardJson(text));
+    }
     catch (cause) { if (sequence === fileSequence.current) setError(cause instanceof Error ? cause.message : "無法讀取此白板 JSON。"); }
   }
   async function download() {
@@ -42,11 +50,13 @@ export default function BoardTransferDialog({ mode, boardName, settings, graph, 
     } catch (cause) { setError(cause instanceof Error ? cause.message : "匯出失敗。"); } finally { inFlight.current = false; setBusy(false); }
   }
   async function importBoard() {
-    if (!parsed || inFlight.current) return;
+    if (!parsed || inFlight.current || !mayImport() || submitting.current) return;
+    submitting.current = true;
     inFlight.current = true;
     setBusy(true); setError("");
     try { await onImport(parsed); }
     catch (cause) { setError(cause instanceof Error ? cause.message : "匯入失敗，未建立白板。"); setBusy(false); inFlight.current = false; }
+    finally { submitting.current = false; }
   }
   return <div className="board-transfer-backdrop" role="presentation" onMouseDown={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
     <section className="board-transfer-dialog" role="dialog" aria-modal="true" aria-labelledby="board-transfer-title">
