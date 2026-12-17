@@ -76,6 +76,12 @@ const handlePayments = createPaymentHandler({
 });
 const metadataJournal=createMetadataJournal();
 const boardPersistence = createBoardPersistenceService(pool, undefined, {journal:metadataJournal});
+// Only verified paid orders in the configured environment grant personal access.
+// Team entitlement sharing is intentionally deferred until its roles are finalized.
+const templatePaymentEnvironment = paymentConfig?.environment ?? (process.env.ECPAY_ENV === 'stage' ? 'stage' : null);
+boardPersistence.templateEntitlements = (connection, actor) => templatePaymentEnvironment && actor.userId && !actor.anonymousGuest && !actor.anonymousDev
+  ? new MysqlPaymentStore(pool, connection).unlockedTemplates(actor.userId, templatePaymentEnvironment)
+  : Promise.resolve([]);
 // Composite ACL preserves personal boards and adds team/project board authorization.
 let boardAclAdapter = createMemberBoardAclAdapter(pool);
 let anonymousDevAdapter = null;

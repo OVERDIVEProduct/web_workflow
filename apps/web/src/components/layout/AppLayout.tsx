@@ -16,6 +16,8 @@ import { boardsChanged, boardStorageChanged, getFormalBoards, refreshBoardsFromS
 import { accountChanged, getRegisteredAccountDetails, getRegisteredAccountId, loadCurrentAccount } from "../../features/profile/api/registrationApi";
 import { FloatingMenuProvider } from "../ui/FloatingMenu";
 import CreateBoardDialog from "./CreateBoardDialog";
+import { ResumedTemplatePurchase } from '../../features/payments/TemplateUnlockDialog';
+import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import OpenNavButton from "./OpenNavButton";
 import "./boardTopbar.css";
 import "./openNav.css";
@@ -54,6 +56,17 @@ export default function AppLayout() {
   const [,setTeamRevision]=useState(0);
   useEffect(()=>{const change=()=>setTeamRevision(n=>n+1);window.addEventListener(teamDataChanged,change);return()=>window.removeEventListener(teamDataChanged,change);},[]);
   const [accountId, setAccountId] = useState(getRegisteredAccountId);
+  const [pendingTemplateId, setPendingTemplateId] = useState<string>();
+  useEffect(() => {
+    if (!accountId) return;
+    try {
+      const intent = JSON.parse(sessionStorage.getItem('overdrive:template-purchase-intent') ?? 'null');
+      if (intent?.returnTo === pathname && paidTemplate(intent.templateId)) {
+        setPendingTemplateId(intent.templateId);
+        sessionStorage.removeItem('overdrive:template-purchase-intent');
+      }
+    } catch { /* no valid purchase intent */ }
+  }, [accountId, pathname]);
   const [authReady, setAuthReady] = useState(false);
   const [principal, setPrincipal] = useState<string | null>(null);
   const principalRef = useRef<string | null>(null);
@@ -78,6 +91,8 @@ export default function AppLayout() {
       ?.label ??
     (pathname === ROUTES.paymentTest
       ? "測試付款"
+      : pathname === ROUTES.orders
+        ? '我的訂單'
       : pathname.startsWith('/orders/')
         ? "訂單狀態"
         : isProjectPage
@@ -115,6 +130,7 @@ export default function AppLayout() {
 
   useEffect(() => {
     setAccountMenuOpen(false);
+    setCreating(false);
   }, [pathname]);
 
   useEffect(() => {
@@ -423,6 +439,9 @@ export default function AppLayout() {
                         <img src={`${iconRoot}/user.svg`} width={20} height={20} alt="" />
                         <span>登入帳號</span>
                       </NavLink>}
+                    <NavLink to={ROUTES.orders} className="topbar-account-card" role="menuitem" onClick={() => setAccountMenuOpen(false)}>
+                      <span>我的訂單</span>
+                    </NavLink>
                     <NavLink
                       to={ROUTES.login}
                       className="topbar-account-card topbar-account-switch"
@@ -450,6 +469,7 @@ export default function AppLayout() {
           />}
         </main>
       </div>
+      {pendingTemplateId && <ResumedTemplatePurchase templateId={pendingTemplateId} onClose={() => setPendingTemplateId(undefined)} />}
       {creating && principal && (
         <CreateBoardDialog
           projectId={creatingProjectId}

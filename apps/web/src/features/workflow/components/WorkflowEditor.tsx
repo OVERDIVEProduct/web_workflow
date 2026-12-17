@@ -1,4 +1,7 @@
 import BoardPreviewDialog from "../preview/BoardPreviewDialog";
+import TemplateUnlockDialog from '../../payments/TemplateUnlockDialog';
+import { useTemplateAccess } from '../../payments/useTemplateAccess';
+import { markTemplateGraph, nodeTemplateId, paidTemplate, templateMutationIssue } from '../../../../../../packages/shared/src/templateAccess.js';
 import { executionSessionFor, readPendingRun, savePendingRun, isTerminalRun, isRunStatus, mergeRunHistory, pollFailure, pollRetryDelay, MAX_POLL_FAILURES } from "../api/runLifecycle";
 import { captureExecutionPayload, submitConfirmedExecution } from "../api/executionSnapshot";
 import { metadataChanged } from "../api/metadataEvents";
@@ -222,8 +225,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   workflowId: string;
   templateTest?: boolean;
 }) {
-  const localTemplates = import.meta.env.DEV && window.location.protocol === "http:" &&
-    ["127.0.0.1", "localhost"].includes(window.location.hostname);
+  const localTemplates = true;
+  const templateAccess = useTemplateAccess();
+  const [unlockTemplateId, setUnlockTemplateId] = useState<string>();
+  const historyGuard = useRef<(before: Graph, after: Graph) => boolean>(() => true);
   const outlet = useOutletContext<{
     workflowHeader: HTMLDivElement | null;
   } | null>();
@@ -494,6 +499,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     templateTest,
     collaborationTemplatesEnabled,
     isLocalDraft,
+    historyGuard,
   );
   const threads = useBoardComments(collab.commentStore);
   const currentParticipant = collab.collaborators.find(participant => participant.isSelf);
@@ -722,11 +728,29 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       if (!templateTest && boardAccess !== "authorized" && boardAccess !== "local") return;
       if (!templateTest && !ready) return;
       const previous = { nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current };
+      const issue = !templateTest && templateMutationIssue(previous, { ...next, groups: next.groups ?? groupsRef.current }, templateAccess.unlocked);
+      if (issue) { setUnlockTemplateId(issue.templateId); return; }
       applyGraph(next);
       publish(next, previous);
     },
-    [applyGraph, publish, boardAccess, templateTest, mode, ready],
+    [applyGraph, publish, boardAccess, templateTest, mode, ready, templateAccess.unlocked],
   );
+  historyGuard.current = (before, after) => {
+    if (readOnlyBoard || unlockTemplateId) return false;
+    const issue = !templateTest && templateMutationIssue(before, after, templateAccess.unlocked);
+    if (issue) { setUnlockTemplateId(issue.templateId); return false; }
+    return true;
+  };
+
+  const canEditAnnotation = useCallback((id: string) => {
+    if (readOnlyBoard) return false;
+    const node = nodesRef.current.find(item => item.id === id);
+    const templateId = nodeTemplateId(node, groupsRef.current);
+    if (!templateTest && node?.data.templateAccess?.origin === 'imported' && paidTemplate(templateId) && !templateAccess.unlocked.includes(templateId!)) {
+      setUnlockTemplateId(templateId); return false;
+    }
+    return true;
+  }, [readOnlyBoard, templateTest, templateAccess.unlocked]);
 
   const updateNodeConfig = useCallback(
     (
@@ -1386,8 +1410,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     [ready, doAction, templateEditRequest],
   );
   const stickyActions = useMemo(
-    () => ({ commitText: commitStickyNote, canResize: ready && toolMode === "select", stopCapture, onEditingChange: setEditingAnnotationId }),
-    [commitStickyNote, ready, toolMode, stopCapture],
+    () => ({ commitText: commitStickyNote, canResize: ready && toolMode === "select" && !readOnlyBoard, stopCapture, onEditingChange: setEditingAnnotationId, canEdit: canEditAnnotation }),
+    [commitStickyNote, ready, toolMode, stopCapture, readOnlyBoard, canEditAnnotation],
   );
 
   const localPersistence = useLocalBoardPersistence(!templateTest && persistenceReady && isLocalDraft && ready, { id: workflowId, nodes, edges, groups });
@@ -1469,6 +1493,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       selectedGroup ? selectedGroup.nodeIds.includes(node.id) :
         node.selected && !node.data.templateGrouped && (ready || node.data.templateGeometry));
     if (!selectedNodes.length) return;
+    const locked = !templateTest && selectedNodes.map(node => nodeTemplateId(node, groupsRef.current))
+      .find(id => paidTemplate(id) && !templateAccess.unlocked.includes(id!));
+    if (locked) { setUnlockTemplateId(locked); return; }
     const ids = new Set(selectedNodes.map((n) => n.id));
     clipboard.current = {
       nodes: clone(selectedNodes),
@@ -1479,9 +1506,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       templateId: selectedGroup?.templateId,
     };
     pasteCount.current = 0;
-  }, [ready, selectedGroup]);
+  }, [ready, selectedGroup, templateTest, templateAccess.unlocked]);
   const paste = useCallback(() => {
     if (!clipboard.current?.nodes.length) return;
+    const locked = !templateTest && clipboard.current.nodes.map(node => nodeTemplateId(node, clipboard.current?.groups) ?? clipboard.current?.templateId)
+      .find(id => paidTemplate(id) && !templateAccess.unlocked.includes(id!));
+    if (locked) { setUnlockTemplateId(locked); return; }
     const localOnly = localTemplates && clipboard.current.nodes.every(node => node.data.templateGeometry);
     if (!ready && !localOnly) return;
     const triggerDefinition = getTriggerDefinition();
@@ -1554,7 +1584,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     } else {
       setSelectedGroupId(undefined);
     }
-  }, [ready, localTemplates, doAction]);
+  }, [ready, localTemplates, doAction, templateTest, templateAccess.unlocked]);
 
   const onNodeDragStart = useCallback((_event: MouseEvent | TouchEvent, node: WorkflowNode) => {
     stopCapture();
@@ -1642,6 +1672,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   function selectTemplate(template: BoardTemplate) {
     if (!localTemplates) return;
+    if (readOnlyBoard) return;
+    if (!templateTest && paidTemplate(template.id) && !templateAccess.unlocked.includes(template.id)) {
+      setUnlockTemplateId(template.id); return;
+    }
     clearSelection();
     setToolMode("select");
     setPlacementTemplate(template);
@@ -1653,14 +1687,20 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const placing = Boolean(localTemplates && placementTemplate && toolPanel === "templates");
   const measurement = (ready || localTemplates) && toolMode === "select" && !placing && !selectedGroup && !editingAnnotationId &&
     !edges.some(edge => edge.selected) ? alignmentGuideMembers(nodes, measurementGestureId) : undefined;
-  const canvasNodes = useMemo(() => placing
-    ? nodes.map(node => node.draggable || node.connectable
-      ? { ...node, draggable: false, connectable: false } : node)
-    : nodes, [nodes, placing]);
+  const canvasNodes = useMemo(() => nodes.map(node => {
+    const id = nodeTemplateId(node, groups);
+    const lockedImport = !templateTest && node.data.templateAccess?.origin === 'imported' &&
+      paidTemplate(id) && !templateAccess.unlocked.includes(id!);
+    return placing || lockedImport ? { ...node, draggable: false, connectable: false } : node;
+  }), [nodes, placing, groups, templateTest, templateAccess.unlocked]);
 
   function placeTemplate(event: ReactMouseEvent<HTMLDivElement>) {
     if (!placing || !placementTemplate || !flowRef.current || !isPlacementSurface(event.target)) return;
     event.stopPropagation();
+    if (readOnlyBoard) return;
+    if (!templateTest && paidTemplate(placementTemplate.id) && !templateAccess.unlocked.includes(placementTemplate.id)) {
+      setUnlockTemplateId(placementTemplate.id); return;
+    }
     try {
       const point = flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY });
       const instance = instantiateTemplate(placementTemplate, point);
@@ -1738,6 +1778,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   function appendTemplateObjects(newNodes: WorkflowNode[], newEdges: WorkflowEdge[], group?: TemplateGroup,
     updatedMembers?: WorkflowNode[], removedEdges: string[] = [], editNode = newNodes[0], updatedEdges?: WorkflowEdge[]) {
     if (!editNode) return;
+    if (readOnlyBoard) return;
+    const templateId = nodeTemplateId(editNode, group ? [group] : groupsRef.current) ??
+      nodeTemplateId(updatedMembers?.[0], groupsRef.current);
+    if (!templateTest && paidTemplate(templateId) && !templateAccess.unlocked.includes(templateId!)) {
+      setUnlockTemplateId(templateId); setExpansionPreview(undefined); return;
+    }
+    newNodes = markTemplateGraph({ nodes: newNodes, edges: newEdges, groups: group ? [group] : [] }, 'created').nodes;
     const byId = updatedMembers && new Map(updatedMembers.map(node => [node.id, node]));
     const removed = new Set(removedEdges);
     const relinked = updatedEdges && new Map(updatedEdges.map(edge => [edge.id, edge]));
@@ -2518,6 +2565,13 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       onBlur={event => { focusExpansion(); if (!event.currentTarget.matches(":hover")) setExpansionPreview(undefined); }}
                       onClick={event => {
                         event.stopPropagation();
+                        const source = nodesRef.current.find(node => node.id === (button.hover.kind === 'node' ? button.hover.id :
+                          edgesRef.current.find(edge => edge.id === button.hover.id)?.source));
+                        const id = nodeTemplateId(source, groupsRef.current);
+                        if (readOnlyBoard) return;
+                        if (!templateTest && paidTemplate(id) && !templateAccess.unlocked.includes(id!)) {
+                          setExpansionPreview(undefined); setUnlockTemplateId(id); return;
+                        }
                         const plan = button.commitPreview && (cachedExpansionPlan(button.id) ?? button.preview());
                         setExpansionPreview(undefined);
                         if (plan) appendTemplateObjects(...plan); else button.add();
@@ -2715,7 +2769,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                 <p>{placementTemplate ? "點擊畫布放置，或按 Esc 取消。" : "選擇範本後，可在畫布上放置。"}</p>
                 <p>{collab.connected && ready ? "範本會與同一房間的協作者同步。" : "離線變更會在重新連線後同步。"}</p>
               </div>
-              <TemplateCards selectedId={placementTemplate?.id} onSelect={selectTemplate} />
+              {!templateTest && templateAccess.status === 'error' && <p className="template-access-status" role="alert">
+                無法確認範本權限。<button type="button" onClick={() => void templateAccess.refresh()}>重新查詢</button></p>}
+              <TemplateCards selectedId={placementTemplate?.id} onSelect={selectTemplate}
+                unlocked={templateTest ? undefined : templateAccess.unlocked} checking={templateAccess.status === 'loading'} />
             </aside>
           )}
           {selectedGroup && groupBounds && (
@@ -2764,6 +2821,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             onClose={closeBoardPreview} />
         </TemplateEditRequestContext.Provider>}
         </TemplateEditRequestContext.Provider>
+        {unlockTemplateId && <TemplateUnlockDialog key={unlockTemplateId} templateId={unlockTemplateId}
+          access={templateAccess} onClose={() => setUnlockTemplateId(undefined)} />}
       </StickyNoteActionsProvider>
     </NodeExecutionStates.Provider>
     </CommentDrafts.Provider>

@@ -1,9 +1,19 @@
 import { useEffect, useState, type FormEvent } from 'react';
-import { Link } from 'react-router';
+import { Link, useNavigate } from 'react-router';
+import { safeOrderReturn } from '../features/payments/orderPresentation';
 import { Eye, EyeOff } from 'lucide-react';
 import { ROUTES } from '../app/routes';
 import { completeGoogleSignIn, createAccount, getGoogleVerification, verifyGoogleCode, verifyRegisteredAccount } from '../features/profile/api/registrationApi';
 import { apiBaseUrl } from '../features/profile/api/apiBase';
+import { paidTemplate } from '../../../../packages/shared/src/templateAccess.js';
+
+function pendingTemplateReturn() {
+  try {
+    const intent = JSON.parse(sessionStorage.getItem('overdrive:template-purchase-intent') ?? 'null');
+    if (paidTemplate(intent?.templateId) && typeof intent?.returnTo === 'string' && /^\/workflows(?:\/[^/?#]+)?$/.test(intent.returnTo)) return intent.returnTo;
+  } catch { /* invalid intent */ }
+  return null;
+}
 
 function isValidRegistrationEmail(email: string) {
   if (email.length > 254) return false;
@@ -22,12 +32,28 @@ function getRegistrationPasswordError(password: string) {
 }
 
 export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
+  const navigate = useNavigate();
+  const [orderReturn] = useState(() => {
+    try { return safeOrderReturn(new URLSearchParams(location.search).get('returnTo')) ?? safeOrderReturn(sessionStorage.getItem('overdrive:orders-return')); }
+    catch { return null; }
+  });
   const [visible, setVisible] = useState(false);
   const [pending, setPending] = useState(false);
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
   const [googleVerification, setGoogleVerification] = useState<{ email: string; expiresAt: string } | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
+  useEffect(() => {
+    if (orderReturn) {
+      try { sessionStorage.setItem('overdrive:orders-return', orderReturn); } catch { /* return URL remains in this component */ }
+    }
+  }, [orderReturn]);
+  useEffect(() => {
+    if (success && orderReturn) {
+      try { sessionStorage.removeItem('overdrive:orders-return'); } catch { /* navigation is still available */ }
+      navigate(orderReturn, { replace: true });
+    }
+  }, [success, orderReturn, navigate]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -121,6 +147,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
         {success ? <>
           <p role="status">{googleVerification ? 'Google 帳號已完成驗證，現在可以進入白板。' : '重新進入白板後，協作者名單會顯示你的註冊暱稱。'}</p>
           <Link className="button-link" to={ROUTES.profile}>查看帳號資訊</Link>
+          {pendingTemplateReturn() && <Link className="button-link" to={pendingTemplateReturn()!}>返回範本購買</Link>}
         </> : googleVerification ? <>
           <p>我們已將 8 碼驗證碼寄到<br /><strong>{googleVerification.email}</strong></p>
           <form className="registration-form verification-form" onSubmit={submitGoogleVerification} aria-busy={pending}>

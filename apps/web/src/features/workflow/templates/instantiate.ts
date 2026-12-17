@@ -1,4 +1,5 @@
 import { getSmoothStepPath, Position } from "@xyflow/react";
+import { paidTemplate } from '../../../../../../packages/shared/src/templateAccess.js';
 import type { TemplateGroup, WorkflowEdge, WorkflowNode } from "../types/workflow";
 import { boardTemplates, templateBorderColor, templateLineColor, type BoardTemplate, type Side, type TemplateNode } from "./catalog";
 
@@ -1050,6 +1051,7 @@ export function instantiateTemplate(template: BoardTemplate, center: Point, dime
       data: {
         label: item.label,
         templateGeometry: geometry,
+        ...(paidTemplate(template.id) && { templateAccess: { templateId: paidTemplate(template.id)!.id, origin: 'created' as const } }),
         templateTextScale: scale,
         ...(template.id === journeyId && { journeyCell: journeyCell(item.id) }),
         ...(template.id === "learning-map" && { learningCell: learningCell(item.id) }),

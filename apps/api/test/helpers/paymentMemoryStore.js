@@ -16,10 +16,23 @@ export class PaymentMemoryStore {
   }
   async orderByRequest(user, key) { return this.orderById(this.data.keys.get(`${user}:${key}`)); }
   async orderById(id) { return structuredClone(this.data.orders.get(id)); }
+  async unlockedTemplates(userId, environment) {
+    return [...new Set([...this.data.orders.values()].filter(order => order.userId === userId &&
+      order.environment === environment && order.status === 'paid' && order.item.productId.startsWith('template-'))
+      .map(order => order.item.productId.slice(9)))];
+  }
   async insertOrder(order, key) {
     const index = `${order.userId}:${key}`;
     if (this.data.keys.has(index)) throw Object.assign(new Error('duplicate'), { code: 'ER_DUP_ENTRY' });
-    this.data.keys.set(index, order.id); this.data.orders.set(order.id, structuredClone(order));
+    this.data.keys.set(index, order.id); this.data.orders.set(order.id, structuredClone({ createdAt: new Date(), ...order }));
+  }
+  async listOrders(userId, environment, { page, pageSize, search, status }) {
+    const rows = [...this.data.orders.values()].filter(order => order.userId === userId && order.environment === environment &&
+      (!status || order.status === status) && (!search || order.id.includes(search) || order.item.name.includes(search)))
+      .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt) || b.id.localeCompare(a.id));
+    const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
+    const actualPage = Math.min(page, totalPages);
+    return { orders: structuredClone(rows.slice((actualPage - 1) * pageSize, actualPage * pageSize)), total: rows.length, totalPages, page: actualPage, pageSize };
   }
   async latestAttempt(id) { return structuredClone([...this.data.attempts.values()].filter(attempt => attempt.orderId === id).at(-1)); }
   async attemptByTrade(config, number) {

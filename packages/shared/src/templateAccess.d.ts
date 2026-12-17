@@ -1,0 +1,11 @@
+export type PaidTemplateId = 'mind-map' | 'learning-map' | 'journey-map';
+export type TemplateAccess = { templateId: PaidTemplateId; origin: 'created' | 'imported' };
+export type PaidTemplate = { id: PaidTemplateId; productId: string; name: string; price: number; description: string };
+type AccessNode = { id: string; data: { templateAccess?: TemplateAccess; templateLayout?: { kind: string }; journeyCell?: unknown; learningCell?: unknown }; [key: string]: unknown };
+type AccessGroup = { nodeIds: string[]; templateId?: string };
+type AccessGraph = { nodes: AccessNode[]; edges: { id: string; source: string; target: string; [key: string]: unknown }[]; groups?: AccessGroup[] };
+export const paidTemplates: readonly PaidTemplate[];
+export function paidTemplate(id?: string): PaidTemplate | undefined;
+export function nodeTemplateId(node?: AccessNode, groups?: AccessGroup[]): string | undefined;
+export function markTemplateGraph<T extends AccessGraph>(graph: T, origin: TemplateAccess['origin']): T;
+export function templateMutationIssue(before: AccessGraph, after: AccessGraph, unlocked?: readonly string[]): { templateId: PaidTemplateId; reason: 'provenance' | 'add' | 'readonly' } | null;
