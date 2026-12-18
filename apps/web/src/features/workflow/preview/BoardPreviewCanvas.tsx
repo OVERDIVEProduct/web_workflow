@@ -44,9 +44,10 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
     bounds: ReturnType<typeof measurePreviewBounds>;
   }>();
   const bounds = measurement?.graph === graph ? measurement.bounds : undefined;
-  const previewSettings: PreviewSettings = thumbnail && area.width > 0 && area.height > 0 ? {
+  const factor = thumbnail ? 4 : 1;
+  const previewSettings: PreviewSettings = area.width > 0 && area.height > 0 ? {
     ...settings,
-    pageSize: { preset: 'custom', width: area.width * 4, height: area.height * 4 },
+    pageSize: { preset: 'custom', width: area.width * factor, height: area.height * factor },
     orientation: area.width >= area.height ? 'landscape' : 'portrait',
   } : settings;
   const layout = calculatePreviewLayout(previewSettings, bounds ?? null, offset);
@@ -135,9 +136,6 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
   return (
     <div className={`board-preview-stage${thumbnail ? ' board-thumbnail-stage' : ''}`}>
       <div ref={areaRef} className="board-preview-area" aria-label="白板內容預覽">
-        {!thumbnail && display && <div className="board-preview-paper" style={{
-          left: display.x, top: display.y, width: display.width, height: display.height,
-        }} />}
         <div ref={canvasRef} className="board-preview-flow editor-wrap" inert data-ready={visible} style={visible && clip && display ? {
           left: display.x + clip.x * display.displayScale,
           top: display.y + clip.y * display.displayScale,
@@ -163,9 +161,6 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
         </div>
         {!thumbnail && status && <div className="board-preview-message" role="status">{status}</div>}
       </div>
-      {!thumbnail && <div className="board-preview-overflow" role="status">
-        {layout.status === "ready" && layout.overflows ? "部分內容超出頁面，將以單頁範圍裁切。" : ""}
-      </div>}
     </div>
   );
 }

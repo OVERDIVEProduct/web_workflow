@@ -1,3 +1,6 @@
+import * as encoding from "lib0/encoding";
+import * as decoding from "lib0/decoding";
+import { YJS_DURABILITY_MESSAGE } from "../../../../packages/shared/src/yjsDurability.js";
 // Run with CHROME_PATH=/path/to/chromium node apps/web/test/browser/board-preview.browser.mjs.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
@@ -18,11 +21,25 @@ let collaborationUrl;
 let collaborationDocs;
 if (integration) {
   const { default: WebSocket } = await import("ws");
-  const { setupWSConnection, docs } = await import("@y/websocket-server/utils");
+  const { setupWSConnection, docs, getYDoc } = await import("@y/websocket-server/utils");
   collaborationDocs = docs;
   collaboration = createHttpServer();
   roomSockets = new WebSocket.Server({ server: collaboration });
-  roomSockets.on("connection", setupWSConnection);
+  for (const id of ["test", "empty"]) {
+    getYDoc("collab/overdrive-" + id).getMap("workflowMetadata").set("initialized", true);
+  }
+  roomSockets.on("connection", (socket, request) => {
+    setupWSConnection(socket, request);
+    socket.on("message", data => {
+      const decoder = decoding.createDecoder(new Uint8Array(data));
+      if (decoding.readVarUint(decoder) !== YJS_DURABILITY_MESSAGE) return;
+      const encoder = encoding.createEncoder();
+      encoding.writeVarUint(encoder, YJS_DURABILITY_MESSAGE);
+      encoding.writeVarString(encoder, JSON.stringify({ id: decoding.readVarUint(decoder),
+        updateSeq: 1, boardRevision: 1, moduleRevisions: { canvas: 1, workflow: 1 } }));
+      socket.send(encoding.toUint8Array(encoder));
+    });
+  });
   collaboration.listen(0, "127.0.0.1");
   await once(collaboration, "listening");
   collaborationUrl = `ws://127.0.0.1:${collaboration.address().port}`;
@@ -30,8 +47,10 @@ if (integration) {
 
 const server = await createServer({
   root: fileURLToPath(new URL("../../", import.meta.url)),
-  define: integration ? { "import.meta.env.VITE_COLLAB_WS_URL": JSON.stringify(collaborationUrl) } : undefined,
-  server: { host: "127.0.0.1", port: 0, hmr: { overlay: false } },
+  server: {
+    host: "127.0.0.1", port: 0, hmr: { overlay: false },
+    proxy: integration ? { "^/collab(?:/|$)": { target: collaborationUrl, ws: true } } : undefined,
+  },
 });
 const profile = await mkdtemp(join(tmpdir(), "overdrive-board-preview-"));
 let browser;
