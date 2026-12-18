@@ -1,0 +1,120 @@
+import assert from 'node:assert/strict';
+import { createServer } from 'vite';
+import { chromium } from 'playwright';
+import { fileURLToPath } from 'node:url';
+
+const server = await createServer({ root: fileURLToPath(new URL('../../', import.meta.url)), server: { host: '127.0.0.1', port: 5199, strictPort: true } });
+let browser;
+try {
+  await server.listen();
+  browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
+  const page = await browser.newPage({ viewport: { width: 1600, height: 1100 } });
+  page.setDefaultTimeout(15000);
+  const errors = [];
+  page.on('pageerror', error => errors.push(String(error)));
+  await page.goto('http://127.0.0.1:5199/test/browser/selection-resize.html');
+  const item = id => page.locator(`[data-id="item-${id}"] > .sticky-note`);
+  await item(0).waitFor();
+  await item(3).waitFor();
+  const snapshot = () => page.evaluate(() => window.selectionSnapshot());
+  const selectAll = async () => {
+    await page.locator('.react-flow__controls-zoomout').click();
+    await page.locator('.react-flow__controls-zoomout').click();
+    await page.locator('.editor-wrap').focus(); await page.keyboard.press('Control+a');
+    await page.locator('.selection-resize-outline').waitFor();
+  };
+  const drag = async (direction, dx, dy, shift = false, cancel = false) => {
+    const control = await page.locator(`.selection-resize-outline [data-direction="${direction}"]`).boundingBox();
+    if (shift) await page.keyboard.down('Shift');
+    await page.mouse.move(control.x + control.width / 2, control.y + control.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(control.x + control.width / 2 + dx, control.y + control.height / 2 + dy, { steps: 6 });
+    if (cancel) await page.keyboard.press('Escape');
+    await page.mouse.up();
+    if (shift) await page.keyboard.up('Shift');
+  };
+  const close = (actual, expected, message) => assert.ok(Math.abs(actual - expected) < 0.1, `${message}: ${actual} != ${expected}`);
+  await selectAll();
+  assert.equal(await page.locator('.selection-resize-outline button').count(), 8);
+  assert.equal(await page.locator('.shape-resize-control, .sticky-note-resize-control').count(), 0);
+  let before = await snapshot();
+  await drag('se', 130, 70);
+  let after = await snapshot();
+  const sx = after.nodes[0].width / before.nodes[0].width, sy = after.nodes[0].height / before.nodes[0].height;
+  assert.ok(sx > 1 && sy > 1 && Math.abs(sx - sy) > 0.01, 'Unconstrained corner resize');
+  for (let i = 0; i < 5; i++) {
+    const old = before.nodes.find(node => node.id === `item-${i}`), next = after.nodes.find(node => node.id === old.id);
+    close(next.width / old.width, sx, 'Common width scale');
+    close(next.height / old.height, sy, 'Common height scale');
+    close(next.position.x, old.position.x * sx, 'Relative horizontal spacing');
+    close(next.position.y, old.position.y * sy, 'Relative vertical spacing');
+    close(next.data.config.fontSize, old.data.config.fontSize, 'Free resize keeps font');
+    assert.equal(Boolean(next.data.templateGeometry), Boolean(old.data.templateGeometry));
+  }
+  close(after.edges[0].labelStyle.fontSize, 12, 'Free resize keeps edge font');
+  before = after;
+  await drag('se', 100, 60, true);
+  after = await snapshot();
+  const scale = after.nodes[0].width / before.nodes[0].width;
+  assert.ok(scale > 1.01, 'Shift drag must enlarge selection');
+  close(after.nodes[0].height / before.nodes[0].height, scale, 'Shift keeps ratio');
+  close(after.nodes[0].data.config.fontSize / before.nodes[0].data.config.fontSize, scale, 'Shift scales node font');
+  close(after.edges[0].labelStyle.fontSize / before.edges[0].labelStyle.fontSize, scale, 'Shift scales edge font');
+  assert.equal(after.edges[0].style.strokeWidth, 2);
+  assert.deepEqual(after.edges[0].data, before.edges[0].data);
+  assert.deepEqual(after.groups ?? [], before.groups ?? []);
+  const completed = after;
+  // Toggle Shift without releasing the pointer; preview must not yet write the saved graph.
+  const liveControl = await page.locator('.selection-resize-outline [data-direction="e"]').boundingBox();
+  await page.mouse.move(liveControl.x + 7, liveControl.y + 7); await page.mouse.down();
+  await page.mouse.move(liveControl.x + 57, liveControl.y + 7);
+  const free = await item(0).evaluate(element => ({ width: parseFloat(element.style.width), height: parseFloat(element.style.height) }));
+  await page.keyboard.down('Shift');
+  const locked = await item(0).evaluate(element => ({ width: parseFloat(element.style.width), height: parseFloat(element.style.height) }));
+  assert.ok(locked.height > free.height, 'Live Shift must scale the other axis');
+  close(locked.width / locked.height, completed.nodes[0].width / completed.nodes[0].height, 'Live ratio');
+  close((await snapshot()).nodes[0].width, completed.nodes[0].width, 'Do not save transient preview');
+  await page.keyboard.up('Shift');
+  await page.keyboard.press('Escape'); await page.mouse.up();
+  await drag('nw', -50, -30, true, true);
+  after = await snapshot();
+  assert.deepEqual(after.nodes.map(node => [node.position, node.width, node.height, node.data]), completed.nodes.map(node => [node.position, node.width, node.height, node.data]));
+  await page.locator('.editor-wrap').focus();
+  await page.keyboard.press('Control+z');
+  await page.waitForFunction(width => Math.abs(window.selectionSnapshot().nodes[0].width - width) < 0.1, before.nodes[0].width);
+  await page.keyboard.press('Control+y');
+  await page.waitForFunction(width => Math.abs(window.selectionSnapshot().nodes[0].width - width) < 0.1, completed.nodes[0].width);
+  await page.reload();
+  await item(0).waitFor();
+  after = await snapshot();
+  close(after.nodes[0].width, completed.nodes[0].width, 'Reload retains dimensions');
+  // Select just two shapes with an internal edge; other nodes stay fixed.
+  await item(0).click();
+  await page.keyboard.down('Control'); await item(1).click(); await page.keyboard.up('Control');
+  await page.locator('.selection-resize-outline').waitFor();
+  before = await snapshot();
+  await drag('e', 70, 0, true);
+  after = await snapshot();
+  const outsideBefore = before.nodes.find(node => node.id === 'item-4'), outsideAfter = after.nodes.find(node => node.id === 'item-4');
+  assert.deepEqual(outsideAfter, outsideBefore);
+  assert.equal(after.edges.find(edge => edge.id === 'external').labelStyle.fontSize, before.edges.find(edge => edge.id === 'external').labelStyle.fontSize);
+  await page.waitForFunction(() => ['internal', 'external'].every(id => {
+    const edge = document.querySelector(`.react-flow__edge[data-id="${id}"] .react-flow__edge-path`);
+    const source = document.querySelector(`[data-id="item-${id === 'internal' ? 0 : 1}"] .source.right, [data-id="item-${id === 'internal' ? 0 : 1}"] .source.shape-port-right, [data-id="item-${id === 'internal' ? 0 : 1}"] .source.note-port-right`);
+    if (!edge || !source) return false;
+    const point = edge.getPointAtLength(0).matrixTransform(edge.getScreenCTM());
+    const box = source.getBoundingClientRect();
+    return Math.hypot(point.x - box.right, point.y - box.y - box.height / 2) < 2;
+  }));
+  await selectAll();
+  await drag('se', -1800, -1800, true);
+  after = await snapshot();
+  assert.ok(after.nodes.every(node => node.width > 0 && node.height > 0 && node.data.config.fontSize >= 8 - 0.01));
+  assert.ok(after.edges.every(edge => !edge.label || edge.labelStyle.fontSize >= 8 - 0.01));
+  if (process.env.SELECTION_RESIZE_SCREENSHOT) await page.screenshot({ path: process.env.SELECTION_RESIZE_SCREENSHOT });
+  await page.getByRole('button', { name: '鎖定個人白板編輯', exact: true }).click();
+  assert.equal(await page.locator('.selection-resize-outline button').count(), 0);
+  assert.deepEqual(errors, []);
+  console.log(JSON.stringify({ passed: true, selectAll: true, mixedObjects: true, eightControls: true, freeResize: true,
+    shiftAndTextScale: true, escape: true, undoRedo: true, savedReload: true, partialSelection: true, externalEdge: true, minimums: true, locked: true }));
+} finally { await browser?.close(); await server.close(); }

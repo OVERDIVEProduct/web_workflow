@@ -1,10 +1,11 @@
 import { annotationHandleId, type AnnotationSide } from "./annotationConnections";
+import { minimumShapeSize } from "./components/shapeOptions";
 import type { WorkflowNode, WorkflowEdge } from "./types/workflow";
 
 export function annotationNodeSize(node: WorkflowNode) {
   const kind = node.data.config?.kind ?? "sticky";
-  const minimumWidth = kind === "sticky" ? 96 : 160;
-  const minimumHeight = kind === "text" ? 40 : kind === "sticky" ? 96 : 160;
+  const minimumWidth = kind === "sticky" ? 96 : kind === "shape" ? minimumShapeSize : 160;
+  const minimumHeight = kind === "text" ? 40 : kind === "sticky" ? 96 : minimumShapeSize;
   return node.data.templateGeometry ?? {
     width: Math.max(minimumWidth, node.measured?.width ?? node.width ?? 160),
     height: Math.max(minimumHeight, node.measured?.height ?? node.height ?? 160),
