@@ -110,6 +110,14 @@
         "v42.s08.board-member-sharing"
       ],
       "sha256": "9cc492ac3e5c9bc90bfa2079a06c3bb6b1d39b031a88894fefdbc58ee40a85b3"
+    },
+    {
+      "id": "v42.s10.account-password-resets",
+      "path": "migrations/012_account_password_resets.sql",
+      "dependsOn": [
+        "v42.s09.metadata-events"
+      ],
+      "sha256": "8b644c0f2b8d4d273ade09d1d2bbbd26f94f9da38987564adb5dbefa628ac939"
     }
   ]
 }

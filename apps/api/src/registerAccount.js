@@ -1,4 +1,4 @@
-import { randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
+import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 
 const deriveKey = promisify(scrypt);
@@ -34,6 +34,61 @@ function getRegistrationPasswordError(password) {
   if (!/[a-z]/.test(password)) return '密碼須包含至少一個小寫英文字母。';
   if (!/[0-9]/.test(password)) return '密碼須包含至少一個數字。';
   return null;
+}
+
+function hashResetToken(token) {
+  return createHash('sha256').update(token, 'utf8').digest();
+}
+
+export async function requestPasswordReset(pool, body) {
+  const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
+  const accepted = { status: 202, body: { ok: true } };
+  if (!isValidEmail(email)) return accepted;
+
+  const [rows] = await pool.execute('SELECT id, email FROM user_accounts WHERE email = ?', [email]);
+  const account = rows[0];
+  if (!account) return accepted;
+
+  const token = randomBytes(32).toString('base64url');
+  await pool.execute('DELETE FROM account_password_resets WHERE user_account_id = ?', [account.id]);
+  await pool.execute(
+    'INSERT INTO account_password_resets (id, user_account_id, token_hash, expires_at) VALUES (?, ?, ?, ?)',
+    [randomUUID(), account.id, hashResetToken(token), new Date(Date.now() + 15 * 60_000)],
+  );
+  return { ...accepted, delivery: { accountId: account.id, email: account.email, token } };
+}
+
+export async function resetAccountPassword(pool, body) {
+  const token = typeof body?.token === 'string' ? body.token : '';
+  const newPassword = body?.newPassword;
+  const passwordError = getRegistrationPasswordError(newPassword);
+  if (!/^[A-Za-z0-9_-]{40,64}$/.test(token)) return { status: 400, body: { error: '重設連結無效或已失效。' } };
+  if (passwordError) return { status: 400, body: { error: passwordError } };
+  const connection = await pool.getConnection();
+  try {
+    await connection.beginTransaction();
+    const [rows] = await connection.execute(
+      'SELECT id, user_account_id FROM account_password_resets WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP FOR UPDATE',
+      [hashResetToken(token)],
+    );
+    const reset = rows[0];
+    if (!reset) {
+      await connection.rollback();
+      return { status: 400, body: { error: '重設連結無效或已失效。' } };
+    }
+    const passwordHash = await createPasswordHash(newPassword);
+    await connection.execute('UPDATE user_accounts SET password_hash = ? WHERE id = ?', [passwordHash, reset.user_account_id]);
+    await connection.execute('UPDATE account_password_resets SET consumed_at = CURRENT_TIMESTAMP WHERE id = ?', [reset.id]);
+    await connection.execute('DELETE FROM account_sessions WHERE user_account_id = ?', [reset.user_account_id]);
+    await connection.execute('DELETE FROM account_password_resets WHERE user_account_id = ? AND id <> ?', [reset.user_account_id, reset.id]);
+    await connection.commit();
+    return { status: 200, body: { ok: true } };
+  } catch (error) {
+    await connection.rollback();
+    throw error;
+  } finally {
+    connection.release();
+  }
 }
 
 export async function registerAccount(pool, body) {

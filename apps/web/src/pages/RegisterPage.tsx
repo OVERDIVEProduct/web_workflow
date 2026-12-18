@@ -44,6 +44,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
   const [error, setError] = useState('');
   const [googleVerification, setGoogleVerification] = useState<{ email: string; expiresAt: string } | null>(null);
   const [verificationCode, setVerificationCode] = useState('');
+  const [rememberMe, setRememberMe] = useState(false);
   useEffect(() => {
     if (orderReturn) {
       try { sessionStorage.setItem('overdrive:orders-return', orderReturn); } catch { /* return URL remains in this component */ }
@@ -104,7 +105,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
 
     setPending(true);
     try {
-      if (signIn) await verifyRegisteredAccount(credentials);
+      if (signIn) await verifyRegisteredAccount({ ...credentials, rememberMe });
       else await createAccount({ ...credentials, displayName: String(fields.get('displayName')) });
       form.reset();
       setSuccess(true);
@@ -187,8 +188,8 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
               <input className="field-control" id="registration-name" name="displayName" autoComplete="nickname" maxLength={40} required />
             </>}
             {signIn && <div className="auth-utilities">
-              <label><input type="checkbox" disabled />記住我</label>
-              <button type="button" disabled>忘記密碼？</button>
+              <label><input type="checkbox" checked={rememberMe} onChange={event => setRememberMe(event.target.checked)} />記住我</label>
+              <Link to={ROUTES.forgotPassword}>忘記密碼？</Link>
             </div>}
             {error && <p className="registration-error" role="alert">{error}</p>}
             <button className={`primary-button ${signIn ? 'registration-action-login' : 'registration-action-register'}`}
@@ -200,8 +201,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
               {signIn ? '註冊' : '登入'}
             </Link>
             <span>或</span>
-            <div><button type="button" onClick={startGoogleSignIn}>Google</button><button type="button" disabled>Apple</button></div>
-            <small>{signIn ? 'Google 登入可用；Apple 登入尚未開放' : 'Google 可建立帳號；Apple 註冊尚未開放'}</small>
+            <div><button type="button" onClick={startGoogleSignIn}>Google</button></div>
           </div>
         </>}
       </section>

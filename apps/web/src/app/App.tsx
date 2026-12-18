@@ -11,6 +11,8 @@ import OrderPage from "../pages/OrderPage";
 import OrdersPage from '../pages/OrdersPage';
 import ProfilePage from "../pages/ProfilePage";
 import RegisterPage from "../pages/RegisterPage";
+import ForgotPasswordPage from "../pages/ForgotPasswordPage";
+import ResetPasswordPage from "../pages/ResetPasswordPage";
 import LandingPage from "../pages/LandingPage";
 import TeamsPage from "../pages/TeamsPage";
 import TeamProjectsPage from "../pages/TeamProjectsPage";
@@ -26,6 +28,8 @@ export default function App() {
       <Route path={ROUTES.home} element={<LandingPage />} />
       <Route path={ROUTES.register} element={<RegisterPage key="register" />} />
       <Route path={ROUTES.login} element={<RegisterPage key="login" signIn />} />
+      <Route path={ROUTES.forgotPassword} element={<ForgotPasswordPage />} />
+      <Route path={ROUTES.resetPassword} element={<ResetPasswordPage />} />
       <Route element={<AppLayout />}>
         <Route path={ROUTES.teams} element={<TeamsPage />} />
         <Route path="/teams/:teamId/projects" element={<TeamProjectsPage />} />
