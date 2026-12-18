@@ -35,9 +35,9 @@ export default function ProjectBoardsPage() {
   if (!project && (loading||error)) return <div className="page-container"><p role="status">{error||'正在載入專案…'}</p></div>;
   if (!project) return <div className="page-container"><p className="panel">找不到此專案。</p><Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link></div>;
   function goBack() {
-    const historyIndex = (window.history.state as { idx?: unknown } | null)?.idx;
-    if (typeof historyIndex === 'number' && historyIndex > 0) navigate(-1);
-    else navigate(ROUTES.teams);
+    // The board editor may be the immediate history entry when this page is
+    // opened from its project link. This page's parent is always Team Management.
+    navigate(ROUTES.teams);
   }
   return <div className="page-container">
     <button type="button" className="project-board-back" onClick={goBack}><ArrowLeft size={16} aria-hidden="true" />返回</button>
