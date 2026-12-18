@@ -60,12 +60,13 @@ import { annotationSelectionBounds } from "../annotationSelection";
 import { arrowFontSize } from "../arrowLabelStyle";
 import { nodeTypes, edgeTypes } from '../preview/graphRenderers';
 import ConnectionKeyboardShortcuts from "./ConnectionKeyboardShortcuts";
+import ExpansionConnectButton from "./ExpansionConnectButton";
 import TemplateExpansionPreview from "./TemplateExpansionPreview";
 import AlignmentGuideLines from "./AlignmentGuideLines";
 import type { StickyNoteDropTarget } from "./StickyNoteDragPreview";
 import { snapDraggedAnnotations } from "../alignmentGuides";
 import { annotationNodeSize, extendGeneralAnnotation, isGeneralExpandableAnnotation } from "../shapeExpansion";
-import { canConnectAnnotations, withoutAnnotations } from "../annotationConnections";
+import { annotationHandleId, annotationPortEnabled, canConnectAnnotations, withoutAnnotations } from "../annotationConnections";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
 import { createStarterGraph, createWorkflowNode } from "../nodes/workflowNodeFactory";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
@@ -254,6 +255,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [activeTemplateNodeId, setActiveTemplateNodeId] = useState<string>();
   const [templateEditRequest, setTemplateEditRequest] = useState<string>();
   const [expansionHover, setExpansionHover] = useState<ExpansionHover>();
+  const [yellowConnecting, setYellowConnecting] = useState(false);
   type ExpansionPlan = Parameters<typeof appendTemplateObjects>;
   const [expansionPreview, setExpansionPreview] = useState<{
     id: string; plan: ExpansionPlan; nodes: WorkflowNode[]; edges: WorkflowEdge[]; groups: TemplateGroup[];
@@ -2157,7 +2159,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function enterExpansion(target: ExpansionHover, event: { clientX: number; clientY: number }) {
-    if (!mayWrite()) return;
+    if (!mayWrite() || yellowConnecting) return;
     pointerExpansion.current = target;
     expansionPointer.current = { x: event.clientX, y: event.clientY };
     reconcileExpansionHover();
@@ -2171,7 +2173,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function focusExpansion(target?: ExpansionHover) {
-    if (!mayWrite()) return;
+    if (!mayWrite() || yellowConnecting) return;
     focusedExpansion.current = target;
     if (target) {
       if (expansionTimer.current !== null) clearTimeout(expansionTimer.current);
@@ -2193,7 +2195,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       expansionPreview.edges === edgesRef.current && expansionPreview.groups === groupsRef.current ? expansionPreview.plan : undefined;
   }
   function previewExpansion(id: string, calculate: () => ExpansionPlan | undefined) {
-    if (!mayWrite()) return;
+    if (!mayWrite() || yellowConnecting) return;
     if (cachedExpansionPlan(id)) return;
     const plan = calculate();
     setExpansionPreview(plan ? { id, plan, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current } : undefined);
@@ -2273,7 +2275,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   for (const node of new Set([expansionNode, hoverNode])) {
     if (node && isGeneralExpandableAnnotation(node)) {
       if (node === selectedGeneralAnnotation) for (const side of templateSides) {
-        const kind = node.data.config?.kind === "shape" ? "形狀" : "便條紙";
+        const kind = node.data.config?.kind === "shape" ? "形狀" : node.data.config?.kind === "text" ? "文字" : "便條紙";
         addExpansionButton(node, side, `在${templateSideLabels[side]}方新增相同${kind}`, () => addConnectedObject(node.id, side));
       }
       continue;
@@ -2598,7 +2600,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               workflowHeader,
             )}
           <div
-            className={`editor-wrap${placing ? " placing-template" : ""}`}
+            className={`editor-wrap${placing ? " placing-template" : ""}${yellowConnecting ? " yellow-connecting" : ""}`}
             ref={editorRef}
             tabIndex={0}
             onKeyDown={handleKeyDown}
@@ -2851,9 +2853,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   </div>
                 </ViewportPortal>
               )}
-              {canEditBoard && !placing && toolMode === "select" && (axisCaps.length > 0 || expansionButtons.size > 0 || flowMenu) && (
+              {canEditBoard && !placing && !editingAnnotationId && (selectedGroup || selectedNodes.length <= 1) &&
+                toolMode === "select" && (axisCaps.length > 0 || expansionButtons.size > 0 || flowMenu) && (
                 <ViewportPortal>
-                  {expansionPreview && cachedExpansionPlan(expansionPreview.id) &&
+                  {!yellowConnecting && expansionPreview && cachedExpansionPlan(expansionPreview.id) &&
                     <TemplateExpansionPreview added={expansionPreview.plan[0]} edges={expansionPreview.plan[1]}
                       members={expansionPreview.plan[3]} current={nodes} zoom={templateZoom} />}
                   {axisCaps.map(cap => (
@@ -2863,10 +2866,28 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       onPointerLeave={event => leaveExpansion(cap.hover, event)} />
                   ))}
                   {[...expansionButtons.values()].map(button => (
-                    <button type="button" key={button.id} className="template-expand-button nodrag nopan"
+                    <ExpansionConnectButton type="button" key={button.id} className="template-expand-button nodrag nopan nokey"
                       style={{ left: button.x, top: button.y }}
                       aria-label={button.label} title={button.label}
                       onPointerDown={event => event.stopPropagation()}
+                      onCancelConnection={cancelConnection}
+                      onDraggingChange={dragging => {
+                        setYellowConnecting(dragging);
+                        if (dragging) {
+                          setExpansionPreview(undefined);
+                          setFlowMenu(undefined);
+                          if (expansionTimer.current !== null) clearTimeout(expansionTimer.current);
+                          expansionTimer.current = null;
+                        }
+                      }}
+                      getSourceHandle={() => {
+                        if (!mayWrite() || editingAnnotationId || button.hover.kind !== "node") return;
+                        const source = nodesRef.current.find(node => node.id === button.hover.id);
+                        if (!source || !source.selected || nodesRef.current.filter(node => node.selected).length !== 1 ||
+                          !annotationPortEnabled(source, "source", button.side) || !canEditAnnotation(source.id)) return;
+                        const handleId = annotationHandleId(source, "source", button.side);
+                        return editorRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(source.id)}"] .source.connectablestart.connectable[data-handleid="${CSS.escape(handleId)}"]`) ?? undefined;
+                      }}
                       data-side={button.side}
                       data-node-id={button.hover.kind === "node" ? button.hover.id : undefined}
                       data-expanded={Boolean(cachedExpansionPlan(button.id))}
@@ -2892,7 +2913,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                         style={{ transform: `rotate(${({ right: 0, bottom: 90, left: 180, top: 270 })[button.side]}deg)` }}>
                         <path d="M3 8H13M8 3L13 8L8 13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
-                    </button>
+                    </ExpansionConnectButton>
                   ))}
                   {flowMenu && (
                     <div className="template-flow-menu nodrag nopan"

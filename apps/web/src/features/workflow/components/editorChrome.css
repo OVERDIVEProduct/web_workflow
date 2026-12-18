@@ -324,6 +324,7 @@
 }
 .template-expand-button:is(:hover, :focus-visible, [data-expanded="true"]) svg { opacity: 1; }
 .template-expand-button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.editor-wrap.yellow-connecting :is(.template-expand-button, .template-axis-hover, .template-expansion-preview) { opacity: 0; pointer-events: none; }
 .template-expansion-preview {
   position: absolute;
   inset: 0;

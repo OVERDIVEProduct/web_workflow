@@ -14,7 +14,7 @@ export function annotationNodeSize(node: WorkflowNode) {
 
 export function isGeneralExpandableAnnotation(node: WorkflowNode) {
   const kind = node.data.config?.kind ?? "sticky";
-  return node.type === "stickyNote" && (kind === "shape" || kind === "sticky") &&
+  return node.type === "stickyNote" && (kind === "shape" || kind === "sticky" || kind === "text") &&
     !node.data.templateGeometry && !node.data.templateGrouped && !node.hidden && node.connectable !== false;
 }
 
@@ -42,7 +42,7 @@ export function extendGeneralAnnotation(source: WorkflowNode, side: AnnotationSi
   const node: WorkflowNode = {
     id: crypto.randomUUID(), type: "stickyNote", position, ...size,
     style: { ...source.style, ...size },
-    data: { label: "", config: { ...config, ...(shape ? { minimumHeight: size.height } : {}) } },
+    data: { label: "", config: { ...config, ...(shape || config.kind === "text" ? { minimumHeight: size.height } : {}) } },
   };
   const opposite = { left: "right", right: "left", top: "bottom", bottom: "top" } as const;
   const edge: WorkflowEdge | undefined = shape ? {
