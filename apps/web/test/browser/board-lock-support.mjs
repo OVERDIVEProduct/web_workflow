@@ -1,19 +1,46 @@
-"""Isolated Vite browser test routes. No requests to live services."""
-BASE = "http://127.0.0.1:5197"
+import { existsSync } from "node:fs";
+import { test } from "node:test";
+import { chromium } from "playwright";
+import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
-
-def isolate(route):
-    url = route.request.url
-    if url.startswith(BASE + "/") and not url[len(BASE)+1:].startswith(("api/", "backend/", "collab/")):
-        route.continue_()
-    else:
-        route.abort()
-
-
-def transport(route):
-    # Replace only the transport. Feed genuine peer updates into the editor's Y.Doc.
-    response = route.fetch()
-    route.fulfill(response=response, body=response.text() + """
+export const BASE = "http://127.0.0.1:5196";
+export const LIVE = "http://127.0.0.1:5198";
+export function runBoardTest(name, fn) {
+  test(name, async (t) => {
+    const browser = await chromium.launch({
+      executablePath:
+        process.env.CHROME_PATH ||
+        (existsSync("/usr/bin/chromium") ? "/usr/bin/chromium" : undefined),
+    });
+    t.after(() => browser.close());
+    await fn(browser);
+  });
+}
+export function db(...args) {
+  return JSON.parse(
+    execFileSync(
+      process.execPath,
+      [fileURLToPath(new URL("./board-lock-db.mjs", import.meta.url)), ...args],
+      { encoding: "utf8" },
+    ),
+  );
+}
+export function isolate(route) {
+  const url = route.request().url();
+  return url.startsWith(BASE + "/") &&
+    !/^\/(api|backend|collab)\//.test(new URL(url).pathname)
+    ? route.continue()
+    : route.abort();
+}
+export async function transport(route) {
+  // Retry only ECONNRESET on this idempotent Vite module GET, never board API calls.
+  const response = await route.fetch({ maxRetries: 1 });
+  const body = await response.text();
+  await route.fulfill({
+    response,
+    body:
+      body + `
 WebsocketProvider.prototype.connect = function () {
   const peer = new Y.Doc();
   const seed = JSON.parse(sessionStorage.getItem('seed'));
@@ -52,4 +79,6 @@ WebsocketProvider.prototype.connect = function () {
   }
   this.synced = true;
 };
-""")
+`,
+  });
+}

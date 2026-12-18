@@ -18,6 +18,8 @@
     "dev:api": "npm run dev --workspace api",
     "start:api": "npm run start --workspace api",
     "dev:execution": "npm run dev:execution --workspace api",
+    "test:board-lock": "node apps/web/test/browser/board-lock-run.mjs",
+    "test:board-lock:mysql": "node apps/web/test/browser/board-lock-run.mjs --mysql",
     "test:engine": "node --test apps/worker/test/*.test.js",
     "db:setup": "node scripts/database/db.mjs setup",
     "db:init": "node scripts/database/db.mjs init",

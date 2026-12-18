@@ -60,6 +60,20 @@ try {
   } else {
     const {graph} = await service.loadReactFlowBoardGraph(boardId,{userId:randomUUID(),authorizeBoard:async()=>true});
     const comments = (await service.commentRepository.listComments(pool,boardId)).items;
-    console.log(JSON.stringify({graph,comments}));
+    const result = {graph, comments};
+    if (action === "audit") {
+      // Revisions and the journal can advance even if the visible graph is identical.
+      const read = sql => query(sql, [boardId]);
+      result.board = await read("SELECT revision, name, metadata_json, deleted_at FROM boards WHERE id=?");
+      result.modules = await read("SELECT module_type, revision, SHA2(data_json,256) AS digest FROM board_modules WHERE board_id=? ORDER BY module_type");
+      result.workflow = await read("SELECT revision, SHA2(graph_json,256) AS digest FROM workflows WHERE board_id=?");
+      result.updates = await read("SELECT update_seq, HEX(update_hash) AS hash, SHA2(update_data,256) AS digest FROM board_yjs_updates WHERE board_id=? ORDER BY update_seq");
+      result.snapshots = await read("SELECT revision, through_update_seq, SHA2(state_update,256) AS digest, SHA2(state_vector,256) AS vectorHash FROM board_yjs_snapshots WHERE board_id=?");
+      result.projection = await read("SELECT board_revision, through_update_seq FROM board_comment_projection_state WHERE board_id=?");
+      assert.equal(result.board.length, 1);
+      assert.equal(result.workflow.length, 1);
+      assert(result.modules.some(row => row.module_type === "canvas"));
+    }
+    console.log(JSON.stringify(result));
   }
 } finally { await pool.end(); }
