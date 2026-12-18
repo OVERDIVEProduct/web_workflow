@@ -42,7 +42,7 @@
   text-align: center;
   pointer-events: none;
 }
-.board-preview-dialog button {
+.board-preview-dialog .board-preview-exit {
   color: inherit;
   background: var(--surface, #fff);
   border: 1px solid #bcbcc4;
@@ -72,6 +72,48 @@
   z-index: 2;
 }
 .board-preview-exit[data-visible="false"]:not(:focus) {
+  opacity: 0;
+  pointer-events: none;
+}
+
+.board-presentation-pane {
+  position: absolute;
+  inset: 0;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+.board-presentation-pane:active { cursor: grabbing; }
+.board-presentation-controls {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  z-index: 2;
+  align-items: center;
+  background: var(--surface, #fff);
+  border: 1px solid var(--surface-active, #e8e8e9);
+  border-radius: 6px;
+  box-shadow: 0 1px 4px #0002;
+}
+.board-presentation-controls button {
+  width: 34px;
+  height: 34px;
+  background: transparent;
+  color: inherit;
+  border: none;
+  border-radius: 5px;
+  cursor: pointer;
+}
+.board-presentation-controls button:enabled:hover { background: var(--surface-hover, #f5f5f6); }
+.board-presentation-controls button:disabled { opacity: .4; cursor: default; }
+.board-presentation-controls button svg { fill: none; max-width: 16px; max-height: 16px; }
+.board-presentation-controls output {
+  min-width: 54px;
+  text-align: center;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.board-preview-dialog[data-controls-visible="false"] .board-presentation-controls:not(:has(:focus-visible)) {
   opacity: 0;
   pointer-events: none;
 }

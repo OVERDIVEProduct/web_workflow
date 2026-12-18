@@ -115,6 +115,12 @@ try {
           const y = rect.y + rect.height / 2;
           return { click: { x, y } };
         }
+        const gesture = document.body?.dataset.gesture;
+        if (gesture) {
+          delete document.body.dataset.gesture;
+          const rect = document.querySelector('.board-preview-flow [data-id="note"]').getBoundingClientRect();
+          return { gesture, x: rect.x + rect.width / 2, y: rect.y + rect.height / 2 };
+        }
         const resize = document.body?.dataset.testResize;
         if (resize) {
           delete document.body.dataset.testResize;
@@ -125,7 +131,18 @@ try {
       returnByValue: true,
     });
     const value = response.result?.value;
-    if (value?.click) {
+    if (value?.gesture) {
+      const { x, y, gesture } = value;
+      const mouse = params => send("Input.dispatchMouseEvent", { x, y, ...params });
+      await mouse({ type: "mouseMoved" });
+      if (gesture === "drag") {
+        await mouse({ type: "mousePressed", button: "left", clickCount: 1 });
+        await mouse({ type: "mouseMoved", buttons: 1, x: x + 80, y: y + 40 });
+        await mouse({ type: "mouseReleased", button: "left", x: x + 80, y: y + 40 });
+      } else {
+        await mouse({ type: "mouseWheel", deltaY: gesture === "in" ? -120 : 120, deltaX: 0 });
+      }
+    } else if (value?.click) {
       for (const type of ["mousePressed", "mouseReleased"]) {
         await send("Input.dispatchMouseEvent", { type, ...value.click, button: "left", clickCount: 1 });
       }

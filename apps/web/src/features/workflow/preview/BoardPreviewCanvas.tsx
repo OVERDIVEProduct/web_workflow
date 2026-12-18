@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Background, ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes } from "@xyflow/react";
+import { Background, ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes, type Viewport } from "@xyflow/react";
 import { StickyNoteActionsProvider } from "../nodes/StickyNoteActions";
 import type { WorkflowEdge, WorkflowNode } from "../types/workflow";
+import PresentationControls from "./PresentationControls";
 import { measurePreviewBounds } from "./measurePreviewBounds";
 import { calculatePageDisplay, calculatePreviewLayout, type PreviewSettings } from "./previewLayout";
 
@@ -27,6 +28,8 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
 }) {
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const remeasure = useRef<() => void>(null);
+  const [manual, setManual] = useState<Viewport | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const graph = useMemo(() => {
     const visibleNodes = nodes.filter(node => !node.hidden);
@@ -107,11 +110,17 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
       if (active && !frame) frame = requestAnimationFrame(measure);
     };
     const resize = new ResizeObserver(schedule);
-    const mutations = new MutationObserver(schedule);
+    remeasure.current = measure;
+    // Moving the viewport alone does not change board-space geometry.
+    const mutations = new MutationObserver(records => {
+      if (records.some(record => record.attributeName !== "style"
+        || !(record.target instanceof Element && record.target.matches(".react-flow__viewport")))) schedule();
+    });
     mutations.observe(canvas, { childList: true, subtree: true, attributes: true, characterData: true });
     void document.fonts?.ready.then(schedule);
     schedule();
     return () => {
+      remeasure.current = null;
       active = false;
       cancelAnimationFrame(frame);
       resize.disconnect();
@@ -122,16 +131,16 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
   const ready = display && layout.status === "ready";
   const clip = ready ? layout.clipRect : null;
   const zoom = ready ? layout.contentScale * display.displayScale : 1;
-  const viewport = ready && clip ? {
+  const viewport = manual ?? (ready && clip ? {
     x: (layout.contentRect.x - clip.x) * display.displayScale - layout.sourceOrigin.x * zoom,
     y: (layout.contentRect.y - clip.y) * display.displayScale - layout.sourceOrigin.y * zoom,
     zoom,
-  } : { x: 0, y: 0, zoom: 1 };
-  const representable = Number.isFinite(viewport.x) && Number.isFinite(viewport.y) && Number.isFinite(zoom) && zoom > 0;
-  const visible = !!ready && representable;
+  } : { x: 0, y: 0, zoom: 1 });
+  const representable = Number.isFinite(viewport.x) && Number.isFinite(viewport.y) && Number.isFinite(viewport.zoom) && viewport.zoom > 0;
+  const visible = representable && (!!ready || (!!manual && bounds === undefined));
   useEffect(() => { onReadyChange?.(visible); }, [visible, onReadyChange]);
   const status = layout.status === "invalid" || !representable ? "無法顯示目前的頁面範圍。"
-    : bounds === undefined ? "正在量測白板內容…" : bounds === null ? "目前白板尚無可預覽的內容" : null;
+    : bounds === undefined && !manual ? "正在量測白板內容…" : bounds === null ? "目前白板尚無可預覽的內容" : null;
 
   return (
     <div className={`board-preview-stage${thumbnail ? ' board-thumbnail-stage' : ''}`}>
@@ -159,6 +168,8 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
             </StickyNoteActionsProvider>
           </ReactFlowProvider>
         </div>
+        {!thumbnail && <PresentationControls viewport={viewport} setManual={setManual} ready={visible}
+          onFit={() => { remeasure.current?.(); setManual(null); }} />}
         {!thumbnail && status && <div className="board-preview-message" role="status">{status}</div>}
       </div>
     </div>

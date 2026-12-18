@@ -11,7 +11,12 @@ export default function BoardPreview({ onClose, ...graph }: PreviewGraph & { onC
   return (
     <section ref={presentation.surface} tabIndex={-1} className="board-preview-dialog"
       aria-label="白板展示"
+      data-controls-visible={presentation.controlsVisible}
+      onWheel={presentation.revealControls}
+      onFocus={presentation.revealControls}
+      onBlur={presentation.revealControls}
       onPointerMove={presentation.revealControls}
+      onPointerLeave={presentation.revealControls}
       onPointerDown={presentation.revealControls}
       onKeyDown={event => {
         presentation.revealControls();

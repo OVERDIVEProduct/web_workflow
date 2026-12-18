@@ -20,7 +20,9 @@ export function useBoardPresentation(onClose: () => void) {
     setControlsVisible(true);
     clearIdle();
     idleTimer.current = setTimeout(() => {
-      if (document.activeElement !== exitButton.current) setControlsVisible(false);
+      if (document.activeElement === exitButton.current) return;
+      if (surface.current?.querySelector(".board-presentation-controls:is(:hover, :active, :has(:focus-visible))")) return;
+      setControlsVisible(false);
     }, idleDelay);
   }
 

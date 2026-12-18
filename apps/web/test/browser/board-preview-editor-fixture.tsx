@@ -152,9 +152,27 @@ async function run() {
     await delay(100);
     assert(writes === initialWrites && JSON.stringify(doc.getMap("nodes").toJSON()) === sourceState, "no preview-triggered writes");
 
-    (doc.getMap("nodes").get("note") as Y.Map<unknown>).set("label", "**遠端修改**");
+    const transform = () => query(".board-preview-flow .react-flow__viewport").style.transform;
+    const fit = transform();
+    query('.board-presentation-controls [aria-label="放大"]').click();
+    await waitFor(() => transform() !== fit, "manual presentation zoom");
+    const manual = transform();
+    assert(viewport.style.transform === viewportBefore && JSON.stringify(doc.getMap("nodes").toJSON()) === sourceState,
+      "zoom isolated from editor and peer");
+    const remote = doc.getMap("nodes").get("note") as Y.Map<unknown>;
+    doc.transact(() => {
+      remote.set("x", -4500);
+      remote.set("label", "**遠端修改**");
+    });
     await waitFor(() => modal.textContent?.includes("遠端修改"), "live update from independent peer");
+    await delay(150);
+    assert(transform() === manual, "remote update preserves manual view");
     assert(writes === initialWrites, "preview did not persist remote update through API");
+    query('.board-presentation-controls [aria-label="適應畫面"]').click();
+    await waitFor(() => transform() !== manual && transform() !== fit, "refit uses updated bounds");
+    const remoteFit = transform();
+    remote.set("x", -250);
+    await waitFor(() => transform() !== remoteFit, "automatic fit resumes after reset");
 
     assert(trustedActivation && presenting() && !modal.querySelector(".board-preview-settings, .board-preview-paper"),
       "trusted click enters presentation directly");
@@ -195,12 +213,20 @@ async function run() {
     await waitFor(presenting, "rejected request falls back");
     assert(!document.fullscreenElement && !document.querySelector(".board-preview-settings"), "normal presentation fallback");
     await waitFor(() => query(".board-preview-exit").dataset.visible === "false", "three-second idle hide");
+    assert(getComputedStyle(query(".board-presentation-controls")).opacity === "0", "zoom controls hide");
     const exit = query<HTMLButtonElement>(".board-preview-exit");
     key(surface(), "Tab");
     await waitFor(() => exit.dataset.visible === "true", "keyboard reveals exit");
     await waitFor(() => exit.dataset.visible === "false", "idle controls hide again");
     surface().dispatchEvent(new PointerEvent("pointerdown", { pointerType: "touch", bubbles: true }));
     await waitFor(() => exit.dataset.visible === "true", "touch reveals exit");
+    const zoomIn = query<HTMLButtonElement>('.board-presentation-controls [aria-label="放大"]');
+    zoomIn.focus();
+    await delay(3100);
+    assert(getComputedStyle(query(".board-presentation-controls")).opacity === "1", "active zoom controls stay visible");
+    const autoView = transform();
+    zoomIn.click();
+    await waitFor(() => transform() !== autoView, "manual view before exit");
     exit.focus();
     await delay(3100);
     assert(exit.dataset.visible === "true" && document.activeElement === exit, "focused exit stays visible");
@@ -210,6 +236,7 @@ async function run() {
     Object.defineProperty(Element.prototype, "requestFullscreen", { configurable: true, value: undefined });
     launch.click();
     await waitFor(presenting, "unsupported fullscreen falls back");
+    await waitFor(() => transform() === autoView, "reopening resets presentation viewport");
     key(surface(), "Escape");
     await waitFor(() => !presenting(), "Escape returns to editor");
     Element.prototype.requestFullscreen = native;
@@ -240,6 +267,6 @@ if (new URLSearchParams(location.search).has("manual")) {
     state.dataset.nativeFullscreen = String(document.fullscreenElement?.classList.contains("board-preview-dialog") ?? false);
   });
 } else run().then(
-  nativeFullscreen => { query("#result").textContent = JSON.stringify({ passed: true, nativeFullscreen, cases: ["formal header states", "native modal and no writes", "live WebSocket peer", "trusted fullscreen request and fullscreenchange", "presentation viewport resize", "fallback and Escape", "idle, touch and keyboard focus", "viewport, focus and shortcut restoration", "empty board"] }); },
+  nativeFullscreen => { query("#result").textContent = JSON.stringify({ passed: true, nativeFullscreen, cases: ["formal header states", "native modal and no writes", "live WebSocket peer", "manual and automatic peer updates", "zoom controls idle and focus", "fresh viewport on reopen", "trusted fullscreen request and fullscreenchange", "presentation viewport resize", "fallback and Escape", "idle, touch and keyboard focus", "viewport, focus and shortcut restoration", "empty board"] }); },
   error => { query("#result").textContent = JSON.stringify({ passed: false, error: String(error) }); },
 );

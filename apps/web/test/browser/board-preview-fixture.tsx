@@ -54,7 +54,21 @@ async function waitFor(predicate: () => boolean, description: string) {
     if (predicate()) return;
     await frame();
   }
-  throw new Error(`Timed out: ${description}`);
+  throw new Error(`Timed out: ${description}, zoom=${zoom()}, percent=${element("output").textContent}`);
+}
+
+const control = (name: string) => element<HTMLButtonElement>(`.board-presentation-controls [aria-label="${name}"]`);
+async function checkButtons() {
+  await waitFor(() => !control("放大").disabled && element("output").textContent === Math.round(zoom() * 100) + "%", "settled fit");
+  await frame();
+  const initial = zoom();
+  control("放大").click();
+  await waitFor(() => zoom() > initial, "button zoom in");
+  assert(element("output").textContent === Math.round(zoom() * 100) + "%", "zoom percentage");
+  control("縮小").click();
+  await waitFor(() => Math.abs(zoom() - initial) < 0.00001, "button zoom out");
+  control("適應畫面").click();
+  await frame();
 }
 
 async function run() {
@@ -101,8 +115,25 @@ async function run() {
 
   assert(!rootElement.querySelector(".board-preview-settings, .board-preview-paper, .react-flow__background"),
     "direct presentation ignores legacy paper, grid and scaling preferences");
+  await checkButtons();
+  const note = () => element('[data-id="note"]').getBoundingClientRect();
+  const before = note();
   const priorZoom = zoom();
+  document.body.dataset.gesture = "in";
+  await waitFor(() => zoom() > priorZoom, "wheel zoom in");
+  const after = note();
+  assert(Math.abs(after.x + after.width / 2 - before.x - before.width / 2) < 1
+    && Math.abs(after.y + after.height / 2 - before.y - before.height / 2) < 1, "wheel anchors pointer");
+  document.body.dataset.gesture = "out";
+  await waitFor(() => Math.abs(zoom() - priorZoom) < 0.00001, "wheel zoom out");
+  document.body.dataset.gesture = "drag";
+  await waitFor(() => Math.abs(note().x - before.x - 80) < 1 && Math.abs(note().y - before.y - 40) < 1,
+    "drag over note pans viewport");
+  const manual = element(".react-flow__viewport").style.transform;
   rootElement.style.width = "760px";
+  await waitFor(() => canvas().clientWidth < 760, "manual resize");
+  assert(element(".react-flow__viewport").style.transform === manual, "manual view survives resize");
+  control("適應畫面").click();
   await waitFor(() => zoom() < priorZoom && canvas().clientWidth < 760, "responsive fit");
   assert(localStorage.getItem(key) === legacy, "old preferences untouched");
   assert(JSON.stringify({ nodes, edges }) === originalGraph, "resize does not write board data");
@@ -123,24 +154,41 @@ async function run() {
     "user frame retains fill and border");
   assert(Number(getComputedStyle(element('[data-id="frame"]')).zIndex)
     < Number(getComputedStyle(element('[data-id="note"]')).zIndex), "frame stays behind note");
+  await checkButtons();
   for (const preset of boardTemplates) {
     const board = instantiateTemplate(preset, { x: -400, y: 100 });
     show(board.nodes, board.edges);
     await waitFor(() => canvas().dataset.ready === "true"
       && canvas().querySelectorAll(".react-flow__node").length === board.nodes.length, "template fit " + preset.id);
+    await checkButtons();
   }
   const many = Array.from({ length: 250 }, (_, i) => ({
     ...nodes[0], id: String(i), position: { x: i % 25 * 300, y: Math.floor(i / 25) * 300 },
   }));
   show(many, []);
   await waitFor(() => canvas().dataset.ready === "true" && canvas().querySelectorAll(".react-flow__node").length === many.length, "large board");
+  await checkButtons();
+  show([nodes[0], { ...nodes[0], id: "distant", position: { x: 200000, y: 300 } }], []);
+  await waitFor(() => canvas().dataset.ready === "true" && zoom() < 0.01, "fit below minimum");
+  const tiny = zoom();
+  assert(control("縮小").disabled && element("output").textContent !== "0%", "sub-percent fit");
+  control("放大").click();
+  await waitFor(() => zoom() > tiny && zoom() < tiny * 1.3, "gradual zoom from distant fit");
+  for (let i = 0; i < 45; i++) control("放大").click();
+  await waitFor(() => zoom() === 2 && control("放大").disabled, "maximum zoom");
+  for (let i = 0; i < 30; i++) control("縮小").click();
+  await waitFor(() => Math.abs(zoom() - 0.05) < 1e-7 && element("output").textContent === "5%" && control("縮小").disabled, "minimum zoom");
+  control("適應畫面").click();
+  await waitFor(() => Math.abs(zoom() - tiny) < 0.00001, "fit after extreme zoom");
   show([], []);
   await waitFor(() => rootElement.textContent!.includes("目前白板尚無可預覽的內容"), "empty board");
+  assert(control("放大").disabled && control("縮小").disabled, "empty board");
+  control("適應畫面").click();
   element<HTMLButtonElement>(".board-preview-exit").click();
   assert(closeCount === 1, "close callback");
 }
 
 run().then(
-  () => { output.textContent = JSON.stringify({ passed: true, cases: ["mixed render and endpoints", "fit and bounds", "read-only", "direct presentation", "frame and layers", "all templates", "250 nodes", "resize", "updated graph props", "empty", "legacy preferences isolated"] }); },
+  () => { output.textContent = JSON.stringify({ passed: true, cases: ["mixed render and endpoints", "fit and bounds", "read-only", "direct presentation", "frame and layers", "all templates", "250 nodes", "resize", "updated graph props", "empty", "legacy preferences isolated", "wheel anchor", "pan over note", "zoom buttons and percentage", "manual resize and fit", "extreme zoom"] }); },
   error => { output.textContent = JSON.stringify({ passed: false, error: String(error) }); },
 );
