@@ -1,7 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Background, ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes } from "@xyflow/react";
+import { Background, ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes, type Viewport } from "@xyflow/react";
 import { StickyNoteActionsProvider } from "../nodes/StickyNoteActions";
 import type { WorkflowEdge, WorkflowNode } from "../types/workflow";
+import PresentationControls from "./PresentationControls";
 import { measurePreviewBounds } from "./measurePreviewBounds";
 import { calculatePageDisplay, calculatePreviewLayout, type PreviewSettings } from "./previewLayout";
 
@@ -27,6 +28,8 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
 }) {
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
+  const remeasure = useRef<() => void>(null);
+  const [manual, setManual] = useState<Viewport | null>(null);
   const [area, setArea] = useState({ width: 0, height: 0 });
   const graph = useMemo(() => {
     const visibleNodes = nodes.filter(node => !node.hidden);
@@ -44,9 +47,10 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
     bounds: ReturnType<typeof measurePreviewBounds>;
   }>();
   const bounds = measurement?.graph === graph ? measurement.bounds : undefined;
-  const previewSettings: PreviewSettings = thumbnail && area.width > 0 && area.height > 0 ? {
+  const factor = thumbnail ? 4 : 1;
+  const previewSettings: PreviewSettings = area.width > 0 && area.height > 0 ? {
     ...settings,
-    pageSize: { preset: 'custom', width: area.width * 4, height: area.height * 4 },
+    pageSize: { preset: 'custom', width: area.width * factor, height: area.height * factor },
     orientation: area.width >= area.height ? 'landscape' : 'portrait',
   } : settings;
   const layout = calculatePreviewLayout(previewSettings, bounds ?? null, offset);
@@ -106,11 +110,17 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
       if (active && !frame) frame = requestAnimationFrame(measure);
     };
     const resize = new ResizeObserver(schedule);
-    const mutations = new MutationObserver(schedule);
+    remeasure.current = measure;
+    // Moving the viewport alone does not change board-space geometry.
+    const mutations = new MutationObserver(records => {
+      if (records.some(record => record.attributeName !== "style"
+        || !(record.target instanceof Element && record.target.matches(".react-flow__viewport")))) schedule();
+    });
     mutations.observe(canvas, { childList: true, subtree: true, attributes: true, characterData: true });
     void document.fonts?.ready.then(schedule);
     schedule();
     return () => {
+      remeasure.current = null;
       active = false;
       cancelAnimationFrame(frame);
       resize.disconnect();
@@ -121,23 +131,20 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
   const ready = display && layout.status === "ready";
   const clip = ready ? layout.clipRect : null;
   const zoom = ready ? layout.contentScale * display.displayScale : 1;
-  const viewport = ready && clip ? {
+  const viewport = manual ?? (ready && clip ? {
     x: (layout.contentRect.x - clip.x) * display.displayScale - layout.sourceOrigin.x * zoom,
     y: (layout.contentRect.y - clip.y) * display.displayScale - layout.sourceOrigin.y * zoom,
     zoom,
-  } : { x: 0, y: 0, zoom: 1 };
-  const representable = Number.isFinite(viewport.x) && Number.isFinite(viewport.y) && Number.isFinite(zoom) && zoom > 0;
-  const visible = !!ready && representable;
+  } : { x: 0, y: 0, zoom: 1 });
+  const representable = Number.isFinite(viewport.x) && Number.isFinite(viewport.y) && Number.isFinite(viewport.zoom) && viewport.zoom > 0;
+  const visible = representable && (!!ready || (!!manual && bounds === undefined));
   useEffect(() => { onReadyChange?.(visible); }, [visible, onReadyChange]);
   const status = layout.status === "invalid" || !representable ? "無法顯示目前的頁面範圍。"
-    : bounds === undefined ? "正在量測白板內容…" : bounds === null ? "目前白板尚無可預覽的內容" : null;
+    : bounds === undefined && !manual ? "正在量測白板內容…" : bounds === null ? "目前白板尚無可預覽的內容" : null;
 
   return (
     <div className={`board-preview-stage${thumbnail ? ' board-thumbnail-stage' : ''}`}>
       <div ref={areaRef} className="board-preview-area" aria-label="白板內容預覽">
-        {!thumbnail && display && <div className="board-preview-paper" style={{
-          left: display.x, top: display.y, width: display.width, height: display.height,
-        }} />}
         <div ref={canvasRef} className="board-preview-flow editor-wrap" inert data-ready={visible} style={visible && clip && display ? {
           left: display.x + clip.x * display.displayScale,
           top: display.y + clip.y * display.displayScale,
@@ -161,11 +168,10 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
             </StickyNoteActionsProvider>
           </ReactFlowProvider>
         </div>
+        {!thumbnail && <PresentationControls viewport={viewport} setManual={setManual} ready={visible}
+          onFit={() => { remeasure.current?.(); setManual(null); }} />}
         {!thumbnail && status && <div className="board-preview-message" role="status">{status}</div>}
       </div>
-      {!thumbnail && <div className="board-preview-overflow" role="status">
-        {layout.status === "ready" && layout.overflows ? "部分內容超出頁面，將以單頁範圍裁切。" : ""}
-      </div>}
     </div>
   );
 }

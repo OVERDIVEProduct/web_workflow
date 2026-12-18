@@ -33,9 +33,9 @@ const nodeTypes = { stickyNote: StickyNoteNode, manualTrigger: WorkflowNodeCard,
 const edgeTypes = { overdrive: ArrowEdge };
 const originalGraph = JSON.stringify({ nodes, edges });
 let closeCount = 0;
-function show(renderNodes: WorkflowNode[], renderEdges: WorkflowEdge[], accountId = "preview-test") {
+function show(renderNodes: WorkflowNode[], renderEdges: WorkflowEdge[]) {
   flushSync(() => root.render(<BoardPreview nodes={renderNodes} edges={renderEdges} nodeTypes={nodeTypes} edgeTypes={edgeTypes}
-    accountId={accountId} onClose={() => { closeCount += 1; }} />));
+    onClose={() => { closeCount += 1; }} />));
 }
 
 function assert(condition: unknown, message: string): asserts condition {
@@ -47,18 +47,6 @@ function element<T extends HTMLElement = HTMLElement>(selector: string): T {
   return found;
 }
 const canvas = () => element(".board-preview-flow");
-const select = (label: string, value: string) => {
-  const field = Array.from(rootElement.querySelectorAll("label")).find(item => item.firstChild?.textContent === label)?.querySelector("select");
-  assert(field, `Missing select ${label}`);
-  field.value = value;
-  flushSync(() => field.dispatchEvent(new Event("change", { bubbles: true })));
-};
-const input = (label: string, value: string) => {
-  const field = Array.from(rootElement.querySelectorAll("label")).find(item => item.firstChild?.textContent === label)?.querySelector("input");
-  assert(field, `Missing input ${label}`);
-  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")?.set?.call(field, value);
-  flushSync(() => field.dispatchEvent(new Event("input", { bubbles: true })));
-};
 const zoom = () => new DOMMatrixReadOnly(element(".react-flow__viewport").style.transform).a;
 const frame = () => new Promise<void>(resolve => setTimeout(resolve, 25));
 async function waitFor(predicate: () => boolean, description: string) {
@@ -66,14 +54,32 @@ async function waitFor(predicate: () => boolean, description: string) {
     if (predicate()) return;
     await frame();
   }
-  throw new Error(`Timed out: ${description}`);
+  throw new Error(`Timed out: ${description}, zoom=${zoom()}, percent=${element("output").textContent}`);
+}
+
+const control = (name: string) => element<HTMLButtonElement>(`.board-presentation-controls [aria-label="${name}"]`);
+async function checkButtons() {
+  await waitFor(() => !control("放大").disabled && element("output").textContent === Math.round(zoom() * 100) + "%", "settled fit");
+  await frame();
+  const initial = zoom();
+  control("放大").click();
+  await waitFor(() => zoom() > initial, "button zoom in");
+  assert(element("output").textContent === Math.round(zoom() * 100) + "%", "zoom percentage");
+  control("縮小").click();
+  await waitFor(() => Math.abs(zoom() - initial) < 0.00001, "button zoom out");
+  control("適應畫面").click();
+  await frame();
 }
 
 async function run() {
+  const key = "overdrive:board-preview:v1:guest";
+  const legacy = JSON.stringify({ pageSize: { preset: "A4" }, orientation: "portrait", margins: "normal",
+    scale: { mode: "custom", percent: 150 }, showGrid: true, offset: { x: 120, y: 0 } });
+  localStorage.setItem(key, legacy);
   show(nodes, edges);
   await waitFor(() => canvas().dataset.ready === "true", "mixed board measurement");
   assert(rootElement.querySelector(".annotation-sticky strong")?.textContent === "預覽文字", "Markdown note");
-  assert(getComputedStyle(element(".annotation-sticky")).backgroundColor === "rgb(255, 242, 136)", "note color");
+  assert(getComputedStyle(element(".annotation-sticky .sticky-note-paper")).backgroundColor === "rgb(255, 242, 136)", "note color");
   assert(element(".annotation-text").textContent?.includes("旋轉文字")
     && getComputedStyle(element('[data-id="text"]')).rotate === "25deg", "rotated text");
   assert(rootElement.querySelector(".annotation-geometry path"), "shape geometry");
@@ -100,60 +106,89 @@ async function run() {
     const visible = canvas().getBoundingClientRect();
     const r = item.getBoundingClientRect();
     return r.left >= visible.left - 1 && r.top >= visible.top - 1 && r.right <= visible.right + 1 && r.bottom <= visible.bottom + 1;
-  }), "Fit keeps all rendered nodes, paths and labels inside the page clip");
+  }), "Fit keeps all rendered nodes, paths and labels inside the viewport");
   assert(canvas().inert && getComputedStyle(element(".react-flow__handle")).visibility === "hidden"
     && element(".react-flow__handle").getBoundingClientRect().width > 0, "readonly and measurable handles");
   assert(!canvas().querySelector("button, textarea, .react-flow__minimap, .react-flow__controls, .board-comment-panel, .editor-remote-cursor")
     && getComputedStyle(element(".react-flow__node")).pointerEvents === "none", "editing controls absent or disabled");
   assert(JSON.stringify({ nodes, edges }) === originalGraph, "rendering did not change input graph");
 
-  select("縮放方式", "actual");
-  await waitFor(() => element(".board-preview-overflow").textContent!.includes("裁切"), "actual-size clipping");
-  const viewport = element(".react-flow__viewport");
-  const before = viewport.style.transform;
-  input("水平", "120");
-  await waitFor(() => viewport.style.transform !== before, "content offset");
-  const scaleBefore = zoom();
-  select("縮放方式", "custom");
-  input("縮放比例（%）", "201");
-  assert(element('[role="alert"]').textContent!.includes("200%"), "invalid scale hint");
-  assert(Math.abs(zoom() - scaleBefore) < 0.01, "invalid scale retains last valid layout");
-  input("縮放比例（%）", "150");
-  await waitFor(() => zoom() > scaleBefore * 1.4, "live custom scale");
-  select("頁面尺寸", "custom");
-  input("寬度（px）", "0");
-  assert(element('[role="alert"]').textContent!.includes("寬度"), "invalid dimensions hint");
-  input("寬度（px）", "20");
-  input("高度（px）", "20");
-  assert(element('[role="alert"]').textContent!.includes("邊界"), "margin validation");
-  input("寬度（px）", "1000");
-  input("高度（px）", "700");
-  await waitFor(() => !rootElement.querySelector('[role="alert"]'), "valid dimensions");
-  const priorPaper = element(".board-preview-paper").getBoundingClientRect().width;
+  assert(!rootElement.querySelector(".board-preview-settings, .board-preview-paper, .react-flow__background"),
+    "direct presentation ignores legacy paper, grid and scaling preferences");
+  await checkButtons();
+  const note = () => element('[data-id="note"]').getBoundingClientRect();
+  const before = note();
+  const priorZoom = zoom();
+  document.body.dataset.gesture = "in";
+  await waitFor(() => zoom() > priorZoom, "wheel zoom in");
+  const after = note();
+  assert(Math.abs(after.x + after.width / 2 - before.x - before.width / 2) < 1
+    && Math.abs(after.y + after.height / 2 - before.y - before.height / 2) < 1, "wheel anchors pointer");
+  document.body.dataset.gesture = "out";
+  await waitFor(() => Math.abs(zoom() - priorZoom) < 0.00001, "wheel zoom out");
+  document.body.dataset.gesture = "drag";
+  await waitFor(() => Math.abs(note().x - before.x - 80) < 1 && Math.abs(note().y - before.y - 40) < 1,
+    "drag over note pans viewport");
+  const manual = element(".react-flow__viewport").style.transform;
   rootElement.style.width = "760px";
-  await waitFor(() => element(".board-preview-paper").getBoundingClientRect().width < priorPaper, "responsive size");
-  const check = element<HTMLInputElement>(".board-preview-checkbox input");
-  flushSync(() => check.click());
-  await waitFor(() => !!canvas().querySelector(".react-flow__background"), "grid switch");
-  assert(JSON.stringify({ nodes, edges }) === originalGraph, "settings do not write board data");
-  element<HTMLButtonElement>(".board-preview-close").click();
-  assert(closeCount === 1, "close callback");
+  await waitFor(() => canvas().clientWidth < 760, "manual resize");
+  assert(element(".react-flow__viewport").style.transform === manual, "manual view survives resize");
+  control("適應畫面").click();
+  await waitFor(() => zoom() < priorZoom && canvas().clientWidth < 760, "responsive fit");
+  assert(localStorage.getItem(key) === legacy, "old preferences untouched");
+  assert(JSON.stringify({ nodes, edges }) === originalGraph, "resize does not write board data");
   const revisedNodes = nodes.map(node => node.id === "note"
     ? { ...node, data: { ...node.data, label: "**更新後的內容**" } } : node);
   show(revisedNodes, edges);
   await waitFor(() => canvas().dataset.ready === "true"
     && rootElement.querySelector(".annotation-sticky strong")?.textContent === "更新後的內容", "new graph props are remeasured");
   assert(JSON.stringify({ nodes, edges }) === originalGraph, "replacing graph props does not change the original board");
-  show([], [], "preview-test-other");
+  const frameNode: WorkflowNode = {
+    id: "frame", type: "stickyNote", position: { x: -1800, y: -500 }, width: 720, height: 520, zIndex: 1,
+    data: { label: "", config: { kind: "shape", shapeIndex: 1, backgroundColor: "#eefaff", borderColor: "#316080" } },
+  };
+  show([frameNode, { ...nodes[0], zIndex: 2 }], []);
+  await waitFor(() => canvas().dataset.ready === "true", "framed board");
+  const outline = element('[data-id="frame"] .annotation-geometry path');
+  assert(outline.getAttribute("fill") === "#eefaff" && outline.getAttribute("stroke") === "#316080",
+    "user frame retains fill and border");
+  assert(Number(getComputedStyle(element('[data-id="frame"]')).zIndex)
+    < Number(getComputedStyle(element('[data-id="note"]')).zIndex), "frame stays behind note");
+  await checkButtons();
+  for (const preset of boardTemplates) {
+    const board = instantiateTemplate(preset, { x: -400, y: 100 });
+    show(board.nodes, board.edges);
+    await waitFor(() => canvas().dataset.ready === "true"
+      && canvas().querySelectorAll(".react-flow__node").length === board.nodes.length, "template fit " + preset.id);
+    await checkButtons();
+  }
+  const many = Array.from({ length: 250 }, (_, i) => ({
+    ...nodes[0], id: String(i), position: { x: i % 25 * 300, y: Math.floor(i / 25) * 300 },
+  }));
+  show(many, []);
+  await waitFor(() => canvas().dataset.ready === "true" && canvas().querySelectorAll(".react-flow__node").length === many.length, "large board");
+  await checkButtons();
+  show([nodes[0], { ...nodes[0], id: "distant", position: { x: 200000, y: 300 } }], []);
+  await waitFor(() => canvas().dataset.ready === "true" && zoom() < 0.01, "fit below minimum");
+  const tiny = zoom();
+  assert(control("縮小").disabled && element("output").textContent !== "0%", "sub-percent fit");
+  control("放大").click();
+  await waitFor(() => zoom() > tiny && zoom() < tiny * 1.3, "gradual zoom from distant fit");
+  for (let i = 0; i < 45; i++) control("放大").click();
+  await waitFor(() => zoom() === 2 && control("放大").disabled, "maximum zoom");
+  for (let i = 0; i < 30; i++) control("縮小").click();
+  await waitFor(() => Math.abs(zoom() - 0.05) < 1e-7 && element("output").textContent === "5%" && control("縮小").disabled, "minimum zoom");
+  control("適應畫面").click();
+  await waitFor(() => Math.abs(zoom() - tiny) < 0.00001, "fit after extreme zoom");
+  show([], []);
   await waitFor(() => rootElement.textContent!.includes("目前白板尚無可預覽的內容"), "empty board");
-  assert(!element<HTMLInputElement>(".board-preview-checkbox input").checked, "account defaults isolated");
-  show([], [], "preview-test");
-  assert(element<HTMLInputElement>(".board-preview-checkbox input").checked, "preferences restored after remount");
-  assert(Array.from(rootElement.querySelectorAll("label")).find(label => label.firstChild?.textContent === "水平")
-    ?.querySelector("input")?.value === "120", "position preference restored");
+  assert(control("放大").disabled && control("縮小").disabled, "empty board");
+  control("適應畫面").click();
+  element<HTMLButtonElement>(".board-preview-exit").click();
+  assert(closeCount === 1, "close callback");
 }
 
 run().then(
-  () => { output.textContent = JSON.stringify({ passed: true, cases: ["mixed render and endpoints", "fit and bounds", "read-only", "live settings and clipping", "validation", "resize", "updated graph props", "empty", "account preferences"] }); },
+  () => { output.textContent = JSON.stringify({ passed: true, cases: ["mixed render and endpoints", "fit and bounds", "read-only", "direct presentation", "frame and layers", "all templates", "250 nodes", "resize", "updated graph props", "empty", "legacy preferences isolated", "wheel anchor", "pan over note", "zoom buttons and percentage", "manual resize and fit", "extreme zoom"] }); },
   error => { output.textContent = JSON.stringify({ passed: false, error: String(error) }); },
 );
