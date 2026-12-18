@@ -6,8 +6,6 @@ import { handleTeamRequest, allowsUnverifiedTeamInvitation } from '../src/teamHt
 import { hashSessionToken } from '../src/accountSessions.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { schemaContract } from '../src/schemaContract.js';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 const owner={id:'owner-id',email:'owner@example.invalid'}, viewer={id:'viewer-id',email:'viewer@example.invalid'}, other={id:'other-id',email:'other@example.invalid'};
 // SQL protocol fixture: every unrecognized query fails. It is not a MySQL implementation.
 function fixture({memberRole='檢視者',project=false,inviteVerified=true,invitedUserId=viewer.id,inviteStatus='pending',duplicate=false,existingMember=false,allowUnverifiedInvitation=false,expired=false,projectOwner=false,directBoard=false}={}) {
@@ -94,12 +92,6 @@ test('S05 team ACL matches owner and member IDs, not a recycled email',async()=>
 test('S05 schema preserves old email columns, stable member ID unique and restricts project deletion',()=>{
  const by=Object.fromEntries(schemaContract.tables.map(t=>[t.name,t]));assert.ok(by.teams.columns.some(c=>c.name==='owner_email'));assert.ok(by.team_members.columns.some(c=>c.name==='email'));assert.ok(by.team_members.indexes.some(i=>i.unique&&i.columns.join(',')==='team_id,user_id'));assert.equal(by.projects.foreignKeys.find(f=>f.table==='teams').delete,'RESTRICT');
 });
-test('S05 migration refuses apply without identity/backup confirmation before connecting',()=>{
- const script=fileURLToPath(new URL('../scripts/migrateS05.js',import.meta.url));const env={...process.env,MYSQL_DATABASE:'overdrive_test'};
- assert.throws(()=>execFileSync(process.execPath,[script,'--database=wrong','--apply'],{env,stdio:'pipe'}),/must match MYSQL_DATABASE/);
- assert.throws(()=>execFileSync(process.execPath,[script,'--database=overdrive_test','--apply'],{env,stdio:'pipe'}),/identity-confirmed/);
-});
-
 test('S05.13 invitation options use explicit durations and permanent null; unknown durations rejected',async()=>{
  for(const [duration,days] of [[undefined,7],['24h',1],['3d',3],['7d',7],['30d',30],['forever',null]]){
    const f=fixture();await f.repo.sendInvite(owner,'team',{email:viewer.email,duration});const insert=f.writes.find(x=>x.sql.startsWith('INSERT INTO team_invitations'));assert.equal(insert.params.at(-1),days);assert.match(insert.sql,/TIMESTAMPADD/);

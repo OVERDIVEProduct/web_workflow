@@ -5,10 +5,6 @@ import { createBoardShareRepository,boardInvitationDays,canManageBoardShare } fr
 import { handleBoardSharingRequest,allowsUnverifiedBoardInvitation } from '../src/boardModules/boardSharing.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { hashSessionToken } from '../src/accountSessions.js';
-import { planLegacyBoardSharing,copyLegacyBoardSharing } from '../scripts/s08LegacySharing.js';
-import { s08SchemaContract,s07SchemaContract,checksumFor,assertSchemaVersion } from '../src/schemaContract.js';
-import { execFileSync } from 'node:child_process';
-import { fileURLToPath } from 'node:url';
 const owner={id:'owner-id',email:'owner@invalid.example'}, recipient={id:'recipient-id',email:'recipient@invalid.example'}, other={id:'other-id',email:'other@invalid.example'};
 const boardId='board-a', origin='http://localhost:5173';
 const inviteInput={email:recipient.email,permission:'檢視者'};
@@ -47,7 +43,7 @@ function fixture({scope='personal',verified=true,allowDev=false,recipientRole=nu
     if(sql.includes('FROM team_members m JOIN user_accounts'))return read([{userId:owner.id,email:owner.email,role:'擁有者'},...(recipientRole?[{userId:recipient.id,email:recipient.email,role:recipientRole}]:[])]);
     if(sql.includes('FROM board_invitations i JOIN user_accounts'))return read(state.invites.filter(i=>live(i)||state.grants.some(g=>active(g)&&g.source_invitation_id===i.id)).map(i=>({id:i.id,email:accounts.find(a=>a.id===i.invited_user_id)?.email,permission:state.grants.find(g=>active(g)&&g.source_invitation_id===i.id)?.role??i.role,status:i.status})));
     if(sql.includes('FROM board_invitations i JOIN boards b'))return read(state.invites.filter(i=>i.invited_user_id===a[0]&&i.email_snapshot===a[1]&&live(i)));
-    if(sql.startsWith('INSERT INTO board_access_settings'))return write();
+    if(sql.startsWith('UPDATE boards SET access_mode='))return write();
     if(sql.startsWith('DELETE FROM board_member_rules')){state.rules=[];return write();}
     if(sql.startsWith('INSERT INTO board_member_rules')){state.rules.push(a);return write();}
     throw Error(`Unexpected SQL: ${sql}`);
@@ -106,19 +102,6 @@ test('S08 HTTP requires cookie, origin, expectedAccountId; routes all mutations 
   assert.equal(rechecks.length,3);
  }finally{await new Promise(r=>server.close(r));}
 });
-test('S08 legacy copy requires explicit board/email/ID mapping, preserves original acceptance and deadline, no fabricated inviter',async()=>{
- const old={id:'legacy-invite',board_id:boardId,email:recipient.email,team_id:'team-a',permission:'檢視者',status:'已接受',created_at:'2020-01-01 00:00:00',expires_at:'2020-01-02 00:00:00',accepted_at:'2020-01-01 12:00:00'};const writes=[];
- const db={async execute(s,a){if(s.includes('FROM board_allowed_members'))return [[old]];if(s.includes('FROM board_member_permissions'))return [[old]];if(s.includes('FROM board_team_guest_invitations'))return [[old]];if(s.includes('FROM user_accounts'))return [[recipient]];if(s.startsWith('INSERT')){writes.push([s,a]);return [{affectedRows:1}];}throw Error(s);}};
- const missing=await planLegacyBoardSharing(db,[]);assert.ok(missing.issues.length);await assert.rejects(copyLegacyBoardSharing(db,missing));assert.equal(writes.length,0);
- const plan=await planLegacyBoardSharing(db,[{boardId,email:recipient.email,userId:recipient.id}]);assert.equal(plan.issues.length,0);assert.equal(plan.rules.length,1);assert.equal(plan.rules[0].is_allowed,1);assert.equal(plan.rules[0].role_override,'檢視者');await copyLegacyBoardSharing(db,plan);assert.equal(writes.length,3);assert.match(writes[1][0],/NULL,\?,\?,'legacy'/);assert.deepEqual(writes[2][1],[boardId,recipient.id,old.id,old.permission,old.accepted_at,old.accepted_at]);assert.equal(writes[1][1][7],old.expires_at);
- old.accepted_at=null;assert.ok((await planLegacyBoardSharing(db,[{boardId,email:recipient.email,userId:recipient.id}])).issues.length);old.accepted_at='2020-01-01';old.team_id=null;assert.ok((await planLegacyBoardSharing(db,[{boardId,email:recipient.email,userId:recipient.id}])).issues.length);
-});
-test('S08 schema keeps every S07 table byte-equivalent and exact historical ledger; migration refuses apply without explicit review',async()=>{
- assert.equal(s08SchemaContract.tables.length,30);assert.deepEqual(s08SchemaContract.tables.slice(0,27),s07SchemaContract.tables);
- const rows=[{version:s07SchemaContract.version,checksum:checksumFor(s07SchemaContract)},{version:s08SchemaContract.version,checksum:checksumFor(s08SchemaContract)}];await assertSchemaVersion({async query(s){return [s.includes('FROM schema_migrations')?rows:[]];}},{contract:s08SchemaContract});
- const script=fileURLToPath(new URL('../scripts/migrateS08.js',import.meta.url));assert.throws(()=>execFileSync(process.execPath,[script,'--database=isolated','--apply'],{env:{...process.env,MYSQL_DATABASE:'isolated'},stdio:'pipe'}),e=>String(e.stderr).includes('--writers-stopped'));
-});
-
 test('S09 journal failure rolls back invitation mutation; append occurs before commit',async()=>{
  let f,fail=true;const calls=[];
  const journal={async capture(db,type,id){assert.equal(type,'board');assert.equal(id,boardId);calls.push('capture');return {state:[],audience:[owner.id]};},async append(db,e){assert.equal(e.action,'board.invitation.created');assert.equal(f.events.at(-1),'board-lock');assert.equal(f.state.invites.length,1);calls.push('append');if(fail)throw Error('journal failed');}};

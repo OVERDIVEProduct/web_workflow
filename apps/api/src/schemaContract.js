@@ -1,17 +1,9 @@
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 
-// Shared installer/runtime contract. All names/DDL are trusted, checked-in constants.
-export const legacySchemaContract = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s04-contract.json', import.meta.url), 'utf8'));
-export const s05SchemaContract = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s05-contract.json', import.meta.url), 'utf8'));
-export const s06SchemaContract = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s06-contract.json', import.meta.url), 'utf8'));
-export const s07SchemaContract = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s07-contract.json', import.meta.url), 'utf8'));
-export const s08SchemaContract = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s08-contract.json', import.meta.url), 'utf8'));
-export const s09SchemaContract = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s09-contract.json', import.meta.url), 'utf8'));
-const boardTables = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s13-board-contract.json', import.meta.url), 'utf8'));
-export const schemaContract = {version: 'V4.2-S13', tables: [...s09SchemaContract.tables, ...boardTables]};
+// S14 is the sole supported runtime and fresh-install contract.
+export const schemaContract = JSON.parse(readFileSync(new URL('../../../mysql/internal/schema/s14-contract.json', import.meta.url), 'utf8'));
 export const checksumFor = contract => createHash('sha256').update(JSON.stringify({ version: contract.version, tables: contract.tables.map(({ source, ...table }) => table) }), 'utf8').digest('hex');
-export const legacySchemaChecksum = checksumFor(legacySchemaContract);
 export const schemaVersion = schemaContract.version;
 export const schemaChecksum = checksumFor(schemaContract);
 const q = value => `'${String(value).replaceAll("'", "''")}'`;
@@ -21,14 +13,14 @@ const normCheck = expr => `LOWER(REPLACE(REPLACE(REPLACE(REPLACE(${expr}, '\x60'
 const action = expr => `CASE WHEN ${expr} = 'NO ACTION' THEN 'RESTRICT' ELSE ${expr} END`;
 
 /** Read-only metadata queries shared by installer, upgrade and both APIs. */
-export function schemaIssuesSql({ includeLedger = true, anonymousDev = false, contract = schemaContract } = {}) {
+export function schemaIssuesSql({ includeLedger = true, contract = schemaContract } = {}) {
   const checks = [];
   const add = (label, predicate) => checks.push(`SELECT ${q(label)} AS issue WHERE ${predicate}`);
   for (const t of contract.tables.filter(t => includeLedger || t.name !== 'schema_migrations')) {
     const table = q(t.name);
     add(`table:${t.name}`, `NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=${table} AND TABLE_TYPE='BASE TABLE' AND ENGINE='InnoDB' AND TABLE_COLLATION=${q(t.collation)})`);
     const fields = t.columns.map(c => {
-      const nullable = anonymousDev && t.name === 'boards' && c.name === 'created_by_user_id' ? 'YES' : c.nullable ? 'YES' : 'NO';
+      const nullable = c.nullable ? 'YES' : 'NO';
       const defaultCheck = c.default === null ? 'COLUMN_DEFAULT IS NULL' : /^CURRENT_TIMESTAMP/i.test(c.default) ? `${normTime('COLUMN_DEFAULT')}=${q(c.default.toLowerCase())}` : `BINARY COLUMN_DEFAULT=BINARY ${q(c.default)}`;
       // MySQL 8.4 reports DEFAULT_GENERATED on temporal defaults; it is not a schema difference.
       const extra = `TRIM(REPLACE(${normTime('EXTRA')}, 'default_generated', ''))`;
@@ -56,13 +48,8 @@ export async function assertSchemaStructure(db, options = {}) {
 export async function assertSchemaVersion(db, options = {}) {
   await assertSchemaStructure(db, options);
   const [rows] = await db.query('SELECT version, LOWER(HEX(checksum)) AS checksum FROM schema_migrations');
-  const contract = options.contract ?? schemaContract;
-  const allowed = new Map([[contract.version, checksumFor(contract)]]);
-  for (const prior of [legacySchemaContract, s05SchemaContract, s06SchemaContract, s07SchemaContract, s08SchemaContract, s09SchemaContract]) {
-    if (prior.version < contract.version) allowed.set(prior.version, checksumFor(prior));
-  }
-  if (!rows.some(r => r.version === contract.version && r.checksum === checksumFor(contract)) || rows.some(r => allowed.get(r.version) !== r.checksum) || new Set(rows.map(r=>r.version)).size !== rows.length) {
-    throw new Error(`${contract.version} schema version/checksum mismatch. Use the documented migration.`);
+  if (rows.length !== 1 || rows[0].version !== schemaVersion || rows[0].checksum !== schemaChecksum) {
+    throw new Error('V4.2-S14 requires a single matching fresh-install ledger entry.');
   }
 }
 

@@ -4,7 +4,6 @@ import { readJsonBody } from "./readJsonBody.js";
 import { RunStore, validExecutionSession } from "./runStore.js";
 import { requiresWriteConfirmation } from "./boardModules/executionSnapshot.js";
 import { createMemberBoardAclAdapter, allowsLocalExecutionDev, isPublicExecutionRoute } from "./boardModules/memberAccessPolicy.js";
-import { assertAnonymousSessionSchema } from "./anonymousSessions.js";
 import { createBoardRunHandler } from "./boardModules/boardRunHandler.js";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
@@ -31,14 +30,9 @@ const mysqlPool = mysql.createPool(createMysqlPoolOptions());
 const offlineExecutionDev = isOfflineExecutionDev(process.env, host);
 const boardPersistence = createBoardPersistenceService(mysqlPool);
 // Match Main API ACL for personal and project boards; anonymous development remains separate.
-let boardAclAdapter = createMemberBoardAclAdapter(mysqlPool);
-let anonymousDevAdapter = null;
-if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
-  if (!["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Anonymous development API must bind to loopback behind the trusted proxy.");
-  const anonymousDev = await import("./boardModules/anonymousDevAcl.js");
-  anonymousDevAdapter = anonymousDev.createAnonymousDevAclAdapter(mysqlPool);
-  boardAclAdapter = anonymousDevAdapter;
-}
+const boardAclAdapter = createMemberBoardAclAdapter(mysqlPool);
+const anonymousDevAdapter = null;
+if (process.env.OVERDRIVE_ANONYMOUS_DEV === '1') throw Error('S14 removed database-backed anonymous development sessions.');
 
 const activeAccessChecks=new Set();
 function watchBoardDeletion(boardId, controller, request, principal) {
@@ -264,16 +258,6 @@ const server = createServer(async (req, res) => {
 if (!offlineExecutionDev) {
   try { await assertSchemaVersion(mysqlPool, { anonymousDev: Boolean(anonymousDevAdapter) }); }
   catch (error) { await mysqlPool.end(); throw error; }
-}
-if (anonymousDevAdapter) {
-  await assertAnonymousSessionSchema(mysqlPool);
-  const [creatorColumns] = await mysqlPool.query(
-    `SELECT IS_NULLABLE FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'boards' AND COLUMN_NAME = 'created_by_user_id'`,
-  );
-  if (creatorColumns[0]?.IS_NULLABLE !== 'YES') {
-    throw new Error("Anonymous development requires mysql/development/anonymous_dev.sql; no automatic database change was made.");
-  }
 }
 const metadataFeed=offlineExecutionDev||anonymousDevAdapter?null:createMetadataFeed(mysqlPool,{
   onBatch:async events=>{const ids=new Set(events.flatMap(e=>e.recipients));await Promise.all([...activeAccessChecks].filter(w=>ids.has(w.userId)).map(w=>w.check()));},

@@ -18,7 +18,7 @@ MySQL Server 必須已啟動並監聽 `127.0.0.1:3306`：
 Test-NetConnection 127.0.0.1 -Port 3306
 ```
 
-第一次使用時，空資料庫只匯入 `mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql`；既有資料庫依 [S13 資料庫架構與安全升級說明](DATABASE_ARCHITECTURE.md) 處理。
+第一次使用時，隔離的全新空資料庫使用 `mysql/S14_全新資料庫初始化.sql`。S14 不提供既有舊庫的自動升級入口；舊庫須先獨立審查，不可直接匯入初始化 SQL。
 
 ## 統一啟動入口
 

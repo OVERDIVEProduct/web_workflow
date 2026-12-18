@@ -81,7 +81,7 @@ async function stack() {
     }
   }
   execFileSync("docker", mysql, {
-    input: readFileSync(root + "mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql"),
+    input: readFileSync(root + "mysql/S14_全新資料庫初始化.sql"),
   });
   const origin = "http://127.0.0.1:5198";
   const env = {

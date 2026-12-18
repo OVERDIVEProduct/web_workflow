@@ -14,7 +14,7 @@ function cached(account: string | null): TemplateEntitlements | null {
   return null;
 }
 
-export function useTemplateAccess() {
+export function useTemplateAccess(enabled = true) {
   const [account, setAccount] = useState(getRegisteredAccountId);
   const [online, setOnline] = useState(navigator.onLine);
   const [grant, setGrant] = useState(() => cached(account));
@@ -23,6 +23,7 @@ export function useTemplateAccess() {
   const generation = useRef(0);
   const refresh = useCallback(async () => {
     const version = ++generation.current;
+    if (!enabled) { setGrant(null); setStatus('anonymous'); setError(''); return; }
     const id = getRegisteredAccountId();
     setAccount(id);
     if (!id) { setGrant(null); setStatus('anonymous'); setError(''); return; }
@@ -47,7 +48,7 @@ export function useTemplateAccess() {
       } else setStatus('error');
       setError(reason instanceof Error ? reason.message : '無法確認範本權限，請重試。');
     }
-  }, []);
+  }, [enabled]);
   useEffect(() => {
     void refresh();
     const change = () => { setOnline(navigator.onLine); void refresh(); };

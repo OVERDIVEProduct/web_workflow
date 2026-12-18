@@ -23,6 +23,7 @@ export default function LandingPage() {
           <h1>用一張白板，和團隊一起完成工作流程</h1>
           <p>在同一個畫布整理想法、連接節點，和協作者一起查看結果。</p>
           <div className="team-toolbar">
+            <Link className="button-link" to={ROUTES.demo}>立即體驗範例白板</Link>
             <Link className="button-link" to={ROUTES.register}>立即開始</Link>
             <a className="team-secondary" href="#features">了解更多</a>
             <Link to={ROUTES.dashboard}>前往工作區 <ArrowRight size={15} /></Link>
@@ -48,7 +49,7 @@ export default function LandingPage() {
         <div className="panel public-template">
           <Boxes size={28} aria-hidden="true" />
           <div><h3>示範工作流程</h3><p>從手動觸發、HTTP Request 到 Output，了解節點如何傳遞資料。</p></div>
-          <Link className="team-secondary" to={ROUTES.login}>登入後建立白板</Link>
+          <Link className="team-secondary" to={ROUTES.demo}>開啟範例白板</Link>
         </div>
       </section>
       <section className="public-section" id="faq">

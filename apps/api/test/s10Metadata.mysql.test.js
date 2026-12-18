@@ -7,10 +7,9 @@ import {once} from 'node:events';
 import {randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import mysql from 'mysql2/promise';
-import {schemaContract,schemaVersion,schemaChecksum} from '../src/schemaContract.js';
+import {schemaContract,schemaVersion,schemaChecksum,assertSchemaVersion} from '../src/schemaContract.js';
 import {createMetadataJournal} from '../src/metadataJournal.js';
 import {createMetadataFeed} from '../src/metadataFeed.js';
-import {inspectDatabase} from '../scripts/migrateS10.js';
 const enabled=process.env.S10_MYSQL_TEST==='1';
 test('S10 real isolated MySQL 8.4: transaction order, rollback gap, independent feed, preflight', {skip:!enabled,timeout:60000},async()=>{
  const port=Number(process.env.S10_MYSQL_TEST_PORT),password=process.env.S10_MYSQL_TEST_PASSWORD;
@@ -73,7 +72,11 @@ test('S10 real isolated MySQL 8.4: transaction order, rollback gap, independent 
      await retried.stop();
    }
    const restarted=createMetadataFeed(pool);await restarted.tick();assert.equal(restarted.cursor(),seen[3]);await restarted.stop();
-   await admin.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ');await admin.query('START TRANSACTION WITH CONSISTENT SNAPSHOT, READ ONLY');const preflight=await inspectDatabase(admin);assert.equal(preflight.counts.audit_logs,'4');assert.equal(preflight.counts.event_outbox,'4');assert.ok(preflight.orphans.every(x=>x.count==='0'));await admin.rollback();
+   await assertSchemaVersion(admin);
+   const [[counts]]=await admin.query('SELECT (SELECT COUNT(*) FROM audit_logs) AS audits, (SELECT COUNT(*) FROM event_outbox) AS outbox');
+   assert.equal(Number(counts.audits),4);assert.equal(Number(counts.outbox),4);
+   const [[orphans]]=await admin.query('SELECT COUNT(*) AS n FROM event_outbox e LEFT JOIN audit_logs a ON a.id=e.audit_id WHERE a.id IS NULL');
+   assert.equal(Number(orphans.n),0);
    const independent=await tickConsumer();
    assert.deepEqual(independent.seen,seen);
    assert.equal(independent.cursor,seen[3]);

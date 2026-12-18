@@ -4,7 +4,7 @@ import { readJsonBody } from '../readJsonBody.js';
 import { projectAccess, readProjectContext } from '../projectAccess.js';
 import { isBoardId } from './mysqlBoardRepository.js';
 import { BoardPersistenceError } from './errors.js';
-import { legacyAccessMode } from './boardAccessMode.js';
+import { boardAccessMode } from './boardAccessMode.js';
 const rows = async (db, sql, args=[]) => (await db.execute(sql,args))[0];
 const one = async (...args) => (await rows(...args))[0];
 const fail=(status,code,message)=>{throw new BoardPersistenceError(code,message,status);};
@@ -28,7 +28,7 @@ function fingerprint(value){return createHash('sha256').update(JSON.stringify(va
 
 /** All writes modify only the scope columns and revision of the existing board.
  * The preview is not authority: the same locked validation runs again on commit. */
-export async function changeBoardOwnership({repository,acl,session,boardId,input,commit=false,checkSession,journal,accessModeStorage=legacyAccessMode}) {
+export async function changeBoardOwnership({repository,acl,session,boardId,input,commit=false,checkSession,journal,accessModeStorage=boardAccessMode}) {
   if(!session?.id||!session.email||!isBoardId(boardId))fail(403,'BOARD_FORBIDDEN','無法管理此白板。');
   const target=validateTarget(input);
   return repository.transaction(async db=>{

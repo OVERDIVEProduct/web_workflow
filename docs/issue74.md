@@ -1,5 +1,7 @@
 # Issue #74 白板留言持久化
 
+> 歷史設計紀錄：以下 S04～S13 升級步驟不適用於現行 S14 全新資料庫。舊版安裝器與產生器已從現行專案退場；原檔可從 Git 歷史查閱。現行操作以 [資料庫架構與操作](DATABASE_ARCHITECTURE.md) 為準。
+
 本版沿用 MySQL 8.4 的 overdrive、API 的 mysql2 連線池及既有 Yjs 房間。正式白板支援新留言、回覆、編輯、邏輯刪除、解決及重開。本機草稿與未送出內容不在伺服器持久化範圍。既有組員不必安裝額外驗收工具或 Docker。實體遷移、權限與復原結果仍待驗收。
 
 ## 關聯圖及規格
@@ -76,7 +78,7 @@ board_comment_projection_state 使用 InnoDB、utf8mb4_unicode_ci。四欄皆非
 ```powershell
 npm ci
 if ($LASTEXITCODE) { throw '依賴安裝失敗' }
-node scripts/database/build-board-schema-sql.mjs --check
+npm run db:check
 if ($LASTEXITCODE) { throw 'Installer 與 migrations 不一致' }
 ```
 
@@ -125,7 +127,7 @@ mysql.exe @conn overdrive -e "SHOW CREATE TABLE board_comment_projection_state; 
 if ($LASTEXITCODE) { throw '008 結構驗證失敗' }
 ```
 
-若 001–006 尚未齊全，先依團隊既有流程補齊。全新環境先依專案說明建立基礎表，再使用 mysql/internal/legacy/board_schema_install.sql 安裝 001–008，勿另跑兩次。舊版 SQL 物件名 v004 及輸出 005 projection state verified 是歷史命名，非要求重跑團隊權限 migrations。
+本段原先描述的舊版 `board_schema_install.sql` 已退場，不能在 S14 環境執行；需追查舊版安裝方式時，請從 Git 歷史查閱。S14 全新環境只使用現行初始化 SQL。舊版 SQL 物件名 v004 及輸出 005 projection state verified 是歷史命名。
 
 ### 4. 歷史補建及故障處置
 

@@ -33,6 +33,7 @@ export default defineConfig({
         changeOrigin: true,
         ws: true,
       },
+      '^/demo-collab(?:/|$)': { target: collaborationApiTarget, changeOrigin: true, ws: true },
     },
   },
 });

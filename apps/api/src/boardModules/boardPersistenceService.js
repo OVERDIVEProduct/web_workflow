@@ -12,7 +12,7 @@ import { projectYjsGraph } from "../../../../packages/shared/src/yjsDurability.j
 import { exportBoardTransfer, parseBoardTransfer, remapBoardGraph } from "./boardTransfer.js";
 import { markTemplateGraph, nodeTemplateId, paidTemplate, templateMutationIssue } from '../../../../packages/shared/src/templateAccess.js';
 
-function initialYjsSnapshot(graph, { includeProjection = false } = {}) {
+export function initialYjsSnapshot(graph, { includeProjection = false } = {}) {
   const doc = new Y.Doc();
   const nodes = doc.getMap("nodes"), edges = doc.getMap("edges"), groups = doc.getMap("templateGroups");
   doc.transact(() => {

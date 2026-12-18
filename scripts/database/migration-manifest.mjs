@@ -3,9 +3,8 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {schemaContract, schemaVersion} from '../../apps/api/src/schemaContract.js';
 
 export const mysqlRoot = new URL('../../mysql/', import.meta.url);
-const sqlPrefix = 'OVERDRIVE_' + schemaVersion.replace('-', '_');
-export const initFile = new URL(sqlPrefix + '_全新資料庫初始化.sql', mysqlRoot);
-export const upgradeFile = new URL(sqlPrefix + '_既有資料庫版本升級.sql', mysqlRoot);
+export const initFile = new URL('S14_全新資料庫初始化.sql', mysqlRoot);
+export const upgradeFile = new URL('S14_舊庫升級不支援.sql', mysqlRoot);
 export const digest = value => createHash('sha256').update(value).digest('hex');
 
 export function verifyMigrationManifest() {

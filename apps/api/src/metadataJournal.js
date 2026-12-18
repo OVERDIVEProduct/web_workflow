@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { schemaVersion } from './schemaContract.js';
 import { createTeamBoardAclAdapter } from './boardModules/teamBoardAcl.js';
-import { legacyAccessMode } from './boardModules/boardAccessMode.js';
+import { boardAccessMode } from './boardModules/boardAccessMode.js';
 const query = async (db, sql, args) => (await db.execute(sql, args))[0];
 const ids = values => [...new Set(values.filter(v => typeof v === 'string' && v))].sort();
 // Explicit field allowlists: never snapshot names, emails, credentials, board metadata or Graph.
@@ -9,7 +9,7 @@ const ids = values => [...new Set(values.filter(v => typeof v === 'string' && v)
 // S10: board notification audience uses the same ACL as REST/WS. Keep the
 // pre/post union for revocation; eligible inbox recipients are independent of read access.
 // Team/project-wide changes retain the conservative broader scope until real DB tests.
-export function createMetadataJournal({accessModeStorage=legacyAccessMode,boardAcl=createTeamBoardAclAdapter(undefined,{accessModeStorage})} = {}) {
+export function createMetadataJournal({accessModeStorage=boardAccessMode,boardAcl=createTeamBoardAclAdapter(undefined,{accessModeStorage})} = {}) {
   async function boardAudience(db, boardId, candidates) {
     const eligible = [];
     // Match the current inbox query, not every historically pending invitation.

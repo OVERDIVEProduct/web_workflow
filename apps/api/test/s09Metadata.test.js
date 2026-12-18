@@ -6,11 +6,6 @@ import WebSocket from 'ws';
 import { createMetadataJournal } from '../src/metadataJournal.js';
 import { createMetadataFeed } from '../src/metadataFeed.js';
 import { attachMetadataGateway } from '../src/metadataGateway.js';
-import { s09SchemaContract,s08SchemaContract } from '../src/schemaContract.js';
-
-test('S09 preserves all 30 S08 definitions and adds exactly two tables',()=>{
- assert.deepEqual(s09SchemaContract.tables.slice(0,30),s08SchemaContract.tables);assert.deepEqual(s09SchemaContract.tables.slice(30).map(t=>t.name).sort(),['audit_logs','event_outbox']);
-});
 test('S09 journal includes revoked old recipient, serializes allocation and never selects credentials or graph',async()=>{
  const journal=createMetadataJournal({boardAcl:{authorizeBoard:async(_db,{userId})=>userId==='owner'||(userId==='recipient'&&!revoked)}});let revoked=false;const calls=[];
  const db={async execute(sql,args){calls.push([sql,args]);if(sql.startsWith('SELECT b.id'))return [[{id:'b',owner_user_id:'owner',created_by_user_id:'owner',team_id:null}]];if(sql.startsWith('SELECT id,email FROM user_accounts'))return [args.map(id=>({id,email:id+'@invalid.example'}))];if(sql.startsWith('SELECT access_mode')||sql.includes('FROM board_member_rules')||sql.includes('FROM board_invitations'))return [[]];if(sql.includes('FROM board_members'))return [[{user_id:'recipient',source_invitation_id:'i',role:'編輯者',revoked_at:revoked?'now':null}]];if(sql.startsWith('SELECT version'))return [[{version:'V4.2-S09'}]];if(sql.startsWith('INSERT INTO'))return [{affectedRows:1}];throw Error(sql);}};

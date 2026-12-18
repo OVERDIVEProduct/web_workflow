@@ -1,13 +1,13 @@
 import { createPersonalBoardAclAdapter } from "./personalBoardAcl.js";
 import { isTeamManager, projectAccess, readProjectContext } from "../projectAccess.js";
 
-import { legacyAccessMode } from './boardAccessMode.js';
+import { boardAccessMode } from './boardAccessMode.js';
 
 const normalizeEmail = value => typeof value === "string" ? value.trim().toLowerCase() : "";
 const TEAM_ACCESS = "團隊成員皆可存取";
 
 /** Composite ACL: preserves personal-board rules and adds DB-backed project/team rules. */
-export function createTeamBoardAclAdapter(pool, { accessModeStorage = legacyAccessMode } = {}) {
+export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAccessMode } = {}) {
   const personal = createPersonalBoardAclAdapter(pool);
 
   async function teamContext(connection, boardId, userId, email) {

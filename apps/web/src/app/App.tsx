@@ -12,6 +12,7 @@ import OrdersPage from '../pages/OrdersPage';
 import ProfilePage from "../pages/ProfilePage";
 import RegisterPage from "../pages/RegisterPage";
 import LandingPage from "../pages/LandingPage";
+import DemoBoardPage from "../pages/DemoBoardPage";
 import TeamsPage from "../pages/TeamsPage";
 import TeamProjectsPage from "../pages/TeamProjectsPage";
 import ProjectBoardsPage from "../pages/ProjectBoardsPage";
@@ -24,6 +25,9 @@ export default function App() {
   return (
     <Routes>
       <Route path={ROUTES.home} element={<LandingPage />} />
+      <Route path={ROUTES.demo} element={<DemoBoardPage />} />
+      <Route path="/demo/drafts/:draftId" element={<DemoBoardPage />} />
+      <Route path="/demo/:roomId" element={<DemoBoardPage />} />
       <Route path={ROUTES.register} element={<RegisterPage key="register" />} />
       <Route path={ROUTES.login} element={<RegisterPage key="login" signIn />} />
       <Route element={<AppLayout />}>

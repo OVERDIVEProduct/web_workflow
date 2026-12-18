@@ -54,7 +54,7 @@ export function getBoards(): Board[] {
   checkCatalogueAccount();
   const rows = server.current(); const knownIds = knownServerIds();
   const hidden = new Set(readArray<string>(hiddenKey)); const localNames = names();
-  return [...rows, ...visibleLocalBoards(readArray<Board>(storageKey), knownIds, hidden, localNames), ...(!getRegisteredAccountId() && !hidden.has('demo') ? [{ ...demoBoard, name: typeof localNames.demo === "string" ? localNames.demo : demoBoard.name }] : [])];
+  return [...rows, ...visibleLocalBoards(readArray<Board>(storageKey), knownIds, hidden, localNames), { ...demoBoard, name: typeof localNames.demo === "string" ? localNames.demo : demoBoard.name }];
 }
 // Formal UI never offers legacy local or demo documents. Their data stays intact for S10.
 export function getFormalBoards(): Board[] { checkCatalogueAccount(); return server.current(); }

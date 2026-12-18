@@ -28,6 +28,9 @@
     "db:verify": "node scripts/database/db.mjs verify",
     "db:backup": "node scripts/database/db.mjs backup",
     "db:generate": "node scripts/database/generate.mjs",
+    "db:seed": "node seeds/seed.js seed",
+    "db:seed:check": "node seeds/seed.js check",
+    "db:seed:reset": "node seeds/seed.js reset",
     "precheck": "npm run db:check"
   }
 }

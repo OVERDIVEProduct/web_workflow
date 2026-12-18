@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { projectAccess } from '../projectAccess.js';
 import { teamVerifiedEmailSql, invitationDays } from '../teamRepository.js';
 
-import { legacyAccessMode } from './boardAccessMode.js';
+import { boardAccessMode } from './boardAccessMode.js';
 
 export const TEAM_ACCESS = '團隊成員皆可存取';
 const RESTRICTED = '僅限指定成員';
@@ -52,7 +52,7 @@ async function resolveAccount(db,email){
   return matches[0];
 }
 
-export function createBoardShareRepository(pool,{allowUnverifiedInvitation=false,checkSession,journal,accessModeStorage=legacyAccessMode}={}){
+export function createBoardShareRepository(pool,{allowUnverifiedInvitation=false,checkSession,journal,accessModeStorage=boardAccessMode}={}){
   // Serialize with S07 move, project/team writes, and each competing invite mutation.
   async function transaction(boardId,actor,work,action){
     const db=await pool.getConnection();

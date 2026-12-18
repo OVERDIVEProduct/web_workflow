@@ -1,6 +1,6 @@
 # Docker 部署與資料管理
 
-OVERDRIVE 使用獨立的 `overdrive` Compose 專案。Docker 版的網站與 MySQL 僅綁定本機，分別使用 `8088` 和 `3307`。原 Windows 開發模式可繼續使用 `5173`、`3306` 和現有資料庫。
+OVERDRIVE 使用獨立的 `overdrive` Compose 專案。Docker 版的網站與 MySQL 僅綁定本機，分別使用 `8088` 和 `3307`。Windows 開發模式可使用 `5173`，但應指向已確認為 S14 的隔離資料庫；不得把正式舊庫當成測試庫。
 
 以下 PowerShell 指令都從專案根目錄執行。
 
@@ -12,15 +12,16 @@ docker compose -f infra/compose.yaml ps
 docker compose -f infra/compose.yaml logs --tail 100 gateway api execution collaboration mysql
 ```
 
-首次啟動會建立本機密碼檔和兩個資料卷，並在空 MySQL 資料卷只執行 `mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql`。S09 既有資料卷必須先備份及依 [安全升級說明](../docs/DATABASE_ARCHITECTURE.md) 登記相容 Schema 版本；不可刪除資料卷來解決版本錯誤。密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
+首次啟動會建立本機密碼檔和兩個資料卷，並在空 MySQL 資料卷只執行 `mysql/S14_全新資料庫初始化.sql`（28 表）。既有舊版資料卷不會自動升級；應先備份並核對 [S14 資料庫架構](../docs/DATABASE_ARCHITECTURE.md)，不可刪除資料卷來解決版本錯誤。密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
 
 | 網站路徑 | 服務 |
 | --- | --- |
 | 一般頁面與靜態檔案 | Nginx 供應建置後的網站 |
 | `/backend/…` | 主 API，例如 `/backend/healthz` 會檢查 MySQL |
-| `/api/runs`、`/api/steps` | 本機流程執行 API。原本的本機請求檢查繼續生效 |
-| 允許的 `/api/public/…` | 流程執行 API 的公開測試路徑規則 |
-| `/collab/…` | Yjs 協作 WebSocket |
+| `/api/boards/<ID>/runs`、`/api/boards/<ID>/steps` | Execution API，仍需正式會員與白板 ACL |
+| `/api/public/…` | 僅保留明確允許的公開測試路徑；舊公開執行入口已退場 |
+| `/collab/…` | Main API 驗證會員與 ACL 後提供的正式 Yjs WebSocket |
+| `/demo-collab/…` | Main API 驗證限期房間憑證後提供的範例 Yjs WebSocket |
 
 想調整分流時，編輯 `infra/nginx/default.conf`，再執行以下指令。
 
@@ -31,7 +32,7 @@ docker compose -f infra/compose.yaml exec gateway nginx -s reload
 
 ## 從外網連入
 
-首次註冊 ngrok、取得開發網域、儲存 Authtoken 及填寫 Google 登入名單的完整步驟見 [根目錄 README](../README.md#3-申請-ngrok-網域與設定登入)。
+首次註冊 ngrok、取得開發網域、儲存 Authtoken 及填寫 Google 登入名單，請依 `infra/ngrok-endpoint.example.yaml` 與 `infra/set-ngrok-token.ps1`；模式區分見 [根目錄 README](../README.md#4-本機服務對外連線)。
 
 - 已設定的主機可用 `powershell -ExecutionPolicy Bypass -File infra/start.ps1 -Ngrok` 啟動本機與外網服務。
 - 修改 `infra/secrets/ngrok-endpoint.yaml` 的登入名單後，以 `docker compose -f infra/compose.yaml --profile ngrok up -d --force-recreate ngrok` 套用。
@@ -65,16 +66,16 @@ Invoke-RestMethod 'http://127.0.0.1:8088/backend/healthz'
 
 | 資料 | 位置與查看方式 |
 | --- | --- |
-| 工作流程、測試會員、註冊帳號與登入工作階段 | MySQL 資料卷 `overdrive_mysql-data`。在 Workbench 查看 `workflows`、`members`、`user_accounts`、`account_sessions`，或執行 [資料查詢 SQL](../mysql/查詢目前資料庫內容.sql) |
+| 工作流程、會員、團隊、專案、正式白板權限與登入工作階段 | MySQL 資料卷 `overdrive_mysql-data`。在 Workbench 查看 `workflows`、`user_accounts`、`boards`、`account_sessions`，或參閱 [S14 資料庫架構](../docs/DATABASE_ARCHITECTURE.md) |
 | 已儲存的節點和連線 | MySQL `workflows.graph_json`，可用 `SELECT JSON_PRETTY(graph_json) FROM workflows WHERE id = '填入工作流程 ID';` 閱讀或匯出 |
-| 即時協作文件 | LevelDB 資料卷 `overdrive_collaboration-data`。用下方備份指令封存，已儲存的工作流程可透過 MySQL 檢視 |
+| 正式即時協作文件 | Main API 的 MySQL `board_yjs_snapshots`／`board_yjs_updates`；獨立 Collaboration 服務的 LevelDB 資料卷仍會備份，但不是正式 `/collab` 的權限來源 |
 | 流程執行結果 | 執行 API 記憶體。可在編輯器查看當次結果，服務重啟後會清除 |
-| 白板清單、瀏覽器備份與偏好設定 | 原瀏覽器的 Local Storage。在瀏覽器開發工具的 Application → Local Storage 選擇原網站位址。每個來源各有自己的資料，`5173` 和 `8088` 會看到不同的瀏覽器資料 |
+| 範例白板備份與偏好設定 | 範例畫布備份用 IndexedDB；部分偏好設定用 Local Storage。每個網站來源各有自己的瀏覽器資料，`5173` 和 `8088` 不共用 |
 | 服務日誌 | `docker compose logs`，按服務查看，每個容器輪替保留最多三個日誌檔 |
 
 帳號清單可用 `SELECT id, email, display_name, google_sub, avatar_mime_type, created_at FROM user_accounts ORDER BY created_at DESC;` 查看。頭像二進位內容存在 `avatar_data`；登入工作階段只存不可直接用來登入的雜湊 token。
 
-白板編輯會即時同步到協作服務。要把當前畫布存入 MySQL，先點一下畫布，再按 `Ctrl+S`（Mac 為 `Cmd+S`）。
+正式白板編輯經 Main API 的 WebSocket 同步，保存狀態顯示 MySQL 是否已確認；可按 `Ctrl+S`（Mac 為 `Cmd+S`）要求保存。範例房間只在伺服器記憶體暫存，並由各瀏覽器的 IndexedDB 留存本機備份。
 
 ## 備份和還原
 
@@ -88,7 +89,7 @@ powershell -ExecutionPolicy Bypass -File infra/backup.ps1
 
 ### 先還原到獨立環境
 
-**S09 注意：** 完整舊版資料庫備份應先還原到未執行 S09 init 的全新隔離 MySQL instance，再依 [S09 安全升級](../docs/DATABASE_ARCHITECTURE.md) 驗證與登記版本。以下原 Compose 復原流程只適用已核對結構及備份內容的獨立同版環境，不應將舊版完整備份直接覆寫到 S09 已初始化的資料庫。
+**S14 注意：** 以下 Compose 復原流程只適用已核對結構及備份內容的獨立同版環境。S13 或更舊的完整備份不得直接覆寫到 S14 已初始化的資料庫；目前不提供舊庫自動升級。
 
 用新的 Compose 專案名稱和連接埠，便可先檢查備份內容。以下範例假設原 Compose 已建置，並使用一個新的 `overdrive-recovery` 專案。每次演練請使用尚未有資料卷的專案名稱，讓協作壓縮檔能解開到空資料卷。
 
@@ -113,6 +114,6 @@ docker compose -p overdrive-recovery -f infra/compose.yaml down
 Remove-Item Env:OVERDRIVE_WEB_PORT, Env:OVERDRIVE_MYSQL_PORT
 ```
 
-### 匯入原 Windows MySQL 資料
+### 舊 Windows MySQL 資料
 
-S09 使用 Workbench 的 **Data Export** 備份完整 `overdrive` schema（不是只有三張表），並依 [S09 安裝與升級說明](../docs/DATABASE_ARCHITECTURE.md) 在未初始化的獨立 MySQL instance 還原及驗證，再執行對應 Migration。不要直接覆寫已初始化的資料庫或省略會員、權限、Yjs、金流資料。原網站的瀏覽器資料仍保留，後續依 S10 規劃處理。
+先以 Workbench **Data Export** 備份完整舊 `overdrive` schema。S14 目標是全新資料庫，沒有已驗收的舊庫自動遷移路徑；不要直接匯入或覆寫 S14 已初始化的資料庫。

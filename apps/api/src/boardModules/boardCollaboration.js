@@ -497,6 +497,13 @@ export class BoardCollaborationRooms {
         return;
       }
       if (syncType !== syncProtocol.messageYjsSyncStep2 && syncType !== syncProtocol.messageYjsUpdate) return;
+      // A viewer's Step 2 is a protocol handshake, not permission to merge
+      // browser-local edits into the authoritative room. Ignore that payload;
+      // reject subsequent update frames while keeping the read connection usable.
+      if (!socket.boardCanEdit) {
+        if (syncType === syncProtocol.messageYjsSyncStep2) return;
+        throw Object.assign(new Error("Board is read-only."), { status: 403 });
+      }
       const update = decoding.readVarUint8Array(decoder);
       await this.submitUpdate(boardId, room, update, socket.boardActor, socket);
     } catch (error) {
@@ -553,9 +560,13 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
         socket.destroy();
         return;
       }
+      const mayEdit = service.repository?.transaction
+        ? await service.repository.transaction(connection => actor.authorizeBoard(connection, boardId, "board:edit"))
+        : await actor.authorizeBoard(pool, boardId, "board:edit");
       if (socket.destroyed) return;
       wss.handleUpgrade(request, socket, head, ws => {
         ws.boardActor = actor;
+        ws.boardCanEdit = mayEdit;
         rooms.attach(boardId, room, ws);
         if (actor.anonymousDev || actor.anonymousGuest || actor.userId) {
           // A connected browser must not keep using an expired or revoked credential.

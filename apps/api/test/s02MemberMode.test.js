@@ -9,7 +9,7 @@ import { handleBoardApiRequest } from '../src/boardModules/boardHttpApi.js';
 import { attachBoardCollaborationGateway } from '../src/boardModules/boardCollaboration.js';
 import { createBoardRunHandler } from '../src/boardModules/boardRunHandler.js';
 import { handleBoardSharingRequest } from '../src/boardModules/boardSharing.js';
-import { handleAnonymousSessionRequest } from '../src/anonymousSessions.js';
+import { handleAnonymousSessionRequest } from './legacy-fixtures/anonymousSessions.js';
 
 const boardId = 'board-00000000-4100-4000-8000-000000000092';
 const origin = 'http://localhost:5173';

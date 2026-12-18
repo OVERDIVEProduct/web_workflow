@@ -74,7 +74,7 @@ function Wait-ForApi([int]$Port, [int]$TimeoutSeconds = 30) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S09") { return $health.Content }
+      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S14") { return $health.Content }
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
@@ -86,7 +86,7 @@ function Wait-ForExecution([int]$Port, [int]$TimeoutSeconds = 30) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S09") { return $health.Content }
+      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S14") { return $health.Content }
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
@@ -94,6 +94,7 @@ function Wait-ForExecution([int]$Port, [int]$TimeoutSeconds = 30) {
 }
 
 Require-Command 'npm'
+if ($AnonymousDev) { throw 'S14 已移除資料庫匿名開發模式；請使用 /demo 範例白板。' }
 New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot '.tmp\dev') | Out-Null
 Read-EnvFile (Join-Path $repoRoot '.env')
 Read-EnvFile (Join-Path $repoRoot '.env.local')

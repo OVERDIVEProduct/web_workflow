@@ -1,6 +1,8 @@
 # 007 留言資料表操作說明
 
-全新容器由 MySQL entrypoint 依完整檔名排序：`10-workflows-and-members.sql`、`20-accounts.sql`、`30-payments.sql`、`35-v41-board-persistence.sql`、`40-v411-anonymous-sessions.sql`、`50-v411-guest-access.sql`、`55-team-project-access.sql`、`56-board-team-permissions.sql`、`57-board-team-guest-invitations.sql`、`60-comments.sql`、`70-board-comment-projection-state.sql`。金流在帳號表後建立；留言同時依賴帳號與白板表，因此排在白板 migrations 後。既有 Volume 不會因 Compose 更新而重跑初始化。已完成 001–006 的環境使用支援 `DELIMITER` 的 MySQL 8.4 CLI 批次依序執行尚未安裝的 `007_comments.sql`、`008_board_comment_projection_state.sql`，每步驗證後才繼續。需要從 001 開始的環境使用 `mysql/internal/legacy/board_schema_install.sql`。使用新連線，停在第一個錯誤，請勿使用 `--force`。
+> 歷史 Migration 說明，僅供版本追溯。現行 S14 全新庫使用 `mysql/S14_全新資料庫初始化.sql`；下列舊版 Compose 與安裝器流程已退場，不得套用到 S14 庫。
+
+原版全新容器曾由 MySQL entrypoint 依完整檔名排序：`10-workflows-and-members.sql`、`20-accounts.sql`、`30-payments.sql`、`35-v41-board-persistence.sql`、`40-v411-anonymous-sessions.sql`、`50-v411-guest-access.sql`、`55-team-project-access.sql`、`56-board-team-permissions.sql`、`57-board-team-guest-invitations.sql`、`60-comments.sql`、`70-board-comment-projection-state.sql`。舊版 `board_schema_install.sql` 已移除；需要查閱當時流程時使用 Git 歷史。現行專案不提供舊庫自動升級。
 
 ## 升級前與驗收
 
