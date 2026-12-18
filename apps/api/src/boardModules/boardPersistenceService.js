@@ -277,6 +277,14 @@ export class BoardPersistenceService {
     const actor = requireActor(rawActor);
     if (actor.anonymousGuest) throw forbidden();
     if (!this.yjsRepository) throw persistenceUnavailable();
+    const requestedTeamId = input?.teamId ?? input?.team_id;
+    const requestedProjectId = input?.projectId ?? input?.project_id;
+    if (requestedTeamId != null && (typeof requestedTeamId !== "string" || !requestedTeamId.trim() || requestedProjectId == null || actor.anonymousDev)) {
+      throw new BoardPersistenceError("INVALID_PROJECT_ID", "團隊白板必須指定所屬專案。");
+    }
+    if (requestedProjectId != null && (typeof requestedProjectId !== "string" || !requestedProjectId.trim())) {
+      throw new BoardPersistenceError("INVALID_PROJECT_ID", "請選擇有效專案。");
+    }
     if ((!actor.anonymousDev && !actor.personalBoard && (typeof input?.projectId !== "string" || !input.projectId.trim())) || (input?.projectId && input.projectId.length > 128)) {
       throw new BoardPersistenceError("INVALID_PROJECT_ID", "A permitted target Project ID is required.");
     }
@@ -294,10 +302,10 @@ export class BoardPersistenceService {
     if (projectedGraph) parts = splitReactFlowBoardGraph(projectedGraph);
     const moduleData = { canvas: parts.canvas, workflow: parts.workflow };
     const id = "board-" + randomUUID();
-    const targetProjectId = actor.anonymousDev ? null : input.projectId ?? null;
+    const targetProjectId = actor.anonymousDev ? null : requestedProjectId ?? null;
     return this.repository.transaction(async connection => {
       if (typeof actor.authorizeProjectCreate !== "function") throw persistenceUnavailable();
-      if (!(await actor.authorizeProjectCreate(connection, targetProjectId, "board:create"))) throw forbidden();
+      if (!(await actor.authorizeProjectCreate(connection, targetProjectId, "board:create", requestedTeamId ?? null))) throw forbidden();
       await this.assertTemplateWrite(connection, actor, { nodes: [], edges: [] }, graph);
       const board = await this.repository.createBoard(connection, {
         id, projectId: targetProjectId, createdByUserId: actor.anonymousDev ? null : actor.userId, name, metadata,

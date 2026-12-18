@@ -80,12 +80,14 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = legacyAcce
     supportsProjectBoards: true,
     revalidateReads: true,
     async getSession(executor, request) { return personal.getSession(executor ?? pool, request); },
-    async authorizeProjectCreate(connection, { userId, email, projectId, action }) {
+    async authorizeProjectCreate(connection, { userId, email, projectId, teamId, action }) {
       if (action !== "board:create") return false;
       if (projectId == null) return Boolean(userId);
       if (!userId || !normalizeEmail(email)) return false;
       // Board creation/import and project deletion serialize on the same project row.
-      return projectAccess(await readProjectContext(connection,projectId,userId,{lock:true}),userId).canCreateBoard;
+      const project = await readProjectContext(connection,projectId,userId,{lock:true});
+      if (teamId != null && project?.teamId !== teamId) return false;
+      return projectAccess(project,userId).canCreateBoard;
     },
     async getBoardRole(connection, { userId, email, anonymousSessionId, boardId }) {
       const [rows] = await connection.execute("SELECT project_id AS projectId, direct_team_id AS directTeamId FROM boards WHERE id = ? AND deleted_at IS NULL LIMIT 1", [boardId]);

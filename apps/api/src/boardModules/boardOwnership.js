@@ -13,17 +13,16 @@ const TEAM_ACCESS='團隊成員皆可存取';
 const scopeOf=b=>({kind:b.project_id?'project':b.direct_team_id?'team':'personal',teamId:b.direct_team_id??null,projectId:b.project_id??null});
 function validateTarget(input) {
   const id=v=>typeof v==='string'&&v.length>0&&v.length<=36;
-  if(input?.kind==='team'&&id(input.teamId)&&input.projectId==null)return {kind:'team',teamId:input.teamId,projectId:null};
+  if(input?.kind==='personal'&&input.teamId==null&&input.projectId==null)return {kind:'personal',teamId:null,projectId:null};
   if(input?.kind==='project'&&id(input.teamId)&&id(input.projectId))return {kind:'project',teamId:input.teamId,projectId:input.projectId};
-  // No ownership transfer to a personal board, even via hand-crafted requests.
-  fail(400,'INVALID_BOARD_TARGET','請選擇合法團隊或專案；組織白板不能移回未分類。');
+  fail(400,'INVALID_BOARD_TARGET','請選擇未分類白板或指定專案。');
 }
 async function teamContext(db,id,userId) {
   return one(db,`SELECT t.id AS teamId,t.name AS teamName,t.owner_user_id AS ownerId,m.role AS teamRole,'Public' AS projectVisibility
     FROM teams t LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=? WHERE t.id=?`,[userId,id]);
 }
 async function contextFor(db,target,userId) {
-  return target.kind==='project'?readProjectContext(db,target.projectId,userId):teamContext(db,target.teamId,userId);
+  return target.kind==='project'?readProjectContext(db,target.projectId,userId):target.kind==='team'?teamContext(db,target.teamId,userId):null;
 }
 function fingerprint(value){return createHash('sha256').update(JSON.stringify(value)).digest('hex');}
 
@@ -56,7 +55,7 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
     if(sourceTeam){const c=await contextFor(db,{...source,teamId:sourceTeam},session.id);if(!projectAccess(c,session.id).teamMember)fail(403,'BOARD_MOVE_FORBIDDEN','外部協作者不能移動組織白板。');}
     const destination=await contextFor(db,target,session.id);
     const destAccess=projectAccess(destination,session.id);
-    if(!destAccess.teamMember||!destAccess.canCreateBoard)fail(403,'BOARD_TARGET_FORBIDDEN','沒有目標團隊或專案的白板建立權限。');
+    if(target.kind!=='personal'&&(!destAccess.teamMember||!destAccess.canCreateBoard))fail(403,'BOARD_TARGET_FORBIDDEN','沒有目標團隊或專案的白板建立權限。');
     if(source.kind===target.kind&&(source.projectId===target.projectId)&&(source.teamId=== (target.kind==='team'?target.teamId:null)))fail(400,'BOARD_SAME_SCOPE','白板已位於此位置。');
     const settings=await one(db,accessModeStorage.select(true),[boardId]);
     const mode=settings?.access_mode??TEAM_ACCESS;
@@ -82,14 +81,14 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
         else if(access.canView&&mode===TEAM_ACCESS&&((grant.permission==='編輯者')!==access.canManage))conflicts.push({email,reason:'直接分享權限與目標專案繼承角色不一致。'});
       }
     }
-    const targetScope={...target,teamName:destination.teamName,projectName:target.kind==='project'?destination.name:null};
+    const targetScope={...target,teamName:destination?.teamName,projectName:target.kind==='project'?destination?.name:null};
     const review={source:{...source,teamId:sourceTeam},target:targetScope,conflicts,retained:{allowed:allowed.length,overrides:overrides.length,invites:grants.length},notice:'移動後繼承權限將依目標團隊／專案重新計算；原白板內容與合法直接授權保留。'};
-    const token=fingerprint({boardId,actorId:session.id,source,sourceTeam,target,mode,allowed,overrides,grants,contextRecords,destination: {ownerId:destination.ownerId,teamRole:destination.teamRole,projectOwnerId:destination.projectOwnerId,projectVisibility:destination.projectVisibility,projectRole:destination.projectRole},conflicts});
+    const token=fingerprint({boardId,actorId:session.id,source,sourceTeam,target,mode,allowed,overrides,grants,contextRecords,destination: destination?{ownerId:destination.ownerId,teamRole:destination.teamRole,projectOwnerId:destination.projectOwnerId,projectVisibility:destination.projectVisibility,projectRole:destination.projectRole}:null,conflicts});
     if(!commit)return {...review,token,canMove:conflicts.length===0};
     if(conflicts.length)fail(409,'BOARD_MOVE_CONFLICT','既有分享權限不符合目標位置；請先處理衝突後重新預覽。');
     if(input.token!==token)fail(409,'BOARD_MOVE_PREVIEW_STALE','歸屬或分享設定已變更，請重新預覽。');
     const before=await journal?.capture(db,'board',boardId);
-    const result=await rows(db,'UPDATE boards SET owner_user_id=NULL,direct_team_id=?,project_id=?,revision=revision+1 WHERE id=? AND deleted_at IS NULL',[target.kind==='team'?target.teamId:null,target.projectId,boardId]);
+    const result=await rows(db,'UPDATE boards SET owner_user_id=?,direct_team_id=?,project_id=?,revision=revision+1 WHERE id=? AND deleted_at IS NULL',[target.kind==='personal'?session.id:null,target.kind==='team'?target.teamId:null,target.projectId,boardId]);
     if(result.affectedRows!==1)fail(409,'BOARD_SCOPE_CHANGED','白板已變更，請重新整理。');
     await journal?.append(db,{actor:session,action:'board.ownership.changed',type:'board',id:boardId,before});
     return {ok:true,id:boardId,...review};

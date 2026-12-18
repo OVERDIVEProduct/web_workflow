@@ -6,9 +6,7 @@ import { boardScopeLabel } from '../boardState';
 import { getRegisteredAccountId } from '../../profile/api/registrationApi';
 import './boardOwnershipDialog.css';
 
-const teamBoardRoles = ['擁有者', '編輯者', '管理員', 'owner', 'admin', 'editor', 'member', '成員'];
 const matches = (name: string, query: string) => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-const direct = '直接放入團隊';
 
 type Review = { preview: OwnershipPreview; account: string | null | undefined } | { error: string };
 
@@ -16,6 +14,7 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
   const { data, loading, ready, error } = useTeamData();
   const [teamId, setTeamId] = useState('');
   const [projectId, setProjectId] = useState<string | null>();
+  const [personalTarget, setPersonalTarget] = useState(false);
   const [teamQuery, setTeamQuery] = useState('');
   const [projectQuery, setProjectQuery] = useState('');
   const [attempt, retry] = useState(0);
@@ -32,15 +31,12 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
     if (group) group.push(project);
     else projectsByTeam.set(project.teamId, [project]);
   }
-  const directTeams = new Set(data.teams.filter(team => team.ownerUserId === account || team.canManage ||
-    team.members.some(member => member.userId === account && teamBoardRoles.includes(member.rawRole ?? member.role))).map(team => team.id));
-  const teams = data.teams.filter(team => projectsByTeam.has(team.id) || directTeams.has(team.id));
+  const teams = data.teams.filter(team => projectsByTeam.has(team.id));
   const team = teams.find(item => item.id === teamId);
   const projects = projectsByTeam.get(teamId) ?? [];
   const project = projects.find(item => item.id === projectId);
-  const sameLocation = projectId === null ? board.directTeamId === teamId : Boolean(project && board.projectId === project.id);
-  const canPlaceDirectly = directTeams.has(teamId);
-  const permitted = Boolean(team && (projectId === null ? canPlaceDirectly : project));
+  const sameLocation = personalTarget ? !board.projectId && !board.directTeamId : Boolean(project && board.projectId === project.id);
+  const permitted = personalTarget || Boolean(team && project);
   const shouldCheck = permitted && !sameLocation && ready && !error;
 
   useEffect(() => {
@@ -48,15 +44,13 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
     let current = true;
     const generation = reviewGeneration.current;
     const isCurrent = () => current && generation === reviewGeneration.current;
-    const target: OwnershipTarget = projectId
-      ? { kind: 'project', teamId, projectId }
-      : { kind: 'team', teamId };
+    const target: OwnershipTarget = personalTarget ? { kind: 'personal' } : { kind: 'project', teamId, projectId: projectId! };
     void previewBoardOwnership(board.id, target).then(
       preview => { if (isCurrent()) setReview({ preview, account }); },
       failure => { if (isCurrent()) setReview({ error: failure instanceof Error ? failure.message : '無法檢查移動權限。' }); },
     );
     return () => { current = false; };
-  }, [board.id, teamId, projectId, shouldCheck, attempt, account]);
+  }, [board.id, teamId, projectId, personalTarget, shouldCheck, attempt, account]);
 
   function clearReview() {
     reviewGeneration.current++;
@@ -64,16 +58,16 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
   }
 
   function selectProject(id: string | null) {
-    if (id === projectId) return;
+    if (id === projectId && !personalTarget) return;
     clearReview();
+    setPersonalTarget(false);
     setProjectId(id);
   }
 
   const preview = review && 'preview' in review && review.account === account ? review.preview : undefined;
   const issue = review && 'error' in review ? review.error : undefined;
   const checked = Boolean(shouldCheck && preview?.canMove && preview.token &&
-    preview.target.teamId === teamId &&
-    (projectId === null ? preview.target.kind === 'team' : preview.target.projectId === projectId));
+    (personalTarget ? preview.target.kind === 'personal' : preview.target.kind === 'project' && preview.target.teamId === teamId && preview.target.projectId === projectId));
 
   async function move() {
     if (submitting.current) return;
@@ -81,7 +75,7 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
     submitting.current = true;
     setMoving(true);
     try {
-      const target: OwnershipTarget = projectId ? { kind: 'project', teamId, projectId } : { kind: 'team', teamId };
+      const target: OwnershipTarget = personalTarget ? { kind: 'personal' } : { kind: 'project', teamId, projectId: projectId! };
       await moveBoardOwnership(board.id, target, preview.token);
     } catch (failure) {
       setReview({ error: '請重新檢查後再試一次。' });
@@ -94,6 +88,7 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
 
   const visibleTeams = teams.filter(item => matches(item.name, teamQuery));
   const visibleProjects = projects.filter(item => matches(item.name, projectQuery));
+  function choosePersonal() { clearReview(); setPersonalTarget(true); }
 
   return <TeamDialog title="移動白板" action="確認移動" disabled={!checked || moving} onClose={onClose} onSubmit={move}>
     <div className="ownership-summary"><strong>{board.name}</strong><p>目前歸屬：{boardScopeLabel(board)}</p></div>
@@ -106,6 +101,7 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
           {visibleTeams.map(item => <button key={item.id} type="button" aria-pressed={teamId === item.id} onClick={() => {
             if (teamId === item.id) return;
             clearReview();
+            setPersonalTarget(false);
             setTeamId(item.id);
             setProjectId(undefined);
             setProjectQuery('');
@@ -116,17 +112,16 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
         <label>搜尋專案<input className="field-control" type="search" disabled={!team} value={projectQuery} onChange={event => setProjectQuery(event.target.value)} /></label>
         <div className="ownership-options">
           {!team ? <p>請先選擇團隊。</p> : <>
-            <button type="button" aria-pressed={projectId === null} disabled={!canPlaceDirectly} onClick={() => selectProject(null)}>{direct}</button>
-            {!canPlaceDirectly && <p>您沒有直接移入此團隊的權限。</p>}
-            {!projects.length && <p>{canPlaceDirectly ? '此團隊沒有可移入的專案，可以直接放入團隊。' : '此團隊沒有可移入的專案。'}</p>}
+            {!projects.length && <p>此團隊沒有可移入的專案。</p>}
             {projects.length > 0 && !visibleProjects.length && <p>找不到符合搜尋的專案。</p>}
             {visibleProjects.map(item => <button key={item.id} type="button" aria-pressed={projectId === item.id} onClick={() => selectProject(item.id)}>{item.name}</button>)}
           </>}
         </div>
       </section>
     </fieldset>
+    <button type="button" className="team-secondary" aria-pressed={personalTarget} onClick={choosePersonal}>移至未分類</button>
     <div className="ownership-summary" aria-live="polite">
-      {team && <p>移動後位置：{team.name}{projectId === null ? ` / ${direct}` : project ? ` / ${project.name}` : '（請選擇存放位置）'}</p>}
+      {personalTarget ? <p>移動後位置：未分類白板</p> : team && <p>移動後位置：{team.name}{project ? ` / ${project.name}` : '（請選擇專案）'}</p>}
       {moving ? <p>正在移動白板…</p>
         : loading && !ready ? <p>正在載入可移入的位置…</p>
         : error ? <p role="alert">{error}</p>

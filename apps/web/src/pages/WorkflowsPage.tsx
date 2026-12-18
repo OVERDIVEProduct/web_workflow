@@ -51,7 +51,7 @@ export default function WorkflowsPage() {
         <h2 id="boards-heading">{query ? '搜尋結果' : '最近的白板'}</h2>
         <div className="board-section-tools">
           <nav aria-label="白板分類" className="board-filters board-scope-filters">
-            {([['all','全部白板'],['personal','未分類白板'],['team','團隊白板'],['project','專案白板']] as const).map(([key,label]) => (
+            {([['all','全部白板'],['personal','未分類白板'],['project','專案白板']] as const).map(([key,label]) => (
               <button
                 key={key}
                 type="button"
@@ -84,7 +84,7 @@ export default function WorkflowsPage() {
               <option value="shared">與我分享</option>
             </select>
 
-          {(scope==='team'||scope==='project')&&<select className="field-control" aria-label="篩選團隊" value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');setPage(1);}}><option value="">所有團隊</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
+          {scope==='project'&&<select className="field-control" aria-label="篩選團隊" value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');setPage(1);}}><option value="">所有團隊</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
           {scope==='project'&&<select className="field-control" aria-label="篩選專案" value={projectId} onChange={e=>{setProjectId(e.target.value);setPage(1);}}><option value="">所有專案</option>{projects.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
           <select className="field-control" aria-label="排序" value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
             <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option><option value="name">名稱排序</option>
