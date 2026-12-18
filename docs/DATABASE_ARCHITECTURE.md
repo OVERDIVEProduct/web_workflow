@@ -1,6 +1,28 @@
 # OVERDRIVE 資料庫架構與操作
 
-本文件統一說明 S13 資料庫架構、部署入口、版本管理及操作程序。正式資料庫異動以 Schema Contract、Migration 清單和兩份帶版號 SQL 為準；歷史階段的驗收紀錄不屬於部署依賴。
+本文件統一說明目前主線的 **S13** 資料庫架構、部署入口、版本管理及操作程序。正式資料庫異動以 Schema Contract、Migration 清單和兩份帶版號 SQL 為準；歷史階段的驗收紀錄不屬於部署依賴。本文件的 ERD 與資料表清單也以 S13 為準。
+
+| 主題 | 本文件位置 |
+| --- | --- |
+| 初始化、升級及開發指令 | [操作與升級](#操作與升級) |
+| 備份、還原與停止條件 | [操作與升級](#操作與升級)、[支援範圍及停止條件](#支援範圍及停止條件) |
+| Contract、Migration 與資料夾用途 | [內部契約與 Migration 管理](#內部契約與-migration-管理) |
+| 實體關聯與逐表外鍵 | [S13 實體關聯](#s13-實體關聯) |
+
+### 資料表分類
+
+| 類別 | 資料表 | 數量 |
+| --- | --- | ---: |
+| 帳號與工作階段 | `user_accounts`、`account_sessions`、`account_login_verifications`、`members` | 4 |
+| 團隊與專案 | `teams`、`team_members`、`team_invitations`、`projects`、`project_members` | 5 |
+| 白板與協作 | `boards`、`board_modules`、`workflows`、`board_yjs_snapshots`、`board_yjs_updates` | 5 |
+| 匿名與訪客相容 | `anonymous_sessions`、`board_guest_invites`、`board_guest_grants`、`board_access_settings`、`board_allowed_members`、`board_member_permissions`、`board_team_guest_invitations` | 7 |
+| 訂單與付款 | `orders`、`order_items`、`payment_attempts`、`payment_notifications`、`payment_jobs` | 5 |
+| 正式會員分享與權限 | `board_invitations`、`board_members`、`board_member_rules` | 3 |
+| 稽核與版本 | `audit_logs`、`event_outbox`、`schema_migrations` | 3 |
+| 收藏與留言 | `board_favorites`、`comments`、`board_comment_projection_state` | 3 |
+
+合計 **35 張表、243 個欄位、51 個外鍵**。上表是目前 S13 結構；七張匿名與訪客相容表仍屬本階段現行架構，未在此階段退場。
 
 ## 操作與升級
 
@@ -58,7 +80,7 @@ npm run db:verify -- --target=overdrive
 
 ## 內部契約與 Migration 管理
 
-正式部署從 mysql/ 的兩份帶版號 SQL 進入。schema/ 保存原 S04–S09 契約及 S13 白板表，diagnostics/ 是唯讀查核，legacy/ 的白板安裝器只支援原作者的早期升級和原本的留言測試。candidates/ 的 access-mode 案仍有隔離驗收依賴，不能封存或在正式流程執行。
+正式部署從 `mysql/` 的兩份 S13 帶版號 SQL 進入。`mysql/internal/schema/` 保存 S04–S09 契約及 S13 白板表；`mysql/internal/migrations.json` 記錄 Migration 的路徑、依賴與校驗碼。`mysql/internal/legacy/` 的白板安裝器供早期升級和留言測試；`mysql/internal/candidates/` 的 access-mode 案仍有隔離驗收依賴，不是正式部署入口。`mysql/development/` 僅供指定的開發情境，`mysql/tests/` 放隔離資料庫測試。`mysql/migrations/` 的 SQL 與相鄰說明保留各版本原始用途，不可直接當成 S13 全新安裝順序。根目錄其他原作者 SQL 仍供歷史驗證或個別功能參考，沒有被兩份 S13 正式入口取代為可任意刪除的檔案。
 
 ## Migration 版本管理
 
