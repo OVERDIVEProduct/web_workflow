@@ -1,14 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 const idleDelay = 3000;
 
-export function useBoardPresentation() {
+export function useBoardPresentation(onClose: () => void) {
   const surface = useRef<HTMLElement>(null);
   const exitButton = useRef<HTMLButtonElement>(null);
-  const launchButton = useRef<HTMLButtonElement>(null);
+  const close = useRef(onClose);
+  useLayoutEffect(() => { close.current = onClose; }, [onClose]);
   const session = useRef<{ surface: HTMLElement; entered: boolean }>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const [presenting, setPresenting] = useState(false);
   const [controlsVisible, setControlsVisible] = useState(true);
 
   function clearIdle() {
@@ -20,7 +20,9 @@ export function useBoardPresentation() {
     setControlsVisible(true);
     clearIdle();
     idleTimer.current = setTimeout(() => {
-      if (document.activeElement !== exitButton.current) setControlsVisible(false);
+      if (document.activeElement === exitButton.current) return;
+      if (surface.current?.querySelector(".board-presentation-controls:is(:hover, :active, :has(:focus-visible))")) return;
+      setControlsVisible(false);
     }, idleDelay);
   }
 
@@ -33,7 +35,7 @@ export function useBoardPresentation() {
     }
     session.current = null;
     clearIdle();
-    setPresenting(false);
+    close.current();
   }
 
   function start() {
@@ -41,10 +43,9 @@ export function useBoardPresentation() {
     if (!element || session.current) return;
     const current = { surface: element, entered: false };
     session.current = current;
-    setPresenting(true);
+    element.focus({ preventScroll: true });
     revealControls();
 
-    // Call synchronously from the button click so transient activation is kept.
     if (typeof element.requestFullscreen !== "function") return;
     try {
       void element.requestFullscreen().then(() => {
@@ -57,7 +58,10 @@ export function useBoardPresentation() {
     }
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Wait for the parent dialog to open and skip the StrictMode trial mount.
+    let active = true;
+    queueMicrotask(() => { if (active) start(); });
     const onFullscreenChange = () => {
       const current = session.current;
       if (!current) return;
@@ -65,7 +69,7 @@ export function useBoardPresentation() {
       else if (current.entered) {
         session.current = null;
         clearIdle();
-        setPresenting(false);
+        close.current();
       }
     };
     const discardSession = () => {
@@ -76,21 +80,17 @@ export function useBoardPresentation() {
     };
     const onPageHide = () => {
       discardSession();
-      setPresenting(false);
+      close.current();
     };
     document.addEventListener("fullscreenchange", onFullscreenChange);
     window.addEventListener("pagehide", onPageHide);
     return () => {
+      active = false;
       document.removeEventListener("fullscreenchange", onFullscreenChange);
       window.removeEventListener("pagehide", onPageHide);
       discardSession();
     };
   }, []);
 
-  useEffect(() => {
-    if (presenting) surface.current?.focus({ preventScroll: true });
-    else if (launchButton.current) launchButton.current.focus({ preventScroll: true });
-  }, [presenting]);
-
-  return { surface, exitButton, launchButton, presenting, controlsVisible, start, leave, revealControls };
+  return { surface, exitButton, controlsVisible, leave, revealControls };
 }
