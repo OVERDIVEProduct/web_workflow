@@ -5,19 +5,20 @@ import {projectAccess} from '../src/projectAccess.js';
 import {createProjectRepository} from '../src/projectRepository.js';
 import {handleProjectRequest} from '../src/projectHttpApi.js';
 import {createTeamBoardAclAdapter} from '../src/boardModules/teamBoardAcl.js';
+import {canManageBoardShare} from '../src/boardModules/boardShareRepository.js';
 import {hashSessionToken} from '../src/accountSessions.js';
 const owner={id:'owner',email:'owner@example.invalid'}, viewer={id:'viewer',email:'viewer@example.invalid'}, outsider={id:'outsider',email:'outside@example.invalid'};
 const base={id:'project',teamId:'team',ownerId:owner.id,projectOwnerId:null,projectVisibility:'Private',name:'Project',createdAt:new Date(1),teamName:'Team',description:'',priority:null};
 const data={teamId:'team',name:'Project',privacy:'Private',ownerEmail:owner.email};
 test('S06 project privacy and role matrix, including departed internal member',()=>{
- for(const [actor,ctx,view,manage] of [[owner,{},true,true],[viewer,{teamRole:'編輯者'},true,true],[viewer,{teamRole:'檢視者'},false,false],[viewer,{teamRole:'檢視者',projectVisibility:'Public'},true,false],[viewer,{teamRole:'檢視者',projectOwnerId:viewer.id},true,true],[viewer,{teamRole:'檢視者',projectRole:'檢視者',projectMemberSource:'team'},true,false],[viewer,{projectRole:'編輯者',projectMemberSource:'team'},false,false],[outsider,{projectRole:'編輯者',projectMemberSource:'external'},true,true],[outsider,{projectVisibility:'Public'},false,false]]){
+ for(const [actor,ctx,view,manage] of [[owner,{},true,true],[viewer,{teamRole:'編輯者'},false,false],[viewer,{teamRole:'管理員'},false,false],[viewer,{teamRole:'檢視者'},false,false],[viewer,{teamRole:'檢視者',projectVisibility:'Public'},true,false],[viewer,{teamRole:'編輯者',projectVisibility:'Public'},true,true],[viewer,{teamRole:'檢視者',projectOwnerId:viewer.id},true,true],[viewer,{teamRole:'編輯者',projectRole:'檢視者',projectMemberSource:'team'},true,false],[viewer,{projectRole:'編輯者',projectMemberSource:'team'},false,false],[outsider,{projectRole:'編輯者',projectMemberSource:'external'},true,true],[outsider,{projectVisibility:'Public'},false,false]]){
   const a=projectAccess({...base,...ctx},actor.id);assert.equal(a.canView,view);assert.equal(a.canManage,manage);assert.equal(a.canCreateBoard,manage);
  }
 });
-function fixture({board=false,teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true}={}){
+function fixture({board=false,teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private'}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
  if(sql.startsWith('SELECT DISTINCT p.id'))return [[{id:'project'}]];
- if(sql.startsWith('SELECT p.id,p.team_id')){if(sql.endsWith('FOR UPDATE'))events.push('lock-project');return [[{...base,teamRole:a[0]===owner.id?'擁有者':a[0]===viewer.id?teamRole:null,projectRole:a[0]===owner.id?null:memberRole,projectMemberSource:memberSource,ownerEmail:owner.email}]];}
+ if(sql.startsWith('SELECT p.id,p.team_id')){if(sql.endsWith('FOR UPDATE'))events.push('lock-project');return [[{...base,projectVisibility:visibility,teamRole:a[0]===owner.id?'擁有者':a[0]===viewer.id?teamRole:null,projectRole:a[0]===owner.id?null:memberRole,projectMemberSource:memberSource,ownerEmail:owner.email}]];}
  if(sql.startsWith('SELECT team_id FROM projects'))return [[{team_id:'team'}]];
  if(sql.startsWith('SELECT id FROM teams')){events.push('lock-team');return [[{id:'team'}]];}
  if(sql.startsWith('SELECT t.owner_user_id'))return [[{ownerId:owner.id,role:a[0]===owner.id?'擁有者':teamRole}]];
@@ -35,8 +36,16 @@ test('S06 create uses transaction and validated owner; denies viewer',async()=>{
  const f=fixture();const r=await f.repo.create(owner,data);assert.match(r.id,/^[a-f0-9-]{36}$/);assert.deepEqual(f.writes[0].a,[r.id,'team','Project','',null,owner.id,'Private']);assert.deepEqual(f.events,['begin','lock-team','commit','release']);
  for(const [g,a,status] of [[fixture({ownerFound:false}),owner,400],[fixture(),viewer,403]]){await assert.rejects(g.repo.create(a,data),{status});assert.equal(g.writes.length,0);assert.ok(g.events.includes('rollback'));}
 });
-test('S06 list and GET omit private records from unassigned team viewer and outsider',async()=>{
- const f=fixture();for(const actor of [viewer,outsider]){assert.deepEqual(await f.repo.list(actor),[]);await assert.rejects(f.repo.get(actor,'project'),{status:404});}
+test('project lists and direct reads require explicit private access and inherit public access',async()=>{
+ const f=fixture();
+ for(const actor of [viewer,outsider]){
+  assert.deepEqual(await f.repo.list(actor),[]);
+  await assert.rejects(f.repo.get(actor,'project'),{status:404});
+ }
+ const publicProject=fixture({visibility:'Public'});
+ assert.equal((await publicProject.repo.list(viewer))[0].id,'project');
+ assert.equal((await publicProject.repo.get(viewer,'project')).canManage,false);
+ assert.deepEqual(await publicProject.repo.list(outsider),[]);
  assert.equal((await f.repo.list(owner))[0].name,'Project');assert.equal((await f.repo.get(owner,'project')).canManageMembers,true);
 });
 test('S06 deletion locks project and refuses even soft-deleted board references',async()=>{
@@ -56,17 +65,69 @@ test('S06 external assignment needs verified recipient; external editor cannot m
  const j=fixture({memberSource:'external',memberRole:'編輯者'});await assert.rejects(j.repo.replaceMembers(outsider,'project',input),{status:403});assert.equal(j.writes.length,0);
  const k=fixture({verified:true});await assert.rejects(k.repo.replaceMembers(owner,'project',{members:[...input.members,...input.members]}),{status:400});assert.equal(k.writes.length,0);
 });
-test('S06 board ACL denies private-project viewer; explicit project viewer read only',async()=>{
+test('project board access follows visibility before applying board permissions',async()=>{
  const db=ctx=>({async execute(s){if(s.startsWith('SELECT project_id'))return [[{projectId:'project'}]];if(s.includes('FROM boards b')&&s.includes('COALESCE'))return [[{...base,creatorId:owner.id,teamRole:'檢視者',accessMode:'團隊成員皆可存取',...ctx}]];if(s.includes('board_member_rules'))return [[]];if(s.includes('board_members'))throw Error('Internal member must not fall back to guest');throw Error(s);}});
  const acl=createTeamBoardAclAdapter({});const request={userId:viewer.id,email:viewer.email,boardId:'b'};
- for(const action of ['board:read','board:edit','workflow:execute'])assert.equal(await acl.authorizeBoard(db({}),{...request,action}),false);
+ assert.equal(await acl.authorizeBoard(db({}),{...request,action:'board:read'}),false);
+ assert.equal(await acl.authorizeBoard(db({projectVisibility:'Public'}),{...request,action:'board:read'}),true);
+ for(const action of ['board:edit','workflow:execute'])assert.equal(await acl.authorizeBoard(db({}),{...request,action}),false);
  assert.equal(await acl.authorizeBoard(db({projectRole:'檢視者',projectMemberSource:'team'}),{...request,action:'board:read'}),true);
  assert.equal(await acl.authorizeBoard(db({projectRole:'檢視者',projectMemberSource:'team'}),{...request,action:'workflow:execute'}),false);
 });
 test('S06 board creation uses same FOR UPDATE lock and rejects viewer',async()=>{
  const acl=createTeamBoardAclAdapter({});const ctx={userId:viewer.id,email:viewer.email,projectId:'project',action:'board:create'};
- const db=role=>({async execute(s){assert.match(s,/FOR UPDATE$/);return [[{...base,teamRole:role}]];}});
- assert.equal(await acl.authorizeProjectCreate(db('檢視者'),ctx),false);assert.equal(await acl.authorizeProjectCreate(db('編輯者'),ctx),true);
+ const db=(role,visibility)=>({async execute(s){assert.match(s,/FOR UPDATE$/);return [[{...base,teamRole:role,projectVisibility:visibility}]];}});
+ assert.equal(await acl.authorizeProjectCreate(db('檢視者','Public'),ctx),false);
+ assert.equal(await acl.authorizeProjectCreate(db('編輯者','Public'),ctx),true);
+ assert.equal(await acl.authorizeProjectCreate(db('編輯者','Private'),ctx),false);
+});
+
+test('team inheritance applies to public projects without bypassing private project or board restrictions', async () => {
+ const memberContext = {...base, projectVisibility:'Public', teamRole:'檢視者'};
+ const access = projectAccess(memberContext, viewer.id);
+ assert.equal(access.canView, true);
+ assert.equal(access.canManage, false);
+ assert.equal(access.canCreateBoard, false);
+ assert.equal(projectAccess({...memberContext, id:'new-project'}, viewer.id).canView, true);
+ assert.equal(projectAccess({...memberContext, id:'new-team-project', teamId:'new-team'}, viewer.id).canView, true);
+ assert.equal(projectAccess({...memberContext, teamRole:null}, viewer.id).canView, false);
+ assert.equal(projectAccess({...memberContext, teamRole:'編輯者'}, viewer.id).canManage, true);
+ const privateProject = {...memberContext, projectVisibility:'Private'};
+ assert.equal(canManageBoardShare({...privateProject, creatorId:viewer.id, teamRole:'管理員'}, viewer.id), false);
+
+ const acl = createTeamBoardAclAdapter({});
+ const request = {userId:viewer.id, email:viewer.email, boardId:'b'};
+ const boardDb = (accessMode, overrides) => ({
+  async execute(sql) {
+   if (sql.startsWith('SELECT project_id')) return [[{projectId:'project'}]];
+   if (sql.includes('FROM boards b')) return [[{...memberContext, creatorId:owner.id, accessMode,...overrides}]];
+   assert.match(sql, /board_member_rules/);
+   return [[]];
+  },
+ });
+ const shared = boardDb('團隊成員皆可存取');
+ assert.equal(await acl.getBoardRole(shared, request), 'viewer');
+ assert.equal(await acl.authorizeBoard(shared, {...request, action:'board:read'}), true);
+ assert.equal(await acl.authorizeBoard(shared, {...request, action:'board:edit'}), false);
+ assert.equal(await acl.authorizeBoard(boardDb('僅限指定成員'), {...request, action:'board:read'}), false);
+ for(const teamRole of ['檢視者','編輯者','管理員']){
+  const privateBoard = boardDb('團隊成員皆可存取', {...privateProject,creatorId:viewer.id,teamRole});
+  assert.equal(await acl.getBoardRole(privateBoard, request), null);
+ }
+ const sharedPrivate = boardDb('團隊成員皆可存取', {...privateProject,creatorId:viewer.id,projectRole:'檢視者',projectMemberSource:'team'});
+ assert.equal(await acl.getBoardRole(sharedPrivate, request), 'viewer');
+});
+
+test('private project creator retains access and external editors cannot broaden visibility', async () => {
+ const f=fixture({teamRole:'編輯者'});
+ await f.repo.create(viewer,{...data,ownerEmail:''});
+ assert.equal(f.writes[0].a[5],viewer.id);
+ const publicProject=fixture({teamRole:'編輯者',visibility:'Public'});
+ await publicProject.repo.update(viewer,'project',{...data,ownerEmail:''});
+ assert.equal(publicProject.writes[0].a[4],viewer.id);
+ const external=fixture({memberSource:'external',memberRole:'編輯者'});
+ await assert.rejects(external.repo.update(outsider,'project',{...data,ownerEmail:'',privacy:'Public'}),{status:403});
+ assert.equal(external.writes.length,0);
 });
 test('S06 HTTP routes require valid session, allowed origin and expected account for writes',async()=>{
  const calls=[];const repository=new Proxy({}, {get:(_,name)=>async(...args)=>{calls.push([name,args]);return {ok:true};}});const pool={async execute(s,a){assert.match(s,/FROM account_sessions/);return [a[0].equals(hashSessionToken('s06'))?[owner]:[]];}};

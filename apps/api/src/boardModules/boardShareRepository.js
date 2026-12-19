@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { projectAccess } from '../projectAccess.js';
+import { isTeamManager, projectAccess } from '../projectAccess.js';
 import { teamVerifiedEmailSql, invitationDays } from '../teamRepository.js';
 
 import { boardAccessMode } from './boardAccessMode.js';
@@ -31,9 +31,12 @@ async function context(db, boardId, userId, accessModeStorage) {
 export function canManageBoardShare(board,userId) {
   if(!board||!userId)return false;
   if(!board.teamId)return board.boardOwnerId===userId;
-  const inherited=projectAccess(board,userId);
-  return board.ownerId===userId||['擁有者','管理員','owner','admin'].includes(board.teamRole)||
-    (board.creatorId===userId&&inherited.canView&&inherited.teamMember);
+  const access=projectAccess(board,userId);
+  const publicProject=board.projectVisibility==='Public';
+  return board.ownerId===userId||(access.canView&&access.teamMember&&(
+    (publicProject&&isTeamManager(board.teamRole))||
+    (board.creatorId===userId&&(publicProject||access.canManage))
+  ));
 }
 async function manager(db,boardId,actor,accessModeStorage){
   const board=await context(db,boardId,actor.id,accessModeStorage);

@@ -37,8 +37,12 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
     const context = await teamContext(connection, boardId, userId, email);
     if (!context) return null;
     const access = projectAccess(context,userId);
-    if (context.ownerId === userId || isTeamManager(context.teamRole) || (access.canView && context.creatorId === userId)) return result("owner", "inherited", access.teamMember);
     if (access.canView) {
+      const publicProject = context.projectVisibility === "Public";
+      const mayManageAsCreator = context.creatorId === userId && (publicProject || (access.teamMember && access.canManage));
+      if (context.ownerId === userId || (publicProject && isTeamManager(context.teamRole)) || mayManageAsCreator) {
+        return result("owner", "inherited", access.teamMember);
+      }
       // Board-level overrides still take precedence. Restricted mode cannot be bypassed by project role.
       const [rules] = access.teamMember ? await connection.execute(
         "SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules WHERE board_id = ? AND user_id = ? LIMIT 1",

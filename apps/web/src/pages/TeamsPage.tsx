@@ -51,7 +51,7 @@ export default function TeamsPage() {
       const teamId = String(form.get('teamId') ?? '');
       const ownerEmail = String(form.get('ownerEmail') ?? '') || undefined;
       if (ownerEmail && !data.teams.find(team => team.id === teamId)?.members.some(member => member.email === ownerEmail)) throw new Error('專案擁有者必須是所屬團隊成員。');
-      await mutateProject('/api/projects','POST',{teamId,name,description:String(form.get('description')??'').trim(),ownerEmail,priority:null,privacy:'Private'});
+      await mutateProject('/api/projects','POST',{teamId,name,description:String(form.get('description')??'').trim(),ownerEmail,priority:null,privacy:String(form.get('privacy')??'Public')});
     } else if (dialog.kind === 'editTeam') {
       await mutateTeam(`/api/teams/${encodeURIComponent(dialog.team.id)}`,'PATCH',{name});
       setDialog(null);return;
@@ -160,6 +160,7 @@ export default function TeamsPage() {
         {dialog.kind === 'project' && <label>團隊名稱<select className="field-control" name="teamId" required value={selectedProjectTeam} onChange={e=>{setSelectedProjectTeam(e.target.value);setSelectedOwner('');}}><option value="" disabled>選擇團隊</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>}
         {dialog.kind === 'project' && <label>專案擁有者（選填）<select className="field-control" name="ownerEmail" value={selectedOwner} onChange={e=>setSelectedOwner(e.target.value)}><option value="">沿用團隊管理權限（預設）</option>{(data.teams.find(t=>t.id===selectedProjectTeam)?.members??[]).map(member => <option key={member.userId??member.email} value={member.email}>{member.name || member.email}</option>)}</select></label>}
         <label>{dialog.kind === 'team' || dialog.kind === 'editTeam' ? '團隊名稱' : '專案名稱'}<input className="field-control" name="name" required maxLength={80} defaultValue={dialog.kind === 'editTeam' ? dialog.team.name : ''}/></label>
+        {dialog.kind === 'project' && <label>專案隱私設定<select className="field-control" name="privacy" defaultValue="Public"><option value="Public">公開（團隊成員可存取）</option><option value="Private">私人（僅限授權成員）</option></select></label>}
         {dialog.kind === 'team' && <section className="team-create-invites" aria-label="新增團隊成員">
           <h3>新增團隊成員</h3><p className="notice">建立團隊後送出站內邀請，初始角色為檢視者；受邀會員須完成 Email 驗證後接受。</p>
           <label>邀請有效期限<select className="field-control" name="duration" defaultValue="7d">{[['24h','24 小時'],['3d','3 天'],['7d','7 天'],['30d','30 天'],['forever','永久有效']].map(([value,label])=><option key={value} value={value}>{label}</option>)}</select></label>

@@ -134,6 +134,50 @@ test('S4: recovery refuses projection/history mismatch without overwriting store
   finally { rooms.close(); }
 });
 
+test('recovery accepts MySQL coordinate rounding but rejects a different position', async () => {
+  const { db, service } = fakeStorage();
+  const doc = new Y.Doc();
+  putNote(doc, 'rounded');
+  doc.getMap('nodes').get('rounded').set('x', 482.53433990478516);
+  db.snapshot = { ...db.snapshot, stateUpdate: Y.encodeStateAsUpdate(doc) };
+  db.graph = projectYjsGraph(doc);
+  db.graph.nodes[0].position.x = 482.5343399047851;
+  doc.destroy();
+  const rooms = new BoardCollaborationRooms(service);
+  try {
+    const room = await rooms.open(boardId, actor);
+    assert.equal(projectYjsGraph(room.doc).nodes[0].position.x, 482.53433990478516);
+    assert.equal(db.commitCount, 0);
+  } finally { rooms.close(); }
+
+  db.graph.nodes[0].position.x += 0.00001;
+  const conflictingRooms = new BoardCollaborationRooms(service);
+  try {
+    await assert.rejects(conflictingRooms.open(boardId, actor), { code: 'YJS_RECOVERY_CONFLICT' });
+  } finally { conflictingRooms.close(); }
+});
+
+test('replaying an already applied update skips persistence despite different encoded bytes', async () => {
+  const { db, service } = fakeStorage();
+  const rooms = new BoardCollaborationRooms(service);
+  const clone = new Y.Doc();
+  try {
+    const room = await rooms.open(boardId, actor);
+    room.doc.gc = false;
+    const metadata = room.doc.getMap('workflowMetadata');
+    metadata.set('example', 'first');
+    metadata.set('example', 'second');
+    const retry = Y.encodeStateAsUpdate(room.doc);
+    Y.applyUpdate(clone, retry);
+    assert.notDeepEqual(Y.encodeStateAsUpdate(clone), retry);
+    const result = await rooms.submitUpdate(boardId, room, retry, actor);
+    assert.equal(result.durable, true);
+    assert.equal(result.unchanged, true);
+    assert.equal(db.commitCount, 0);
+    assert.equal(room.invalid, false);
+  } finally { clone.destroy(); rooms.close(); }
+});
+
 test('S4: projection filters unresolved group and edge references after concurrent deletion', () => {
   const doc = new Y.Doc(); putNote(doc, 'one'); putNote(doc, 'two');
   doc.getMap('edges').set('edge', JSON.stringify({ id: 'edge', source: 'one', target: 'two' }));

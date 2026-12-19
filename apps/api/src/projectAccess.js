@@ -1,6 +1,6 @@
-// S06: preserve the existing project UI's Public/Private and editor management rules.
 export const isTeamManager = role=>['擁有者','管理員','owner','admin'].includes(role);
 export const isEditor = role=>['編輯者','editor','成員','member'].includes(role);
+
 export function projectAccess(context,actorId) {
   if(!context||!actorId)return {canView:false,canManage:false,canCreateBoard:false};
   const teamOwner=context.ownerId===actorId;
@@ -8,9 +8,10 @@ export function projectAccess(context,actorId) {
   const projectOwner=teamMember&&context.projectOwnerId===actorId;
   // Internal designation ceases to authorize when the account leaves the team.
   const explicit=['編輯者','檢視者'].includes(context.projectRole)&&(context.projectMemberSource==='external'||(context.projectMemberSource==='team'&&teamMember));
-  const canManage=teamOwner||isTeamManager(context.teamRole)||isEditor(context.teamRole)||projectOwner||(explicit&&isEditor(context.projectRole));
-  const canView=canManage||explicit||(teamMember&&context.projectVisibility==='Public');
-  return {canView,canManage,canCreateBoard:canManage,teamMember,projectOwner,explicit};
+  const sharedWithTeam=teamMember&&context.projectVisibility==='Public';
+  const canManage=teamOwner||projectOwner||(explicit&&isEditor(context.projectRole))||
+    (sharedWithTeam&&(isTeamManager(context.teamRole)||isEditor(context.teamRole)));
+  return {canView:canManage||explicit||sharedWithTeam,canManage,canCreateBoard:canManage,teamMember,projectOwner,explicit};
 }
 export async function readProjectContext(db,id,actorId,{lock=false}={}) {
  const [rows]=await db.execute(`SELECT p.id,p.team_id AS teamId,p.name,p.description,p.priority,p.created_at AS createdAt,p.visibility AS projectVisibility,p.owner_user_id AS projectOwnerId,t.name AS teamName,t.owner_user_id AS ownerId,tm.role AS teamRole,pm.role AS projectRole,pm.source AS projectMemberSource,u.email AS ownerEmail

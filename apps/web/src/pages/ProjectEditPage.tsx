@@ -27,6 +27,7 @@ export default function ProjectEditPage() {
   if (!project) return <div className="page-container"><p className="panel">找不到此專案。</p><Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link></div>;
   if (!project.canManage) return <div className="page-container"><p role="alert">沒有專案管理權限。</p><Link to={ROUTES.teams}>返回團隊管理</Link></div>;
   const currentProject = project;
+  const projectPrivacy = currentProject.privacy ?? 'Private';
   const activeTeam=selectedTeam??project.teamId;
   const activeOwner=selectedOwner??project.ownerEmail??'';
   async function save(form: FormData) {
@@ -38,7 +39,7 @@ export default function ProjectEditPage() {
     const ownerEmail = String(form.get('ownerEmail') ?? '') || undefined;
     if (!name) throw Error('請輸入專案名稱。');
     await mutateProject(`/api/projects/${encodeURIComponent(projectId)}`,'PATCH',{
-      name,description,teamId,ownerEmail,privacy:String(form.get('privacy')),
+      name,description,teamId,ownerEmail,privacy:String(form.get('privacy') ?? projectPrivacy),
       priority:String(form.get('priority')||'')||null,
     });
     navigate(returnPath, { state: returnState });
@@ -47,7 +48,7 @@ export default function ProjectEditPage() {
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
-    if (String(form.get('privacy')) !== (currentProject.privacy ?? 'Private')) {
+    if (String(form.get('privacy') ?? projectPrivacy) !== projectPrivacy) {
       setPrivacyConfirmation(form);
       return;
     }
@@ -60,7 +61,7 @@ export default function ProjectEditPage() {
       <label>專案擁有者（選填）<select className="field-control" name="ownerEmail" value={activeOwner} onChange={e=>setSelectedOwner(e.target.value)}><option value="">沿用團隊管理權限（預設）</option>{!data.teams.some(t=>t.id===activeTeam)&&activeOwner&&<option value={activeOwner}>{activeOwner}</option>}{(data.teams.find(item=>item.id===activeTeam)?.members??[]).map(member=><option key={member.userId??member.email} value={member.email}>{member.name||member.email}</option>)}</select></label>
       <label>專案名稱<input className="field-control" name="name" required maxLength={80} defaultValue={project.name}/></label>
       <label>專案簡述（非必填）<textarea className="field-control team-textarea" name="description" maxLength={400} defaultValue={project.description}/></label>
-      <label>專案隱私設定<select className="field-control" name="privacy" defaultValue={project.privacy ?? 'Private'}><option value="Public">公開</option><option value="Private">私人</option></select></label>
+      <label>專案隱私設定<select className="field-control" name="privacy" defaultValue={projectPrivacy} disabled={!project.canManageMembers}><option value="Public">公開（團隊成員可存取）</option><option value="Private">私人（僅限授權成員）</option></select></label>
       <label>優先程度<select className="field-control" name="priority" defaultValue={project.priority ?? ''}><option value="">無標籤</option><option value="high">高優先</option><option value="medium">中優先</option><option value="low">低優先</option></select></label>
       {error && <p role="alert">{error}</p>}
       <div className="team-toolbar"><button type="submit" disabled={busy} className="primary-button">{busy?'儲存中…':'儲存'}</button><Link className="team-secondary" to={returnPath} state={returnState}>取消</Link></div>

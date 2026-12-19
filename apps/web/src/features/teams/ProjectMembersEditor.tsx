@@ -36,6 +36,16 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
   const [busy,setBusy]=useState(false);
   async function save(){if(busy)return;setBusy(true);setError('');try{await onSubmit(members);}catch(e){setError(e instanceof Error?e.message:'無法儲存。');}finally{setBusy(false);}}
   const memberByEmail = new Map((team?.members ?? []).map(member => [member.email.trim().toLowerCase(), member]));
+  const assignedEmails = new Set(members.map(member => member.email.trim().toLowerCase()));
+  const ownerIds = new Set([team?.ownerUserId, project.ownerUserId].filter(Boolean));
+  const inheritedMembers = [...memberByEmail.entries()]
+    .filter(([key, member]) => !assignedEmails.has(key) && (project.privacy === 'Public' || ownerIds.has(member.userId)))
+    .map(([, member]) => ({
+      ...member,
+      role: ownerIds.has(member.userId) ? '擁有者' : ['管理員', 'admin'].includes(member.rawRole ?? '') ? '管理員' : member.role,
+      source: 'inherited' as const,
+    }));
+  const displayedMembers = [...members, ...inheritedMembers].sort((a, b) => a.email.localeCompare(b.email));
 
   function addMember() {
     const normalized = email.trim().toLowerCase();
@@ -50,19 +60,21 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
   return <div className="project-member-page-form">
     <p className="notice">成員權限只套用於此專案，不會變更團隊角色。變更會儲存在伺服器。外部成員須為已驗證的正式會員。</p>
     <section className="project-member-manager" aria-label="專案成員清單">
-      <h3>目前專案成員（{members.length}）</h3>
-      {members.length ? <ul className="project-member-list">{members.map(member => <li key={member.email}>
+      <h3>目前專案成員（{displayedMembers.length}）</h3>
+      {displayedMembers.length ? <ul className="project-member-list">{displayedMembers.map(member => <li key={member.email}>
         <UserAvatar className="team-avatar" kind="member"
           identity={team?.members.find(item => item.email.toLowerCase() === member.email.toLowerCase())?.userId
             || (getRegisteredAccountDetails()?.email?.toLowerCase() === member.email.toLowerCase() ? getRegisteredAccountId() : null)
             || member.email.toLowerCase()} width={36} height={36} alt="" />
         <span className="project-member-identity"><strong>{member.name || member.email}</strong><small>{member.email}</small></span>
-        <select className="field-control" aria-label={`${member.email}的專案權限`} value={member.role} onChange={event => {
-          setMembers(current => current.map(item => item.email === member.email ? { ...item, role: event.target.value as ProjectMemberRole } : item));
-        }}><option value="編輯者">編輯者</option><option value="檢視者">檢視者</option></select>
-        <button type="button" className="icon-control" aria-label={`從專案移除 ${member.email}`} onClick={() => {
-          setMembers(current => current.filter(item => item.email !== member.email));
-        }}>×</button>
+        {member.source === 'inherited' ? <span>{member.role}{member.userId === project.ownerUserId ? ' · 專案擁有者' : ' · 沿用團隊'}</span> : <>
+          <select className="field-control" aria-label={`${member.email}的專案權限`} value={member.role} onChange={event => {
+            setMembers(current => current.map(item => item.email === member.email ? { ...item, role: event.target.value as ProjectMemberRole } : item));
+          }}><option value="編輯者">編輯者</option><option value="檢視者">檢視者</option></select>
+          <button type="button" className="icon-control" aria-label={`從專案移除 ${member.email}`} onClick={() => {
+            setMembers(current => current.filter(item => item.email !== member.email));
+          }}>×</button>
+        </>}
       </li>)}</ul> : <p className="notice">此專案目前沒有專屬成員。</p>}
     </section>
     <section className="project-member-add" aria-label="新增專案成員">

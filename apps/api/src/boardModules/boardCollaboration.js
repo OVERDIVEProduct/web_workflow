@@ -88,6 +88,21 @@ function canonicalGraph(graph) {
   };
 }
 
+function sameRecoveredGraph(stored, recovered) {
+  const sortById = graph => Object.fromEntries(Object.entries(graph).map(([key, rows]) =>
+    [key, rows.slice().sort((a, b) => a.id.localeCompare(b.id))]));
+  const storedPositions = new Map(stored.nodes.map(node => [node.id, node.position]));
+  const sameCoordinate = (a, b) => Number.isFinite(a) && Number.isFinite(b) &&
+    Math.abs(a - b) <= Number.EPSILON * Math.max(Math.abs(a), Math.abs(b));
+  // MySQL JSON can round a coordinate by one floating-point step on readback.
+  const recoveredNodes = recovered.nodes.map(node => {
+    const position = storedPositions.get(node.id);
+    if (!position || !sameCoordinate(position.x, node.position.x) || !sameCoordinate(position.y, node.position.y)) return node;
+    return { ...node, position };
+  });
+  return isDeepStrictEqual(sortById(stored), sortById({ ...recovered, nodes: recoveredNodes }));
+}
+
 function sendSyncStep1(socket, doc) {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, MESSAGE_SYNC);
@@ -173,8 +188,7 @@ export class BoardCollaborationRooms {
         const check = new Y.Doc();
         try {
           seedDoc(check, graph);
-          const normalized = value => Object.fromEntries(Object.entries(value).map(([key, rows]) => [key, rows.slice().sort((a,b) => a.id.localeCompare(b.id))]));
-          if (!isDeepStrictEqual(normalized(graphFromDoc(check)), normalized(graphFromDoc(doc)))) throw Object.assign(new Error("Stored graph and Yjs history disagree; manual recovery required."), { code: "YJS_RECOVERY_CONFLICT", status: 409 });
+          if (!sameRecoveredGraph(graphFromDoc(check), graphFromDoc(doc))) throw Object.assign(new Error("Stored graph and Yjs history disagree; manual recovery required."), { code: "YJS_RECOVERY_CONFLICT", status: 409 });
         } catch (error) { doc.destroy(); throw error; }
         finally { check.destroy(); }
       }
@@ -288,9 +302,11 @@ export class BoardCollaborationRooms {
     const candidate = new Y.Doc();
     try {
         Y.applyUpdate(candidate, Y.encodeStateAsUpdate(room.doc));
+        // A replay can normalize the encoded state without changing the document.
+        const before = Buffer.from(Y.encodeStateAsUpdate(candidate));
         Y.applyUpdate(candidate, update);
         if (candidate.store.pendingStructs || candidate.store.pendingDs) throw Object.assign(new Error("Yjs update has unresolved dependencies."), { code: "YJS_INCOMPLETE_UPDATE", status: 422 });
-        if (Buffer.from(Y.encodeStateAsUpdate(candidate)).equals(Buffer.from(Y.encodeStateAsUpdate(room.doc)))) {
+        if (Buffer.from(Y.encodeStateAsUpdate(candidate)).equals(before)) {
           return { moduleRevisions: { ...room.revisions }, boardRevision: room.boardRevision, updateSeq: room.updateSeq, durable: true, unchanged: true };
         }
         const validation = validateCommentUpdate(room.doc, candidate, actor);

@@ -26,7 +26,9 @@ export default function ProjectMembersPage() {
   }
   return <div className="page-container">
     <PageTitle title="專案成員管理" subtitle={`${team?.name ?? '未歸屬團隊'} · ${project.name}`} back={<Link to={returnPath} state={returnState}>{returnState?.teamProjects ? '返回專案列表' : '返回團隊管理'}</Link>} />
-    <p className="notice">成員與權限僅套用於此專案；白板沿用專案權限。資料儲存在伺服器。</p>
+    <p className="notice">{project.privacy === 'Public'
+      ? '團隊成員會自動加入此專案。個別專案授權可在下方管理。'
+      : '團隊擁有者、專案擁有者和指定成員可存取此私人專案。'}</p>
     <ProjectMembersEditor project={project} team={team} onSubmit={save} />
   </div>;
 }
