@@ -5,6 +5,7 @@ import { getBezierPath, getSmoothStepPath, getStraightPath, Position } from "@xy
 import { boardTemplates, templateLineColor, type BoardTemplate } from "./catalog";
 import { templateEndpoint, templateShapeIndex } from "./instantiate";
 import { shapes } from "../components/shapeOptions";
+import { defaultArrowFontSize } from "../arrowLabelStyle";
 
 const positions = { left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom };
 
@@ -29,7 +30,7 @@ export function TemplateThumbnail({ template, placement = false }: { template: B
         const [path, x, y] = getPath(points);
         return <g key={`${edge.source[0]}-${edge.target[0]}`}>
           <path d={path} fill="none" stroke={templateLineColor} strokeWidth={2} markerEnd={edge.arrow ? `url(#${markerId})` : undefined} />
-          {edge.label && <text x={x} y={y - 10} textAnchor="middle" fontSize={30}>{edge.label}</text>}
+          {edge.label && <text x={x} y={y - 10} textAnchor="middle" fontSize={defaultArrowFontSize}>{edge.label}</text>}
         </g>;
       })}
       {template.nodes.map(node => {

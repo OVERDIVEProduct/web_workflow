@@ -354,3 +354,7 @@ AM seeds/測試假資料與操作驗證手冊.md
 ?? apps/web/test/browser/s14-long-reconnect.browser.mjs
 ?? apps/web/test/browser/s14-seed-acl.browser.mjs
 ```
+
+## PR #127 主線整合後的資料庫補充
+
+主線新增密碼重設流程與已發布 Migration 012_account_password_resets.sql。現行 S14 Contract 與全新初始化 SQL 已加入 account_password_resets，結構由先前驗收的 28 表／205 欄／44 外鍵更新為 **29 表／211 欄／45 外鍵**。前文 28 表實測數字保留為當時紀錄；合併後的全新隔離 MySQL 初始化與白板瀏覽器測試已重跑通過。原先 28 表的 S14 實例不會自動升級，也不得直接重跑全新初始化 SQL 來變更舊庫。

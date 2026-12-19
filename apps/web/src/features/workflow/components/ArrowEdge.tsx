@@ -1,8 +1,10 @@
 import { useId, type CSSProperties } from "react";
-import { BaseEdge, getBezierPath, getSmoothStepPath, getStraightPath, type EdgeProps } from "@xyflow/react";
+import { BaseEdge, EdgeText, getBezierPath, getSmoothStepPath, getStraightPath, type EdgeProps } from "@xyflow/react";
+import { defaultArrowFontSize } from "../arrowLabelStyle";
 
 export default function ArrowEdge(props: EdgeProps) {
   const id = useId().replace(/[^a-zA-Z0-9_-]/g, "");
+  const fontSize = props.labelStyle?.fontSize ?? defaultArrowFontSize;
   const kind = props.data?.arrowPath ?? 0;
   const [path, labelX, labelY] = kind === 2 ? getStraightPath(props) : kind === 1 ? getBezierPath(props) : getSmoothStepPath(props);
   // Selection/focus must keep the configured color on both the line and markers.
@@ -24,8 +26,11 @@ export default function ArrowEdge(props: EdgeProps) {
         </g>
       </marker>;
     })}</defs>
-    <BaseEdge id={props.id} path={path} labelX={labelX} labelY={labelY} label={props.label} labelStyle={props.labelStyle}
-      labelShowBg={props.labelShowBg} labelBgStyle={props.labelBgStyle} labelBgPadding={props.labelBgPadding} labelBgBorderRadius={props.labelBgBorderRadius}
+    <BaseEdge id={props.id} path={path}
       markerStart={marker("start")} markerEnd={marker("end")} interactionWidth={props.interactionWidth} style={{ ...lineStyle, ...colorStyle }} />
+    {/* EdgeText measures on label changes only; remeasure when its font size changes. */}
+    <EdgeText key={String(fontSize)} x={labelX} y={labelY} label={props.label}
+      labelStyle={{ ...props.labelStyle, fontSize }} labelShowBg={props.labelShowBg}
+      labelBgStyle={props.labelBgStyle} labelBgPadding={props.labelBgPadding} labelBgBorderRadius={props.labelBgBorderRadius} />
   </>;
 }

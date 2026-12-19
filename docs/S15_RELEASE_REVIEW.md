@@ -135,3 +135,7 @@ git -c core.whitespace=cr-at-eol diff --check
 上文為各階段當時紀錄。最新 S14 隔離環境已完成正式白板 95 秒閒置、Main API 停止後 WS 實際斷線及恢復、範例房間短效期過期、正式檢視者唯讀瀏覽器測試。歷史檔案整理也已執行，`mysql/` 從 43 個檔案精簡至 27 個；已發布 Migration SQL 與原 SHA-256 保留。完整前後目錄、修正內容與測試數字見 [S14 實作驗收](S14_IMPLEMENTATION_REVIEW.md#s14-剩餘驗收與歷史檔案退場2026-12-18)。
 
 最終 API／Worker：343 項中 340 通過、0 失敗、3 跳過；3 個跳過項均為需獨立 MySQL 環境的 S14 ACL、假 Stage 金流、Audit Log／Event Outbox，已各在隔離環境單獨執行 1 項通過。Web／Shared：178 通過；一次性隔離 MySQL 8.4 的白板鎖定瀏覽器測試 3 通過；範例房間 API／WS 5 通過。TypeScript、Schema Contract／ERD／Migration SHA-256、Production Build 均通過。隔離資料庫仍為 28 表、205 欄、44 外鍵，七張退場表不存在。真實外部 Email 驗證後接受邀請與真實第三方金流端到端操作均未執行、不列為通過；依本次結案範圍決定，兩者不納入本次驗收，也不阻擋本次 Git 提交與 PR。既有 Email、金流功能及自動化測試保留。上文「待人工驗收」和當時的交付判定保留為歷史紀錄，沒有改寫原始測試事實。S15 仍是最後開發階段，不新增 S16。沒有 Commit、Push、PR 或正式資料庫操作。
+
+## PR #127 主線整合補充
+
+現行 S14 全新庫納入主線密碼重設資料表後為 **29 表／211 欄／45 外鍵**；前述 28 表數字及測試結果是整合前的歷史驗收紀錄。主線新密碼重設功能、白板工具及專案頁面變更已保留；合併後的資料庫契約檢查、API／Worker、Web／Shared、Production Build 與全新隔離 MySQL 白板測試均通過。

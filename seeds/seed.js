@@ -138,7 +138,7 @@ async function check(db, expectedRows = accountNames.length) {
     counts[table.name] = row.count;
   }
   const [fk] = await db.query('SELECT TABLE_NAME,CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()');
-  assert.equal(fk.length, 44);
+  assert.equal(fk.length, 45);
   const [accounts] = await query(db,"SELECT id,email FROM user_accounts WHERE email LIKE 's14-seed-%@example.test'");
   assert.equal(accounts.length, expectedRows);
   const [boards] = await query(db,`SELECT id FROM boards WHERE id LIKE '${boardPrefix}%'`);
@@ -166,7 +166,7 @@ async function check(db, expectedRows = accountNames.length) {
     const setRun = result.nodeRuns.find(run => run.nodeId === 'set');
     assert.deepEqual(setRun.outputItemsByPort.main.map(item => item.json.copied), [3,7]);
   }
-  console.log(JSON.stringify({schemaTables:28,foreignKeys:fk.length,accounts:accounts.length,boards:boards.length,tableCounts:counts},null,2));
+  console.log(JSON.stringify({schemaTables:29,foreignKeys:fk.length,accounts:accounts.length,boards:boards.length,tableCounts:counts},null,2));
 }
 
 async function reset(db) {

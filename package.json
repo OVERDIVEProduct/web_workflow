@@ -31,6 +31,7 @@
     "db:seed": "node seeds/seed.js seed",
     "db:seed:check": "node seeds/seed.js check",
     "db:seed:reset": "node seeds/seed.js reset",
+    "db:open-workbench": "powershell -ExecutionPolicy Bypass -File scripts/open-required-sql.ps1",
     "precheck": "npm run db:check"
   }
 }

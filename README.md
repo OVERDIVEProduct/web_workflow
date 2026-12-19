@@ -15,7 +15,7 @@ OVERDRIVE 是 React 工作流程編輯器，提供正式會員白板、團隊與
 
 ## S14 全新資料庫
 
-全新安裝使用 MySQL 8.4 與 [`S14 初始化 SQL`](mysql/S14_全新資料庫初始化.sql)，結構為 **28 張表、205 個欄位、44 個外鍵約束**。七張舊匿名／訪客表已退場；既有舊庫不會自動升級，也不可直接套用全新初始化檔。欄位型別、可空值、預設值與索引以 [`s14-contract.json`](mysql/internal/schema/s14-contract.json) 為準；資料表關係與用途見[資料庫架構](docs/DATABASE_ARCHITECTURE.md)。
+全新安裝使用 MySQL 8.4 與 [`S14 初始化 SQL`](mysql/S14_全新資料庫初始化.sql)，結構為 **29 張表、211 個欄位、45 個外鍵約束**。七張舊匿名／訪客表已退場；既有舊庫不會自動升級，也不可直接套用全新初始化檔。欄位型別、可空值、預設值與索引以 [`s14-contract.json`](mysql/internal/schema/s14-contract.json) 為準；資料表關係與用途見[資料庫架構](docs/DATABASE_ARCHITECTURE.md)。
 
 S04～S13 的執行期契約與升級工具已退出現行專案。已發布 Migration 的 SQL 原文與校驗清單仍保留於 `mysql/migrations/`、`mysql/internal/migrations.json`，供版本追溯；不作為 S14 新庫安裝命令。
 

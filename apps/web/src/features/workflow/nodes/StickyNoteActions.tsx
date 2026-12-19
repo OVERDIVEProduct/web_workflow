@@ -1,10 +1,13 @@
 import { createContext, useContext, type ReactNode, type RefObject } from "react";
 
+export type ShapeRect = { x: number; y: number; width: number; height: number };
 type Actions = {
   readOnly?: boolean;
   finishText?: RefObject<(() => boolean) | null>;
   commitText: (id: string, text: string, original?: string) => boolean | void;
   canResize: boolean;
+  canResizeShape?: boolean;
+  resizeShape?: (id: string, rect: ShapeRect, resizing?: boolean) => void;
   stopCapture: () => void;
   onEditingChange: (id: string | undefined) => void;
   canEdit?: (id: string) => boolean;

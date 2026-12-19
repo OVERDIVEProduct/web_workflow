@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import type { CSSProperties } from "react";
 import ColorEditor from "./ColorEditor";
 import ColorOpenButton from "./ColorOpenButton";
-import { getShapeTextLayout, shapes } from "./shapeOptions";
+import { shapes } from "./shapeOptions";
 import StickyNoteDragPreview, { type StickyNoteDropTarget } from "./StickyNoteDragPreview";
 
 export type AnnotationKind = "sticky" | "text" | "shape";
@@ -67,7 +67,7 @@ export function AnnotationPanel({ beforeLock, style, onChange: commitChange, onB
   const opacity = Math.round((style.opacity ?? 1) * 100);
   const currentColor = colorField === "color" ? foreground : colorField === "borderColor" ? stroke : background;
   const shapeIndex = style.shapeIndex ?? (style.borderRadius === 80 ? 0 : style.borderRadius ? 2 : 1);
-  const textAlign = style.textAlign ?? (style.kind === "shape" ? getShapeTextLayout(shapeIndex).textAlign : style.kind === "text" ? "center" : "left");
+  const textAlign = style.kind === "shape" ? "center" : style.textAlign ?? (style.kind === "text" ? "center" : "left");
   const colors = (field: NonNullable<typeof colorField>, label: string, value: string) =>
     <div className="annotation-color-row"><span>{label}</span><button type="button" onClick={() => setColorField(field)} aria-label={`編輯${label}`}><i style={{ backgroundColor: value }} />＋</button></div>;
   return <aside className={`editor-tool-panel annotation-panel${sticky ? " annotation-panel-sticky" : ""}`} aria-label="樣式修改">
@@ -130,7 +130,7 @@ export function AnnotationPanel({ beforeLock, style, onChange: commitChange, onB
         {editingLink && <form onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("url") as HTMLInputElement; onChange({link:input.value.trim()}); setEditingLink(false); }}>
           <input ref={link} aria-label="連結網址" name="url" type="url" pattern="https?://.+" defaultValue={style.link ?? ""} placeholder="https://" autoFocus /><button>套用</button>
         </form>}
-        <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={textAlign === value} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
+        <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={textAlign === value} disabled={style.kind === "shape" && value !== "center"} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
       </section>
       </fieldset>
       {(style.kind === "sticky" || !style.kind) && stickyCreation && <StickyNoteDragPreview style={style} {...stickyCreation} />}

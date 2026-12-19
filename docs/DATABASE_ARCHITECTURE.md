@@ -4,7 +4,7 @@
 
 ## 架構
 
-S14 全新資料庫包含 28 張表、205 欄、44 個外鍵。移除 anonymous_sessions、board_guest_invites、board_guest_grants、board_access_settings、board_allowed_members、board_member_permissions、board_team_guest_invitations。保留其他正式資料表，並以 boards.access_mode 儲存團隊白板存取模式。MySQL 8.4 的隔離測試庫已通過結構檢查；既有使用者資料庫未執行 SQL。
+S14 全新資料庫包含 29 張表、211 欄、45 個外鍵。移除 anonymous_sessions、board_guest_invites、board_guest_grants、board_access_settings、board_allowed_members、board_member_permissions、board_team_guest_invitations。保留其他正式資料表，並以 boards.access_mode 儲存團隊白板存取模式。MySQL 8.4 的隔離測試庫已通過結構檢查；既有使用者資料庫未執行 SQL。
 
 ## 初始化與限制
 
@@ -13,6 +13,7 @@ S14 全新資料庫包含 28 張表、205 欄、44 個外鍵。移除 anonymous_
 - 初始化 SQL 僅接受空庫或結構與 Ledger 完全相符的 S14 庫；重跑只驗證。
 - `mysql/S14_舊庫升級不支援.sql` 只回報錯誤，不修改既有資料；`db:update` 對 S14 既有舊版資料庫回報 blocked。
 - 不得將 S13 舊庫套用 S14 初始化檔。若需保留歷史資料，須另行設計、審核及驗證遷移流程。
+- 主線新增密碼重設資料表後，新建 S14 契約為 29 表；原先已初始化的 28 表 S14 實例也不符合新版契約。請先備份及獨立評估資料處理，不能把全新初始化 SQL 當成現有資料庫升級腳本。
 - `npm run db:verify -- --target=資料庫名稱` 檢查 S14 契約與單筆 Ledger。資料庫指令限定 MySQL 8.4、127.0.0.1、非 3306 隔離埠，目標名稱需與 MYSQL_DATABASE 相同。
 
 ## 歷史檔案與版本管理
@@ -57,6 +58,7 @@ erDiagram
   board_favorites
   comments
   board_comment_projection_state
+  account_password_resets
   user_accounts ||--o{ account_sessions : fk_account_sessions_user
   user_accounts ||--o{ account_login_verifications : fk_login_verifications_user
   user_accounts ||--o{ teams : fk_teams_owner_user
@@ -98,9 +100,10 @@ erDiagram
   boards ||--o{ board_favorites : fk_board_favorites_board
   user_accounts ||--o{ board_favorites : fk_board_favorites_user
   boards ||--o{ comments : fk_comments_board
-  comments ||--o{ comments : fk_comments_v004_thread_root
-  user_accounts ||--o{ comments : fk_comments_v004_user_account
-  boards ||--o{ board_comment_projection_state : fk_comment_projection_state_board
+  comments |o--o{ comments : fk_comments_v004_thread_root
+  user_accounts |o--o{ comments : fk_comments_v004_user_account
+  boards ||--o| board_comment_projection_state : fk_comment_projection_state_board
+  user_accounts ||--o{ account_password_resets : fk_password_resets_user
 ```
 
 | 資料表 | 主鍵 | 外鍵數 |
@@ -108,6 +111,7 @@ erDiagram
 | user_accounts | id | 0 |
 | account_sessions | token_hash | 1 |
 | account_login_verifications | id | 1 |
+| account_password_resets | id | 1 |
 | members | id | 0 |
 | teams | id | 1 |
 | team_members | team_id, email | 2 |
@@ -138,7 +142,7 @@ erDiagram
 
 | 類別 | 資料表 | 用途 |
 | --- | --- | --- |
-| 帳號與工作階段 | `user_accounts`、`account_sessions`、`account_login_verifications`、`members` | 註冊資料、登入憑證雜湊、驗證與既有會員相容欄位 |
+| 帳號與工作階段 | `user_accounts`、`account_sessions`、`account_login_verifications`、`account_password_resets`、`members` | 註冊資料、登入憑證雜湊、驗證、密碼重設權杖與既有會員相容欄位 |
 | 團隊與專案 | `teams`、`team_members`、`team_invitations`、`projects`、`project_members` | 成員角色、邀請與專案歸屬 |
 | 白板與協作 | `boards`、`board_modules`、`workflows`、`board_yjs_snapshots`、`board_yjs_updates` | 白板歸屬、畫布內容、工作流程及正式 Yjs 保存 |
 | 分享與權限 | `board_invitations`、`board_members`、`board_member_rules` | 正式會員邀請、白板授權與指定成員規則；團隊模式在 `boards.access_mode` |
@@ -146,7 +150,7 @@ erDiagram
 | 稽核與事件 | `audit_logs`、`event_outbox`、`schema_migrations` | 操作紀錄、事件傳遞與資料庫版本 Ledger |
 | 互動 | `board_favorites`、`comments`、`board_comment_projection_state` | 收藏、留言及留言投影狀態 |
 
-完整 **205 欄**的名稱、資料型別、可空值、預設值、字元排序規則與來源 DDL，以 [`mysql/internal/schema/s14-contract.json`](../mysql/internal/schema/s14-contract.json) 的每張表 `columns` 欄位為準；同一檔案也列出主鍵、索引與 **44 個外鍵約束**。本頁 ERD 應與該契約一起閱讀，執行 `npm run db:check` 可檢查一致性。七張舊匿名／訪客表只可出現在歷史 Migration 或退場說明中，S14 全新 SQL 不會建立。
+完整 **211 欄**的名稱、資料型別、可空值、預設值、字元排序規則與來源 DDL，以 [`mysql/internal/schema/s14-contract.json`](../mysql/internal/schema/s14-contract.json) 的每張表 `columns` 欄位為準；同一檔案也列出主鍵、索引與 **45 個外鍵約束**。本頁 ERD 應與該契約一起閱讀，執行 `npm run db:check` 可檢查一致性。七張舊匿名／訪客表只可出現在歷史 Migration 或退場說明中，S14 全新 SQL 不會建立。
 
 ## 帳號、備份與還原
 

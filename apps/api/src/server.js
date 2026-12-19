@@ -29,6 +29,8 @@ import {
 } from "./accountSessions.js";
 import {
   registerAccount,
+  requestPasswordReset,
+  resetAccountPassword,
   updateAccountPassword,
   upsertGoogleAccount,
   verifyAccount,
@@ -41,6 +43,7 @@ import { attachBoardCollaborationGateway } from "./boardModules/boardCollaborati
 import {
   isEmailConfigured,
   sendLoginVerificationEmail,
+  sendPasswordResetEmail,
 } from "./verificationEmail.js";
 import { readPaymentConfig } from "./payments/ecpay.js";
 import { MysqlPaymentStore } from "./payments/store.js";
@@ -54,6 +57,7 @@ const googleClientId = process.env.GOOGLE_OAUTH_CLIENT_ID ?? "";
 const googleClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET ?? "";
 const googleRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI ?? "";
 const googleFrontendUrl = process.env.GOOGLE_OAUTH_FRONTEND_URL ?? "";
+const passwordResetFrontendUrl = process.env.PASSWORD_RESET_FRONTEND_URL ?? "http://127.0.0.1:5173/reset-password";
 const googleCookieSecure = process.env.GOOGLE_COOKIE_SECURE === "true";
 const verificationCodeTtlMs = 10 * 60_000;
 const verificationCodeMaxAttempts = 5;
@@ -185,9 +189,10 @@ function readVerificationHandoff(req) {
 
 
 function setSessionCookie(res, token, maxAge = accountSessionMaxAge) {
+  const lifetime = maxAge === null ? '' : `; Max-Age=${maxAge}`;
   res.setHeader(
     "Set-Cookie",
-    `${accountSessionCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${googleCookieSecure ? "; Secure" : ""}`,
+    `${accountSessionCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${lifetime}${googleCookieSecure ? "; Secure" : ""}`,
   );
 }
 
@@ -620,6 +625,34 @@ const server = http.createServer(async (req, res) => {
       });
     }
 
+    if (req.method === 'POST' && url.pathname === '/api/account/password-reset/request') {
+      if (!isEmailConfigured()) return sendJson(res, 503, { error: '目前尚未設定寄信服務，請聯絡管理員。' });
+      let body;
+      try { body = await readJson(req, 2048); } catch { return sendJson(res, 400, { error: 'Email 格式無效。' }); }
+      const result = await requestPasswordReset(pool, body);
+      if (result.delivery) {
+        try {
+          await sendPasswordResetEmail({
+            to: result.delivery.email,
+            resetUrl: `${passwordResetFrontendUrl}?token=${encodeURIComponent(result.delivery.token)}`,
+            expiresMinutes: 15,
+          });
+        } catch (error) {
+          await pool.execute('DELETE FROM account_password_resets WHERE user_account_id = ?', [result.delivery.accountId]);
+          console.error('Password reset email failed:', error);
+          return sendJson(res, 503, { error: '目前無法寄送重設信件，請稍後再試。' });
+        }
+      }
+      return sendJson(res, result.status, result.body);
+    }
+
+    if (req.method === 'POST' && url.pathname === '/api/account/password-reset/complete') {
+      let body;
+      try { body = await readJson(req, 4096); } catch { return sendJson(res, 400, { error: '重設資料格式無效。' }); }
+      const result = await resetAccountPassword(pool, body);
+      return sendJson(res, result.status, result.body);
+    }
+
     if (url.pathname === '/api/account/profile' || url.pathname === '/api/account/password' || url.pathname === '/api/account/avatar') {
       const session = await getAccountSession(pool, req);
       if (!session)
@@ -767,7 +800,8 @@ const server = http.createServer(async (req, res) => {
           );
         }
         const accountSession = await replaceAccountSession(req, result.body.id);
-        setSessionCookie(res, accountSession.token);
+        const rememberMe = url.pathname === "/api/register" || body?.rememberMe === true;
+        setSessionCookie(res, accountSession.token, rememberMe ? accountSessionMaxAge : null);
       }
       return sendJson(res, result.status, result.body);
     }

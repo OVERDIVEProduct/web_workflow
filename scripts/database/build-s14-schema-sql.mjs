@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from 'node:fs';
 import { schemaContract, schemaVersion, schemaChecksum, schemaIssuesSql } from '../../apps/api/src/schemaContract.js';
 import { initFile, upgradeFile } from './migration-manifest.mjs';
 
-if (schemaVersion !== 'V4.2-S14' || schemaContract.tables.length !== 28) throw Error('S14 fresh schema contract is not active.');
+if (schemaVersion !== 'V4.2-S14' || schemaContract.tables.length !== 29) throw Error('S14 fresh schema contract is not active.');
 const ddl = schemaContract.tables.map(table => `    ${table.ddl.replaceAll('\n', '\n    ')};`).join('\n\n');
 const issues = schemaIssuesSql();
 const init = `-- OVERDRIVE V4.2 S14 | MySQL 8.4 | Generated; do not edit by hand.
@@ -30,9 +30,9 @@ BEGIN
   IF v_fresh = 1 THEN
 ${ddl}
   END IF;
-  IF (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()) <> 28
+  IF (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()) <> 29
      OR EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE <> 'BASE TABLE') THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S14: target is not the exact 28-table schema';
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S14: target is not the exact 29-table schema';
   END IF;
   IF EXISTS (${issues}) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S14: schema structure mismatch';

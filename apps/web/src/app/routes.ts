@@ -17,6 +17,8 @@ export const ROUTES = {
   profile: "/profile",
   register: "/register",
   login: "/login",
+  forgotPassword: "/forgot-password",
+  resetPassword: "/reset-password",
 } as const;
 
 export type TeamOverviewState = {

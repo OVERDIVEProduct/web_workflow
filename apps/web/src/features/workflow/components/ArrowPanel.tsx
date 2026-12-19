@@ -1,8 +1,9 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { MarkerType } from "@xyflow/react";
 import type { WorkflowEdge } from "../types/workflow";
 import ColorEditor from "./ColorEditor";
 import ColorOpenButton from "./ColorOpenButton";
+import { arrowFontSize, minimumArrowFontSize, maximumArrowFontSize } from "../arrowLabelStyle";
 import "./arrowPanel.css";
 
 export const arrowNames = ["無", "開放箭頭", "反向三角形", "三角形", "圓形", "菱形"] as const;
@@ -20,6 +21,16 @@ export default function ArrowPanel({ edge, onChange: commit, onBack, readOnly = 
 }) {
   const onChange = (change: Partial<WorkflowEdge>) => { if (!readOnly) commit(change); };
   const [editingColor, setEditingColor] = useState(false);
+  const fontSize = arrowFontSize(edge);
+  const [fontDraft, setFontDraft] = useState(String(fontSize));
+  useEffect(() => { setFontDraft(String(fontSize)); }, [edge.id, fontSize, readOnly]);
+  function commitFontSize() {
+    const next = Number(fontDraft);
+    if (!readOnly && fontDraft.trim() && Number.isInteger(next) && next >= minimumArrowFontSize && next <= maximumArrowFontSize) {
+      if (next !== fontSize) onChange({ labelStyle: { ...edge.labelStyle, fontSize: next } });
+      setFontDraft(String(next));
+    } else setFontDraft(String(fontSize));
+  }
   const linked = edge.data?.arrowLinked === true;
   const color = String(edge.style?.stroke ?? "#444445");
   const start = arrowValue(edge, "start"), end = arrowValue(edge, "end");
@@ -34,7 +45,16 @@ export default function ArrowPanel({ edge, onChange: commit, onBack, readOnly = 
       onBack={() => setEditingColor(false)} onColor={stroke => onChange({style: {...edge.style, stroke}})}
       onOpacity={opacity => onChange({style: {...edge.style, opacity: opacity / 100}})} /> : <>
       <div className="style-panel-heading"><ColorOpenButton onBack={onBack} /><h2>箭頭樣式</h2></div>
-      <input readOnly={readOnly} className="arrow-text" aria-label="箭頭文字" placeholder="輸入文字" value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
+      <div className="arrow-text-row">
+        <input disabled={readOnly} className="arrow-text" aria-label="箭頭文字" placeholder="輸入文字" value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
+        <label className="arrow-font-size" title="箭頭文字大小">
+          <input type="number" aria-label="箭頭文字大小" disabled={readOnly}
+            min={minimumArrowFontSize} max={maximumArrowFontSize} step={1} value={fontDraft}
+            onChange={event => setFontDraft(event.target.value)} onBlur={commitFontSize}
+            onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
+          <span aria-hidden="true">px</span>
+        </label>
+      </div>
       {readOnly && <p className="annotation-selection-hint" role="status">唯讀，無法修改連線</p>}
       <fieldset className="annotation-edit-controls" disabled={readOnly}>
       <section className="arrow-lines" aria-label="線條樣式">

@@ -1,5 +1,5 @@
 // Run with node apps/web/test/browser/shape-text-bounds.browser.mjs.
-// Uses installed Chrome and Vite; no test dependencies need to be installed.
+// The default regression now covers bounded input and Shift resizing.
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
 import { mkdtemp } from 'node:fs/promises';
@@ -8,6 +8,9 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+if (!process.argv[2] || process.argv[2] === 'shape-text-bounds.html') {
+  await import('./shape-usability.browser.mjs');
+} else {
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const server = await createServer({ root, server: { host: '127.0.0.1', port: 5199, strictPort: true } });
 const profile = await mkdtemp(path.join(tmpdir(), 'overdrive-shape-bounds-'));
@@ -27,4 +30,5 @@ try {
   console.log(JSON.stringify(result));
 } finally {
   await server.close();
+}
 }
