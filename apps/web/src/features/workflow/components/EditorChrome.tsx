@@ -10,6 +10,7 @@ import { fetchBoardSharing } from "../api/boardSharing";
 import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import UserAvatar from '../../../components/ui/UserAvatar';
 import { useCurrentAvatar } from '../../profile/useCurrentAvatar';
+import { demoRoomUrl, type DemoRoom } from '../api/demoRooms';
 
 const assets = "/images/editor";
 const tools = executableNodeKinds.map((type) => {
@@ -202,14 +203,28 @@ export function EditorToolbar({
   );
 }
 
-export function EditorHeaderActions({ connected, ready, collaborators, connectionStatus, connectionError, roomId, boardId, boardName, canManageSharing, localDraft = false }: {
+export function EditorHeaderActions({ connected, ready, collaborators, connectionStatus, connectionError, roomId, boardId, boardName, canManageSharing, localDraft = false, demoMode = false, demoRoom }: {
   connected: boolean; ready: boolean; collaborators: Collaborator[];
   connectionStatus: "connecting" | "connected" | "disconnected" | "error" | "disabled";
   connectionError: string; roomId: string; boardId?: string; boardName: string; canManageSharing: boolean; localDraft?: boolean;
+  demoMode?: boolean; demoRoom?: DemoRoom;
 }) {
   const currentAvatar = useCurrentAvatar();
   const online = connected && ready ? collaborators : [];
   const onlineCount = online.length;
+  const [roomExpired, setRoomExpired] = useState(() => Boolean(demoRoom && demoRoom.expiresAt <= Date.now()));
+  useEffect(() => {
+    if (!demoRoom) { setRoomExpired(false); return; }
+    const remaining = demoRoom.expiresAt - Date.now();
+    setRoomExpired(remaining <= 0);
+    if (remaining <= 0) return;
+    const timer = window.setTimeout(() => setRoomExpired(true), remaining);
+    return () => window.clearTimeout(timer);
+  }, [demoRoom?.expiresAt]);
+  const demoConnected = Boolean(demoRoom && !roomExpired && connected && ready && connectionStatus === 'connected');
+  const demoLabel = !demoRoom ? '本機保存' : roomExpired ? '房間已到期' : demoConnected
+    ? `${onlineCount} 人在線 · 即時協作`
+    : connectionStatus === 'connecting' || (connected && !ready) ? '重新連線中' : '協作已斷線';
   const connectionLabel = localDraft ? "本機草稿" : connectionError || connectionStatus === "error" ? "連線錯誤" : connectionStatus === "connected" ? "即時連線" : connectionStatus === "connecting" ? "連線中" : connectionStatus === "disabled" ? "未啟用" : "已斷線";
   const [inviteMessage, setInviteMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
@@ -268,7 +283,9 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
               </span>
             )}
           </span>
-          <small className="editor-connection-state">WebSocket：{connectionLabel}</small>
+          {demoMode ? <span className="demo-connection-status" role="status">
+            {demoConnected && <span className="demo-connection-dot" aria-hidden="true" />}{demoLabel}
+          </span> : <small className="editor-connection-state">WebSocket：{connectionLabel}</small>}
         </summary>
         <div className="editor-session-popover">
           <p role="status">
@@ -281,6 +298,12 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
               : connected ? "等待首次同步" : "WebSocket 已斷線，等待重新連線"}
           </p>
           {!localDraft && <p className="editor-room-id">Room：<code>{roomId}</code></p>}
+          {demoRoom && <p>房間到期：{new Date(demoRoom.expiresAt).toLocaleString()}</p>}
+          {demoRoom?.viewerToken && <button type="button" onClick={async () => {
+            const url = demoRoomUrl(demoRoom.id, demoRoom.viewerToken!);
+            try { await navigator.clipboard.writeText(url); }
+            catch { window.prompt('複製檢視網址', url); }
+          }}>複製檢視網址</button>}
           {connectionError && <p role="alert">{connectionError}</p>}
           {onlineCount > 0 && (
             <ul className="editor-collaborator-list" aria-label="在線使用者">

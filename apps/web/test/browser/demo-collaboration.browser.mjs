@@ -28,11 +28,16 @@ try{
   await a.getByRole('button',{name:'建立多人協作房間'}).click();
   const response=await created;assert.equal(response.status(),201);
   const {id,editorToken,viewerToken}=await response.json();
-  await a.getByText('臨時協作房間 · 編輯者').waitFor();
+  await a.locator('.demo-connection-status').getByText(/人在線 · 即時協作/).waitFor();
   await b.goto(`${origin}/demo/${id}?token=${editorToken}`);
   await v.goto(`${origin}/demo/${id}?token=${viewerToken}`);
-  await b.getByText('臨時協作房間 · 編輯者').waitFor();
-  await v.getByText('臨時協作房間 · 檢視者').waitFor();
+  await b.locator('.demo-connection-status').getByText(/人在線 · 即時協作/).waitFor();
+  await v.locator('.demo-connection-status').getByText(/人在線 · 即時協作/).waitFor();
+  await a.locator('.demo-connection-status').getByText('3 人在線 · 即時協作').waitFor();
+  assert.equal(await a.locator('.demo-connection-status .demo-connection-dot').count(),1);
+  await a.locator('.demo-board-header .editor-session-menu summary').click();
+  await a.getByRole('button',{name:'複製檢視網址'}).waitFor();
+  await a.locator('.demo-board-header .editor-session-menu summary').click();
   assert.equal(await v.getByRole('button',{name:'建立多人協作房間'}).count(),0);
   assert.equal(await v.getByRole('button',{name:'儲存（Ctrl+S）'}).count(),0);
   const nodeA=a.locator('.react-flow__node').first();await nodeA.waitFor();
@@ -45,8 +50,8 @@ try{
   await a.mouse.down();await a.mouse.move(box.x+box.width/2+80,box.y+box.height/2+40,{steps:8});await a.mouse.up();
   await b.waitForFunction(([id,oldStyle])=>document.querySelector(`.react-flow__node[data-id="${id}"]`)?.getAttribute('style')!==oldStyle,[nodeId,before]);
   await v.waitForFunction(([id,oldStyle])=>document.querySelector(`.react-flow__node[data-id="${id}"]`)?.getAttribute('style')!==oldStyle,[nodeId,before]);
-  await b.reload();await b.getByText('臨時協作房間 · 編輯者').waitFor();
-  await v.reload();await v.getByText('臨時協作房間 · 檢視者').waitFor();
+  await b.reload();await b.locator('.demo-connection-status').getByText(/人在線 · 即時協作/).waitFor();
+  await v.reload();await v.locator('.demo-connection-status').getByText(/人在線 · 即時協作/).waitFor();
   console.log('demo browser: independent editors, viewer, refresh and reconnect passed');
 }finally{
   await browser?.close();

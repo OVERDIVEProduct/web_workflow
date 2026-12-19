@@ -1,7 +1,8 @@
 import {useEffect,useState} from 'react';
+import {ArrowLeft} from 'lucide-react';
 import {Link,useNavigate,useParams,useSearchParams} from 'react-router';
 import {ROUTES} from '../app/routes';
-import {demoRoomUrl,getDemoRoom,type DemoRoom} from '../features/workflow/api/demoRooms';
+import {getDemoRoom,type DemoRoom} from '../features/workflow/api/demoRooms';
 import WorkflowEditor from '../features/workflow/components/WorkflowEditor';
 import {readLocalDocument,addLocalDocument} from '../features/workflow/localBoardStore';
 import type {WorkflowDocument} from '../features/workflow/types/workflow';
@@ -44,21 +45,13 @@ function DemoBoardContent({roomId,draftId,token}:{roomId?:string;draftId?:string
     });
     return()=>{live=false;};
   },[roomId,token,draftId]);
-  const copy=async(credential:string)=>{
-    try{await navigator.clipboard.writeText(demoRoomUrl(room!.id,credential));}
-    catch{window.prompt('複製分享網址',demoRoomUrl(room!.id,credential));}
-  };
   return <div className="demo-board-page">
-    <nav className="demo-board-navigation" aria-label="範例白板導覽">
-      <Link to={ROUTES.home}>返回首頁</Link>
-      <Link to={ROUTES.demo}>本機範例白板</Link>
-      <span>{room?`臨時協作房間 · ${room.role==='editor'?'編輯者':'檢視者'}`:'範例白板 · 本機保存'}</span>
-      {room&&<><button type="button" onClick={()=>void copy(room.token)}>{room.role==='editor'?'複製編輯網址':'複製檢視網址'}</button>
-        {room.viewerToken&&<button type="button" onClick={()=>void copy(room.viewerToken!)}>複製檢視網址</button>}
-        <span>房間到期：{new Date(room.expiresAt).toLocaleString()}</span></>}
-      <Link to={ROUTES.login}>登入正式工作區</Link>
-    </nav>
-    <div ref={setHeader} className="demo-board-header" aria-label="白板功能" />
+    <header className="topbar demo-board-navigation" aria-label="範例白板導覽">
+      <Link to={ROUTES.home} className="icon-control demo-home-link" aria-label="返回首頁" title="返回首頁"><ArrowLeft size={20}/></Link>
+      <span className="topbar-title">範例白板</span>
+      <span className="demo-board-badge">DEMO</span>
+      <div ref={setHeader} className="demo-board-header workflow-header-actions" aria-label="白板功能" />
+    </header>
     {error?<div role="alert" className="demo-room-error"><p>{error}</p><Link to={ROUTES.demo}>返回本機範例白板</Link>
       {backup&&<button type="button" onClick={async()=>{
         try{

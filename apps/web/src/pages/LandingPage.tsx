@@ -1,9 +1,33 @@
 import { Link } from 'react-router';
 import { ArrowRight, Boxes, Network, UsersRound } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ROUTES } from '../app/routes';
 import BrandLogo from '../components/ui/BrandLogo';
+import AccountMenu from '../components/layout/AccountMenu';
+import { loadCurrentAccount, type AccountProfile } from '../features/profile/api/registrationApi';
+
+type AuthState = { status: 'loading' | 'unavailable' } | { status: 'guest' } | { status: 'member'; profile: AccountProfile };
 
 export default function LandingPage() {
+  const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
+  const requestId = useRef(0);
+  const refresh = useCallback(async () => {
+    const request = ++requestId.current;
+    setAuth({ status: 'loading' });
+    try {
+      const profile = await loadCurrentAccount();
+      if (request === requestId.current) setAuth(profile ? { status: 'member', profile } : { status: 'guest' });
+    } catch {
+      if (request === requestId.current) setAuth({ status: 'unavailable' });
+    }
+  }, []);
+  useEffect(() => {
+    void refresh();
+    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { requestId.current++; document.removeEventListener('visibilitychange', onVisible); };
+  }, [refresh]);
+
   return <div className="public-site">
     <header className="public-navbar">
       <Link className="brand" to={ROUTES.home} aria-label="OVERDRIVE 官網首頁">
@@ -13,8 +37,11 @@ export default function LandingPage() {
         <a href="#features">產品特色</a><a href="#templates">模板介紹</a><a href="#faq">常見問題</a>
       </nav>
       <div className="team-toolbar">
-        <Link className="team-secondary public-auth-login" to={ROUTES.login}>登入</Link>
-        <Link className="button-link public-auth-register" to={ROUTES.register}>註冊</Link>
+        {auth.status === 'loading' && <span role="status" aria-label="正在確認登入狀態">載入中…</span>}
+        {auth.status === 'unavailable' && <AccountMenu unavailable onRetry={() => void refresh()} />}
+        {auth.status === 'guest' && <><Link className="team-secondary public-auth-login" to={ROUTES.login}>登入</Link>
+          <Link className="button-link public-auth-register" to={ROUTES.register}>註冊</Link></>}
+        {auth.status === 'member' && <AccountMenu account={auth.profile} onSignedOut={() => { requestId.current++; setAuth({ status: 'guest' }); }} />}
       </div>
     </header>
     <main>
@@ -23,10 +50,12 @@ export default function LandingPage() {
           <h1>用一張白板，和團隊一起完成工作流程</h1>
           <p>在同一個畫布整理想法、連接節點，和協作者一起查看結果。</p>
           <div className="team-toolbar">
-            <Link className="button-link" to={ROUTES.demo}>立即體驗範例白板</Link>
-            <Link className="button-link" to={ROUTES.register}>立即開始</Link>
+            {auth.status === 'guest' && <>
+              <Link className="button-link" to={ROUTES.demo}>探索範例</Link>
+              <Link className="team-secondary" to={ROUTES.register}>開始使用</Link>
+            </>}
+            {auth.status === 'member' && <Link className="button-link" to={ROUTES.dashboard}>前往工作區</Link>}
             <a className="team-secondary" href="#features">了解更多</a>
-            <Link to={ROUTES.dashboard}>前往工作區 <ArrowRight size={15} /></Link>
           </div>
         </div>
         <div className="public-hero-preview" aria-hidden="true">
