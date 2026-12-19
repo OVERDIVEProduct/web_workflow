@@ -4,7 +4,7 @@
 -- Fresh/empty schema or already installed same version only. Existing unversioned DB: use migration guide.
 -- Run as deployment administrator; stop on first error (never use mysql --force).
 -- The reserved installer routine is temporary; on failure see recovery guide.
--- Contract SHA-256: 26c66f0efa4e271887dc296555436fa084f6713aaf0cbda2fe6e2023c5603653
+-- Contract SHA-256: 5cbc6fc49eae8ad48d8338f3c8cb47f9917ba57a9ab4983b9a61d6553ee0edcc
 CREATE DATABASE IF NOT EXISTS overdrive CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci;
 USE overdrive;
 SET NAMES utf8mb4;
@@ -517,6 +517,19 @@ BEGIN
       CONSTRAINT fk_comment_projection_state_board FOREIGN KEY (board_id) REFERENCES boards (id) ON DELETE CASCADE ON UPDATE RESTRICT,
       CONSTRAINT chk_comment_projection_board_revision CHECK ((board_revision >= 1))
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+    CREATE TABLE IF NOT EXISTS account_password_resets (
+      id CHAR(36) NOT NULL,
+      user_account_id CHAR(36) NOT NULL,
+      token_hash BINARY(32) NOT NULL,
+      expires_at DATETIME NOT NULL,
+      consumed_at DATETIME NULL,
+      created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      PRIMARY KEY (id),
+      UNIQUE KEY uq_password_resets_token (token_hash),
+      KEY ix_password_resets_user_expiry (user_account_id, expires_at),
+      CONSTRAINT fk_password_resets_user FOREIGN KEY (user_account_id) REFERENCES user_accounts(id) ON DELETE CASCADE
+    ) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin;
   ELSE
     IF NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='schema_migrations' AND TABLE_TYPE='BASE TABLE') THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S13: existing unversioned schema; backup and use migration guide';
@@ -969,13 +982,25 @@ UNION ALL
 SELECT 'fk:board_comment_projection_state.fk_comment_projection_state_board' AS issue WHERE NOT EXISTS (SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS r JOIN information_schema.KEY_COLUMN_USAGE k ON k.CONSTRAINT_SCHEMA=r.CONSTRAINT_SCHEMA AND k.TABLE_NAME=r.TABLE_NAME AND k.CONSTRAINT_NAME=r.CONSTRAINT_NAME WHERE r.CONSTRAINT_SCHEMA=DATABASE() AND r.TABLE_NAME='board_comment_projection_state' AND r.CONSTRAINT_NAME='fk_comment_projection_state_board' AND r.REFERENCED_TABLE_NAME='boards' AND k.REFERENCED_TABLE_SCHEMA=DATABASE() AND CASE WHEN r.DELETE_RULE = 'NO ACTION' THEN 'RESTRICT' ELSE r.DELETE_RULE END='CASCADE' AND CASE WHEN r.UPDATE_RULE = 'NO ACTION' THEN 'RESTRICT' ELSE r.UPDATE_RULE END='RESTRICT' GROUP BY r.CONSTRAINT_NAME HAVING COUNT(*)=1 AND GROUP_CONCAT(k.COLUMN_NAME ORDER BY k.ORDINAL_POSITION SEPARATOR ',')='board_id' AND GROUP_CONCAT(k.REFERENCED_COLUMN_NAME ORDER BY k.ORDINAL_POSITION SEPARATOR ',')='id')
 UNION ALL
 SELECT 'check:board_comment_projection_state.chk_comment_projection_board_revision' AS issue WHERE NOT EXISTS (SELECT 1 FROM information_schema.TABLE_CONSTRAINTS t JOIN information_schema.CHECK_CONSTRAINTS c ON c.CONSTRAINT_SCHEMA=t.CONSTRAINT_SCHEMA AND c.CONSTRAINT_NAME=t.CONSTRAINT_NAME WHERE t.CONSTRAINT_SCHEMA=DATABASE() AND t.TABLE_NAME='board_comment_projection_state' AND t.CONSTRAINT_NAME='chk_comment_projection_board_revision' AND t.CONSTRAINT_TYPE='CHECK' AND t.ENFORCED='YES' AND LOWER(REPLACE(REPLACE(REPLACE(REPLACE(c.CHECK_CLAUSE, '`', ''), ' ', ''), '(', ''), ')', ''))=CONVERT(UNHEX('626f6172645f7265766973696f6e3e3d31') USING utf8mb4))
+UNION ALL
+SELECT 'table:account_password_resets' AS issue WHERE NOT EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='account_password_resets' AND TABLE_TYPE='BASE TABLE' AND ENGINE='InnoDB' AND TABLE_COLLATION='utf8mb4_bin')
+UNION ALL
+SELECT 'columns:account_password_resets' AS issue WHERE (SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='account_password_resets' AND ((COLUMN_NAME='id' AND LOWER(COLUMN_TYPE)='char(36)' AND IS_NULLABLE='NO' AND COLLATION_NAME='utf8mb4_bin' AND COLUMN_DEFAULT IS NULL AND TRIM(REPLACE(LOWER(REPLACE(EXTRA, '()', '')), 'default_generated', ''))='') OR (COLUMN_NAME='user_account_id' AND LOWER(COLUMN_TYPE)='char(36)' AND IS_NULLABLE='NO' AND COLLATION_NAME='utf8mb4_bin' AND COLUMN_DEFAULT IS NULL AND TRIM(REPLACE(LOWER(REPLACE(EXTRA, '()', '')), 'default_generated', ''))='') OR (COLUMN_NAME='token_hash' AND LOWER(COLUMN_TYPE)='binary(32)' AND IS_NULLABLE='NO' AND COLLATION_NAME IS NULL AND COLUMN_DEFAULT IS NULL AND TRIM(REPLACE(LOWER(REPLACE(EXTRA, '()', '')), 'default_generated', ''))='') OR (COLUMN_NAME='expires_at' AND LOWER(COLUMN_TYPE)='datetime' AND IS_NULLABLE='NO' AND COLLATION_NAME IS NULL AND COLUMN_DEFAULT IS NULL AND TRIM(REPLACE(LOWER(REPLACE(EXTRA, '()', '')), 'default_generated', ''))='') OR (COLUMN_NAME='consumed_at' AND LOWER(COLUMN_TYPE)='datetime' AND IS_NULLABLE='YES' AND COLLATION_NAME IS NULL AND COLUMN_DEFAULT IS NULL AND TRIM(REPLACE(LOWER(REPLACE(EXTRA, '()', '')), 'default_generated', ''))='') OR (COLUMN_NAME='created_at' AND LOWER(COLUMN_TYPE)='timestamp' AND IS_NULLABLE='NO' AND COLLATION_NAME IS NULL AND LOWER(REPLACE(COLUMN_DEFAULT, '()', ''))='current_timestamp' AND TRIM(REPLACE(LOWER(REPLACE(EXTRA, '()', '')), 'default_generated', ''))='')))<>6
+UNION ALL
+SELECT 'index:account_password_resets.PRIMARY' AS issue WHERE NOT EXISTS (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='account_password_resets' AND INDEX_NAME='PRIMARY' GROUP BY INDEX_NAME HAVING COUNT(*)=1 AND MIN(NON_UNIQUE)=0 AND MAX(NON_UNIQUE)=0 AND SUM(SUB_PART IS NOT NULL)=0 AND MIN(INDEX_TYPE)='BTREE' AND MIN(IS_VISIBLE)='YES' AND GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',')='id')
+UNION ALL
+SELECT 'index:account_password_resets.uq_password_resets_token' AS issue WHERE NOT EXISTS (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='account_password_resets' AND INDEX_NAME='uq_password_resets_token' GROUP BY INDEX_NAME HAVING COUNT(*)=1 AND MIN(NON_UNIQUE)=0 AND MAX(NON_UNIQUE)=0 AND SUM(SUB_PART IS NOT NULL)=0 AND MIN(INDEX_TYPE)='BTREE' AND MIN(IS_VISIBLE)='YES' AND GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',')='token_hash')
+UNION ALL
+SELECT 'index:account_password_resets.ix_password_resets_user_expiry' AS issue WHERE NOT EXISTS (SELECT INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='account_password_resets' AND INDEX_NAME='ix_password_resets_user_expiry' GROUP BY INDEX_NAME HAVING COUNT(*)=2 AND MIN(NON_UNIQUE)=1 AND MAX(NON_UNIQUE)=1 AND SUM(SUB_PART IS NOT NULL)=0 AND MIN(INDEX_TYPE)='BTREE' AND MIN(IS_VISIBLE)='YES' AND GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',')='user_account_id,expires_at')
+UNION ALL
+SELECT 'fk:account_password_resets.fk_password_resets_user' AS issue WHERE NOT EXISTS (SELECT 1 FROM information_schema.REFERENTIAL_CONSTRAINTS r JOIN information_schema.KEY_COLUMN_USAGE k ON k.CONSTRAINT_SCHEMA=r.CONSTRAINT_SCHEMA AND k.TABLE_NAME=r.TABLE_NAME AND k.CONSTRAINT_NAME=r.CONSTRAINT_NAME WHERE r.CONSTRAINT_SCHEMA=DATABASE() AND r.TABLE_NAME='account_password_resets' AND r.CONSTRAINT_NAME='fk_password_resets_user' AND r.REFERENCED_TABLE_NAME='user_accounts' AND k.REFERENCED_TABLE_SCHEMA=DATABASE() AND CASE WHEN r.DELETE_RULE = 'NO ACTION' THEN 'RESTRICT' ELSE r.DELETE_RULE END='CASCADE' AND CASE WHEN r.UPDATE_RULE = 'NO ACTION' THEN 'RESTRICT' ELSE r.UPDATE_RULE END='RESTRICT' GROUP BY r.CONSTRAINT_NAME HAVING COUNT(*)=1 AND GROUP_CONCAT(k.COLUMN_NAME ORDER BY k.ORDINAL_POSITION SEPARATOR ',')='user_account_id' AND GROUP_CONCAT(k.REFERENCED_COLUMN_NAME ORDER BY k.ORDINAL_POSITION SEPARATOR ',')='id')
   ) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S13: schema structure mismatch; no version recorded';
   END IF;
   IF v_fresh = 1 THEN
-    INSERT INTO schema_migrations (version, checksum, applied_at) VALUES ('V4.2-S13', UNHEX('26c66f0efa4e271887dc296555436fa084f6713aaf0cbda2fe6e2023c5603653'), CURRENT_TIMESTAMP(3));
+    INSERT INTO schema_migrations (version, checksum, applied_at) VALUES ('V4.2-S13', UNHEX('5cbc6fc49eae8ad48d8338f3c8cb47f9917ba57a9ab4983b9a61d6553ee0edcc'), CURRENT_TIMESTAMP(3));
   ELSE
-    IF NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version='V4.2-S13' AND checksum=UNHEX('26c66f0efa4e271887dc296555436fa084f6713aaf0cbda2fe6e2023c5603653')) OR EXISTS (SELECT 1 FROM schema_migrations WHERE NOT ((version='V4.2-S13' AND checksum=UNHEX('26c66f0efa4e271887dc296555436fa084f6713aaf0cbda2fe6e2023c5603653')) OR (version='V4.2-S04' AND checksum=UNHEX('0d2e75cc6f91b5686fdbd720a966f4777732ea1ff5ead35aa62647f64df0ecb2')) OR (version='V4.2-S05' AND checksum=UNHEX('fc6e3276ac4647f85ae4acd0939c453886a11e2a358c363f5696739b8cbe2f74')) OR (version='V4.2-S06' AND checksum=UNHEX('49118c4866b2fc34149b8237bce3c7417c52210ea7751c71bd45a508f0ebb4c8')) OR (version='V4.2-S07' AND checksum=UNHEX('c579eada32ab743dc5d4b99e323508ea885af75f136302480f73cde876ac1e17')) OR (version='V4.2-S08' AND checksum=UNHEX('501b0295e88960f78c3951a65e39e843e8040e072a15733eaaaefde4c2939756')) OR (version='V4.2-S09' AND checksum=UNHEX('88575b134c5e50aa6f0e5747ea156d121e4e127eb40a94a01d11316c041679e7')))) THEN
+    IF NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version='V4.2-S13' AND checksum=UNHEX('5cbc6fc49eae8ad48d8338f3c8cb47f9917ba57a9ab4983b9a61d6553ee0edcc')) OR EXISTS (SELECT 1 FROM schema_migrations WHERE NOT ((version='V4.2-S13' AND checksum=UNHEX('5cbc6fc49eae8ad48d8338f3c8cb47f9917ba57a9ab4983b9a61d6553ee0edcc')) OR (version='V4.2-S04' AND checksum=UNHEX('0d2e75cc6f91b5686fdbd720a966f4777732ea1ff5ead35aa62647f64df0ecb2')) OR (version='V4.2-S05' AND checksum=UNHEX('fc6e3276ac4647f85ae4acd0939c453886a11e2a358c363f5696739b8cbe2f74')) OR (version='V4.2-S06' AND checksum=UNHEX('49118c4866b2fc34149b8237bce3c7417c52210ea7751c71bd45a508f0ebb4c8')) OR (version='V4.2-S07' AND checksum=UNHEX('c579eada32ab743dc5d4b99e323508ea885af75f136302480f73cde876ac1e17')) OR (version='V4.2-S08' AND checksum=UNHEX('501b0295e88960f78c3951a65e39e843e8040e072a15733eaaaefde4c2939756')) OR (version='V4.2-S09' AND checksum=UNHEX('88575b134c5e50aa6f0e5747ea156d121e4e127eb40a94a01d11316c041679e7')))) THEN
       SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S13: schema version/checksum mismatch; use migration guide';
     END IF;
   END IF;

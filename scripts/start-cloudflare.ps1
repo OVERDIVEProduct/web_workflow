@@ -84,7 +84,7 @@ function Wait-ForApi([int]$Port, [int]$Timeout) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S09") { return $health.Content }
+      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S13") { return $health.Content }
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
@@ -96,7 +96,7 @@ function Wait-ForExecution([int]$Port, [int]$Timeout) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/health" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S09") { return $health.Content }
+      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S13") { return $health.Content }
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)

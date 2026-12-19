@@ -109,6 +109,7 @@ erDiagram
   board_favorites
   comments
   board_comment_projection_state
+  account_password_resets
   user_accounts ||--o{ account_sessions : fk_account_sessions_user
   user_accounts ||--o{ account_login_verifications : fk_login_verifications_user
   user_accounts ||--o{ teams : fk_teams_owner_user
@@ -160,6 +161,7 @@ erDiagram
   comments |o--o{ comments : fk_comments_v004_thread_root
   user_accounts |o--o{ comments : fk_comments_v004_user_account
   boards ||--o| board_comment_projection_state : fk_comment_projection_state_board
+  user_accounts ||--o{ account_password_resets : fk_password_resets_user
 ```
 
 | 資料表 | 主鍵 | 外鍵數 |
@@ -167,6 +169,7 @@ erDiagram
 | user_accounts | id | 0 |
 | account_sessions | token_hash | 1 |
 | account_login_verifications | id | 1 |
+| account_password_resets | id | 1 |
 | members | id | 0 |
 | teams | id | 1 |
 | team_members | team_id, email | 2 |

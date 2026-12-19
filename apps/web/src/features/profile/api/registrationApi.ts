@@ -35,7 +35,7 @@ export function getRegisteredAccountDetails(): { displayName: string; email: str
   return { displayName, email: null };
 }
 
-type Credentials = { email: string; password: string };
+type Credentials = { email: string; password: string; rememberMe?: boolean };
 
 async function submitAccount(path: string, account: Credentials & { displayName?: string }) {
   const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -80,6 +80,14 @@ export function createAccount(account: Credentials & { displayName: string }) {
 
 export function verifyRegisteredAccount(account: Credentials) {
   return submitAccount('/api/account/verify', account);
+}
+
+export function requestPasswordReset(email: string) {
+  return accountRequest<{ ok: true }>('/api/account/password-reset/request', 'POST', { email });
+}
+
+export function completePasswordReset(token: string, newPassword: string) {
+  return accountRequest<{ ok: true }>('/api/account/password-reset/complete', 'POST', { token, newPassword });
 }
 
 export async function completeGoogleSignIn() {

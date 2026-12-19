@@ -95,3 +95,12 @@ export async function sendLoginVerificationEmail({ to, code, expiresMinutes }) {
     body: `您好，\n\n您正在登入 OVERDRIVE，您的登入驗證碼是：${code}\n\n此驗證碼將於 ${expiresMinutes} 分鐘後失效。若這不是您本人操作，請忽略此信件。\n\nOVERDRIVE 團隊`,
   });
 }
+
+export async function sendPasswordResetEmail({ to, resetUrl, expiresMinutes }) {
+  if (!isEmailConfigured()) throw new Error('SMTP email service is not configured');
+  await sendSmtpMessage({
+    to,
+    subject: 'OVERDRIVE 重設密碼連結',
+    body: `您好，\n\n請使用以下連結重設 OVERDRIVE 密碼：\n${resetUrl}\n\n此連結將於 ${expiresMinutes} 分鐘後失效，且只能使用一次。若這不是您本人操作，請忽略此信件。\n\nOVERDRIVE 團隊`,
+  });
+}
