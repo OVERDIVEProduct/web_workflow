@@ -4,7 +4,11 @@
 
 ## 架構
 
-S14 全新資料庫包含 29 張表、211 欄、45 個外鍵。移除 anonymous_sessions、board_guest_invites、board_guest_grants、board_access_settings、board_allowed_members、board_member_permissions、board_team_guest_invitations。保留其他正式資料表，並以 boards.access_mode 儲存團隊白板存取模式。MySQL 8.4 的隔離測試庫已通過結構檢查；既有使用者資料庫未執行 SQL。
+S14 全新資料庫包含 30 張表、220 欄、48 個外鍵。移除 anonymous_sessions、board_guest_invites、board_guest_grants、board_access_settings、board_allowed_members、board_member_permissions、board_team_guest_invitations。保留其他正式資料表，並以 boards.access_mode 儲存團隊白板存取模式。MySQL 8.4 的隔離測試庫已通過結構檢查；既有使用者資料庫未執行 SQL。
+
+## S14 留言通知修訂版 013
+
+29 表版 S14 可依 [留言通知更新說明](comment-notifications.md) 單獨執行 013。28 表版或未知校驗碼請停下檢查。013 只新增通知表及更新契約校驗碼，不回填歷史通知。
 
 ## 初始化與限制
 
@@ -57,6 +61,10 @@ erDiagram
   event_outbox
   board_favorites
   comments
+  comment_notifications
+  comments ||--o{ comment_notifications : fk_notice_message
+  user_accounts ||--o{ comment_notifications : fk_notice_actor
+  user_accounts ||--o{ comment_notifications : fk_notice_recipient
   board_comment_projection_state
   account_password_resets
   user_accounts ||--o{ account_sessions : fk_account_sessions_user

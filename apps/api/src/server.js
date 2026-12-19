@@ -1,3 +1,4 @@
+import { inbox } from "./commentNotifications.js";
 import { createMetadataFeed } from './metadataFeed.js';
 import { attachDemoRooms } from './demoRooms.js';
 import { attachMetadataGateway } from './metadataGateway.js';
@@ -225,6 +226,22 @@ const server = http.createServer(async (req, res) => {
   try {
     if (await demoRooms.handleHttp(req, res, url)) return;
     if (await handlePayments(req, res, url)) return;
+    if (url.pathname === "/api/comment-notifications") {
+      const post = req.method === "POST";
+      if (!post && req.method !== "GET") return sendJson(res, 405, {});
+      if (post && !boardOrigins.has(req.headers.origin)) return sendJson(res, 403, {});
+      const session = await getAccountSession(pool, req);
+      if (!session || session.id !== url.searchParams.get("account")) return sendJson(res, 401, {});
+      const read = post ? url.searchParams.get("read") : null;
+      const before = url.searchParams.get("before");
+      const board = url.searchParams.get("board");
+      const id = /^[1-9][0-9]{0,19}$/;
+      if ((post && read !== "all" && !id.test(read)) || (before && !id.test(before)) || board?.length > 128)
+        return sendJson(res, 400, {});
+      const countOnly = !post && url.searchParams.has("count");
+      const data = await boardPersistence.repository.transaction(db => inbox(db, session, { read, before, board, countOnly }));
+      return sendJson(res, data ? 200 : 404, data ?? {});
+    }
     if (url.pathname === "/api/auth/board-session" && req.method === "GET") {
       const session = await (boardAclAdapter.getSession ?? getAccountSession)(
         pool,

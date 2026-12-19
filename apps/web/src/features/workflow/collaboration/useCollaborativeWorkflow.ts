@@ -243,6 +243,7 @@ export function useCollaborativeWorkflow(
   historyGuard?: RefObject<(before: Graph, after: Graph) => boolean>,
   mayWrite?: () => boolean,
   demoRoom?: {id:string;token:string;role:'editor'|'viewer'},
+  viewerProjection = false,
 ) {
   const serverBoard = !localOnly && !templateTest && !demoRoom;
   const active = templateTest ? enabled || templatesEnabled : enabled;
@@ -665,7 +666,7 @@ export function useCollaborativeWorkflow(
       templateSettings?.unobserve(updateTemplateOrigin);
       doc.destroy();
     };
-  }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.token]);
+  }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.token, viewerProjection]);
 
   useEffect(() => {
     if (templatesEnabled && enabled) sessionRef.current?.completeSync?.();
