@@ -1,4 +1,4 @@
-// S14 disposable-database fixtures. Never use against a shared or production server.
+// S14 fixtures for disposable or explicitly opted-in local development databases.
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -17,12 +17,15 @@ const port = Number(process.env.MYSQL_SEED_PORT);
 const database = process.env.MYSQL_SEED_DATABASE;
 const expectedServer = process.env.MYSQL_SEED_SERVER_UUID;
 const password = process.env.SEED_TEST_PASSWORD;
-if (process.env.MYSQL_SEED_ISOLATED !== 'YES' || host !== '127.0.0.1' ||
-    !Number.isInteger(port) || port <= 1024 || port === 3306 || port > 65535 ||
+const localDev = process.env.MYSQL_SEED_TARGET === 'local-dev';
+const disposable = process.env.MYSQL_SEED_ISOLATED === 'YES' && !process.env.MYSQL_SEED_TARGET;
+if (!(localDev || disposable) || host !== '127.0.0.1' ||
+    !Number.isInteger(port) || port <= 1024 || port > 65535 || (port === 3306 && !localDev) ||
     database !== 'overdrive' || !expectedServer || !process.env.MYSQL_SEED_SERVER_PUBLIC_KEY_PATH || !process.env.MYSQL_SEED_USER ||
     !process.env.MYSQL_SEED_PASSWORD) {
-  throw new Error('Refusing database operation: isolated loopback target, explicit server UUID, and credentials are required');
+  throw new Error('Refusing database operation: explicit local-dev or isolated target, loopback host, server UUID, and credentials are required');
 }
+if (localDev && mode === 'reset') throw new Error('Reset is disabled for local development databases; use an isolated disposable database to reset fixtures');
 if (mode === 'seed' && (!password || password.length < 8)) throw new Error('Set SEED_TEST_PASSWORD (not in Git)');
 
 const namespace = 's14-seed-';
