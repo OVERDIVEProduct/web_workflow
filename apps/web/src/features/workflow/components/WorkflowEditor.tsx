@@ -7,7 +7,7 @@ import { captureExecutionPayload, submitConfirmedExecution } from "../api/execut
 import { metadataChanged } from "../api/metadataEvents";
 import { getBoardSession, boardSessionChanged, currentBoardSession, type BoardSession } from "../api/anonymousSession";
 import { readLocalDocument, addLocalDocument } from "../localBoardStore";
-import {createDemoRoom,demoRoomUrl,runDemoWorkflow,runDemoStep} from '../api/demoRooms';
+import {createDemoRoom,demoRoomUrl,runDemoWorkflow,runDemoStep,type DemoRoom} from '../api/demoRooms';
 import { useLocalBoardPersistence } from "../useLocalBoardPersistence";
 import { legacyFilterEdges, legacyFilterEdgeMessage, removeLegacyFilterEdges } from "../../../../../../packages/shared/src/filterPorts.js";
 import { useBoardLock, selectionOnly } from "../useBoardLock";
@@ -216,7 +216,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
   workflowId: string;
   templateTest?: boolean;
   demoMode?: boolean;
-  demoRoom?: {id:string;token:string;role:'editor'|'viewer'};
+  demoRoom?: DemoRoom;
   demoHeader?: HTMLDivElement|null;
 }) {
   const localTemplates = true;
@@ -2584,6 +2584,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
                   boardName={boardMetadata?.name ?? "白板"}
                   canManageSharing={memberSession?.kind === "member" && authorizedMetadata?.accessRole === "owner"}
                   localDraft={isLocalDraft && !demoRoom}
+                  demoMode={demoMode}
+                  demoRoom={demoRoom}
                 />
                 <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"
                   disabled={!ready || !!editingAnnotationId} onClick={openBoardPreview}>預覽</button>

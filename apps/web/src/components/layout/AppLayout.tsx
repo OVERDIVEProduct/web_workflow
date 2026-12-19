@@ -1,4 +1,4 @@
-import { getBoardSession, logoutBoardAccount, boardPrincipal, boardSessionChanged, currentBoardSession, invalidateBoardSession } from "../../features/workflow/api/anonymousSession";
+import { boardPrincipal, boardSessionChanged, currentBoardSession, invalidateBoardSession } from "../../features/workflow/api/anonymousSession";
 import { createMetadataSubscription, metadataSocketUrl, metadataChanged, metadataNoPoll } from "../../features/workflow/api/metadataEvents";
 import { readTeamData, resetTeamData, refreshTeamData, teamStatus, teamDataChanged } from "../../features/teams/teamStore";
 import { Bell, UsersRound } from "lucide-react";
@@ -19,9 +19,8 @@ import CreateBoardDialog from "./CreateBoardDialog";
 import { ResumedTemplatePurchase } from '../../features/payments/TemplateUnlockDialog';
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import OpenNavButton from "./OpenNavButton";
-import UserAvatar from '../ui/UserAvatar';
+import AccountMenu from './AccountMenu';
 import BrandLogo from '../ui/BrandLogo';
-import { useCurrentAvatar } from '../../features/profile/useCurrentAvatar';
 import "./boardTopbar.css";
 import "./openNav.css";
 
@@ -44,7 +43,6 @@ export type WorkspaceContext = {
 };
 
 export default function AppLayout() {
-  const avatar = useCurrentAvatar();
   const { pathname, search } = useLocation();
   const editorRoute = matchPath("/workflows/:id", pathname);
   const navigate = useNavigate();
@@ -86,11 +84,6 @@ export default function AppLayout() {
   const [compactViewport, setCompactViewport] = useState(() => window.matchMedia('(max-width: 650px)').matches);
   const sidebarExpanded = sidebarOverride ?? (!isEditor && !compactViewport);
   const [query, setQuery] = useState("");
-  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
-  const [member, setMember] = useState(false);
-  const [logoutError, setLogoutError] = useState("");
-  useEffect(() => { if(accountMenuOpen) void getBoardSession().then(value=>setMember(value.kind === "member")).catch(()=>setMember(false)); }, [accountMenuOpen]);
-  const accountMenuRef = useRef<HTMLDivElement>(null);
   const title =
     nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
       ?.label ??
@@ -138,7 +131,6 @@ export default function AppLayout() {
   }, [pathname, search]);
 
   useEffect(() => {
-    setAccountMenuOpen(false);
     setCreating(false);
   }, [pathname]);
 
@@ -151,24 +143,6 @@ export default function AppLayout() {
     media.addEventListener('change', update);
     return () => media.removeEventListener('change', update);
   }, []);
-
-  useEffect(() => {
-    if (!accountMenuOpen) return;
-    const closeOnOutsidePointer = (event: PointerEvent) => {
-      if (!accountMenuRef.current?.contains(event.target as Node)) {
-        setAccountMenuOpen(false);
-      }
-    };
-    const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setAccountMenuOpen(false);
-    };
-    document.addEventListener("pointerdown", closeOnOutsidePointer);
-    document.addEventListener("keydown", closeOnEscape);
-    return () => {
-      document.removeEventListener("pointerdown", closeOnOutsidePointer);
-      document.removeEventListener("keydown", closeOnEscape);
-    };
-  }, [accountMenuOpen]);
 
   function searchBoards(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -414,59 +388,7 @@ export default function AppLayout() {
                   </button>
                 </>
               )}
-              <div className="topbar-account-menu" ref={accountMenuRef}>
-                <button
-                  type="button"
-                  className="topbar-account icon-control"
-                  aria-label="開啟使用者選單"
-                  aria-expanded={accountMenuOpen}
-                  aria-haspopup="menu"
-                  title="使用者選單"
-                  onClick={() => setAccountMenuOpen(value => !value)}
-                >
-                  <UserAvatar
-                    {...avatar}
-                    width={20}
-                    height={20}
-                    alt=""
-                  />
-                </button>
-                {accountMenuOpen && (
-                  <div className="topbar-account-card-list" role="menu" aria-label="使用者選單">
-                    {account ? <NavLink
-                        to={ROUTES.profile}
-                        className="topbar-account-card"
-                        role="menuitem"
-                        onClick={() => setAccountMenuOpen(false)}
-                      >
-                        <UserAvatar {...avatar} width={20} height={20} alt="" />
-                        <span>{account.displayName}的帳號資訊</span>
-                      </NavLink> : <NavLink
-                        to={ROUTES.login}
-                        className="topbar-account-card"
-                        role="menuitem"
-                        onClick={() => setAccountMenuOpen(false)}
-                      >
-                        <UserAvatar {...avatar} width={20} height={20} alt="" />
-                        <span>登入帳號</span>
-                      </NavLink>}
-                    <NavLink to={ROUTES.orders} className="topbar-account-card" role="menuitem" onClick={() => setAccountMenuOpen(false)}>
-                      <span>我的訂單</span>
-                    </NavLink>
-                    <NavLink
-                      to={ROUTES.login}
-                      className="topbar-account-card topbar-account-switch"
-                      role="menuitem"
-                      onClick={() => setAccountMenuOpen(false)}
-                    >
-                      <span>切換帳號</span>
-                    </NavLink>
-                    {(member || account) && <button type="button" className="topbar-account-card" role="menuitem" onClick={async () => { try { await logoutBoardAccount(); window.location.assign(ROUTES.login); } catch(error){ setLogoutError(error instanceof Error ? error.message : "登出失敗。"); } }}>登出</button>}
-                    {logoutError && <p role="alert">{logoutError}</p>}
-                    <div className="topbar-account-card topbar-account-card-placeholder" aria-hidden="true" />
-                  </div>
-                )}
-              </div>
+              <AccountMenu account={account} />
             </>
           )}
         </header>
