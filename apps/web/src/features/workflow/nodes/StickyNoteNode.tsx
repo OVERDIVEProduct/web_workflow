@@ -3,11 +3,12 @@ import { Handle, NodeResizeControl, Position, useInternalNode, useNodeConnection
 import { useStickyNoteActions } from "./StickyNoteActions";
 import type { WorkflowNode } from "../types/workflow";
 import type { AnnotationStyle } from "../components/AnnotationPanel";
-import { fixedAspectShapeIndexes, getShapeTextLayout, resizableShapeIndexes, shapes } from "../components/shapeOptions";
+import { defaultShapeSize, minimumShapeSize, getShapeTextLayout, resizableShapeIndexes, shapes } from "../components/shapeOptions";
 import { annotationHandleId, annotationPortEnabled, annotationSides, type AnnotationSide } from "../annotationConnections";
 import { getTemplateTextPadding } from "../templates/catalog";
 import MarkdownText from "../components/MarkdownText";
 import { useShapeTextBounds } from "./useShapeTextBounds";
+import ShapeResizeControls from "./ShapeResizeControls";
 
 const templatePorts = {
   left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom,
@@ -16,7 +17,6 @@ export const TemplateEditRequestContext = createContext<string | undefined>(unde
 
 const resizeCorners = ["top-left", "top-right", "bottom-left", "bottom-right"] as const;
 const minimumNoteSize = 96;
-const minimumShapeSize = 160;
 
 export default function StickyNoteNode({
   id,
@@ -24,7 +24,7 @@ export default function StickyNoteNode({
   selected,
   isConnectable,
 }: NodeProps<WorkflowNode>) {
-  const { finishText, commitText, canEdit, canResize, stopCapture, onEditingChange, readOnly } = useStickyNoteActions();
+  const { finishText, commitText, canEdit, canResize, canResizeShape, resizeShape, stopCapture, onEditingChange, readOnly } = useStickyNoteActions();
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
   const geometry = data.templateGeometry;
@@ -35,7 +35,7 @@ export default function StickyNoteNode({
   const shapeIndex = appearance.shapeIndex ?? (appearance.borderRadius === 80 ? 0 : appearance.borderRadius ? 2 : 1);
   const shapeLayout = kind === "shape" ? getShapeTextLayout(shapeIndex) : undefined;
   const resizableShape = kind === "shape" && resizableShapeIndexes.has(shapeIndex);
-  const autoHeight = !geometry && (kind === "text" || kind === "shape");
+  const autoHeight = !geometry && kind === "text";
   const explicitSize = !geometry && (kind === "sticky" || kind === "text" || resizableShape);
   const width = explicitSize ? node?.width : undefined;
   const height = explicitSize && !autoHeight ? node?.height : undefined;
@@ -67,14 +67,17 @@ export default function StickyNoteNode({
   const composing = useRef(false);
   const original = useRef(data.label);
   const [draft, setDraft] = useState(data.label);
+  const acceptedDraft = useRef(data.label);
+  const selectionBeforeInput = useRef({ start: 0, end: 0 });
+  const [textFull, setTextFull] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
-  const displayText = data.label || (geometry || readOnly ? "" : "雙擊輸入內容...");
+  const displayText = data.label || (shape || geometry || readOnly ? "" : "雙擊輸入內容...");
   const content = <MarkdownText text={displayText} bullets={appearance.bullets} />;
   const textBounds = useShapeTextBounds({
     root: noteRef, index: kind === "shape" ? shapeIndex : undefined,
-    width: geometry?.width ?? Math.max(minimumShapeSize, width ?? minimumShapeSize),
-    height: geometry?.height ?? minimumHeight ?? minimumShapeSize,
+    width: geometry?.width ?? Math.max(minimumShapeSize, width ?? defaultShapeSize),
+    height: geometry?.height ?? height ?? minimumHeight ?? defaultShapeSize,
     fixedSize: Boolean(geometry), editing, content: editing ? draft : displayText,
     fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, bold: appearance.bold,
     bullets: appearance.bullets,
@@ -86,15 +89,45 @@ export default function StickyNoteNode({
     : body;
 
   useEffect(() => {
+    if (!shape || editing || !node || !resizeShape) return;
+    const currentWidth = geometry?.width ?? width ?? defaultShapeSize;
+    const currentHeight = geometry?.height ?? height ?? defaultShapeSize;
+    const next = textBounds.size;
+    if (next.width <= currentWidth + 1 && next.height <= currentHeight + 1) return;
+    resizeShape(id, { ...next, x: node.position.x + (currentWidth - next.width) / 2,
+      y: node.position.y + (currentHeight - next.height) / 2 });
+  }, [shape, editing, node, resizeShape, id, geometry, width, height, textBounds.size]);
+
+  const acceptInput = (input: HTMLTextAreaElement) => {
+    const value = input.value;
+    if (shape && !textBounds.fits(textBounds.size.width, textBounds.size.height, value)) {
+      input.value = acceptedDraft.current;
+      const { start, end } = selectionBeforeInput.current;
+      input.setSelectionRange(Math.min(start, input.value.length), Math.min(end, input.value.length));
+      setDraft(acceptedDraft.current);
+      setTextFull(true);
+      return;
+    }
+    acceptedDraft.current = value;
+    setDraft(value);
+    setTextFull(false);
+  };
+
+  useEffect(() => {
     if (!editing) {
       original.current = data.label;
       composing.current = false;
       setDraft(data.label);
+      acceptedDraft.current = data.label;
+      setTextFull(false);
     }
   }, [data.label, editing]);
 
   useEffect(() => {
-    if (requestedEdit && (!canEdit || canEdit(id))) setEditing(true);
+    if (requestedEdit && (!canEdit || canEdit(id))) {
+      acceptedDraft.current = data.label;
+      setEditing(true);
+    }
   }, [requestedEdit, canEdit, id]);
 
   useEffect(() => {
@@ -111,10 +144,10 @@ export default function StickyNoteNode({
 
   useLayoutEffect(() => {
     const input = inputRef.current;
-    if ((!autoHeight && !geometry) || !editing || !input) return;
+    if ((!autoHeight && !geometry && !shape) || !editing || !input) return;
     input.style.height = "0px";
     input.style.height = `${input.scrollHeight}px`;
-  }, [autoHeight, geometry, editing, draft, width, appearance.fontFamily, appearance.fontSize, appearance.bold, shapeIndex]);
+  }, [autoHeight, geometry, shape, editing, draft, width, appearance.fontFamily, appearance.fontSize, appearance.bold, shapeIndex]);
 
   useEffect(() => {
     if (!editing) return;
@@ -154,13 +187,13 @@ export default function StickyNoteNode({
     <div
       ref={noteRef}
       data-shape={shape?.[0]}
-      className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}${height === undefined ? "" : " sticky-note-sized"}`}
+      className={`sticky-note annotation-${kind} ${selected ? "selected" : ""}${geometry ? " template-annotation" : ""}${height === undefined ? "" : " sticky-note-sized"}${shape && resizeShape ? " shape-fixed-size" : ""}`}
       style={{ color: appearance.color, backgroundColor: shape || kind === "sticky" ? "transparent" : appearance.backgroundColor, opacity: appearance.opacity,
         fontFamily: appearance.fontFamily, fontSize: appearance.fontSize,
-        textAlign: appearance.textAlign ?? shapeLayout?.textAlign ?? (kind === "text" && !geometry ? "center" : undefined),
-        padding: geometry ? 0 : shapeLayout?.padding.map(value => `${value}px`).join(" "),
-        justifyContent: shapeLayout ? (shapeLayout.verticalAlign === "top" ? "flex-start" : "center") : undefined,
-        alignContent: shapeLayout ? (shapeLayout.verticalAlign === "top" ? "start" : "center") : undefined,
+        textAlign: shape ? "center" : appearance.textAlign ?? (kind === "text" && !geometry ? "center" : undefined),
+        padding: geometry || shape ? 0 : undefined,
+        justifyContent: shapeLayout ? "center" : undefined,
+        alignContent: shapeLayout ? "center" : undefined,
         fontWeight: appearance.bold ? 700 : undefined, textDecoration: appearance.strike ? "line-through" : undefined,
         borderRadius: appearance.borderRadius, borderWidth: shape || (geometry && kind !== "shape") ? 0 : appearance.borderWidth, borderColor: appearance.borderColor,
         width: shape ? textBounds.size.width : width,
@@ -169,6 +202,8 @@ export default function StickyNoteNode({
         event.stopPropagation();
         if (editing) return;
         if (canEdit && !canEdit(id)) return;
+        acceptedDraft.current = data.label;
+        setTextFull(false);
         setDraft(data.label);
         setEditing(true);
       }}
@@ -196,12 +231,34 @@ export default function StickyNoteNode({
           aria-label={kind === "sticky" ? "便條紙內容（Markdown）" : kind === "shape" ? "形狀文字內容（Markdown）" : "文字內容（Markdown）"}
           className="sticky-note-input nodrag nopan nowheel"
           value={draft}
-          onCompositionStart={() => { composing.current = true; }}
+          aria-describedby={shape && textFull ? `shape-text-limit-${id}` : undefined}
+          onPaste={event => {
+            if (!shape || composing.current) return;
+            const input = event.currentTarget;
+            const pasted = event.clipboardData.getData("text/plain").replace(/\r\n?/g, "\n");
+            const candidate = input.value.slice(0, input.selectionStart) + pasted + input.value.slice(input.selectionEnd);
+            if (!textBounds.fits(textBounds.size.width, textBounds.size.height, candidate)) {
+              event.preventDefault();
+              setTextFull(true);
+            }
+          }}
+          onBeforeInput={event => {
+            if (composing.current) return;
+            const input = event.currentTarget;
+            selectionBeforeInput.current = { start: input.selectionStart, end: input.selectionEnd };
+          }}
+          onCompositionStart={event => {
+            composing.current = true;
+            selectionBeforeInput.current = { start: event.currentTarget.selectionStart, end: event.currentTarget.selectionEnd };
+          }}
           onCompositionEnd={event => {
             composing.current = false;
-            setDraft(event.currentTarget.value);
+            acceptInput(event.currentTarget);
           }}
-          onChange={(event) => setDraft(event.target.value)}
+          onChange={event => {
+            if (composing.current || (event.nativeEvent instanceof InputEvent && event.nativeEvent.isComposing)) setDraft(event.target.value);
+            else acceptInput(event.currentTarget);
+          }}
           onBlur={(event) => {
             if (!composing.current && !event.currentTarget.parentElement?.contains(event.relatedTarget)) finish();
           }}
@@ -220,7 +277,7 @@ export default function StickyNoteNode({
               finish();
             }
           }}
-          placeholder="請輸入內容文字"
+          placeholder={shape ? "" : "請輸入內容文字"}
         />
       ) : (
         <div className={`sticky-note-text${height === undefined ? "" : " nowheel"}`}>
@@ -229,16 +286,19 @@ export default function StickyNoteNode({
             <a className="nodrag nopan" href={appearance.link} target="_blank" rel="noopener noreferrer">開啟連結</a>}
         </div>
       ))}
+      {shape && editing && textFull && <div id={`shape-text-limit-${id}`} className="shape-text-limit" role="status">
+        文字空間不足，請放大形狀或減少文字。
+      </div>}
       {annotationSides.map(side => renderPort("source", side))}
-      {!geometry && (kind === "sticky" || kind === "text" || resizableShape) && selected && canResize && !editing && resizeCorners.map((position) => (
+      {resizableShape && selected && canResize && canResizeShape !== false && !editing && !data.templateGrouped &&
+        <ShapeResizeControls id={id} size={textBounds.size} fits={textBounds.fits} />}
+      {!geometry && (kind === "sticky" || kind === "text") && selected && canResize && canResizeShape !== false && !editing && resizeCorners.map((position) => (
         <NodeResizeControl
           key={position}
           position={position}
           className={`sticky-note-resize-control nopan${resizableShape ? " shape-resize-control" : ""}`}
-          minWidth={kind === "text" || resizableShape ? minimumShapeSize : minimumNoteSize}
-          minHeight={kind === "text" ? 40 : resizableShape ? minimumShapeSize : minimumNoteSize}
-          keepAspectRatio={kind === "shape" && fixedAspectShapeIndexes.has(shapeIndex)}
-          shouldResize={resizableShape ? (_, next) => textBounds.fits(next.width, next.height) : undefined}
+          minWidth={kind === "text" ? defaultShapeSize : minimumNoteSize}
+          minHeight={kind === "text" ? 40 : minimumNoteSize}
           onResizeStart={stopCapture}
           onResizeEnd={stopCapture}
         />

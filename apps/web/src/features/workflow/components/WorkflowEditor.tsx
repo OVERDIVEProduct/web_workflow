@@ -55,15 +55,18 @@ import {
 import { getNodeDefinition, getTriggerDefinition, isTriggerNode } from "../nodes/registry";
 import { AnnotationPanel, type AnnotationKind, type AnnotationStyle } from "./AnnotationPanel";
 import ArrowPanel from "./ArrowPanel";
-import { fixedAspectShapeIndexes } from "./shapeOptions";
+import SelectionResizeControls from "./SelectionResizeControls";
+import { annotationSelectionBounds } from "../annotationSelection";
+import { arrowFontSize } from "../arrowLabelStyle";
 import { nodeTypes, edgeTypes } from '../preview/graphRenderers';
 import ConnectionKeyboardShortcuts from "./ConnectionKeyboardShortcuts";
+import ExpansionConnectButton from "./ExpansionConnectButton";
 import TemplateExpansionPreview from "./TemplateExpansionPreview";
 import AlignmentGuideLines from "./AlignmentGuideLines";
 import type { StickyNoteDropTarget } from "./StickyNoteDragPreview";
 import { snapDraggedAnnotations } from "../alignmentGuides";
 import { annotationNodeSize, extendGeneralAnnotation, isGeneralExpandableAnnotation } from "../shapeExpansion";
-import { canConnectAnnotations, withoutAnnotations } from "../annotationConnections";
+import { annotationHandleId, annotationPortEnabled, canConnectAnnotations, withoutAnnotations } from "../annotationConnections";
 import NodeConfigEditor, { type ConfigChange } from "./NodeConfigEditor";
 import { createStarterGraph, createWorkflowNode } from "../nodes/workflowNodeFactory";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
@@ -252,6 +255,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [activeTemplateNodeId, setActiveTemplateNodeId] = useState<string>();
   const [templateEditRequest, setTemplateEditRequest] = useState<string>();
   const [expansionHover, setExpansionHover] = useState<ExpansionHover>();
+  const [yellowConnecting, setYellowConnecting] = useState(false);
   type ExpansionPlan = Parameters<typeof appendTemplateObjects>;
   const [expansionPreview, setExpansionPreview] = useState<{
     id: string; plan: ExpansionPlan; nodes: WorkflowNode[]; edges: WorkflowEdge[]; groups: TemplateGroup[];
@@ -426,10 +430,11 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     setPreviewOpen(false);
   }
 
+  const cancelSelectionResize = useRef<(() => void) | null>(null);
+  const selectionResizeBefore = useRef<Graph | null>(null);
   const templateGesture = useRef<{
     targetId: string;
     isGroup: boolean;
-    isMultiSelection: boolean;
     pointerId: number;
     point: { x: number; y: number };
     nodes: WorkflowNode[];
@@ -458,6 +463,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [deletedDraft, setDeletedDraft] = useState<string>();
   const applyRemote = useCallback(
     (graph: Graph) => {
+      selectionResizeBefore.current = null;
+      cancelSelectionResize.current?.();
       // Do not continue resizing with geometry captured before a peer update.
       if (templateGesture.current) {
         templateGesture.current = null;
@@ -1056,6 +1063,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         for (const change of sizes) next.set(change.id, change.dimensions!);
         return next;
       });
+      if (selectionResizeBefore.current) {
+        const next = changes.applyTo(nodesRef.current);
+        nodesRef.current = next;
+        setNodes(next);
+        return;
+      }
       if (!mayWrite()) {
         if (isBoardLocked && !readOnlyBoard && (ready || localTemplates)) {
           const before = nodesRef.current;
@@ -1076,7 +1089,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         // Keep the user's resize height separate from content measurements so
         // deleting text can shrink the object back to the chosen minimum.
         if (node.type !== "stickyNote" || node.data.templateGeometry ||
-          (config?.kind !== "text" && config?.kind !== "shape") ||
+          config?.kind !== "text" ||
           !(node.resizing || previousById.get(node.id)?.resizing) || node.height === undefined) return node;
         const minimumHeight = Math.max(config.kind === "text" ? 40 : 160, node.height);
         if (config.minimumHeight === minimumHeight) return node;
@@ -1350,17 +1363,17 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const groupNodes = selectedGroup ? nodes.filter(node => selectedGroup.nodeIds.includes(node.id)) : [];
   const groupEdges = selectedGroup ? edges.filter(edge => selectedGroup.edgeIds.includes(edge.id)) : [];
   const groupBounds = groupNodes.length ? templateGroupBounds(groupNodes) : undefined;
-  const multiTemplateNodes = localTemplates && !selectedGroup && selectedNodes.length > 1 &&
-    selectedNodes.every(node => node.data.templateGeometry && node.data.templateLayout && !node.data.templateGrouped)
+  const multiResizeNodes = localTemplates && !selectedGroup && selectedNodes.length > 1 &&
+    selectedNodes.every(node => node.type === "stickyNote" && !node.hidden)
     ? selectedNodes : [];
-  const multiTemplateIds = new Set(multiTemplateNodes.map(node => node.id));
-  const multiTemplateEdges = edges.filter(edge => multiTemplateIds.has(edge.source) && multiTemplateIds.has(edge.target));
-  const multiSelectionId = multiTemplateNodes.length ? JSON.stringify([...multiTemplateIds].sort()) : undefined;
+  const multiResizeIds = new Set(multiResizeNodes.map(node => node.id));
+  const multiResizeEdges = edges.filter(edge => multiResizeIds.has(edge.source) && multiResizeIds.has(edge.target));
+  const multiSelectionId = multiResizeNodes.length ? JSON.stringify([...multiResizeIds].sort()) : undefined;
   const selectedTemplateNode = localTemplates && !selectedGroup && !toolPanel && annotation?.selected &&
     !multiSelectionId && annotation.data.templateGeometry && !annotation.data.templateGrouped ? annotation : undefined;
   const resizeNode = selectedTemplateNode?.data.config?.kind === "text" ? undefined : selectedTemplateNode;
   const resizeTargetId = selectedGroup?.id ?? multiSelectionId ?? resizeNode?.id;
-  const resizeBounds = editingAnnotationId ? undefined : groupBounds ?? (multiSelectionId ? templateGroupBounds(multiTemplateNodes) :
+  const resizeBounds = editingAnnotationId ? undefined : groupBounds ?? (multiSelectionId ? annotationSelectionBounds(multiResizeNodes) :
     resizeNode ? templateGroupBounds([resizeNode]) : undefined);
   const groupTemplate = selectedGroup && groupTemplateId(selectedGroup, groupNodes);
   const selectedGroupNode = groupNodes.find(node => node.id === activeTemplateNodeId);
@@ -1443,10 +1456,37 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
   function changeEdge(change: Partial<WorkflowEdge>) {
     if (!mayWrite()) return;
-    if (!styledEdge || (!ready && !nodesRef.current.some(node => node.data.templateGeometry &&
-      (node.id === styledEdge.source || node.id === styledEdge.target)))) return;
+    if (!styledEdge || !edgesRef.current.some(edge => edge.id === styledEdge.id && edge.selected)) return;
+    if (!ready && !nodesRef.current.some(node => node.data.templateGeometry &&
+      (node.id === styledEdge.source || node.id === styledEdge.target))) return;
     doAction({ nodes: nodesRef.current, edges: edgesRef.current.map(edge =>
       edge.id === styledEdge.id ? { ...edge, ...change } : edge) });
+  }
+  function resizeSelection(resizedNodes: WorkflowNode[], resizedEdges: WorkflowEdge[], resizing: boolean) {
+    if (!mayWrite() || (!ready && !templateTest)) return;
+    const byId = new Map(resizedNodes.map(node => [node.id, node]));
+    if (resizing && !resizedNodes.every(node => nodesRef.current.some(current => current.id === node.id && current.selected))) return;
+    const edgeById = new Map(resizedEdges.map(edge => [edge.id, edge]));
+    const next = {
+      nodes: nodesRef.current.map(node => {
+        const next = byId.get(node.id);
+        return next ? { ...next, selected: node.selected, resizing } : node;
+      }),
+      edges: edgesRef.current.map(edge => {
+        const next = edgeById.get(edge.id);
+        return next ? { ...edge, labelStyle: next.labelStyle } : edge;
+      }),
+    };
+    if (resizing) {
+      selectionResizeBefore.current ??= { nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current };
+      applyGraph(next);
+    } else {
+      const before = selectionResizeBefore.current;
+      selectionResizeBefore.current = null;
+      // Commit one graph change. Esc restores the original graph without adding an undo entry.
+      if (before) applyGraph(before);
+      updateGraph(next);
+    }
   }
   function changeAnnotation(change: AnnotationStyle) {
     if (!mayWrite()) return;
@@ -1499,9 +1539,26 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     },
     [mayWrite, ready, templateTest, doAction, templateEditRequest],
   );
+  const resizeShape = useCallback((id: string, rect: { x: number; y: number; width: number; height: number }, resizing = false) => {
+    if (selectionResizeBefore.current) return;
+    if (!mayWrite() || (!ready && !templateTest)) return;
+    const target = nodesRef.current.find(node => node.id === id);
+    if (!target || target.data.config?.kind !== "shape" || !canEditAnnotation(id)) return;
+    const { x, y, width, height } = rect;
+    if (![x, y, width, height].every(Number.isFinite) || width <= 0 || height <= 0) return;
+    const size = { width, height };
+    updateGraph({ nodes: nodesRef.current.map(node => node.id !== id ? node : {
+      ...(node.data.templateGeometry ? resizeTemplateNode(node, size) : {
+        ...node, ...size, style: { ...node.style, ...size },
+      }), position: { x, y }, resizing,
+    }), edges: edgesRef.current });
+  }, [mayWrite, ready, templateTest, canEditAnnotation, updateGraph]);
   const stickyActions = useMemo(
-    () => ({ finishText, readOnly: !canEditBoard, commitText: commitStickyNote, canEdit: canEditAnnotation, canResize: canEditBoard && ready && toolMode === "select", stopCapture, onEditingChange: setEditingAnnotationId }),
-    [canEditAnnotation, canEditBoard, commitStickyNote, ready, toolMode, stopCapture],
+    () => ({ finishText, readOnly: !canEditBoard, commitText: commitStickyNote, canEdit: canEditAnnotation,
+      canResize: canEditBoard && (ready || templateTest) && toolMode === "select", resizeShape,
+      canResizeShape: selectedNodes.length === 1,
+      stopCapture, onEditingChange: setEditingAnnotationId }),
+    [canEditAnnotation, canEditBoard, commitStickyNote, ready, templateTest, toolMode, resizeShape, stopCapture, selectedNodes.length],
   );
 
   const localPersistence = useLocalBoardPersistence(!templateTest && persistenceReady && isLocalDraft && ready, { id: workflowId, nodes, edges, groups });
@@ -2102,7 +2159,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function enterExpansion(target: ExpansionHover, event: { clientX: number; clientY: number }) {
-    if (!mayWrite()) return;
+    if (!mayWrite() || yellowConnecting) return;
     pointerExpansion.current = target;
     expansionPointer.current = { x: event.clientX, y: event.clientY };
     reconcileExpansionHover();
@@ -2116,7 +2173,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   }
 
   function focusExpansion(target?: ExpansionHover) {
-    if (!mayWrite()) return;
+    if (!mayWrite() || yellowConnecting) return;
     focusedExpansion.current = target;
     if (target) {
       if (expansionTimer.current !== null) clearTimeout(expansionTimer.current);
@@ -2138,7 +2195,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       expansionPreview.edges === edgesRef.current && expansionPreview.groups === groupsRef.current ? expansionPreview.plan : undefined;
   }
   function previewExpansion(id: string, calculate: () => ExpansionPlan | undefined) {
-    if (!mayWrite()) return;
+    if (!mayWrite() || yellowConnecting) return;
     if (cachedExpansionPlan(id)) return;
     const plan = calculate();
     setExpansionPreview(plan ? { id, plan, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current } : undefined);
@@ -2218,7 +2275,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   for (const node of new Set([expansionNode, hoverNode])) {
     if (node && isGeneralExpandableAnnotation(node)) {
       if (node === selectedGeneralAnnotation) for (const side of templateSides) {
-        const kind = node.data.config?.kind === "shape" ? "形狀" : "便條紙";
+        const kind = node.data.config?.kind === "shape" ? "形狀" : node.data.config?.kind === "text" ? "文字" : "便條紙";
         addExpansionButton(node, side, `在${templateSideLabels[side]}方新增相同${kind}`, () => addConnectedObject(node.id, side));
       }
       continue;
@@ -2310,7 +2367,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
 
   function startTemplateGesture(event: ReactPointerEvent<HTMLButtonElement>, direction?: ResizeDirection) {
     if (!mayWrite()) return;
-    if (!localTemplates || event.button !== 0 || !flowRef.current || !resizeTargetId || !resizeBounds) return;
+    if (!localTemplates || multiSelectionId || event.button !== 0 || !flowRef.current || !resizeTargetId || !resizeBounds) return;
     event.preventDefault();
     event.stopPropagation();
     editorRef.current?.focus({ preventScroll: true });
@@ -2319,11 +2376,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     templateGesture.current = {
       targetId: resizeTargetId,
       isGroup: Boolean(selectedGroup),
-      isMultiSelection: Boolean(multiSelectionId),
       pointerId: event.pointerId,
       point: flowRef.current.screenToFlowPosition({ x: event.clientX, y: event.clientY }),
-      nodes: multiSelectionId ? multiTemplateNodes : resizeNode ? [resizeNode] : groupNodes,
-      edges: multiSelectionId ? multiTemplateEdges : groupEdges,
+      nodes: resizeNode ? [resizeNode] : groupNodes,
+      edges: groupEdges,
       direction,
       measurementPending: Boolean(direction && measurement?.target.id === resizeTargetId),
     };
@@ -2339,19 +2395,16 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       gesture.measurementPending = false;
       setMeasurementGestureId(gesture.targetId);
     }
-    const groupResize = gesture.isGroup || gesture.isMultiSelection;
-    const config = gesture.nodes[0]?.data.config;
-    const fixedAspectShape = !groupResize && config?.kind === "shape"
-      && fixedAspectShapeIndexes.has(Number(config.shapeIndex));
+    const groupResize = gesture.isGroup;
     const transformed = transformTemplateGroup(
       gesture.nodes, templateGroupBounds(gesture.nodes), delta, gesture.direction,
-      groupResize || fixedAspectShape, groupResize,
+      groupResize || event.shiftKey, groupResize,
     );
     const byId = new Map(transformed.map(node => [node.id, node]));
-    const proportional = (gesture.isGroup || gesture.isMultiSelection) && gesture.direction?.length === 2;
+    const proportional = gesture.isGroup && gesture.direction?.length === 2;
     const scale = transformed[0].data.templateGeometry!.width / gesture.nodes[0].data.templateGeometry!.width;
     const labelStyles = new Map(proportional ? gesture.edges.map(edge => {
-      const originalSize = Number(edge.labelStyle?.fontSize ?? 22);
+      const originalSize = arrowFontSize(edge);
       return [edge.id, { ...edge.labelStyle, fontSize: originalSize * scale }] as const;
     }) : []);
     updateGraph({
@@ -2547,7 +2600,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               workflowHeader,
             )}
           <div
-            className={`editor-wrap${placing ? " placing-template" : ""}`}
+            className={`editor-wrap${placing ? " placing-template" : ""}${yellowConnecting ? " yellow-connecting" : ""}`}
             ref={editorRef}
             tabIndex={0}
             onKeyDown={handleKeyDown}
@@ -2757,7 +2810,23 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   </div>
                 </ViewportPortal>
               )}
-              {resizeBounds && (
+              {resizeBounds && multiSelectionId && (
+                <ViewportPortal>
+                  <SelectionResizeControls nodes={multiResizeNodes} edges={multiResizeEdges} canvas={editorRef}
+                    cancel={cancelSelectionResize} enabled={canEditBoard && toolMode === "select" && (ready || templateTest)}
+                    canStart={() => {
+                      if (!multiResizeNodes.every(node => canEditAnnotation(node.id))) {
+                        setCanvasError("所選物件包含無法編輯的內容，請調整選取範圍後再縮放。");
+                        return false;
+                      }
+                      setCanvasError("");
+                      return true;
+                    }} stopCapture={stopCapture} onChange={resizeSelection} />
+                </ViewportPortal>
+              )}
+              {selectedNodes.length > 1 && !multiSelectionId && !selectedGroup && canEditBoard &&
+                <p className="selection-resize-hint" role="status">請只選取白板形狀、文字、便利貼或範本物件後縮放。</p>}
+              {resizeBounds && !multiSelectionId && (
                 <ViewportPortal>
                   <div className="template-group-outline" style={{
                     left: resizeBounds.x, top: resizeBounds.y,
@@ -2773,7 +2842,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       aria-label="移動群組" title="拖曳以移動群組"
                       onPointerDown={event => startTemplateGesture(event)}
                       onClick={event => event.stopPropagation()} />}
-                    {canEditBoard && groupResizeDirections.filter(direction => selectedGroup || multiSelectionId || direction.length === 2).map(direction => (
+                    {canEditBoard && groupResizeDirections.filter(direction => selectedGroup || multiSelectionId ||
+                      (resizeNode?.data.config?.kind !== "shape" && direction.length === 2)).map(direction => (
                       <button className="template-group-handle nodrag nopan" type="button" key={direction}
                         data-direction={direction}
                         aria-label={`調整${selectedGroup ? "群組" : multiSelectionId ? "所選物件" : resizeNode?.data.config?.kind === "shape" ? "圖形" : "便條紙"}尺寸（${resizeDirectionLabels[direction]}）`}
@@ -2783,9 +2853,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   </div>
                 </ViewportPortal>
               )}
-              {canEditBoard && !placing && toolMode === "select" && (axisCaps.length > 0 || expansionButtons.size > 0 || flowMenu) && (
+              {canEditBoard && !placing && !editingAnnotationId && (selectedGroup || selectedNodes.length <= 1) &&
+                toolMode === "select" && (axisCaps.length > 0 || expansionButtons.size > 0 || flowMenu) && (
                 <ViewportPortal>
-                  {expansionPreview && cachedExpansionPlan(expansionPreview.id) &&
+                  {!yellowConnecting && expansionPreview && cachedExpansionPlan(expansionPreview.id) &&
                     <TemplateExpansionPreview added={expansionPreview.plan[0]} edges={expansionPreview.plan[1]}
                       members={expansionPreview.plan[3]} current={nodes} zoom={templateZoom} />}
                   {axisCaps.map(cap => (
@@ -2795,10 +2866,28 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                       onPointerLeave={event => leaveExpansion(cap.hover, event)} />
                   ))}
                   {[...expansionButtons.values()].map(button => (
-                    <button type="button" key={button.id} className="template-expand-button nodrag nopan"
+                    <ExpansionConnectButton type="button" key={button.id} className="template-expand-button nodrag nopan nokey"
                       style={{ left: button.x, top: button.y }}
                       aria-label={button.label} title={button.label}
                       onPointerDown={event => event.stopPropagation()}
+                      onCancelConnection={cancelConnection}
+                      onDraggingChange={dragging => {
+                        setYellowConnecting(dragging);
+                        if (dragging) {
+                          setExpansionPreview(undefined);
+                          setFlowMenu(undefined);
+                          if (expansionTimer.current !== null) clearTimeout(expansionTimer.current);
+                          expansionTimer.current = null;
+                        }
+                      }}
+                      getSourceHandle={() => {
+                        if (!mayWrite() || editingAnnotationId || button.hover.kind !== "node") return;
+                        const source = nodesRef.current.find(node => node.id === button.hover.id);
+                        if (!source || !source.selected || nodesRef.current.filter(node => node.selected).length !== 1 ||
+                          !annotationPortEnabled(source, "source", button.side) || !canEditAnnotation(source.id)) return;
+                        const handleId = annotationHandleId(source, "source", button.side);
+                        return editorRef.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(source.id)}"] .source.connectablestart.connectable[data-handleid="${CSS.escape(handleId)}"]`) ?? undefined;
+                      }}
                       data-side={button.side}
                       data-node-id={button.hover.kind === "node" ? button.hover.id : undefined}
                       data-expanded={Boolean(cachedExpansionPlan(button.id))}
@@ -2824,7 +2913,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                         style={{ transform: `rotate(${({ right: 0, bottom: 90, left: 180, top: 270 })[button.side]}deg)` }}>
                         <path d="M3 8H13M8 3L13 8L8 13" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" />
                       </svg>
-                    </button>
+                    </ExpansionConnectButton>
                   ))}
                   {flowMenu && (
                     <div className="template-flow-menu nodrag nopan"

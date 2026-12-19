@@ -1,4 +1,5 @@
 import { getSmoothStepPath, Position } from "@xyflow/react";
+import { arrowFontSize, defaultArrowFontSize } from "../arrowLabelStyle";
 import { paidTemplate } from '../../../../../../packages/shared/src/templateAccess.js';
 import type { TemplateGroup, WorkflowEdge, WorkflowNode } from "../types/workflow";
 import { boardTemplates, templateBorderColor, templateLineColor, type BoardTemplate, type Side, type TemplateNode } from "./catalog";
@@ -427,7 +428,7 @@ function planFlowRoutes(edges: WorkflowEdge[], nodes: WorkflowNode[], changed: S
     const previous = readFlowRouting(edge);
     const candidates = [previous, defaultFlowRouting, ...[20, 32, 48, 72, 100].flatMap(offset =>
       [0.25, 0.5, 0.75].map(stepPosition => ({ offset, stepPosition })))];
-    const fontSize = typeof edge.labelStyle?.fontSize === "number" ? edge.labelStyle.fontSize : 20;
+    const fontSize = arrowFontSize(edge);
     const labelSize = { width: Math.max(fontSize, Array.from(String(edge.label ?? "")).length * fontSize), height: fontSize + 8 };
     let best = previous;
     let bestRoute = routes.get(edge.id)!;
@@ -1081,7 +1082,7 @@ export function instantiateTemplate(template: BoardTemplate, center: Point, dime
     sourceHandle: templateHandleId("source", item.source[1]),
     targetHandle: templateHandleId("target", item.target[1]),
     label: item.label,
-    labelStyle: { fontSize: 22 * scale },
+    labelStyle: { fontSize: defaultArrowFontSize },
     style: { stroke: templateLineColor, strokeWidth: 2 },
     data: { arrowPath: item.path, arrowStart: 0, arrowEnd: item.arrow ? 1 : 0 },
   }));
