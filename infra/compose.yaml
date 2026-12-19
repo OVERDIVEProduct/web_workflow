@@ -195,7 +195,7 @@ services:
     volumes:
       - mysql-data:/var/lib/mysql
       - type: bind
-        source: ../mysql/OVERDRIVE_V4.2_S13_全新資料庫初始化.sql
+        source: ../mysql/S14_全新資料庫初始化.sql
         target: /docker-entrypoint-initdb.d/10-overdrive-schema.sql
         read_only: true
         bind:
@@ -208,7 +208,7 @@ services:
           MYSQL_PWD=$$(cat /run/secrets/mysql_app_password)
           mysql --host=127.0.0.1 --user="$$MYSQL_USER" --database="$$MYSQL_DATABASE"
           --batch --skip-column-names
-          --execute="SELECT COUNT(*) FROM schema_migrations WHERE version='V4.2-S13'" | grep -qx 1
+          --execute="SELECT COUNT(*) FROM schema_migrations WHERE version='V4.2-S14'" | grep -qx 1
       interval: 10s
       timeout: 5s
       retries: 8

@@ -1,4 +1,5 @@
 import { createMetadataFeed } from './metadataFeed.js';
+import { attachDemoRooms } from './demoRooms.js';
 import { attachMetadataGateway } from './metadataGateway.js';
 import { createMetadataJournal } from './metadataJournal.js';
 import { handleBoardOwnershipRequest } from "./boardModules/boardOwnership.js";
@@ -8,10 +9,6 @@ import { handleProjectRequest } from "./projectHttpApi.js";
 import { handleTeamRequest } from "./teamHttpApi.js";
 import { handleTeamProjectAccessRequest } from "./teamProjectAccess.js";
 import { handleBoardSharingRequest } from "./boardModules/boardSharing.js";
-import {
-  assertAnonymousSessionSchema,
-  handleAnonymousSessionRequest,
-} from "./anonymousSessions.js";
 import http from "node:http";
 import {
   createHash,
@@ -87,17 +84,9 @@ boardPersistence.templateEntitlements = (connection, actor) => templatePaymentEn
   ? new MysqlPaymentStore(pool, connection).unlockedTemplates(actor.userId, templatePaymentEnvironment)
   : Promise.resolve([]);
 // Composite ACL preserves personal boards and adds team/project board authorization.
-let boardAclAdapter = createMemberBoardAclAdapter(pool);
-let anonymousDevAdapter = null;
-if (process.env.OVERDRIVE_ANONYMOUS_DEV === "1") {
-  if (!["127.0.0.1", "::1", "localhost"].includes(host))
-    throw new Error(
-      "Anonymous development API must bind to loopback behind the trusted proxy.",
-    );
-  const anonymousDev = await import("./boardModules/anonymousDevAcl.js");
-  anonymousDevAdapter = anonymousDev.createAnonymousDevAclAdapter(pool);
-  boardAclAdapter = anonymousDevAdapter;
-}
+const boardAclAdapter = createMemberBoardAclAdapter(pool);
+const anonymousDevAdapter = null;
+if (process.env.OVERDRIVE_ANONYMOUS_DEV === '1') throw Error('S14 removed database-backed anonymous development sessions.');
 
 const boardOrigins = new Set(
   [
@@ -234,6 +223,7 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if (await demoRooms.handleHttp(req, res, url)) return;
     if (await handlePayments(req, res, url)) return;
     if (url.pathname === "/api/auth/board-session" && req.method === "GET") {
       const session = await (boardAclAdapter.getSession ?? getAccountSession)(
@@ -292,7 +282,7 @@ const server = http.createServer(async (req, res) => {
     )
       return sendJson(res, 403, { error: "來源未授權。" });
     if (url.pathname === "/api/auth/anonymous-session") {
-      return await handleAnonymousSessionRequest(req, res, anonymousDevAdapter);
+      return sendJson(res, 410, { error: '舊匿名工作階段已退場，請使用範例白板。' });
     }
     if (await handleProjectRequest({ req, res, pool, pathname: url.pathname, allowedOrigins: boardOrigins, journal:metadataJournal })) return;
     if (await handleTeamRequest({ req, res, pool, pathname: url.pathname, allowedOrigins: boardOrigins, journal:metadataJournal })) return;
@@ -877,6 +867,8 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
+const demoRooms = attachDemoRooms(server, {allowedOrigins:[...boardOrigins]});
+
 try {
   await assertSchemaVersion(pool, { anonymousDev: Boolean(anonymousDevAdapter) });
 } catch (error) {
@@ -895,18 +887,6 @@ const collaborationGateway = attachBoardCollaborationGateway(server, {
     : [...boardOrigins],
 });
 
-if (anonymousDevAdapter) {
-  await assertAnonymousSessionSchema(pool);
-  const [creatorColumns] = await pool.query(
-    `SELECT IS_NULLABLE FROM information_schema.COLUMNS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'boards' AND COLUMN_NAME = 'created_by_user_id'`,
-  );
-  if (creatorColumns[0]?.IS_NULLABLE !== "YES") {
-    throw new Error(
-      "Anonymous development requires mysql/development/anonymous_dev.sql; no automatic database change was made.",
-    );
-  }
-}
 if (paymentConfig) await paymentStore.checkSchema();
 const stopPayments = paymentConfig
   ? startReconciliation(paymentStore, paymentConfig)
@@ -932,6 +912,7 @@ async function shutdown() {
   await metadataFeed?.stop();
   metadataGateway?.close();
   collaborationGateway.close();
+  demoRooms.close();
   await pool.end();
   server.close(() => process.exit(0));
 }

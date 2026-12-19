@@ -1,0 +1,199 @@
+// S14 fixtures for disposable or explicitly opted-in local development databases.
+import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import mysql from 'mysql2/promise';
+import { registerAccount, verifyAccount } from '../apps/api/src/registerAccount.js';
+import { assertSchemaVersion, schemaContract } from '../apps/api/src/schemaContract.js';
+import { createTeamBoardAclAdapter } from '../apps/api/src/boardModules/teamBoardAcl.js';
+import { splitReactFlowBoardGraph } from '../apps/api/src/boardModules/reactFlowBoardGraph.js';
+import { initialYjsSnapshot } from '../apps/api/src/boardModules/boardPersistenceService.js';
+import { runWorkflow } from '../apps/worker/src/engine.js';
+
+const mode = process.argv[2];
+if (!['seed', 'check', 'reset'].includes(mode)) throw new Error('Use seed, check, or reset');
+const host = process.env.MYSQL_SEED_HOST;
+const port = Number(process.env.MYSQL_SEED_PORT);
+const database = process.env.MYSQL_SEED_DATABASE;
+const expectedServer = process.env.MYSQL_SEED_SERVER_UUID;
+const password = process.env.SEED_TEST_PASSWORD;
+const localDev = process.env.MYSQL_SEED_TARGET === 'local-dev';
+const disposable = process.env.MYSQL_SEED_ISOLATED === 'YES' && !process.env.MYSQL_SEED_TARGET;
+if (!(localDev || disposable) || host !== '127.0.0.1' ||
+    !Number.isInteger(port) || port <= 1024 || port > 65535 || (port === 3306 && !localDev) ||
+    database !== 'overdrive' || !expectedServer || !process.env.MYSQL_SEED_SERVER_PUBLIC_KEY_PATH || !process.env.MYSQL_SEED_USER ||
+    !process.env.MYSQL_SEED_PASSWORD) {
+  throw new Error('Refusing database operation: explicit local-dev or isolated target, loopback host, server UUID, and credentials are required');
+}
+if (localDev && mode === 'reset') throw new Error('Reset is disabled for local development databases; use an isolated disposable database to reset fixtures');
+if (mode === 'seed' && (!password || password.length < 8)) throw new Error('Set SEED_TEST_PASSWORD (not in Git)');
+
+const namespace = 's14-seed-';
+const uuid = name => {
+  const h = createHash('sha256').update(namespace + name).digest('hex');
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
+};
+const board = name => namespace + name;
+const email = name => `${namespace}${name}@example.test`;
+const accountNames = ['alice', 'bob', 'carol', 'dave', 'erin'];
+const ids = Object.fromEntries(accountNames.map(name => [name, uuid('user-' + name)]));
+const teamA = uuid('team-alpha'), teamB = uuid('team-beta');
+const projectA = uuid('project-alpha'), projectB = uuid('project-beta');
+// Board IDs must pass MysqlBoardRepository.isBoardId so fixtures open in the real editor.
+const boardPrefix = 'board-1766000000000-s14seed';
+const boardIds = ['personal', 'team-open', 'team-restricted', 'project-private', 'other-team'].map(name => boardPrefix + name.replaceAll('-', ''));
+const query = (db, sql, args = []) => db.execute(sql, args);
+const insert = (db, table, columns, values) => query(db,
+  `INSERT IGNORE INTO ${table} (${columns.join(',')}) VALUES (${columns.map(() => '?').join(',')})`, values);
+
+async function guard(db) {
+  const [[identity]] = await db.query('SELECT @@server_uuid AS uuid, DATABASE() AS db, @@port AS port');
+  assert.equal(identity.uuid, expectedServer, 'Server UUID mismatch: refusing operation');
+  assert.equal(identity.db, database);
+  // Docker port mapping may differ from the server's internal port; the UUID is the binding.
+  await assertSchemaVersion(db);
+  const [tables] = await db.query('SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()');
+  assert.deepEqual(tables.map(t => t.name).sort(), schemaContract.tables.map(t => t.name).sort());
+  return identity;
+}
+
+async function seed(db) {
+  await db.beginTransaction();
+  try {
+    for (const name of accountNames) {
+      const [rows] = await query(db, 'SELECT id,display_name FROM user_accounts WHERE email=?', [email(name)]);
+      if (rows.length) {
+        assert.equal(rows[0].display_name, `Seed ${name}`, `Email ${email(name)} belongs to another account`);
+        ids[name] = rows[0].id;
+      } else {
+        // Use the production password policy and hashing implementation; never store a plaintext password.
+        const result = await registerAccount(db, { email: email(name), displayName: `Seed ${name}`, password });
+        assert.equal(result.status, 201, JSON.stringify(result.body));
+        ids[name] = result.body.id;
+      }
+    }
+    // Stable IDs for relational fixtures. Account IDs are reused from the first import.
+    await insert(db, 'teams', ['id','name','owner_email','owner_user_id'], [teamA,'Seed Alpha',email('alice'),ids.alice]);
+    await insert(db, 'teams', ['id','name','owner_email','owner_user_id'], [teamB,'Seed Beta',email('dave'),ids.dave]);
+    for (const [team, who, role] of [[teamA,'alice','擁有者'],[teamA,'bob','編輯者'],[teamA,'carol','檢視者'],[teamB,'dave','擁有者'],[teamB,'erin','編輯者']]) {
+      await insert(db, 'team_members', ['team_id','email','role','user_id'], [team,email(who),role,ids[who]]);
+    }
+    await insert(db, 'projects', ['id','team_id','name','owner_user_id','visibility'], [projectA,teamA,'Seed private project',ids.alice,'Private']);
+    await insert(db, 'projects', ['id','team_id','name','owner_user_id','visibility'], [projectB,teamB,'Seed Beta project',ids.dave,'Public']);
+    for (const [project,who,role,source] of [[projectA,'alice','擁有者','team'],[projectA,'bob','編輯者','team'],[projectB,'dave','擁有者','team']]) {
+      await insert(db, 'project_members', ['project_id','user_id','role','source'], [project,ids[who],role,source]);
+    }
+    for (const [id,creator,owner,team,project,mode,name] of [
+      [boardIds[0],'alice','alice',null,null,null,'Seed personal board'],
+      [boardIds[1],'alice',null,teamA,null,'團隊成員皆可存取','Seed open team board'],
+      [boardIds[2],'alice',null,teamA,null,'僅限指定成員','Seed restricted team board'],
+      [boardIds[3],'alice',null,null,projectA,'僅限指定成員','Seed private project board'],
+      [boardIds[4],'dave',null,teamB,null,'團隊成員皆可存取','Seed other team board'],
+    ]) await insert(db, 'boards', ['id','created_by_user_id','owner_user_id','direct_team_id','project_id','access_mode','name','metadata_json'],
+      [id,ids[creator],owner ? ids[owner] : null,team,project,mode,name,'{}']);
+    await insert(db, 'board_member_rules', ['board_id','user_id','is_allowed','role_override'], [boardIds[2],ids.bob,1,'編輯者']);
+    await insert(db, 'board_member_rules', ['board_id','user_id','is_allowed','role_override'], [boardIds[2],ids.carol,1,'檢視者']);
+    for (const [who,role,status] of [['bob','編輯者','待接受'],['carol','檢視者','已接受']]) {
+      const inviteId = uuid('board-invite-' + who);
+      await insert(db, 'board_invitations', ['id','board_id','invited_user_id','email_snapshot','invited_by_user_id','role','status','origin','created_at','expires_at','responded_at','pending_slot'],
+        [inviteId,boardIds[0],ids[who],email(who),ids.alice,role,status,'live',new Date(),new Date(Date.now()+86400000),status==='已接受'?new Date():null,status==='待接受'?1:null]);
+      if (status === '已接受') await insert(db, 'board_members', ['board_id','user_id','source_invitation_id','role','granted_at','updated_at'],
+        [boardIds[0],ids[who],inviteId,role,new Date(),new Date()]);
+    }
+    await insert(db, 'team_invitations', ['id','team_id','invited_by_user_id','invited_user_id','invitee_email','role','status'],
+      [uuid('team-invite-erin'),teamA,ids.alice,ids.erin,email('erin'),'檢視者','pending']);
+    await insert(db, 'board_favorites', ['user_account_id','board_id'], [ids.alice,boardIds[0]]);
+    await insert(db, 'board_favorites', ['user_account_id','board_id'], [ids.bob,boardIds[1]]);
+    // Comments are projected from Yjs. Creating SQL rows here would appear in MySQL
+    // but not in the editor, and would desynchronize the projection on first use.
+    // A workflow is persisted through the existing graph format; execution remains an API operation.
+    const graph = {id:boardIds[0],nodes:[
+      {id:'trigger',type:'manualTrigger',position:{x:80,y:120},data:{config:{initialItems:[{value:3},{value:7}]}}},
+      {id:'set',type:'set',position:{x:340,y:120},data:{config:{fields:[{name:'copied',value:'{{$json.value}}'}]}}},
+      {id:'output',type:'output',position:{x:600,y:120},data:{config:{}}},
+    ],edges:[{id:'e1',source:'trigger',target:'set',sourceHandle:'main'},{id:'e2',source:'set',target:'output',sourceHandle:'main'}],groups:[]};
+    for (let index=0;index<boardIds.length;index++) {
+      const id=boardIds[index], creator=index===4?'dave':'alice';
+      const initial=initialYjsSnapshot(index===0?graph:{nodes:[],edges:[],groups:[]},{includeProjection:true});
+      const parts=splitReactFlowBoardGraph(initial.projectedGraph);
+      await insert(db,'board_modules',['board_id','module_type','schema_version','revision','data_json','updated_by_user_id'],
+        [id,'canvas',1,1,JSON.stringify(parts.canvas),ids[creator]]);
+      await insert(db,'workflows',['id','board_id','owner_account_id','name','graph_json','updated_by_user_id'],
+        [id,id,ids[creator],index===0?'Seed multi-batch workflow':'Seed empty workflow',JSON.stringify(parts.workflow),ids[creator]]);
+      await query(db,'UPDATE boards SET revision=3 WHERE id=? AND revision=1',[id]);
+      await insert(db,'board_yjs_snapshots',['board_id','revision','through_update_seq','state_update','state_vector'],
+        [id,1,0,Buffer.from(initial.stateUpdate),Buffer.from(initial.stateVector)]);
+      await insert(db,'board_comment_projection_state',['board_id','board_revision','through_update_seq'],[id,3,0]);
+    }
+    await db.commit();
+  } catch (error) { await db.rollback(); throw error; }
+}
+
+async function check(db, expectedRows = accountNames.length) {
+  const counts = {};
+  for (const table of schemaContract.tables) {
+    const filter = table.name === 'user_accounts' ? "email LIKE 's14-seed-%@example.test'" :
+      table.name === 'boards' ? `id LIKE '${boardPrefix}%'` : null;
+    const [[row]] = await db.query(`SELECT COUNT(*) AS count FROM ${table.name}${filter ? ' WHERE '+filter : ''}`);
+    counts[table.name] = row.count;
+  }
+  const [fk] = await db.query('SELECT TABLE_NAME,CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()');
+  assert.equal(fk.length, 45);
+  const [accounts] = await query(db,"SELECT id,email FROM user_accounts WHERE email LIKE 's14-seed-%@example.test'");
+  assert.equal(accounts.length, expectedRows);
+  const [boards] = await query(db,`SELECT id FROM boards WHERE id LIKE '${boardPrefix}%'`);
+  assert.equal(boards.length, expectedRows ? boardIds.length : 0);
+  if (expectedRows) {
+    for (const account of accounts) {
+      const name = accountNames.find(candidate => email(candidate) === account.email);
+      assert.ok(name, `Unexpected fixture account ${account.email}`);
+      ids[name] = account.id;
+    }
+    if (password) assert.equal((await verifyAccount(db,{email:email('alice'),password})).status,200);
+    const acl = createTeamBoardAclAdapter(db);
+    const can = (who,boardId,action) => acl.authorizeBoard(db,{boardId,userId:ids[who],email:email(who),action});
+    assert.equal(await can('bob',boardIds[1],'board:edit'),true);
+    assert.equal(await can('carol',boardIds[2],'board:read'),true);
+    assert.equal(await can('carol',boardIds[2],'board:edit'),false);
+    assert.equal(await can('dave',boardIds[1],'board:read'),false);
+    assert.equal(await can('bob',boardIds[0],'board:edit'),false);
+    assert.equal(await can('carol',boardIds[0],'board:read'),true);
+    const [[flow]] = await query(db, 'SELECT graph_json AS graph FROM workflows WHERE board_id=?', [boardIds[0]]);
+    assert.ok(flow, 'Seed workflow is missing');
+    const stored = typeof flow.graph === 'string' ? JSON.parse(flow.graph) : flow.graph;
+    const result = await runWorkflow({id:boardIds[0],nodes:stored.nodes,edges:stored.edges}, {triggerId:'trigger'});
+    assert.equal(result.status, 'success', result.error);
+    const setRun = result.nodeRuns.find(run => run.nodeId === 'set');
+    assert.deepEqual(setRun.outputItemsByPort.main.map(item => item.json.copied), [3,7]);
+  }
+  console.log(JSON.stringify({schemaTables:29,foreignKeys:fk.length,accounts:accounts.length,boards:boards.length,tableCounts:counts},null,2));
+}
+
+async function reset(db) {
+  await db.beginTransaction();
+  try {
+    const [seedAccounts] = await query(db,"SELECT id FROM user_accounts WHERE email LIKE 's14-seed-%@example.test'");
+    if (seedAccounts.length > accountNames.length) throw new Error('Unexpected seed account count; refusing reset');
+    for (const id of boardIds) {
+      await query(db,'DELETE FROM comments WHERE board_id=? AND comment_id=?',[id,board('comment-reply')]);
+      await query(db,'DELETE FROM comments WHERE board_id=?',[id]);
+      await query(db,'DELETE FROM workflows WHERE board_id=?',[id]);
+      await query(db,'DELETE FROM board_invitations WHERE board_id=?',[id]);
+      await query(db,'DELETE FROM boards WHERE id=?',[id]);
+    }
+    await query(db,'DELETE FROM team_invitations WHERE id=?',[uuid('team-invite-erin')]);
+    for (const id of [projectA,projectB]) await query(db,'DELETE FROM projects WHERE id=?',[id]);
+    for (const id of [teamA,teamB]) await query(db,'DELETE FROM teams WHERE id=?',[id]);
+    for (const name of accountNames) await query(db,'DELETE FROM user_accounts WHERE email=? AND display_name=?',[email(name),`Seed ${name}`]);
+    await db.commit();
+  } catch (error) { await db.rollback(); throw error; }
+}
+
+const serverPublicKey = readFileSync(process.env.MYSQL_SEED_SERVER_PUBLIC_KEY_PATH, 'utf8');
+const db = await mysql.createConnection({host,port,database,user:process.env.MYSQL_SEED_USER,password:process.env.MYSQL_SEED_PASSWORD,serverPublicKey,multipleStatements:false});
+try {
+  await guard(db);
+  if (mode === 'seed') await seed(db);
+  if (mode === 'reset') await reset(db);
+  await check(db, mode === 'reset' ? 0 : accountNames.length);
+} finally { await db.end(); }

@@ -67,9 +67,9 @@ test('S13: deployment manifests use the single schema installer and exact shared
   const nginx = readFileSync(new URL('infra/nginx/default.conf', root), 'utf8');
   const startup = readFileSync(new URL('scripts/start-local.ps1', root), 'utf8');
   const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/(\d+)-[^\n]+/g)];
-  assert.deepEqual(init.map(m => [m[1].trim(), m[2]]), [['OVERDRIVE_V4.2_S13_全新資料庫初始化.sql', '10']]);
+  assert.deepEqual(init.map(m => [m[1].trim(), m[2]]), [['S14_全新資料庫初始化.sql', '10']]);
   for (const m of init) assert.ok(existsSync(new URL(`mysql/${m[1].trim()}`, root)), m[1]);
-  assert.match(compose, /schema_migrations WHERE version='V4.2-S13'/);
+  assert.match(compose, /schema_migrations WHERE version='V4.2-S14'/);
   const origins = [...compose.matchAll(/^\s*OVERDRIVE_BOARD_ALLOWED_ORIGINS: "([^"]+)"/gm)].map(m => m[1]);
   assert.equal(origins.length, 2);
   assert.equal(origins[0], origins[1]);

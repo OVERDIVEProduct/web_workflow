@@ -11,17 +11,10 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $mysqlRoot = Join-Path $repoRoot 'mysql'
 
 function Resolve-SqlFiles {
-  $candidates = @(Get-ChildItem -LiteralPath $mysqlRoot -Filter 'OVERDRIVE_V4.2_S13_*.sql' -File)
-  $fresh = $candidates | Where-Object {
-    (Select-String -LiteralPath $_.FullName -Pattern 'Fresh/empty schema' -SimpleMatch -Quiet)
+  return @{
+    Fresh = Join-Path $mysqlRoot 'S14_全新資料庫初始化.sql'
+    Upgrade = Join-Path $mysqlRoot 'S14_舊庫升級不支援.sql'
   }
-  $upgrade = $candidates | Where-Object {
-    (Select-String -LiteralPath $_.FullName -Pattern 'overdrive_s13_upgrade_schema_v1' -SimpleMatch -Quiet)
-  }
-  if (-not $fresh -or -not $upgrade) {
-    throw "Could not identify both V4.2-S13 SQL entry points in $mysqlRoot"
-  }
-  return @{ Fresh = $fresh.FullName; Upgrade = $upgrade.FullName }
 }
 
 function Resolve-Workbench {
@@ -85,6 +78,6 @@ if ($Mode -eq 'Both') {
   Write-Host ''
   Write-Host 'Choose only one entry point to execute after checking the database state:' -ForegroundColor Yellow
   Write-Host '  Fresh   = empty/new database only'
-  Write-Host '  Upgrade = an existing compatible S09 Ledger database only'
-  Write-Host 'Do not execute both. This helper never executes SQL automatically.' -ForegroundColor Yellow
+  Write-Host '  Upgrade = S14 does not support upgrading historical databases; this SQL only reports an error'
+  Write-Host 'Do not execute the upgrade file. This helper never executes SQL automatically.' -ForegroundColor Yellow
 }

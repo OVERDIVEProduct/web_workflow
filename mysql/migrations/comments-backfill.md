@@ -1,5 +1,7 @@
 # Issue #74 歷史留言補建
 
+> 歷史 Migration 說明，僅供版本追溯。現行 S14 全新庫使用 `mysql/S14_全新資料庫初始化.sql`；下列舊版補建流程不適用於 S14，舊版安裝器可從 Git 歷史查閱。
+
 適用於 MySQL 8.4，目前版本的實體整合仍待驗收。每位組員都需要更新自己的資料庫結構。有歷史白板需要保留時，才需要逐板或批次補建。未補建的白板保持原有狀態，新建正式白板（含範本）及正式 JSON 匯入或正式副本會驗證初始資料後啟用。既有 JSON 格式只傳輸白板設定及圖形。
 
 請先閱讀[交付與安全更新指引](../../docs/issue74.md)。下列 SOURCE 僅示意先後順序，僅執行尚未套用且已核准的檔案，逐檔確認。勿覆寫既有備份。
@@ -17,7 +19,7 @@
    ```
 
    在另一個獨立 MySQL 8.4 實例或容器還原備份，核對代表性白板、留言、Snapshot、Journal 與啟用紀錄。備份含 `USE overdrive`，需在隔離實例驗證。保護備份的存取權限，避免將備份或本機資料加入 Git。
-4. 全新資料庫可依專案 Compose 初始化順序安裝，或在基礎資料表已建立後用 MySQL CLI 執行 `mysql/internal/legacy/board_schema_install.sql`。既有資料庫先確認 001–003 已完成，再依 [007 升級說明](007_comments.md) 與 [008 升級說明](008_board_comment_projection_state.md) 執行。Compose 的初始化掛載只在新資料目錄執行。MySQL CLI 支援 007 所需的 `DELIMITER`。以下命令請在 mysql.exe 的提示符內逐一執行並檢查結果。
+4. 原版流程曾在基礎資料表建立後執行 `board_schema_install.sql`；該安裝器已退場，僅能從 Git 歷史查閱。下列 SOURCE 命令是歷史紀錄，不能用於現行 S14 資料庫。若需核對舊版 007 與 008，參閱 [007 升級說明](007_comments.md) 與 [008 升級說明](008_board_comment_projection_state.md)。
 
    ```sql
    SELECT DATABASE(), @@hostname, @@port;

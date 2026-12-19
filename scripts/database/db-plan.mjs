@@ -1,47 +1,31 @@
-import {
-  schemaContract, s09SchemaContract, legacySchemaContract, s05SchemaContract, s06SchemaContract,
-  s07SchemaContract, s08SchemaContract, schemaVersion, schemaChecksum, checksumFor, schemaIssuesSql, assertSchemaVersion,
-} from '../../apps/api/src/schemaContract.js';
+import {schemaContract, schemaVersion, schemaChecksum, schemaIssuesSql, assertSchemaVersion} from '../../apps/api/src/schemaContract.js';
 import {digest} from './migration-manifest.mjs';
 
-export const priorContracts = [legacySchemaContract, s05SchemaContract, s06SchemaContract, s07SchemaContract, s08SchemaContract, s09SchemaContract];
-const extension = schemaContract.tables.slice(s09SchemaContract.tables.length);
-const allowedLedger = new Map([...priorContracts, schemaContract].map(contract => [contract.version, checksumFor(contract)]));
 export const ident = name => '\x60' + name.replaceAll('\x60', '\x60\x60') + '\x60';
-const subset = tables => ({version:schemaVersion, tables});
-const ledgerTable = schemaContract.tables.find(t => t.name === 'schema_migrations');
-const repairTable = schemaContract.tables.find(t => t.name === 'projects');
-const repairColumn = repairTable.columns.find(c => c.name === 'description');
-const repairDdl = 'ALTER TABLE projects ADD COLUMN description ' + repairColumn.definition + ' AFTER name';
-
 async function rows(db, sql, params = []) { return (await db.query(sql, params))[0]; }
 
 export async function describe(db, target) {
   const [server] = await rows(db, 'SELECT @@server_uuid AS uuid, @@port AS port, VERSION() AS mysql');
   if (!/^8\.4\./.test(server.mysql)) throw Error('MySQL 8.4 is required.');
   const [database] = await rows(db, 'SELECT DEFAULT_CHARACTER_SET_NAME AS charset, DEFAULT_COLLATION_NAME AS collation FROM information_schema.SCHEMATA WHERE SCHEMA_NAME=?', [target]);
-  if (!database) return {server, target, exists:false, tables:[], ledger:[], metadata:[], routines:[]};
+  if (!database) return {server, target, exists:false, tables:[], metadata:[], definitions:[], ledger:[], routines:[], triggers:[]};
   await db.query('USE ' + ident(target));
-  const tables = await rows(db, 'SELECT TABLE_NAME AS name, TABLE_TYPE AS type, ENGINE AS engine, TABLE_COLLATION AS collation FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME');
-  const metadata = await rows(db, 'SELECT TABLE_NAME AS tableName, COLUMN_NAME AS name, COLUMN_TYPE AS type, COLLATION_NAME AS collation, IS_NULLABLE AS nullable, COLUMN_DEFAULT AS defaultValue, EXTRA AS extra, GENERATION_EXPRESSION AS expression FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME, ORDINAL_POSITION');
-  const routines = await rows(db, "SELECT ROUTINE_NAME AS name FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() ORDER BY ROUTINE_NAME");
-  const triggers = await rows(db, "SELECT TRIGGER_NAME AS name, EVENT_OBJECT_TABLE AS tableName, ACTION_STATEMENT AS definition FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE() ORDER BY TRIGGER_NAME");
+  const tables = await rows(db, 'SELECT TABLE_NAME AS name, TABLE_TYPE AS type FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME');
+  const metadata = await rows(db, 'SELECT TABLE_NAME AS tableName,COLUMN_NAME AS name,COLUMN_TYPE AS type,COLLATION_NAME AS collation,IS_NULLABLE AS nullable,COLUMN_DEFAULT AS defaultValue,EXTRA AS extra,GENERATION_EXPRESSION AS expression FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() ORDER BY TABLE_NAME,ORDINAL_POSITION');
   const definitions = [];
-  for (const t of tables) {
-    if (t.type === 'BASE TABLE') {
-      const [r] = await rows(db, 'SHOW CREATE TABLE ' + ident(t.name));
-      definitions.push(r['Create Table'].replace(/\bAUTO_INCREMENT=\d+\b/gi, 'AUTO_INCREMENT=N'));
-    }
+  for (const table of tables) if (table.type === 'BASE TABLE') {
+    const [row] = await rows(db, 'SHOW CREATE TABLE ' + ident(table.name));
+    definitions.push(row['Create Table'].replace(/\bAUTO_INCREMENT=\d+\b/gi, 'AUTO_INCREMENT=N'));
   }
+  const routines = await rows(db, 'SELECT ROUTINE_NAME AS name FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE()');
+  const triggers = await rows(db, 'SELECT TRIGGER_NAME AS name FROM information_schema.TRIGGERS WHERE TRIGGER_SCHEMA=DATABASE()');
   const ledger = tables.some(t => t.name === 'schema_migrations' && t.type === 'BASE TABLE')
     && ['version','checksum','applied_at'].every(name => metadata.some(c => c.tableName === 'schema_migrations' && c.name === name))
     ? await rows(db, 'SELECT version, LOWER(HEX(checksum)) AS checksum FROM schema_migrations ORDER BY version') : [];
-  return {server, target, exists:true, database, tables, metadata, ledger, definitions, routines, triggers};
+  return {server, target, exists:true, database, tables, metadata, definitions, routines, triggers, ledger};
 }
 
-const issues = async (db, contract) => (await rows(db, schemaIssuesSql({contract}))).map(row => row.issue);
-const targetIdentity = state => ({uuid:state.server.uuid, port:Number(state.server.port), database:state.target});
-export {targetIdentity};
+export const targetIdentity = state => ({uuid:state.server.uuid, port:Number(state.server.port), database:state.target});
 
 export async function planSchema(db, target, journal = null) {
   const state = await describe(db, target);
@@ -51,93 +35,38 @@ export async function planSchema(db, target, journal = null) {
     return {...plan, id:digest(JSON.stringify(plan))};
   };
   const blocked = (reason, differences = []) => result('blocked', {reason, differences});
-  const resumable = journal?.kind === 'fresh-initialization' && journal.schemaChecksum === schemaChecksum
-    && JSON.stringify(journal.identity) === JSON.stringify(identity);
-  if (!state.exists || (!state.tables.length && !state.routines.length && !state.triggers.length)) {
-    return result(resumable ? 'resume-init' : 'init');
-  }
-  if (state.routines.some(r => /^overdrive_s13_(?:initialize|upgrade)_schema_v1$/i.test(r.name))) {
-    return blocked('A manual SQL installer routine remains. Inspect its failed execution and follow the recovery guide.');
-  }
-  const tableNames = new Set(state.tables.map(t => t.name));
-  const ledgerEntries = state.ledger;
-  if (ledgerEntries.some(r => allowedLedger.get(r.version) !== r.checksum) || new Set(ledgerEntries.map(r=>r.version)).size !== ledgerEntries.length) {
-    return blocked('Unknown or invalid schema_migrations ledger.', ledgerEntries.map(r => r.version));
-  }
-  const ledgerVersion = ledgerEntries.at(-1)?.version;
-
-  if (resumable && !ledgerEntries.length &&
-      !state.routines.length && !state.triggers.length &&
-      state.tables.every(t => t.type === 'BASE TABLE' && schemaContract.tables.some(c => c.name === t.name))) {
-    const differences = await issues(db, subset(schemaContract.tables.filter(t => tableNames.has(t.name))));
-    if (differences.length) return blocked('Interrupted initialization contains incompatible definitions.', differences);
+  if (!state.exists || (!state.tables.length && !state.routines.length && !state.triggers.length)) return result('init');
+  if (journal?.kind === 'fresh-initialization' && journal.schemaChecksum === schemaChecksum
+      && JSON.stringify(journal.identity) === JSON.stringify(identity)
+      && !state.ledger.length && !state.routines.length && !state.triggers.length
+      && state.tables.every(t => t.type === 'BASE TABLE' && schemaContract.tables.some(c => c.name === t.name))) {
+    const partial = {version:schemaVersion, tables:schemaContract.tables.filter(t => state.tables.some(s => s.name === t.name))};
+    const differences = (await rows(db, schemaIssuesSql({contract:partial}))).map(r => r.issue);
+    if (differences.length) return blocked('Interrupted initialization differs from S14.', differences);
     for (const table of state.tables) {
-      if ((await rows(db, 'SELECT 1 AS present FROM ' + ident(table.name) + ' LIMIT 1')).length) {
-        return blocked('Interrupted initialization contains data. Restore or review instead of resuming.');
-      }
+      if ((await rows(db, 'SELECT 1 FROM ' + ident(table.name) + ' LIMIT 1')).length) return blocked('Interrupted initialization contains data.');
     }
     return result('resume-init');
   }
-
-  if (ledgerVersion === schemaVersion) {
-    const differences = await issues(db, schemaContract);
-    if (!differences.length) return result('verify');
-    // The only automated column repair restores a documented nullable project description.
-    // Never invent an owner, member, comment body, or any required application data.
-    if (differences.length === 1 && differences[0] === 'columns:' + repairTable.name
-        && !state.metadata.some(c => c.tableName === repairTable.name && c.name === repairColumn.name)
-        && state.metadata.filter(c => c.tableName === repairTable.name).length === repairTable.columns.length - 1
-        && !state.triggers.some(t => t.tableName === repairTable.name)) {
-      const partial = {...repairTable, columns:repairTable.columns.filter(c => c.name !== repairColumn.name)};
-      if (!(await issues(db, subset([partial]))).length) return result('repair-optional-column', {differences});
-    }
-    return blocked('Recorded S13 structure differs. Missing recorded tables may mean lost data; investigate or restore.', differences);
+  if (state.tables.length === schemaContract.tables.length && !state.routines.length && !state.triggers.length
+      && state.ledger.length === 1 && state.ledger[0].version === schemaVersion && state.ledger[0].checksum === schemaChecksum) {
+    const differences = (await rows(db, schemaIssuesSql())).map(r => r.issue);
+    return differences.length ? blocked('Recorded S14 structure differs.', differences) : result('verify');
   }
-
-  const baseline = s09SchemaContract.tables.filter(t => t.name !== 'schema_migrations');
-  const hasLedger = tableNames.has('schema_migrations');
-  const s09Diff = await issues(db, subset(hasLedger ? s09SchemaContract.tables : baseline));
-  const existingExtension = extension.filter(t => tableNames.has(t.name));
-  const extensionDiff = existingExtension.length ? await issues(db, subset(existingExtension)) : [];
-  if (ledgerVersion === s09SchemaContract.version && !s09Diff.length && !extensionDiff.length) {
-    return result('update-s09', {create:extension.filter(t => !tableNames.has(t.name)).map(t => t.name)});
-  }
-  if (!hasLedger && !s09Diff.length && !extensionDiff.length && !state.routines.length && !state.triggers.length
-      && state.tables.every(t => t.type === 'BASE TABLE' && [...baseline, ...extension].some(c => c.name === t.name
-        && c.columns.length === state.metadata.filter(column => column.tableName === t.name).length))) {
-    return result('adopt-s09', {warning:'Exact unversioned S09 structure; confirm its known provenance. No identity mapping is inferred.'});
-  }
-  for (const contract of priorContracts.slice(0,-1).reverse()) {
-    if (ledgerVersion && ledgerVersion !== contract.version) continue;
-    if (!ledgerVersion && hasLedger) continue;
-    const business = contract.tables.filter(t => hasLedger || t.name !== 'schema_migrations');
-    if (business.some(t => !tableNames.has(t.name))) continue;
-    if (!(await issues(db, subset(business))).length) {
-      return blocked('Recognized older schema: use its staged historical runner, with reviewed mappings where required.', [contract.version]);
-    }
-  }
-  return blocked('Unknown or incompatible structure. Inspect these differences; no data was changed.', [...s09Diff, ...extensionDiff]);
+  return blocked('S14 is fresh-only. Existing databases require independent review; no schema or data was changed.');
 }
 
 export async function applySchema(db, plan) {
-  if (plan.mode === 'init' || plan.mode === 'resume-init') {
-    await db.query('CREATE DATABASE IF NOT EXISTS ' + ident(plan.identity.database) + ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
-    await db.query('USE ' + ident(plan.identity.database));
-    for (const t of schemaContract.tables) await db.query(t.ddl);
-  } else if (plan.mode === 'repair-optional-column') {
-    await db.query(repairDdl);
-  } else if (plan.mode === 'update-s09' || plan.mode === 'adopt-s09') {
-    if (plan.mode === 'adopt-s09') {
-      await db.query(ledgerTable.ddl);
-      await db.execute('INSERT INTO schema_migrations(version,checksum,applied_at) VALUES (?,UNHEX(?),CURRENT_TIMESTAMP(3))',
-        [s09SchemaContract.version, checksumFor(s09SchemaContract)]);
-    }
-    for (const t of extension) await db.query(t.ddl);
-  } else throw Error('Plan cannot be applied: ' + plan.mode);
-  const differences = await issues(db,schemaContract);
+  if (plan.mode !== 'init' && plan.mode !== 'resume-init') throw Error('S14 can only initialize an empty database.');
+  await db.query('CREATE DATABASE IF NOT EXISTS ' + ident(plan.identity.database) + ' CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci');
+  await db.query('USE ' + ident(plan.identity.database));
+  for (const table of schemaContract.tables) {
+    if (plan.mode === 'resume-init' && (await rows(db, 'SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=?', [table.name])).length) continue;
+    await db.query(table.ddl);
+  }
+  const differences = (await rows(db, schemaIssuesSql())).map(r => r.issue);
   if (differences.length) throw Error('Postflight structure mismatch: ' + differences.join(', '));
-  await db.execute('INSERT INTO schema_migrations(version,checksum,applied_at) SELECT ?,UNHEX(?),CURRENT_TIMESTAMP(3) WHERE NOT EXISTS (SELECT 1 FROM schema_migrations WHERE version=?)',
-    [schemaVersion, schemaChecksum, schemaVersion]);
+  await db.execute('INSERT INTO schema_migrations(version,checksum,applied_at) VALUES (?,UNHEX(?),CURRENT_TIMESTAMP(3))', [schemaVersion, schemaChecksum]);
   await assertSchemaVersion(db);
   await assertForeignKeyData(db);
 }

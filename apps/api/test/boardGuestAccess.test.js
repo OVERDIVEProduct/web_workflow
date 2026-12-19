@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createPersonalBoardAclAdapter } from '../src/boardModules/personalBoardAcl.js';
-import { createAnonymousDevAclAdapter } from '../src/boardModules/anonymousDevAcl.js';
+import { createAnonymousDevAclAdapter } from './legacy-fixtures/anonymousDevAcl.js';
 import { handleBoardApiRequest } from '../src/boardModules/boardHttpApi.js';
-import { handleGuestAccess } from '../src/boardModules/guestAccess.js';
+import { handleGuestAccess } from './legacy-fixtures/guestAccess.js';
 import { BoardPersistenceService } from '../src/boardModules/boardPersistenceService.js';
 import { createServer } from 'node:http';
 import { hashSessionToken } from '../src/accountSessions.js';
@@ -22,7 +22,7 @@ test('S4.1 personal owner only; guest cannot create or access unrelated board, e
   assert.equal(await acl.authorizeProjectCreate(connection,{projectId:null,action:'board:create'}),false);
   for(const action of ['board:read','board:edit','board:delete','workflow:execute'])assert.equal(await acl.authorizeBoard(connection,{userId:'owner',boardId,action}),true);
   assert.equal(await acl.authorizeBoard(connection,{userId:'other',boardId,action:'board:read'}),false);
-  assert.equal(await acl.authorizeBoard(connection,{anonymousSessionId:'guest',boardId,action:'board:edit'}),true);
+  assert.equal(await acl.authorizeBoard(connection,{anonymousSessionId:'guest',boardId,action:'board:edit'}),false);
   assert.equal(await acl.authorizeBoard(connection,{anonymousSessionId:'guest',boardId:otherId,action:'board:read'}),false);
   for(const action of ['workflow:execute','board:delete'])assert.equal(await acl.authorizeBoard(connection,{anonymousSessionId:'guest',boardId,action}),false);
 });
@@ -35,7 +35,7 @@ test('S4.1 personal list requires account or explicit guest grant; anonymous dev
   const calls=[];const connection={execute:async(sql,params)=>{calls.push({sql,params});return [[]];}};
   assert.deepEqual(await acl.listBoards(connection,{}),[]);assert.equal(calls.length,0);
   await acl.listBoards(connection,{userId:'owner'});assert.match(calls.at(-1).sql,/owner_user_id = \?/);
-  await acl.listBoards(connection,{anonymousSessionId:'guest'});assert.match(calls.at(-1).sql,/board_guest_grants/);
+  const beforeGuest=calls.length;assert.deepEqual(await acl.listBoards(connection,{anonymousSessionId:'guest'}),[]);assert.equal(calls.length,beforeGuest);
   assert.deepEqual(await acl.listBoards(connection,{userId:'owner',projectId:'team'}),[]);
   const dev=createAnonymousDevAclAdapter({}, {NODE_ENV:'development',OVERDRIVE_ANONYMOUS_DEV:'1'});
   await dev.authorizeBoard({execute:async(sql,params)=>{if(sql.includes('anonymous_sessions'))return [[{id:'guest'}]];assert.match(sql,/created_by_user_id IS NULL/);return [[]];}},{anonymousSessionId:'guest',boardId,action:'board:read'});

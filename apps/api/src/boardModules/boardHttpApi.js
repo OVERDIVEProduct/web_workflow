@@ -1,6 +1,6 @@
 import { readJsonBody } from "../readJsonBody.js";
 import { getAccountSession, isMemberSession, authorizeBoardSession, isSameBoardPrincipal } from "../accountSessions.js";
-import { persistenceUnavailable } from "./errors.js";
+import { BoardPersistenceError, persistenceUnavailable } from "./errors.js";
 
 const json = (res, status, value) => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -176,9 +176,13 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
     json(res, 200, result);
     return true;
   } catch (error) {
-    json(res, Number.isInteger(error.status) ? error.status : 500, {
-      error: error.status ? error.message : "Board persistence failed.",
-      code: error.code,
+    // A rejected write has not been persisted. Preserve its known ACL or
+    // revision status even when the Yjs pipeline wraps the persistence error.
+    const responseError = error?.stage === "persist" && error.durable === false
+      && error.cause instanceof BoardPersistenceError ? error.cause : error;
+    json(res, Number.isInteger(responseError.status) ? responseError.status : 500, {
+      error: responseError.status ? responseError.message : "Board persistence failed.",
+      code: responseError.code,
     });
     return true;
   }

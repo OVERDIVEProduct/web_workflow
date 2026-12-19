@@ -1,4 +1,5 @@
 import { awaitExecutionVersion } from "../api/executionSnapshot";
+import {getDemoRoom} from '../api/demoRooms';
 import { currentAnonymousIdentity, invalidateBoardSession } from "../api/anonymousSession";
 import { accountAvatarVersionKey, accountChanged, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
 import { defaultAvatar, isDefaultAvatar } from '../../profile/defaultAvatar';
@@ -241,10 +242,11 @@ export function useCollaborativeWorkflow(
   localOnly = false,
   historyGuard?: RefObject<(before: Graph, after: Graph) => boolean>,
   mayWrite?: () => boolean,
+  demoRoom?: {id:string;token:string;role:'editor'|'viewer'},
 ) {
-  const serverBoard = !localOnly && !templateTest;
+  const serverBoard = !localOnly && !templateTest && !demoRoom;
   const active = templateTest ? enabled || templatesEnabled : enabled;
-  const roomId = localOnly ? "" : templateTest ? "overdrive-template-test:" + workflowId : "overdrive-" + workflowId;
+  const roomId = demoRoom ? demoRoom.id : localOnly ? "" : templateTest ? "overdrive-template-test:" + workflowId : "overdrive-" + workflowId;
   const sessionRef = useRef<Session | null>(null);
   const initialRef = useRef(initial);
   const canInitializeRef = useRef(enabled);
@@ -278,7 +280,7 @@ export function useCollaborativeWorkflow(
     const doc = new Y.Doc();
     const nodes = doc.getMap<NodeEntry>("nodes");
     const edges = doc.getMap<string>("edges");
-    const groups = templatesEnabled || localOnly || serverBoard
+    const groups = templatesEnabled || localOnly || serverBoard || demoRoom
       ? doc.getMap<string>("templateGroups") : undefined;
     const templateSettings = templatesEnabled ? doc.getMap<string>("templateBoardSettings") : undefined;
     const metadata = doc.getMap<boolean>("workflowMetadata");
@@ -310,14 +312,14 @@ export function useCollaborativeWorkflow(
       // 所有一次性操作會在前後 stopCapturing，拖曳則合併為一筆。
       captureTimeout: 1_000_000,
     });
-    const serverUrl = collaborationUrl();
+    const serverUrl = demoRoom ? resolveCollaborationUrl('/demo-collab') : collaborationUrl();
     const room = roomId;
     const comments = getCommentStore(doc);
     const provider = new WebsocketProvider(
       serverUrl,
       room,
       doc,
-      { disableBc: true, connect: false },
+      { disableBc: true, connect: false, ...(demoRoom ? {params:{token:demoRoom.token}} : {}) },
     );
     const session: Session = {
       doc,
@@ -414,7 +416,7 @@ export function useCollaborativeWorkflow(
       doc.on("update", persistSnapshot);
     }
 
-    const anonymous = !templateTest && !localOnly ? currentAnonymousIdentity() : null;
+    const anonymous = !demoRoom && !templateTest && !localOnly ? currentAnonymousIdentity() : null;
     const guestName = (clientId: number) => `訪客-${String(clientId).slice(-4)}`;
     const updatePresence = () => {
       const participants = Array.from(provider.awareness.getStates(), ([clientId, state]) => ({
@@ -431,11 +433,11 @@ export function useCollaborativeWorkflow(
       setCollaborators(participants);
     };
     const publishDisplayName = () => {
-      const avatarVersion = !templateTest && !anonymous ? localStorage.getItem(accountAvatarVersionKey) : null;
       const user = currentAvatarIdentity();
-      const fallback = defaultAvatar(templateTest || anonymous ? 'guest' : user.kind, anonymous?.id || user.identity);
+      const fallback = defaultAvatar(demoRoom || templateTest || anonymous ? 'guest' : user.kind, anonymous?.id || user.identity);
+      const avatarVersion = !demoRoom && !templateTest && !anonymous ? localStorage.getItem(accountAvatarVersionKey) : null;
       provider.awareness.setLocalStateField("user", {
-        name: anonymous?.displayName || (!templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
+        name: anonymous?.displayName || (!demoRoom && !templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
         color: anonymous?.color,
         avatarUrl: avatarVersion ? `${apiBaseUrl}/api/account/avatar?v=${encodeURIComponent(avatarVersion)}` : fallback,
         defaultAvatarUrl: fallback,
@@ -494,6 +496,7 @@ export function useCollaborativeWorkflow(
     };
     let terminalClose = false;
     const onConnectionClose = (event: CloseEvent | null) => {
+      if (!event && terminalClose) return;
       terminalClose = Boolean(event && event.code >= 4400 && event.code < 4500);
       resetConfirmation();
       if (event?.code === 4409) {
@@ -502,7 +505,8 @@ export function useCollaborativeWorkflow(
         setConnectionError("MySQL Graph 與 Yjs 歷史不一致；已停止載入及寫入，請管理者先備份並檢查資料，不要直接重建快照。");
         return;
       }
-      if (event?.code === 4403 || event?.code === 4422) {
+      if (event?.code === 4403 || event?.code === 4422 || (demoRoom && (event?.code === 4400 || event?.code === 4413))) {
+        if (demoRoom) provider.shouldConnect = false;
         session.synced = false;
         setConnected(false); setReady(false); setConnectionStatus("error");
         setConnectionError("伺服器拒絕更新或權限已失效；未確認編輯仍在目前頁面。請先匯出備份，再重新載入。");
@@ -519,16 +523,23 @@ export function useCollaborativeWorkflow(
         return;
       }
       if (event?.code === 4404) {
+        if (demoRoom) provider.shouldConnect = false;
+        setConnected(false);
         session.synced = false;
         setBoardDeleted(true);
         setReady(false);
         setConnectionStatus("error");
-        setConnectionError("此共用白板已被刪除；目前已停止協作與儲存。請返回白板清單。");
+        setConnectionError(demoRoom ? "範例房間已過期或伺服器已重啟。可返回範例白板，從本機備份繼續。" : "此共用白板已被刪除；目前已停止協作與儲存。請返回白板清單。");
         return;
       }
       const wasClean = event?.wasClean ?? false;
       setConnectionStatus(wasClean ? "disconnected" : "error");
       if (!wasClean) setConnectionError(connectionErrorMessage + (event ? " (" + event.code + ")" : ""));
+      if (demoRoom) void getDemoRoom(demoRoom.id,demoRoom.token).catch(error=>{
+        if ((error as {status?:number}).status !== 404 || disposed) return;
+        terminalClose=true;provider.disconnect();session.synced=false;setConnected(false);setReady(false);setBoardDeleted(true);setConnectionStatus('error');
+        setConnectionError('範例房間已不存在或過期。請重新開啟分享網址，從本機備份恢復。');
+      });
       bootstrapOfflineDocument();
     };
     provider.on("status", ({ status }: { status: string }) => {
@@ -571,6 +582,12 @@ export function useCollaborativeWorkflow(
 
     const completeSync = () => {
       if (!provider.synced) return;
+      if (demoRoom) {
+        if (!metadata.get('initialized')) {setConnectionError('範例房間資料不完整，已停止編輯。');setReady(false);return;}
+        session.synced = true;
+        callbackRef.current(readGraph(session));
+        setReady(true);updatePresence();return;
+      }
       if (serverBoard) {
         if (!metadata.get("initialized")) {
           setConnectionError("伺服器協作文件尚未初始化；為保護資料，已停止編輯。");
@@ -648,7 +665,7 @@ export function useCollaborativeWorkflow(
       templateSettings?.unobserve(updateTemplateOrigin);
       doc.destroy();
     };
-  }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard]);
+  }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.token]);
 
   useEffect(() => {
     if (templatesEnabled && enabled) sessionRef.current?.completeSync?.();
@@ -658,8 +675,9 @@ export function useCollaborativeWorkflow(
     (next: Graph, previous?: Graph) => {
       if (mayWrite && !mayWrite()) return;
       const session = sessionRef.current;
-      if (session && (serverBoard || templatesEnabled || localOnly) && previous) {
-        if (serverBoard && !session.synced) return;
+      if (demoRoom?.role === 'viewer') return;
+      if (session && (serverBoard || templatesEnabled || localOnly || demoRoom) && previous) {
+        if ((serverBoard || demoRoom) && !session.synced) return;
         session.doc.transact(() => patchGraph(session, previous, next), session.localOrigin);
         return;
       }
@@ -692,7 +710,7 @@ export function useCollaborativeWorkflow(
       }, localOrigin);
       if (!localOnly || templateTest) rememberWorkflowInitialization(workflowId, next, templateTest);
     },
-    [templateTest, templatesEnabled, workflowId, localOnly, serverBoard, mayWrite],
+    [mayWrite, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.role],
   );
 
   const stopCapture = useCallback(

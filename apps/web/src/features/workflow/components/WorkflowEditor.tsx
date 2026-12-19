@@ -6,7 +6,8 @@ import { executionSessionFor, readPendingRun, savePendingRun, isTerminalRun, isR
 import { captureExecutionPayload, submitConfirmedExecution } from "../api/executionSnapshot";
 import { metadataChanged } from "../api/metadataEvents";
 import { getBoardSession, boardSessionChanged, currentBoardSession, type BoardSession } from "../api/anonymousSession";
-import { readLocalDocument } from "../localBoardStore";
+import { readLocalDocument, addLocalDocument } from "../localBoardStore";
+import {createDemoRoom,demoRoomUrl,runDemoWorkflow,runDemoStep} from '../api/demoRooms';
 import { useLocalBoardPersistence } from "../useLocalBoardPersistence";
 import { legacyFilterEdges, legacyFilterEdgeMessage, removeLegacyFilterEdges } from "../../../../../../packages/shared/src/filterPorts.js";
 import { useBoardLock, selectionOnly } from "../useBoardLock";
@@ -211,18 +212,21 @@ function isPlacementSurface(target: EventTarget | null) {
     !target.closest(".editor-dock, .react-flow__controls, .react-flow__minimap, .react-flow__handle");
 }
 
-export default function WorkflowEditor({ workflowId, templateTest = false }: {
+export default function WorkflowEditor({ workflowId, templateTest = false, demoMode = false, demoRoom, demoHeader }: {
   workflowId: string;
   templateTest?: boolean;
+  demoMode?: boolean;
+  demoRoom?: {id:string;token:string;role:'editor'|'viewer'};
+  demoHeader?: HTMLDivElement|null;
 }) {
   const localTemplates = true;
-  const templateAccess = useTemplateAccess();
+  const templateAccess = useTemplateAccess(!demoMode);
   const [unlockTemplateId, setUnlockTemplateId] = useState<string>();
   const historyGuard = useRef<(before: Graph, after: Graph) => boolean>(() => true);
   const outlet = useOutletContext<{
     workflowHeader: HTMLDivElement | null;
   } | null>();
-  const workflowHeader = templateTest ? null : outlet?.workflowHeader;
+  const workflowHeader = templateTest ? null : demoMode ? demoHeader : outlet?.workflowHeader;
   const [previewOpen, setPreviewOpen] = useState(false);
   const navigate = useNavigate();
   const [memberSession, setMemberSession] = useState<BoardSession>();
@@ -232,7 +236,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const [transferMode, setTransferMode] = useState<"import" | "export" | null>(null);
   const [catalogueMetadata, setCatalogueMetadata] = useState(() => getBoards().find(board => board.id === workflowId));
   // Freeze storage mode for this route; list refreshes must not reinitialize a live editor.
-  const [mode] = useState(() => templateTest ? boardMode(workflowId, catalogueMetadata) : "server");
+  const [mode] = useState(() => demoRoom ? 'demo' : demoMode && workflowId.startsWith('demo-draft-') ? 'local' : demoMode || templateTest ? boardMode(workflowId, catalogueMetadata) : "server");
   const [authorizedMetadata, setAuthorizedMetadata] = useState<Board>();
   useEffect(() => {
     const refresh = () => setCatalogueMetadata(getBoards().find(board => board.id === workflowId));
@@ -331,7 +335,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   useEffect(() => {
     if (templateTest) return;
     if (explicitLocalDraft) {
-      if (!getBoards().some(board => board.id === workflowId)) {
+      if (demoRoom) {setLocalSaved(undefined);setBoardAccess('local');setBoardAccessError('');setPersistenceReady(true);return;}
+      if (!(demoMode && workflowId.startsWith('demo-draft-')) && !getBoards().some(board => board.id === workflowId)) {
         setLocalSaved(undefined);
         setBoardAccess("denied");
         setBoardAccessError("此白板不在目前帳號的本機工作區，無法存取。");
@@ -344,7 +349,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       let active = true;
       void readLocalDocument(workflowId, () => recoverLegacyLocalSnapshot(workflowId)).then(document => {
         if (!active) return;
-        if (!document && readWorkflowInitialization(workflowId)) throw Error("找不到已初始化的本機白板，未覆蓋原始資料。請從 JSON 備份復原。");
+        if (!document && (workflowId.startsWith('demo-draft-') || readWorkflowInitialization(workflowId))) throw Error("找不到已初始化的本機白板，未覆蓋原始資料。請從 JSON 備份復原。");
         setLocalSaved(document); setPersistenceReady(true);
       }).catch(error => { if (active) { setBoardAccess("denied"); setBoardAccessError(error instanceof Error ? error.message : "本機白板載入失敗。"); } });
       return () => { active = false; };
@@ -376,7 +381,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     return () => {
       active = false;
     };
-  }, [workflowId, templateTest, explicitLocalDraft]);
+  }, [workflowId, templateTest, explicitLocalDraft, demoRoom?.id, demoMode]);
   useEffect(()=>{
     if(templateTest||explicitLocalDraft||boardAccess!=="authorized")return;
     const accountId=getRegisteredAccountId();if(!accountId)return;
@@ -399,7 +404,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     : mode === "server" ? (boardAccess === "authorized" ? remoteSaved ?? emptyGraph : emptyGraph)
     : localSaved ?? (initialization === "empty" ? emptyGraph : undefined);
   const saved = templateTest && localTemplates && savedDocument ? splitTemplateTestGraph(savedDocument).shared : savedDocument;
-  const defaultGraph = !templateTest && !getRegisteredAccountId() && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
+  const defaultGraph = !templateTest && workflowId === "demo" && !initialization ? demoGraph : emptyGraph;
   const [nodes, setNodes] = useNodesState<WorkflowNode>(
     saved?.nodes ?? defaultGraph.nodes,
   );
@@ -515,7 +520,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     } catch { return false; }
   }, [workflowId]);
   const checkRole = boardAccess === "authorized" && Boolean(remoteProjectId);
-  const readOnlyBoard = authorizedMetadata?.accessRole === "viewer" || authorizedMetadata?.accessRole === "guest-viewer";
+  const readOnlyBoard = demoRoom?.role === 'viewer' || authorizedMetadata?.accessRole === "viewer" || authorizedMetadata?.accessRole === "guest-viewer";
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const { isBoardLocked, canEditBoard, mayWrite, toggle } = useBoardLock(
     workflowId, readOnlyBoard, [boardAccess, authorizedMetadata?.accessRole, connectionEpoch].join(":"),
@@ -529,9 +534,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     templateTest || (persistenceReady && (boardAccess === "authorized" || boardAccess === "local")),
     templateTest,
     collaborationTemplatesEnabled,
-    isLocalDraft,
+    isLocalDraft && !demoRoom,
     historyGuard,
     mayWrite,
+    demoRoom,
   );
   useEffect(() => {
     if (!checkRole) return;
@@ -640,7 +646,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   const { publish, stopCapture, undo, redo, saveSnapshot, boardDeleted, requestConfirmation, isDurablySaved, getExecutionVersion } = collab;
   const ready = collab.ready && (templateTest || boardAccess === "authorized" || boardAccess === "local") && !boardDeleted;
   useEffect(() => { if (!ready) setPreviewOpen(false); }, [ready]);
-  const canUseComments = mayUseComments(boardAccess, ready, templateTest, isLocalDraft, Boolean(collab.commentStore), collab.connected, Boolean(commentPrincipal));
+  const canUseComments = !demoRoom && !readOnlyBoard && mayUseComments(boardAccess, ready, templateTest, isLocalDraft, Boolean(collab.commentStore), collab.connected, Boolean(commentPrincipal));
   const anonymousGuestEditor = authorizedMetadata?.accessRole === "guest-editor" && !authorizedMetadata.projectId && !authorizedMetadata.directTeamId;
   const canExecute = mayExecute(boardAccess, ready, templateTest) && !readOnlyBoard && !anonymousGuestEditor;
   const executionGraph = useMemo(() => {
@@ -665,9 +671,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   useEffect(() => {
     if (!boardDeleted) return;
     setBoardAccess("denied");
-    setBoardAccessError("此白板已由其他協作者刪除；目前已停止編輯、儲存及執行。請返回白板清單。");
+    setBoardAccessError(demoRoom ? "範例房間已失效。請重新開啟分享網址，從本機備份恢復。" : "此白板已由其他協作者刪除；目前已停止編輯、儲存及執行。請返回白板清單。");
     setActiveRunId(null);
-  }, [boardDeleted]);
+  }, [boardDeleted,demoRoom]);
   const [activeRunBoardId, setActiveRunBoardId] = useState<string | null>(null);
   const [activeTargetId, setActiveTargetId] = useState<string>();
   const [executionSession] = useState(() => executionSessionFor(workflowId, sessionStorage, () => crypto.randomUUID()));
@@ -683,7 +689,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
   // Keep the local token in tab sessionStorage, not raw execution data.
   useEffect(() => {
     if (boardAccess === "denied" || readOnlyBoard || anonymousGuestEditor || boardDeleted) { setPreviousRuns([]); setRun(null); setActiveRunId(null); setPollPaused(false); savePendingRun(workflowId, sessionStorage, null); return; }
-    if (!canExecute) return;
+    // Demo runs are synchronous, in-memory results; never restore/poll formal or legacy runs.
+    if (demoMode || !canExecute) return;
     if (!restoredRun.current) {
       restoredRun.current = true;
       const pending = readPendingRun(workflowId, sessionStorage);
@@ -709,7 +716,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       } catch { /* history is optional; do not prevent editing or execution */ }
     })();
     return () => controller.abort();
-  }, [canExecute, useBoardSnapshotExecution, workflowId, executionSession, boardAccess, readOnlyBoard, anonymousGuestEditor, boardDeleted]);
+  }, [canExecute, useBoardSnapshotExecution, workflowId, executionSession, boardAccess, readOnlyBoard, anonymousGuestEditor, boardDeleted, demoMode]);
   const executing =
     startingRun ||
     Boolean(
@@ -784,7 +791,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       applyGraph(next);
       publish(next, previous);
     },
-    [mayWrite, applyGraph, publish, boardAccess, templateTest, mode, ready, templateAccess.unlocked],
+    [mayWrite, applyGraph, publish, boardAccess, templateTest, mode, ready, templateAccess.unlocked, demoRoom?.role],
   );
   historyGuard.current = (before, after) => {
     if (readOnlyBoard || unlockTemplateId) return false;
@@ -898,6 +905,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         const graph = captureExecutionPayload({ id: workflowId, ...withoutAnnotations(current) });
         const incompatible = legacyFilterEdges(graph.nodes, graph.edges);
         if (incompatible.length) throw Error(incompatible.map(legacyFilterEdgeMessage).join("; "));
+        if (demoMode) {
+          const result=await runDemoWorkflow(graph,triggerId,demoRoom,targetNodeId,controller.signal);
+          if (controller.signal.aborted) return;
+          setRun(result as WorkflowRun);
+          setPreviousRuns(history=>mergeRunHistory(history,[result as WorkflowRun]));
+          setExecutionOpen(!targetNodeId);
+          return;
+        }
         const expectedVersion = useBoardSnapshotExecution ? await getExecutionVersion(controller.signal) : undefined;
         const boardRunPath = `/boards/${encodeURIComponent(workflowId)}/runs`;
         const submit = async (confirmWrites: boolean) => {
@@ -941,6 +956,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         setActiveTargetId(targetNodeId);
         setExecutionOpen(!targetNodeId);
       } catch (error) {
+        if (demoMode && controller.signal.aborted) return;
         setRunError(error instanceof Error && error.name === "TimeoutError" ? "啟動請求逾時，伺服器可能已接受執行，請先查詢歷史或確認狀態，不要立即重複執行。" : error instanceof Error ? error.message : String(error));
         if (!targetNodeId) setExecutionOpen(true);
         else throw error;
@@ -949,13 +965,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         setStartingRun(false);
       }
     },
-    [mayWrite, workflowId, executionSession, executing, canExecute, localTemplates, useBoardSnapshotExecution, getExecutionVersion],
+    [mayWrite, workflowId, executionSession, executing, canExecute, localTemplates, useBoardSnapshotExecution, getExecutionVersion, demoMode, demoRoom],
   );
   const executeNodeStep = useCallback(async (nodeId: string, inputItems: unknown[], signal: AbortSignal) => {
     if (!mayWrite() || !canExecute || executing || startingController.current) throw Error("目前白板不允許執行或已有執行進行中。");
     const node = nodesRef.current.find(item => item.id === nodeId);
     if (!node) throw Error("節點已不存在。");
     const captured = captureExecutionPayload({ node, inputItems });
+    if (demoMode) return runDemoStep(captured.node,captured.inputItems,demoRoom,signal);
     const expectedVersion = useBoardSnapshotExecution ? await getExecutionVersion(signal) : undefined;
     const path = useBoardSnapshotExecution ? `/boards/${encodeURIComponent(workflowId)}/steps` : "/steps";
     const payload = useBoardSnapshotExecution ? { nodeId, inputItems: captured.inputItems, expectedVersion } : captured;
@@ -967,7 +984,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
     if (!result) return null;
     if (!result.response.ok) throw Error(result.data.error || "單節點執行失敗");
     return result.data;
-  }, [mayWrite, canExecute, executing, useBoardSnapshotExecution, getExecutionVersion, workflowId]);
+  }, [mayWrite, canExecute, executing, useBoardSnapshotExecution, getExecutionVersion, workflowId, demoMode, demoRoom]);
   const cancelWorkflow = useCallback(async () => {
     if (startingController.current) { startingController.current.abort(); return; }
     if (!activeRunId) return;
@@ -1592,9 +1609,9 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
       if (!valid()) return;
       let id: string;
       if (destination === "local") {
-        id = "local-" + crypto.randomUUID();
+        id = "demo-draft-" + crypto.randomUUID();
         const graph = remapImportedGraph({ nodes: source.nodes, edges: source.edges, groups: source.groups });
-        await createLocalBoard({ id, name: "示範工作流程副本", owner: "self", storage: "local", createdAt: Date.now() }, { id, ...graph });
+        await addLocalDocument({ id, ...graph });
       } else {
         const boardName = (boardMetadata?.name ?? "白板").slice(0, 110) + "（正式副本）";
         const document = exportBoardJson({ boardName, settings: boardMetadata, graph: source, includePinnedData: false });
@@ -1603,7 +1620,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
         id = result.boardId;
         saveBoard({ id, name: boardName, owner: "self", accessRole: "owner", storage: "server", isMine: true, isDirectShare: false, canMove: true, createdAt: Date.now() });
       }
-      if (valid()) navigate("/workflows/" + encodeURIComponent(id));
+      if (valid()) navigate(destination === "local" ? "/demo/drafts/" + encodeURIComponent(id) : "/workflows/" + encodeURIComponent(id));
     } catch (error) {
       if (valid()) setCanvasError(error instanceof Error ? error.message : "另存失敗，本機白板仍保留。");
     } finally {
@@ -2566,7 +2583,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
                   boardId={mode === "server" ? workflowId : undefined}
                   boardName={boardMetadata?.name ?? "白板"}
                   canManageSharing={memberSession?.kind === "member" && authorizedMetadata?.accessRole === "owner"}
-                  localDraft={isLocalDraft}
+                  localDraft={isLocalDraft && !demoRoom}
                 />
                 <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"
                   disabled={!ready || !!editingAnnotationId} onClick={openBoardPreview}>預覽</button>
@@ -3061,9 +3078,15 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
               if (boardAccess !== "local" && authorizedMetadata?.accessRole !== "guest-editor") throw new Error("尚未取得白板權限，不能匯入。");
               if (isLocalDraft && !await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("本機原始白板尚未儲存成功，請先備份或重試。");
               if (!mayWrite()) throw Error("匯入操作已失效。");
-              const id = "local-" + crypto.randomUUID();
+              const id = (demoMode ? "demo-draft-" : "local-") + crypto.randomUUID();
               const importedGraph = remapImportedGraph(data.graph);
               const imported = { id, nodes: importedGraph.nodes, edges: importedGraph.edges, groups: importedGraph.groups ?? [] };
+              if (demoMode) {
+                await addLocalDocument(imported);
+                setTransferMode(null);
+                navigate(`/demo/drafts/${id}`);
+                return;
+              }
               await createLocalBoard({ id, name: data.board.name.slice(0, 116) + "（匯入）", owner: "self", storage: "local", createdAt: Date.now(), ...data.board.settings }, imported,
                 "匯入完成：目前為本機白板草稿；未寫入 MySQL，不與其他裝置同步。");
               setTransferMode(null);
@@ -3078,11 +3101,20 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             <button type="button" disabled={!canEditBoard || !ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing} onClick={removeLegacyFilterConnections}>移除不相容連線</button>
           </div>}
           {!templateTest && isLocalDraft && ready && <div className="editor-durability-status" role="status" data-saved={localPersistence.status === "saved"}>
-            {localPersistence.status === "saved" ? "白板已儲存至本機 IndexedDB（不含留言）" : localPersistence.status === "error" ? "本機儲存失敗，請匯出 JSON 備份" : "本機儲存中…"}
-            <button type="button" onClick={save}>儲存（Ctrl+S）</button>
-            {memberSession?.kind === "member" && memberSession.personal && <button type="button" disabled={sharingBusy} onClick={() => void saveCopy("account")}>另存至帳號</button>}
-            {mode === "demo" && <><button type="button" disabled={!canEditBoard || executing} onClick={() => { if (mayWrite() && window.confirm("恢復 Demo 預設範例？目前示範修改將被取代。")) doAction(clone({ ...demoGraph, groups: [] })); }}>恢復預設</button>
-              <button type="button" disabled={sharingBusy} onClick={() => void saveCopy("local")}>另存本機白板</button></>}
+            {demoRoom ? collab.connected ? '臨時房間已連線；本機 IndexedDB 保留畫布備份' : '房間連線中斷；請確認連線並匯出 JSON 備份' : localPersistence.status === "saved" ? "白板已儲存至本機 IndexedDB（不含留言）" : localPersistence.status === "error" ? "本機儲存失敗，請匯出 JSON 備份" : "本機儲存中…"}
+            {!readOnlyBoard&&<button type="button" onClick={save}>儲存（Ctrl+S）</button>}
+            {demoMode&&!demoRoom&&<button type="button" disabled={sharingBusy} onClick={async()=>{
+              setSharingBusy(true);
+              try{
+                if(!await localPersistence.flush({id:workflowId,nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current}))throw Error('請先保存本機白板。');
+                const room=await createDemoRoom({nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current});
+                navigate(demoRoomUrl(room.id,room.editorToken).replace(location.origin,''));
+              }catch(error){setCanvasError(error instanceof Error?error.message:'無法建立範例協作房間。');}
+              finally{setSharingBusy(false);}
+            }}>建立多人協作房間</button>}
+            {memberSession?.kind === "member" && memberSession.personal && <button type="button" disabled={sharingBusy} onClick={() => {if(mayWrite()) void saveCopy("account");}}>另存至帳號</button>}
+            {mode === "demo" && !demoRoom && <><button type="button" disabled={!canEditBoard || executing} onClick={() => { if (mayWrite() && window.confirm("恢復 Demo 預設範例？目前示範修改將被取代。")) doAction(clone({ ...demoGraph, groups: [] })); }}>恢復預設</button>
+              <button type="button" disabled={sharingBusy} onClick={() => { if(mayWrite()) void saveCopy("local"); }}>另存本機白板</button></>}
           </div>}
           {mode === "server" && !templateTest && boardAccess === "authorized" && <div className="editor-durability-status" role="status" data-saved={collab.durability.saved}>
             {collab.durability.saved ? `MySQL 已確認儲存 · Workflow R${collab.durability.receipt?.moduleRevisions.workflow ?? 0}` : !collab.connected ? "協作未連線 · 不保證儲存，勿關閉頁面" : !collab.durability.synced ? "等待 Yjs 同步" : "等待 MySQL 確認儲存"}
@@ -3090,6 +3122,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false }: {
             {readOnlyBoard && <span>檢視者（唯讀）</span>}
             {!collab.durability.saved && <><button type="button" onClick={requestConfirmation}>重新確認</button><button type="button" onClick={downloadUnconfirmedBackup}>下載目前畫面備份（不含 Pin Data）</button></>}
           </div>}
+          {demoRoom && boardAccess === "denied" && <button type="button" onClick={downloadUnconfirmedBackup}>下載目前畫面 JSON 備份</button>}
           {canvasError && (
             <div className="editor-canvas-error" role="alert">
               {canvasError}

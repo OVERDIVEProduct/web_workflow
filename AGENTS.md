@@ -10,8 +10,7 @@
 
 ## 資料庫開發與版本管理
 
-- S13 Schema Contract 位於 mysql/internal/schema。正式 SQL 只發布由該契約產生的兩個帶版號入口，保留原作者的舊 SQL 及相容文件。
-- 資料庫異動需同步更新 Migration、固定唯一 ID／依賴／校驗碼、新版 Schema Contract、兩份正式 SQL、ERD、測試及技術手冊。不要重用版號或改寫已發布 Migration。舊實例的 Ledger 是實際升級紀錄，不用檔名的數字判定。
-- 修改後執行 npm run db:generate、npm run db:check、npm run check 及相關隔離資料庫驗收。npm run check 自動驗證 Migration 校驗碼及 SQL、ERD 一致性。
-- 升級前先停寫、確認目標、取得可還原備份並核對唯讀計畫。未知結構或需人工身分映射時停止；不得以刪表／清庫處理。
-- 參閱 [資料庫操作說明](docs/DATABASE_ARCHITECTURE.md) 與 [Migration 版本管理](docs/DATABASE_ARCHITECTURE.md)。
+- 現行全新安裝以 S14 Schema Contract 與 `mysql/S14_全新資料庫初始化.sql` 為準；S14 不提供舊庫自動升級。結構、操作與檔案用途見 [資料庫架構與操作](docs/DATABASE_ARCHITECTURE.md)。
+- S04～S13 的執行期契約及升級工具已退場；已發布 Migration 的原文和校驗清單只供追溯，不是 S14 安裝入口。
+- 資料庫異動須同步更新 Migration、固定唯一 ID／依賴／校驗碼、新版 Contract、正式 SQL、ERD、測試與操作說明；不得重用版號或改寫已發布 Migration。
+- 修改後執行 `npm run db:generate`、`npm run db:check`、`npm run check` 及相關隔離 MySQL 驗收。升級前須停寫、核對目標與唯讀計畫，並驗證備份可還原；未知結構或需人工身分映射時停止，不以刪表或清庫處理。

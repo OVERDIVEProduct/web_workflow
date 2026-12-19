@@ -109,8 +109,8 @@ async function harness() {
     const revoked = new Set();
     const guests = new Set(['guest1', 'guest2']);
     const controls = { delay: null, readDelay: null, entered: 0, reads: 0 };
-    const accounts = { owner: { id: 'owner', display_name: 'Owner', tokenHash: Buffer.from('owner-token') }, other: { id: 'other', display_name: 'Other', tokenHash: Buffer.from('other-token') }, guest1: { id: null, anonymousSessionId: 'guest1', anonymousGuest: true, display_name: 'Guest One', color: '#12ab34' }, guest2: { id: null, anonymousSessionId: 'guest2', anonymousGuest: true, display_name: 'Guest Two', color: '#ab1234' } };
-    const policy = (_c, { userId, anonymousSessionId, boardId, action }) => boardId === A ? (userId === 'owner' || (guests.has(anonymousSessionId) && ['board:read', 'board:edit'].includes(action))) : boardId === B && userId === 'other';
+    const accounts = { owner: { id: 'owner', display_name: 'Owner', tokenHash: Buffer.from('owner-token') }, viewer: { id: 'viewer', display_name: 'Viewer', tokenHash: Buffer.from('viewer-token') }, other: { id: 'other', display_name: 'Other', tokenHash: Buffer.from('other-token') }, guest1: { id: null, anonymousSessionId: 'guest1', anonymousGuest: true, display_name: 'Guest One', color: '#12ab34' }, guest2: { id: null, anonymousSessionId: 'guest2', anonymousGuest: true, display_name: 'Guest Two', color: '#ab1234' } };
+    const policy = (_c, { userId, anonymousSessionId, boardId, action }) => boardId === A ? (userId === 'owner' || (userId === 'viewer' && action === 'board:read') || (guests.has(anonymousSessionId) && ['board:read', 'board:edit'].includes(action))) : boardId === B && userId === 'other';
     const modules = id => { const d = db.get(id); const p = splitReactFlowBoardGraph(d.graph); return ['canvas', 'workflow'].map(type => ({ type, revision: d.rev, data: p[type] })); };
     const service = { repository: { transaction: work => work({}) }, async loadBoard(id, actor) { if (!await actor.authorizeBoard({}, id, 'board:read'))
             throw forbidden(); controls.reads++; if (controls.readDelay)
@@ -122,7 +122,7 @@ async function harness() {
     await new Promise(r => server.listen(0, '127.0.0.1', r));
     const port = server.address().port;
     const clients = [];
-    function client(name, id = A) { const doc = new Y.Doc(); class Socket extends WebSocket {
+    function client(name, id = A, initialize) { const doc = new Y.Doc(); initialize?.(doc); class Socket extends WebSocket {
         constructor(url, protocols) { super(url, protocols, { headers: { origin, cookie: name } }); }
     } const provider = new WebsocketProvider(`ws://127.0.0.1:${port}/collab`, `overdrive-${id}`, doc, { connect: false, disableBc: true, WebSocketPolyfill: Socket }); const receipts = [], closed = []; provider.messageHandlers[YJS_DURABILITY_MESSAGE] = (_, decoder) => receipts.push(JSON.parse(decoding.readVarString(decoder))); provider.on('connection-close', event => { if (event)
         closed.push(event.code); }); provider.awareness.setLocalStateField('user', { name: 'untrusted name', avatarUrl: 'private-value' }); const confirm = id => { const enc = encoding.createEncoder(); encoding.writeVarUint(enc, YJS_DURABILITY_MESSAGE); encoding.writeVarUint(enc, id); provider.ws.send(encoding.toUint8Array(enc)); }; const result = { doc, provider, receipts, closed, confirm }; clients.push(result); provider.connect(); return result; }
@@ -138,6 +138,23 @@ async function harness() {
             c.doc.destroy();
         } gateway.close(); await new Promise(r => server.close(r)); } };
 }
+test('S14 formal viewer receives updates, ignores local handshake data and cannot publish', async () => {
+    const h = await harness();
+    try {
+        const owner = h.client('owner');
+        const viewer = h.client('viewer', A, doc => note(doc, 'local-only'));
+        await until(() => owner.provider.synced && viewer.provider.synced, 'viewer sync');
+        assert.deepEqual(viewer.closed, []);
+        assert.equal(h.db.get(A).graph.nodes.length, 0, 'viewer local draft must not reach MySQL');
+        note(owner.doc, 'published');
+        await until(() => viewer.doc.getMap('nodes').has('published'), 'viewer receives editor update');
+        const revision = h.db.get(A).rev;
+        note(viewer.doc, 'forbidden');
+        await until(() => viewer.closed.includes(4403), 'viewer write rejected');
+        assert.equal(h.db.get(A).rev, revision);
+        assert.equal(owner.doc.getMap('nodes').has('forbidden'), false);
+    } finally { await h.close(); }
+});
 test("real WebSocket forwards only verified new-message evidence to persistence", async () => {
     const h = await harness();
     try {
