@@ -1,0 +1,485 @@
+{
+  "format": "overdrive.board",
+  "schemaVersion": 1,
+  "exportedAt": "2026-12-20T12:12:15.393Z",
+  "board": {
+    "name": "S17 YouBike 3 HTTP"
+  },
+  "modules": {
+    "canvas": {
+      "version": 1,
+      "data": {
+        "objects": [],
+        "connections": [],
+        "groups": []
+      }
+    },
+    "workflow": {
+      "version": 1,
+      "data": {
+        "nodes": [
+          {
+            "id": "trigger-1",
+            "type": "manualTrigger",
+            "position": {
+              "x": 0,
+              "y": 250
+            },
+            "data": {
+              "label": "手動觸發",
+              "config": {}
+            }
+          },
+          {
+            "id": "http-0",
+            "type": "httpRequest",
+            "position": {
+              "x": 260,
+              "y": 0
+            },
+            "data": {
+              "label": "YouBike 即時資料",
+              "config": {
+                "url": "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
+                "method": "GET",
+                "responseFormat": "json"
+              }
+            }
+          },
+          {
+            "id": "filter-0",
+            "type": "filter",
+            "position": {
+              "x": 520,
+              "y": 0
+            },
+            "data": {
+              "label": "大安區",
+              "config": {
+                "field": "sarea",
+                "operator": "eq",
+                "value": "大安區"
+              }
+            }
+          },
+          {
+            "id": "set-0",
+            "type": "set",
+            "position": {
+              "x": 780,
+              "y": 0
+            },
+            "data": {
+              "label": "保留站點欄位",
+              "config": {
+                "keepOtherFields": true,
+                "fields": [
+                  {
+                    "name": "district",
+                    "value": "大安區",
+                    "valueMode": "fixed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sort-0",
+            "type": "sort",
+            "position": {
+              "x": 1040,
+              "y": 0
+            },
+            "data": {
+              "label": "可借車數由多至少",
+              "config": {
+                "field": "available_rent_bikes",
+                "direction": "desc"
+              }
+            }
+          },
+          {
+            "id": "limit-0",
+            "type": "limit",
+            "position": {
+              "x": 1300,
+              "y": 120
+            },
+            "data": {
+              "label": "前十筆",
+              "config": {
+                "count": 10
+              }
+            }
+          },
+          {
+            "id": "full-0",
+            "type": "output",
+            "position": {
+              "x": 1300,
+              "y": 0
+            },
+            "data": {
+              "label": "大安區 全部",
+              "config": {}
+            }
+          },
+          {
+            "id": "top-0",
+            "type": "output",
+            "position": {
+              "x": 1560,
+              "y": 120
+            },
+            "data": {
+              "label": "大安區 前十",
+              "config": {}
+            }
+          },
+          {
+            "id": "http-1",
+            "type": "httpRequest",
+            "position": {
+              "x": 260,
+              "y": 320
+            },
+            "data": {
+              "label": "YouBike 即時資料",
+              "config": {
+                "url": "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
+                "method": "GET",
+                "responseFormat": "json"
+              }
+            }
+          },
+          {
+            "id": "filter-1",
+            "type": "filter",
+            "position": {
+              "x": 520,
+              "y": 320
+            },
+            "data": {
+              "label": "信義區",
+              "config": {
+                "field": "sarea",
+                "operator": "eq",
+                "value": "信義區"
+              }
+            }
+          },
+          {
+            "id": "set-1",
+            "type": "set",
+            "position": {
+              "x": 780,
+              "y": 320
+            },
+            "data": {
+              "label": "保留站點欄位",
+              "config": {
+                "keepOtherFields": true,
+                "fields": [
+                  {
+                    "name": "district",
+                    "value": "信義區",
+                    "valueMode": "fixed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sort-1",
+            "type": "sort",
+            "position": {
+              "x": 1040,
+              "y": 320
+            },
+            "data": {
+              "label": "可借車數由多至少",
+              "config": {
+                "field": "available_rent_bikes",
+                "direction": "desc"
+              }
+            }
+          },
+          {
+            "id": "limit-1",
+            "type": "limit",
+            "position": {
+              "x": 1300,
+              "y": 440
+            },
+            "data": {
+              "label": "前十筆",
+              "config": {
+                "count": 10
+              }
+            }
+          },
+          {
+            "id": "full-1",
+            "type": "output",
+            "position": {
+              "x": 1300,
+              "y": 320
+            },
+            "data": {
+              "label": "信義區 全部",
+              "config": {}
+            }
+          },
+          {
+            "id": "top-1",
+            "type": "output",
+            "position": {
+              "x": 1560,
+              "y": 440
+            },
+            "data": {
+              "label": "信義區 前十",
+              "config": {}
+            }
+          },
+          {
+            "id": "http-2",
+            "type": "httpRequest",
+            "position": {
+              "x": 260,
+              "y": 640
+            },
+            "data": {
+              "label": "YouBike 即時資料",
+              "config": {
+                "url": "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
+                "method": "GET",
+                "responseFormat": "json"
+              }
+            }
+          },
+          {
+            "id": "filter-2",
+            "type": "filter",
+            "position": {
+              "x": 520,
+              "y": 640
+            },
+            "data": {
+              "label": "中山區",
+              "config": {
+                "field": "sarea",
+                "operator": "eq",
+                "value": "中山區"
+              }
+            }
+          },
+          {
+            "id": "set-2",
+            "type": "set",
+            "position": {
+              "x": 780,
+              "y": 640
+            },
+            "data": {
+              "label": "保留站點欄位",
+              "config": {
+                "keepOtherFields": true,
+                "fields": [
+                  {
+                    "name": "district",
+                    "value": "中山區",
+                    "valueMode": "fixed"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "id": "sort-2",
+            "type": "sort",
+            "position": {
+              "x": 1040,
+              "y": 640
+            },
+            "data": {
+              "label": "可借車數由多至少",
+              "config": {
+                "field": "available_rent_bikes",
+                "direction": "desc"
+              }
+            }
+          },
+          {
+            "id": "limit-2",
+            "type": "limit",
+            "position": {
+              "x": 1300,
+              "y": 760
+            },
+            "data": {
+              "label": "前十筆",
+              "config": {
+                "count": 10
+              }
+            }
+          },
+          {
+            "id": "full-2",
+            "type": "output",
+            "position": {
+              "x": 1300,
+              "y": 640
+            },
+            "data": {
+              "label": "中山區 全部",
+              "config": {}
+            }
+          },
+          {
+            "id": "top-2",
+            "type": "output",
+            "position": {
+              "x": 1560,
+              "y": 760
+            },
+            "data": {
+              "label": "中山區 前十",
+              "config": {}
+            }
+          }
+        ],
+        "edges": [
+          {
+            "id": "trigger-1-http-0",
+            "source": "trigger-1",
+            "target": "http-0",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "http-0-filter-0",
+            "source": "http-0",
+            "target": "filter-0",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "filter-0-set-0",
+            "source": "filter-0",
+            "target": "set-0",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "set-0-sort-0",
+            "source": "set-0",
+            "target": "sort-0",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "sort-0-full-0",
+            "source": "sort-0",
+            "target": "full-0",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "sort-0-limit-0",
+            "source": "sort-0",
+            "target": "limit-0",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "limit-0-top-0",
+            "source": "limit-0",
+            "target": "top-0",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "trigger-1-http-1",
+            "source": "trigger-1",
+            "target": "http-1",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "http-1-filter-1",
+            "source": "http-1",
+            "target": "filter-1",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "filter-1-set-1",
+            "source": "filter-1",
+            "target": "set-1",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "set-1-sort-1",
+            "source": "set-1",
+            "target": "sort-1",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "sort-1-full-1",
+            "source": "sort-1",
+            "target": "full-1",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "sort-1-limit-1",
+            "source": "sort-1",
+            "target": "limit-1",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "limit-1-top-1",
+            "source": "limit-1",
+            "target": "top-1",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "trigger-1-http-2",
+            "source": "trigger-1",
+            "target": "http-2",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "http-2-filter-2",
+            "source": "http-2",
+            "target": "filter-2",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "filter-2-set-2",
+            "source": "filter-2",
+            "target": "set-2",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "set-2-sort-2",
+            "source": "set-2",
+            "target": "sort-2",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "sort-2-full-2",
+            "source": "sort-2",
+            "target": "full-2",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "sort-2-limit-2",
+            "source": "sort-2",
+            "target": "limit-2",
+            "sourceHandle": "main"
+          },
+          {
+            "id": "limit-2-top-2",
+            "source": "limit-2",
+            "target": "top-2",
+            "sourceHandle": "main"
+          }
+        ]
+      }
+    }
+  },
+  "assets": [],
+  "references": []
+}
