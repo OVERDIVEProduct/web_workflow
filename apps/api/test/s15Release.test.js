@@ -22,9 +22,9 @@ function sources(dir) {
 
 test('S15 active source and fresh schema do not reference the seven retired tables',()=>{
   assert.equal(schemaContract.version,'V4.2-S14');
-  assert.equal(schemaContract.tables.length,29);
-  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.length,0),211);
-  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.foreignKeys.length,0),45);
+  assert.equal(schemaContract.tables.length,30);
+  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.length,0),220);
+  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.foreignKeys.length,0),48);
   const paths=['apps/api/src','apps/web/src','apps/worker/src','apps/collaboration','packages/shared/src'].flatMap(sources);
   assert.ok(paths.length>100);
   for(const path of paths)assert.doesNotMatch(read(path),retired,path);

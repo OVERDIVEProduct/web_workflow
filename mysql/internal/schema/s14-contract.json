@@ -3388,6 +3388,177 @@
       ],
       "checks": [],
       "source": "mysql/migrations/012_account_password_resets.sql"
+    },
+    {
+      "name": "comment_notifications",
+      "source": "mysql/migrations/013_comment_notifications.sql",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS comment_notifications (\n  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  comment_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  update_seq BIGINT UNSIGNED NOT NULL,\n  event_kind ENUM('created','reply','resolved','reopened') NOT NULL,\n  actor_id CHAR(36) NOT NULL,\n  recipient_id CHAR(36) NOT NULL,\n  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  read_at TIMESTAMP(3) NULL DEFAULT NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_comment_event (board_id, comment_id, update_seq, event_kind, recipient_id),\n  KEY ix_inbox (recipient_id, id),\n  KEY ix_unread (recipient_id, read_at, board_id),\n  CONSTRAINT fk_notice_message FOREIGN KEY (board_id, comment_id) REFERENCES comments(board_id, comment_id) ON DELETE CASCADE,\n  CONSTRAINT fk_notice_actor FOREIGN KEY (actor_id) REFERENCES user_accounts(id) ON DELETE CASCADE,\n  CONSTRAINT fk_notice_recipient FOREIGN KEY (recipient_id) REFERENCES user_accounts(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": "auto_increment"
+        },
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "comment_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "update_seq",
+          "definition": "BIGINT UNSIGNED NOT NULL",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "event_kind",
+          "definition": "ENUM('created','reply','resolved','reopened') NOT NULL",
+          "type": "enum('created','reply','resolved','reopened')",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "actor_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "recipient_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)",
+          "type": "timestamp(3)",
+          "nullable": false,
+          "collation": null,
+          "default": "CURRENT_TIMESTAMP(3)",
+          "extra": ""
+        },
+        {
+          "name": "read_at",
+          "definition": "TIMESTAMP(3) NULL DEFAULT NULL",
+          "type": "timestamp(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "columns": [
+            "id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "uq_comment_event",
+          "columns": [
+            "board_id",
+            "comment_id",
+            "update_seq",
+            "event_kind",
+            "recipient_id"
+          ],
+          "unique": true
+        },
+        {
+          "name": "ix_inbox",
+          "columns": [
+            "recipient_id",
+            "id"
+          ],
+          "unique": false
+        },
+        {
+          "name": "ix_unread",
+          "columns": [
+            "recipient_id",
+            "read_at",
+            "board_id"
+          ],
+          "unique": false
+        },
+        {
+          "name": "fk_notice_actor",
+          "columns": [
+            "actor_id"
+          ],
+          "unique": false
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_notice_message",
+          "table": "comments",
+          "delete": "CASCADE",
+          "columns": [
+            "board_id",
+            "comment_id"
+          ],
+          "refColumns": [
+            "board_id",
+            "comment_id"
+          ]
+        },
+        {
+          "name": "fk_notice_actor",
+          "table": "user_accounts",
+          "delete": "CASCADE",
+          "columns": [
+            "actor_id"
+          ],
+          "refColumns": [
+            "id"
+          ]
+        },
+        {
+          "name": "fk_notice_recipient",
+          "table": "user_accounts",
+          "delete": "CASCADE",
+          "columns": [
+            "recipient_id"
+          ],
+          "refColumns": [
+            "id"
+          ]
+        }
+      ],
+      "checks": []
     }
   ]
 }

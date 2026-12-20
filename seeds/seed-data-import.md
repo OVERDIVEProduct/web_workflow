@@ -1,6 +1,6 @@
 # Seed Data Import
 
-本手冊適用於 **S14 全新初始化、29 張表的隔離 MySQL 8.4 實例**，以及組員明確選擇的本機 S14 開發資料庫。Seed 不屬於正式初始化 SQL，不執行 DDL，不會寄信或呼叫金流。以下「預期」並非本次已驗收結果；實際執行結果見本文末尾。
+本手冊適用於符合現行 S14 契約（30 張表）的隔離 MySQL 8.4 實例，以及組員明確選擇的本機 S14 開發資料庫。Seed 不屬於正式初始化 SQL，不執行 DDL，不會寄信或呼叫金流。以下「預期」並非本次已驗收結果；實際執行結果見本文末尾。
 
 ## 建立與安全界線
 
@@ -10,7 +10,7 @@ Windows 在專案根目錄執行 `npm.cmd run db:seed:local`。首次讀不到�
 
 若根目錄 `.env` 明確設定 `MYSQL_HOST=127.0.0.1`、`MYSQL_DATABASE=overdrive`，且 `MYSQL_PORT` 是 3306 或未設定，腳本會讀取其中的 `MYSQL_USER`、`MYSQL_PASSWORD`。否則由你輸入 MySQL 帳密，密碼不會顯示。腳本先唯讀檢查 UUID 與 S14 契約。核對畫面上的目標後，只有確認是可寫入假資料的個人開發庫才在 `[y/N]` 提示輸入 `y`，再以隱藏輸入設定測試帳號密碼。直接按 Enter 會取消。原有手動指令如下。
 
-只有確認 `127.0.0.1:3306` 的 `overdrive` 是**自己電腦、可加入測試資料的 S14 開發庫**時，才改用下列設定。Seed 不會更新資料表；若不是 S14 29 表，會拒絕執行。先備份想保留的資料；此模式禁止 `db:seed:reset`，避免刪除其他組員或自己後來建立的資料。原本的隔離模式仍使用下方步驟。
+只有確認 `127.0.0.1:3306` 的 `overdrive` 是**自己電腦、可加入測試資料的 S14 開發庫**時，才改用下列設定。Seed 不會更新資料表；若不符合現行 S14 契約，會拒絕執行。先備份想保留的資料；此模式禁止 `db:seed:reset`，避免刪除其他組員或自己後來建立的資料。原本的隔離模式仍使用下方步驟。
 
 ```powershell
 $env:MYSQL_SEED_TARGET='local-dev'
@@ -47,7 +47,7 @@ npm run db:seed
 npm run db:seed:check
 ```
 
-`db:seed` 會先驗證 server UUID、S14 Schema Contract、29 張表，再在交易中建立資料。`db:seed:check` 只讀取及列出 29 表筆數、45 個外鍵與 Seed 帳號／白板數。重複執行 `db:seed` 不重複插入已存在的固定關聯資料，也不重設既有測試帳號密碼。`npm run db:seed:reset` 僅刪除這組固定測試白板、團隊、專案和測試帳號；若有其他資料引用它們，交易會因外鍵失敗而回滾，請勿強制關閉外鍵。重建方式為 `reset` 後重新 `seed`。重建前先備份隔離庫。
+`db:seed` 會先驗證 server UUID、S14 Schema Contract 及資料表清單，再在交易中建立資料。`db:seed:check` 只讀取及列出各表筆數、外鍵數與 Seed 帳號／白板數。重複執行 `db:seed` 不重複插入已存在的固定關聯資料，也不重設既有測試帳號密碼。`npm run db:seed:reset` 僅刪除這組固定測試白板、團隊、專案和測試帳號；若有其他資料引用它們，交易會因外鍵失敗而回滾，請勿強制關閉外鍵。重建方式為 `reset` 後重新 `seed`。重建前先備份隔離庫。
 
 ## 帳號與關聯
 
@@ -76,7 +76,7 @@ Erin  ─member─ Beta; Alpha invitation pending
 
 固定白板 ID 為 `board-1766000000000-s14seedpersonal`、`board-1766000000000-s14seedteamopen`、`board-1766000000000-s14seedteamrestricted`、`board-1766000000000-s14seedprojectprivate`、`board-1766000000000-s14seedotherteam`。此格式符合正式白板 API 的 ID 驗證，能直接在編輯器開啟。其餘主鍵由腳本的固定命名空間推導，會員 ID 則取自既有註冊函式產生的 UUID。白板 `created_by_user_id`、`owner_user_id`／`direct_team_id`／`project_id` 遵守 S14 的互斥歸屬限制；只有團隊與專案白板有 `access_mode`。
 
-## 29 張表配置
+## 30 張表配置
 
 以下數字是**全新空庫匯入後預期由 Seed 增加的筆數**，不是現場實測筆數。`schema_migrations` 由正式初始化 SQL 管理。其餘標記 0 的表由實際 API、WebSocket 或付款測試建立，避免直接寫入與商業流程不一致的資料。
 
@@ -110,6 +110,7 @@ Erin  ─member─ Beta; Alpha invitation pending
 | `event_outbox` | 0 | 隨 Audit Log 的服務流程產生，Seed 不偽造投遞事件 |
 | `board_favorites` | 2 | Alice 收藏個人白板，Bob 收藏開放團隊白板 |
 | `comments` | 0 | 由編輯器的 Yjs 留言及投影流程建立；Seed 不直接插入不同步的 SQL 留言 |
+| `comment_notifications` | 0 | 由留言操作及權限檢查產生，Seed 不直接派送通知 |
 | `board_comment_projection_state` | 5 | 五張 Seed 白板的初始空留言投影收據；新增留言後由正式 Yjs 流程更新 |
 
 ## 權限與操作驗證

@@ -5,7 +5,7 @@ import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 export const BASE = "http://127.0.0.1:5196";
-export const LIVE = "http://127.0.0.1:5198";
+export const LIVE = `http://127.0.0.1:${Number(process.env.BOARD_LOCK_LIVE_PORT ?? 5198)}`;
 export function runBoardTest(name, fn) {
   test(name, async (t) => {
     const browser = await chromium.launch({

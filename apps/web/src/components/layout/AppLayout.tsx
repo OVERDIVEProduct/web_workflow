@@ -1,7 +1,8 @@
 import { boardPrincipal, boardSessionChanged, currentBoardSession, invalidateBoardSession } from "../../features/workflow/api/anonymousSession";
 import { createMetadataSubscription, metadataSocketUrl, metadataChanged, metadataNoPoll } from "../../features/workflow/api/metadataEvents";
 import { readTeamData, resetTeamData, refreshTeamData, teamStatus, teamDataChanged } from "../../features/teams/teamStore";
-import { Bell, UsersRound } from "lucide-react";
+import { CommentBell } from "./CommentBell";
+import { UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   NavLink,
@@ -375,22 +376,10 @@ export default function AppLayout() {
                   />
                 </button>
               </form>
-              {!isBoardList && (
-                <>
-                  <button
-                    type="button"
-                    className="icon-control"
-                    aria-label="通知（尚未開放）"
-                    title="通知尚未開放"
-                    disabled
-                  >
-                    <Bell size={18} />
-                  </button>
-                </>
-              )}
               <AccountMenu account={account} />
             </>
           )}
+          {principal?.startsWith("member:") && <CommentBell key={principal} account={principal.slice(7)} />}
         </header>
         <main className="page-content">
           {protectedBoardRoute && !principal ? <section className="panel" role="status">
