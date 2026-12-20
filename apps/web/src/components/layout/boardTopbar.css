@@ -10,6 +10,8 @@
 .board-list-topbar .topbar-search .field-control:focus { border-color: var(--accent); }
 .board-list-topbar .topbar-search .icon-control { width: 36px; height: 36px; padding: 9px; }
 .topbar-account-menu { position: relative; flex: 0 0 36px; }
+.topbar-account.icon-control { position: relative; padding: 0; }
+.topbar-account > .user-avatar { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); display: block; width: 34px; height: 34px; max-width: none; border-radius: 50%; object-fit: contain; }
 .topbar-account-card-list {
   position: absolute;
   z-index: 40;

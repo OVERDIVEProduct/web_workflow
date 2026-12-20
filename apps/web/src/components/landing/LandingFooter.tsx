@@ -24,7 +24,6 @@ export default function LandingFooter() {
       </div>
       <div className="landing-footer-bottom">
         <small>© {new Date().getFullYear()} OVERDRIVE</small>
-        <a href="#top">回到頂部 <span aria-hidden="true">↑</span></a>
       </div>
     </div>
   </footer>;

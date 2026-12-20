@@ -11,6 +11,8 @@
 
 ## 1 執行約束
 
+首頁公開導覽新樣式覆寫：Grid 左右對稱欄確保 nav 真正置中，156px完整Logo／64×32px帳號入口，上下10px；移除底線，採 0 5px 6.4px 0 rgba(0,0,0,.1) 陰影。680px以下使用 BrandLogo compact（LOGO-OD.svg 32×30），Logo與帳號第一列、nav第二列；保留sticky、會員狀態與ResizeObserver錨點避讓，不改其他品牌使用處。
+
 品牌展開元件：`components/ui/AnimatedBrandLogo.tsx`／`animatedBrandLogo.css`／`animatedBrandLogoData.ts`，素材為 `public/images/brand/animation` 的本機原始 SVG，不可引用暫時 Figma 網址。共用 CSS 以同一 200ms 延遲、1600ms 時長及 `(0.22, 0, 0.2, 1)` 曲線同步字母、遮罩、節點及連線；不使用逐幀 React 更新或多段跳轉、不新增套件。保留 SVG 本身尺寸與 O、D 路徑；根 SVG 等比例響應式縮放。支援寬度、重播、完成通知、減少動態效果、背景暫停及多實例獨立 mask ID。瀏覽器驗證：`node apps/web/test/browser/animated-brand-logo.browser.mjs`。
 
 首頁公開導覽 sticky top 0，surface 不透明背景與 2000 層級；以實際 header 高度加 16px 更新 public-navbar-offset，features／templates／faq 採此 scroll-margin-top。ResizeObserver 卸載清理，手機換行及視窗縮放同步量測，不使用固定高度推估。
@@ -25,7 +27,7 @@
 
 首頁「白板範本」使用 LandingTemplates、現有 TemplateThumbnail 與 catalog，上方免費流程圖／組織架構圖／時間軸三欄（手機單欄）；下方為 260px 點陣入口橫圖。僅 CTA 可操作，範本授權規則不變。導覽同名並保留 #templates。
 
-首頁 FAQ 使用獨立 LandingFaq：11 題已確認答案、原生 details／summary 同名單開、首題預設開啟。720px 置中細線列表，右側 CSS 實心三角形取代左側原生標記；鍵盤可操作、黃色焦點、減少動態效果停用旋轉過渡。不新增圖示依賴。
+首頁 FAQ 使用獨立 LandingFaq：7 題已確認答案、原生 details／summary 同名單開、首題預設開啟。720px 置中細線列表，右側 CSS 實心三角形取代左側原生標記；鍵盤可操作、黃色焦點、減少動態效果停用旋轉過渡。不新增圖示依賴。
 
 產品特色後三分頁示意改為純展示：內層 inert 並停用 pointer events，阻擋點擊、輸入、焦點、Hover、拖曳與縮放，外觀不灰化；只保留外側分頁互動，移除底部說明。留言作者與標記／回覆欄固定使用不同會員頭像 01／02／03，同角色一致；共用 Avatar 僅接受既有預設頭像白名單作 fallback，其他來源規則不變。
 
@@ -830,3 +832,21 @@ Hover 來源為 Components 的 `n8n-card` 元件集（`18:621`）：預設 `18:6
 - [ ] 導覽與面板未因直接套入獨立元件尺寸而產生非預期溢位。
 - [ ] 沿用專案可存取性語意與焦點提示，未以未定義視覺狀態移除既有操作能力。
 - [ ] 最終交付清楚區分已完成項目、實際驗證與未決項目。
+
+### 首頁 Logo 捲動行為（2026-12-19 最新覆寫）
+
+- 桌機寬度大於 680px：完整 OVERDRIVE Logo 起始位於主標題上方，依實際起點與導覽列位置隨捲動縮小、移入導覽列；向上捲回時還原。
+- 導覽列起始透明、延續首屏點陣背景；捲動期間漸變白底及原有陰影，保留 sticky 與錨點避讓。
+- 手機寬度至 680px：不播放 Logo 移動縮放，主標題上方保留靜態完整 Logo，導覽列固定使用 OD 小圖示、白底與陰影。
+- 減少動態效果設定下，桌機直接使用導覽列完整 Logo，不播放移動縮放。
+- 使用原有 SVG，預留 Logo 空間；保留標題、文案、按鈕及右側工作流示意動畫。捲動監聽透過 requestAnimationFrame 更新，重新量測支援視窗大小及導覽高度改變，離頁清理監聽。
+
+首頁首屏對齊補充（2026-12-19）：桌機左右欄改為等寬、欄距 24px，水平內距 clamp(20px, 8vw, 150px)，讓文案與動畫稍微靠近。Logo 寬度依大標題實際寬度量測，沿用 SVG 原始比例與單一 scale 縮放；標題字級、說明及按鈕保持原樣。手機維持原本水平內距及上下排列，靜態 Logo 對齊標題；捲動終點仍使用導覽列原尺寸。
+
+### 首頁效能分階段載入
+
+- 首頁保留直接載入；其他頁面及登入後 AppLayout 使用 React.lazy，路由載入期間提供可讀取的載入狀態。
+- 產品特色文字與標題保留於首頁；共用的白板、協作、留言、執行結果示意移入獨立模組，在區塊距離可視範圍 200px 時才開始載入。已載入區塊不因捲離而卸載，維持狀態。
+- 示意容器預留桌機 300px、協作 328px；手機 260px、協作 288px；頁籤示意保留 480px，避免下載期間推動後續內容。
+- 首屏示意動畫透過 IntersectionObserver 判斷可見範圍；完全捲離時停止計時及 CSS 動畫，返回時接續播放，不重設進度。切換分頁及減少動態效果設定沿用原規則，離頁清理 observer 與 timer。
+- 尚未完成 Lighthouse 分數驗收，不將程式拆分等同於已達到 Performance 95 分。

@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { getSmoothStepPath, Position } from '@xyflow/react';
 import { getBoardFrame, type BoardFrame } from './heroTimeline';
 import { WorkflowNodeVisual } from '../../features/workflow/nodes/WorkflowNodeCard';
@@ -137,10 +137,22 @@ function Whiteboard({ frame, marker }: { frame: BoardFrame; marker: string }) {
 }
 
 export default function HeroAnimation() {
+  const container = useRef<HTMLElement>(null);
+  const [visible, setVisible] = useState(false);
   const marker = useId().replace(/[^a-zA-Z0-9_-]/g, '') + '-arrow';
   const [clock, setClock] = useState({ index: 0, elapsed: 0 });
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [hidden, setHidden] = useState(document.hidden);
+  useEffect(() => {
+    const element = container.current;
+    if (!element) return;
+    if (!('IntersectionObserver' in window)) { setVisible(true); return; }
+    const observer = new IntersectionObserver(entries => {
+      setVisible(entries.some(entry => entry.isIntersecting));
+    });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   useEffect(() => {
     const media = window.matchMedia('(prefers-reduced-motion: reduce)');
     const update = () => setReduced(media.matches);
@@ -150,7 +162,7 @@ export default function HeroAnimation() {
     return () => { media.removeEventListener('change', update); document.removeEventListener('visibilitychange', visibility); };
   }, []);
   useEffect(() => {
-    if (reduced || hidden) return;
+    if (reduced || hidden || !visible) return;
     let last = performance.now();
     const timer = window.setInterval(() => {
       const now = performance.now();
@@ -164,7 +176,7 @@ export default function HeroAnimation() {
       });
     }, 50);
     return () => window.clearInterval(timer);
-  }, [reduced, hidden]);
+  }, [reduced, hidden, visible]);
   const scene = scenes[reduced ? 0 : clock.index];
   const elapsed = reduced ? 8000 : clock.elapsed;
   const time = elapsed / 1000;
@@ -173,7 +185,7 @@ export default function HeroAnimation() {
   const boardFrame = getBoardFrame(boardTime, scene.kind === 'shapes');
   const entrance = clamp(elapsed / 550);
   const exit = clamp((elapsed - scene.duration + 550) / 550);
-  return <figure className="hero-animation" aria-label="工作流與白板工具動畫示範" data-paused={reduced || hidden}>
+  return <figure ref={container} className="hero-animation" aria-label="工作流與白板工具動畫示範" data-paused={reduced || hidden || !visible}>
     <figcaption className="hero-demo-label">操作示範</figcaption>
     <div className="hero-animation-viewport">
       <div className="hero-animation-scene" data-scene={scene.kind} style={{ opacity: reduced ? 1 : entrance * (1 - exit), transform: `translateY(${reduced ? 0 : (1 - entrance) * 24 - exit * 36}px)` }}>

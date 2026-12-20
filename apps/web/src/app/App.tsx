@@ -1,30 +1,32 @@
+import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { paymentTestPageEnabled } from '../features/payments/paymentFeatures';
 import { ROUTES } from "./routes";
-import AppLayout from "../components/layout/AppLayout";
-import DashboardPage from "../pages/DashboardPage";
-import WorkflowsPage from "../pages/WorkflowsPage";
-import WorkflowPage from "../pages/WorkflowPage";
-import SettingsPage from "../pages/SettingsPage";
-import PaymentTestPage from "../pages/PaymentTestPage";
-import OrderPage from "../pages/OrderPage";
-import OrdersPage from '../pages/OrdersPage';
-import ProfilePage from "../pages/ProfilePage";
-import RegisterPage from "../pages/RegisterPage";
-import ForgotPasswordPage from "../pages/ForgotPasswordPage";
-import ResetPasswordPage from "../pages/ResetPasswordPage";
+const AppLayout = lazy(() => import('../components/layout/AppLayout'));
+const DashboardPage = lazy(() => import('../pages/DashboardPage'));
+const WorkflowsPage = lazy(() => import('../pages/WorkflowsPage'));
+const WorkflowPage = lazy(() => import('../pages/WorkflowPage'));
+const SettingsPage = lazy(() => import('../pages/SettingsPage'));
+const PaymentTestPage = lazy(() => import('../pages/PaymentTestPage'));
+const OrderPage = lazy(() => import('../pages/OrderPage'));
+const OrdersPage = lazy(() => import('../pages/OrdersPage'));
+const ProfilePage = lazy(() => import('../pages/ProfilePage'));
+const RegisterPage = lazy(() => import('../pages/RegisterPage'));
+const ForgotPasswordPage = lazy(() => import('../pages/ForgotPasswordPage'));
+const ResetPasswordPage = lazy(() => import('../pages/ResetPasswordPage'));
 import LandingPage from "../pages/LandingPage";
-import DemoBoardPage from "../pages/DemoBoardPage";
-import TeamsPage from "../pages/TeamsPage";
-import TeamProjectsPage from "../pages/TeamProjectsPage";
-import ProjectBoardsPage from "../pages/ProjectBoardsPage";
-import ProjectMembersPage from "../pages/ProjectMembersPage";
-import ProjectEditPage from "../pages/ProjectEditPage";
+const DemoBoardPage = lazy(() => import('../pages/DemoBoardPage'));
+const TeamsPage = lazy(() => import('../pages/TeamsPage'));
+const TeamProjectsPage = lazy(() => import('../pages/TeamProjectsPage'));
+const ProjectBoardsPage = lazy(() => import('../pages/ProjectBoardsPage'));
+const ProjectMembersPage = lazy(() => import('../pages/ProjectMembersPage'));
+const ProjectEditPage = lazy(() => import('../pages/ProjectEditPage'));
 import "../styles/workspacePages.css";
-import NotFoundPage from "../pages/NotFoundPage";
+const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 
 export default function App() {
   return (
+    <Suspense fallback={<div role="status" style={{ padding: 24 }}>載入中…</div>}>
     <Routes>
       <Route path={ROUTES.home} element={<LandingPage />} />
       <Route path={ROUTES.demo} element={<DemoBoardPage />} />
@@ -51,5 +53,6 @@ export default function App() {
         <Route path="*" element={<NotFoundPage />} />
       </Route>
     </Routes>
+    </Suspense>
   );
 }

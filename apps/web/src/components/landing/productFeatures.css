@@ -2,6 +2,9 @@
 .product-features .feature-row { min-height: 300px; gap: clamp(24px, 4vw, 50px); margin-top: 40px; }
 .product-features .feature-row + .feature-row { margin-top: 60px; }
 .feature-copy { min-width: 0; }
+.feature-deferred-visual { min-width: 0; min-height: 300px; }
+.feature-deferred-visual[data-collaboration] { min-height: 328px; }
+.feature-deferred-visual[data-tour] { min-height: 480px; }
 .feature-copy h3 { font-size: clamp(19px, 2vw, 23px); line-height: 1.5; margin: 0 0 16px; }
 .feature-copy p { line-height: 1.9; margin: 0; color: var(--text-primary); }
 .feature-board { height: 300px; min-width: 0; position: relative; }
@@ -50,6 +53,8 @@
 @media (max-width: 680px) {
   .product-features .feature-row { display: flex; flex-direction: column-reverse; align-items: stretch; gap: 16px; }
   .feature-board { height: 260px; }
+  .feature-deferred-visual { min-height: 260px; }
+  .feature-deferred-visual[data-collaboration] { min-height: 288px; }
   .feature-tour-content { grid-template-columns: minmax(0, 1fr); gap: 24px; min-height: 690px; align-content: start; }
   .feature-tour { margin-top: 56px; }
   .feature-tabs { gap: 24px; }
