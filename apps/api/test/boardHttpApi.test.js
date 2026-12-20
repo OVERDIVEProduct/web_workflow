@@ -15,6 +15,39 @@ function response() {
 const session = { id: "session-user" };
 const getSession = async () => session;
 
+test("Board avatars require access for both accounts and return only the stored image", async () => {
+  const boardId = "board-00000000-0000-4000-8000-000000000001";
+  const member = { id: "00000000-0000-4000-8000-000000000002", email: "member@example.invalid" };
+  const collaborator = { id: "00000000-0000-4000-8000-000000000003", email: "peer@example.invalid" };
+  const bytes = Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]);
+  for (const [viewerAllowed, targetAllowed, expected] of [[true, true, 200], [false, true, 404], [true, false, 404]]) {
+    const res = response();
+    const reads = [];
+    res.end = body => { res.body = body; };
+    const db = { async execute(sql, params) {
+      assert.deepEqual(params, [collaborator.id]);
+      reads.push(sql);
+      return sql.startsWith("SELECT id,email") ? [[collaborator]] : [[{ avatar_data: bytes, avatar_mime_type: "image/png" }]];
+    } };
+    await handleBoardApiRequest({
+      req: { method: "GET" }, res, pathname: `/api/boards/${boardId}/avatars/${collaborator.id}`, pool: {},
+      service: { repository: { transaction: work => work(db) } }, getSession: async () => member,
+      aclAdapter: { revalidateReads: true, async authorizeBoard(_db, actor) {
+        assert.equal(actor.boardId, boardId);
+        assert.equal(actor.action, "board:read");
+        return actor.userId === member.id ? viewerAllowed : targetAllowed;
+      } },
+    });
+    assert.equal(res.status, expected);
+    assert.equal(reads.some(sql => sql.includes("avatar_data")), expected === 200);
+    if (expected === 200) {
+      assert.equal(res.headers["Cache-Control"], "private, no-store");
+      assert.equal(res.headers["Content-Type"], "image/png");
+      assert.deepEqual(res.body, bytes);
+    }
+  }
+});
+
 test("Board API requires a session and an ACL adapter before exposing storage", async () => {
   const res = response();
   await handleBoardApiRequest({

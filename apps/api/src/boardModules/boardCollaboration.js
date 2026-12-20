@@ -9,7 +9,7 @@ import { createBoardYjsPersistencePipeline, splitReactFlowBoardGraph } from "./i
 import { projectYjsGraph, YJS_DURABILITY_MESSAGE } from "../../../../packages/shared/src/yjsDurability.js";
 import { validateCommentUpdate } from "./commentAccess.js";
 import { projectComments } from "./commentProjection.js";
-import { getAccountSession, authorizeBoardSession, isSameBoardPrincipal } from "../accountSessions.js";
+import { getAccountSession, authorizeBoardSession, isMemberSession, isSameBoardPrincipal } from "../accountSessions.js";
 
 const MESSAGE_SYNC = 0;
 const MESSAGE_AWARENESS = 1;
@@ -479,7 +479,16 @@ export class BoardCollaborationRooms {
           const cursor = state?.cursor;
           const position = Number.isFinite(cursor?.x) && Number.isFinite(cursor?.y) && Math.abs(cursor.x) < 1e7 && Math.abs(cursor.y) < 1e7 ? { x: cursor.x, y: cursor.y } : undefined;
           const color = socket.boardActor.color;
-          const safeState = state === null ? null : { user: { name: String(socket.boardActor.displayName ?? "").slice(0, 40), ...(/^#[0-9a-f]{6}$/i.test(color ?? "") ? { color } : {}) }, ...(position ? { cursor: position } : {}) };
+          const accountId = socket.boardActor.presenceAccountId;
+          const avatarVersion = state?.user?.avatarVersion;
+          const validAvatarVersion = Number.isSafeInteger(avatarVersion) && avatarVersion > 0;
+          const user = {
+            name: String(socket.boardActor.displayName ?? "").slice(0, 40),
+            ...(/^#[0-9a-f]{6}$/i.test(color ?? "") ? { color } : {}),
+            ...(accountId ? { accountId, hasAvatar: socket.boardActor.hasAvatar || validAvatarVersion } : {}),
+            ...(accountId && validAvatarVersion ? { avatarVersion } : {}),
+          };
+          const safeState = state === null ? null : { user, ...(position ? { cursor: position } : {}) };
           encoding.writeVarUint(trusted, clientId);
           encoding.writeVarUint(trusted, clock);
           encoding.writeVarString(trusted, JSON.stringify(safeState));
@@ -554,6 +563,8 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
       if (session.anonymousDev && !anonymousDev) { socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
       const actor = {
         userId: session.id,
+        presenceAccountId: isMemberSession(session) ? session.id : undefined,
+        hasAvatar: Boolean(session.has_avatar),
         anonymousDev: session.anonymousDev === true,
         anonymousGuest: session.anonymousGuest === true,
         anonymousSessionId: session.anonymousSessionId,

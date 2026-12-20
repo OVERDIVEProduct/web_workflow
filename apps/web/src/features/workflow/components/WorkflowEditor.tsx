@@ -2529,7 +2529,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
     </ControlButton>
   );
   return (
-    <CurrentCommentAvatar.Provider value={latestAvatar === undefined ? undefined : { authorId: commentAuthor.id, avatar: latestAvatar }}>
+    <CurrentCommentAvatar.Provider value={{ authorId: commentAuthor.id, avatar: latestAvatar, boardId: mode === "server" ? workflowId : undefined }}>
     <CommentDrafts.Provider value={commentConfirm.drafts}>
     <NodeExecutionStates.Provider value={canvasStates}>
       <StickyNoteActionsProvider actions={stickyActions}>
