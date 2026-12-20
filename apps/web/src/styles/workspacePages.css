@@ -240,9 +240,11 @@
 
 .public-site { min-height: 100dvh; color: var(--text-primary); background: var(--surface); }
 .public-navbar {
+  position: sticky; top: 0; z-index: 2000; background: var(--surface);
   display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 14px;
   padding: 12px clamp(16px, 5vw, 68px); border-bottom: 1px solid var(--text-primary);
 }
+.public-site :is(#features, #templates, #faq) { scroll-margin-top: var(--public-navbar-offset, 112px); }
 .public-navbar .brand { padding: 0; }
 .public-navbar .team-toolbar > a {
   width: 72px;
@@ -260,19 +262,15 @@
 .public-navbar nav a { font-size: 14px; text-decoration: none; }
 .public-navbar nav a:hover { text-decoration: underline; }
 .public-hero {
-  min-height: min(680px, 78vh); padding: clamp(48px, 10vw, 118px) clamp(20px, 7vw, 94px);
+  height: 600px; padding: 98px clamp(20px, 7vw, 94px);
   background-color: var(--surface-subtle);
   background-image: radial-gradient(var(--input-border-hover) 1px, transparent 1px); background-size: 18px 18px;
-  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: center; gap: 34px;
+  display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); align-items: center; gap: 34px;
 }
+.public-hero .hero-animation { max-height: 404px; }
 .public-hero h1 { max-width: 650px; font-size: clamp(34px, 5.5vw, 64px); line-height: 1.13; }
 .public-hero p { max-width: 470px; margin: 20px 0; }
-.public-hero-preview {
-  display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 8px;
-  min-height: 200px; padding: 18px; border-radius: 8px;
-  border: 1px solid var(--surface-active); background: rgb(255 255 255 / .8);
-}
-.public-hero-preview span { border: 1px solid var(--accent-hover); background: var(--surface); border-radius: 8px; padding: 12px; font-size: 13px; }
+.public-hero .public-workspace-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .public-section { max-width: 1060px; margin: 0 auto; padding: 34px clamp(16px, 5vw, 48px); }
 .public-section-title { display: flex; align-items: center; gap: 16px; margin-bottom: 24px; font-size: 22px; }
 .public-section-title::before, .public-section-title::after { content: ''; border-top: 1px dashed var(--input-border-hover); flex: 1; }
@@ -292,8 +290,9 @@
   .project-board-heading > .primary-button { flex: 0 0 auto; }
   .public-navbar nav { order: 3; width: 100%; }
   .public-hero, .public-feature { grid-template-columns: 1fr; }
+  .public-hero { height: auto; padding-block: clamp(48px, 10vw, 98px); grid-template-rows: none; }
+  .public-hero .hero-animation { max-height: none; }
   .public-feature-reverse .public-feature-visual { grid-column: 1; }
-  .public-hero-preview { min-height: 120px; }
   .team-results { grid-template-columns: 1fr; }
   .team-overview-group { padding: 12px; }
   .team-overview-project { align-items: flex-start; }

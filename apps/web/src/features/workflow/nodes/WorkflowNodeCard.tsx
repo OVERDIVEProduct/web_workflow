@@ -1,5 +1,5 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
-import { createContext, useContext } from "react";
+import { createContext, useContext, type ReactNode } from "react";
 import type { WorkflowNode } from "../types/workflow";
 import { getNodeDefinition } from "./registry";
 
@@ -7,6 +7,18 @@ const stickyNoteName = "便條紙";
 
 export type NodeExecutionState = { status: string; stale: boolean; count?: number };
 export const NodeExecutionStates = createContext<ReadonlyMap<string, NodeExecutionState>>(new Map());
+
+/** Shared visual shell for editor nodes and the read-only home animation. */
+export function WorkflowNodeVisual({ kind, state, title, children }: {
+  kind: string; state: string; title?: string; children?: ReactNode;
+}) {
+  const definition = getNodeDefinition(kind);
+  return <div className="workflow-node" data-kind={kind} data-state={state} title={title}>
+    <span className="workflow-node-icon" aria-hidden="true" style={{ maskImage: `url(/images/editor/node-${definition?.icon ?? kind}.svg)` }} />
+    <div className="workflow-node-label">{kind === "stickyNote" ? stickyNoteName : definition?.displayName ?? "Node"}</div>
+    {children}
+  </div>;
+}
 
 export default function WorkflowNodeCard({
   id,
@@ -24,12 +36,10 @@ export default function WorkflowNodeCard({
   if (result?.stale || result?.status === "failed") state = "error";
   if (selected) state = "activate";
   return (
-    <div className="workflow-node" data-kind={type} data-state={state} title={data.label}>
+    <WorkflowNodeVisual kind={type ?? ''} state={state} title={data.label}>
       {(definition?.inputHandles.length ?? 0) > 0 && (
         <Handle {...port} type="target" position={Position.Left} />
       )}
-      <span className="workflow-node-icon" aria-hidden="true" style={{ maskImage: `url(/images/editor/node-${definition?.icon ?? type}.svg)` }} />
-      <div className="workflow-node-label">{type === "stickyNote" ? stickyNoteName : definition?.displayName ?? "Node"}</div>
       {!result?.stale && (result?.count ?? 0) > 1 && <div className="workflow-node-caption">{result?.count} runs</div>}
       {result?.stale && <div className="workflow-node-caption">待重新測試</div>}
       {definition?.outputHandles.length === 2 ? (
@@ -49,6 +59,6 @@ export default function WorkflowNodeCard({
       ) : (
         definition?.outputHandles.map((handle) => <Handle {...port} key={handle} type="source" id={handle} position={Position.Right} />)
       )}
-    </div>
+    </WorkflowNodeVisual>
   );
 }

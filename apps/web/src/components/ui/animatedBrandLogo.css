@@ -1,0 +1,56 @@
+.animated-brand-logo {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  overflow: hidden;
+  flex-shrink: 0;
+  animation: abl-complete var(--abl-duration) var(--abl-easing) var(--abl-delay) both;
+}
+
+.animated-brand-logo :is(.abl-position, .abl-opacity, .abl-scale-x, .abl-reveal, .abl-mask) {
+  animation-duration: var(--abl-duration);
+  animation-delay: var(--abl-delay);
+  animation-timing-function: var(--abl-easing);
+  animation-fill-mode: both;
+  transform-origin: 0 0;
+  transform-box: view-box;
+}
+
+.animated-brand-logo .abl-position { animation-name: abl-position; }
+.animated-brand-logo .abl-opacity { opacity: var(--abl-to-opacity, 1); animation-name: abl-opacity; }
+.animated-brand-logo .abl-scale-x { transform: scaleX(var(--abl-to-scale, 1)); animation-name: abl-scale-x; }
+.animated-brand-logo .abl-reveal { animation-name: abl-reveal; }
+.animated-brand-logo .abl-mask { transform: translate(-47.817px, -47.073px) scale(1.5); animation-name: abl-mask; }
+
+.animated-brand-logo[data-paused="true"],
+.animated-brand-logo[data-paused="true"] * { animation-play-state: paused; }
+.animated-brand-logo[data-animated="false"],
+.animated-brand-logo[data-animated="false"] * { animation: none !important; }
+
+@keyframes abl-position {
+  from { transform: translate(var(--abl-from-x, 0px), var(--abl-from-y, 0px)); }
+  to { transform: translate(0px, 0px); }
+}
+@keyframes abl-opacity {
+  from { opacity: var(--abl-from-opacity, 0); }
+  to { opacity: var(--abl-to-opacity, 1); }
+}
+@keyframes abl-scale-x {
+  from { transform: scaleX(var(--abl-from-scale, 1)); }
+  to { transform: scaleX(var(--abl-to-scale, 1)); }
+}
+@keyframes abl-reveal {
+  from { transform: scaleX(var(--abl-from-scale, 0)); }
+  to { transform: scaleX(1); }
+}
+@keyframes abl-mask {
+  from { transform: translate(-4.0262px, -3.591px) scale(1); }
+  to { transform: translate(-47.817px, -47.073px) scale(1.5); }
+}
+@keyframes abl-complete { from { opacity: 1; } to { opacity: 1; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .animated-brand-logo,
+  .animated-brand-logo * { animation: none !important; }
+}
+
