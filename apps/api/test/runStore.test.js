@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { RunStore, validExecutionSession } from '../src/runStore.js';
+import { RunStore, boardRunCapacity, validExecutionSession } from '../src/runStore.js';
 const owner = (id = 'a', boardId = 'board-a', kind = 'account') => ({ id, boardId, kind });
 function begin(store, id, principal = owner(), workflowId = 'workflow-a') {
   const controller = new AbortController();
@@ -51,4 +51,82 @@ test('S6: aggregate capacity evicts only completed entries, never an active run'
   assert.equal(store.get('old',owner()),undefined);assert.equal(store.get('active',owner()).status,'running');
   const {controller}=begin(store,'new');store.update('new',{status:'running',nodeRuns:[{data:'x'.repeat(2200)}]});
   assert.equal(controller.signal.aborted,true);assert.equal(store.get('active',owner()).status,'running');assert.ok(store.bytes<=store.maxBytes);
+});
+
+test('formal board capacity defaults to 32 MB per run and 128 MB total; invalid settings fail closed', () => {
+  assert.equal(new RunStore().maxRunBytes, 32_000_000);
+  assert.equal(new RunStore().maxBytes, 128_000_000);
+  assert.deepEqual(boardRunCapacity({}), { maxRunBytes: 32_000_000, maxBytes: 128_000_000 });
+  assert.deepEqual(boardRunCapacity({ BOARD_RUN_TOTAL_BYTES: '256000000' }), { maxRunBytes: 32_000_000, maxBytes: 256_000_000 });
+  assert.throws(() => boardRunCapacity({ BOARD_RUN_TOTAL_BYTES: '300000000' }));
+  assert.throws(() => boardRunCapacity({ BOARD_RUN_MAX_BYTES: '32000001' }));
+  assert.throws(() => boardRunCapacity({ BOARD_RUN_TOTAL_BYTES: '1000000' }));
+});
+
+test('shared board summaries contain only bounded counts, never inputs, outputs or HTTP responses', () => {
+  const store = new RunStore({ maxRunBytes: 32_000_000, maxBytes: 128_000_000 });
+  begin(store, 'r1', owner('alice', 'board-a'));
+  begin(store, 'r2', owner('bob', 'board-a'));
+  begin(store, 'other', owner('carol', 'board-b'));
+  store.update('r1', { status: 'running', snapshot: { edges: [{ id: 'e1', source: 'n1', target: 'n2' }] },
+    nodeRuns: [{ nodeId: 'n1', status: 'success', inputItems: [{ secret: 'input-secret' }],
+      outputItemsByPort: { main: [{ secret: 'response-secret' }, { secret: 'response-secret' }] } }] });
+  const summary = store.boardSummaries('board-a');
+  assert.deepEqual(summary.map(run => run.id), ['r1', 'r2']);
+  assert.equal(summary[0].nodes[0].outputCounts.main, 2);
+  assert.equal(JSON.stringify(summary).includes('secret'), false);
+  assert.equal(store.boardSummaries('board-b').length, 1);
+  summary[0].nodes[0].outputCounts.main = 99;
+  assert.equal(store.boardSummaries('board-a')[0].nodes[0].outputCounts.main, 2);
+  assert.equal(store.get('r1', owner('bob', 'board-a')), undefined);
+});
+
+test('formal board run accepts more than former 8 MB while preserving aggregate eviction and TTL', () => {
+  let now = 1;
+  const store = new RunStore({ ...boardRunCapacity({}), now: () => now, ttlMs: 50 });
+  begin(store, 'large');
+  store.update('large', { status: 'success', nodeRuns: [{ nodeId: 'n1', status: 'success', outputItemsByPort: { main: [{ data: 'x'.repeat(9_000_000) }] } }] });
+  store.finish('large');
+  assert.equal(store.get('large', owner()).status, 'success');
+  now = 52; store.prune();
+  assert.equal(store.get('large', owner()), undefined);
+});
+
+test('formal board run stops at 32 MB and does not overwrite another concurrent run', () => {
+  const store = new RunStore(boardRunCapacity({}));
+  const first = begin(store, 'first');
+  const second = begin(store, 'second', owner('bob'));
+  assert.equal(first.ok && second.ok, true);
+  store.update('first', { status: 'running', nodeRuns: [{ nodeId: 'a', outputItemsByPort: { main: [{ data: 'x'.repeat(32_000_000) }] } }] });
+  assert.equal(first.controller.signal.aborted, true);
+  assert.equal(store.get('first', owner()).errorCode, 'RUN_RESULT_LIMIT');
+  assert.equal(store.get('second', owner('bob')).status, 'queued');
+  assert.equal(store.boardSummaries('board-a').length, 2);
+});
+
+test('shared results retain first cancellation actor, reject cross-board access, and expire', () => {
+  let now = 0;
+  const store = new RunStore({ now: () => now, ttlMs: 50 });
+  const first = begin(store, 'first');
+  const other = begin(store, 'other', owner('b'));
+  assert.equal(store.cancelBoardRun('first', 'board-b', 'wrong'), undefined);
+  assert.equal(first.controller.signal.aborted, false);
+  assert.equal(store.cancelBoardRun('first', 'board-a', 'Bob').cancelling, true);
+  assert.equal(store.cancelBoardRun('first', 'board-a', 'Carol').cancelling, true);
+  assert.equal(other.controller.signal.aborted, false);
+  store.fail('first', Error('aborted')); store.finish('first');
+  assert.equal(store.getBoardRun('first', 'board-a', owner('b')).cancelledByName, 'Bob');
+  complete(store, 'other');
+  assert.deepEqual(store.cancelBoardRun('other', 'board-a', 'Bob'), { cancelling: false, status: 'success' });
+  assert.equal(store.getBoardRun('other', 'board-a', owner()).cancelledByName, undefined);
+  now = 51;
+  assert.equal(store.getBoardRun('first', 'board-a', owner('b')), undefined);
+});
+
+test('board summaries prioritize active runs when the recent capacity is exhausted', () => {
+  const store = new RunStore();
+  begin(store, 'old'); complete(store, 'old');
+  begin(store, 'active');
+  assert.deepEqual(store.boardSummaries('board-a', { limit: 1 }).map(r => r.id), ['active']);
+  assert.deepEqual(store.boardSummaries('board-a', { limit: 0 }), []);
 });

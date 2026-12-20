@@ -1,3 +1,4 @@
+import { watchRunEvents } from "../api/runEventWatch";
 import BoardPreviewDialog from "../preview/BoardPreviewDialog";
 import TemplateUnlockDialog from '../../payments/TemplateUnlockDialog';
 import { useTemplateAccess } from '../../payments/useTemplateAccess';
@@ -20,6 +21,8 @@ import { CommentConfirm, useCommentConfirm } from "../comments/CommentConfirm";
 import { createComment, resolveComment, type CommentPoint, type CommentThread } from "../comments/commentStore";
 import { useCommentIdentity } from "../comments/useCommentIdentity";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
+import SharedExecutionPanel from "./SharedExecutionPanel";
+import { useBoardRunSummaries } from "../api/useBoardRunSummaries";
 import { getRegisteredAccountId, accountChanged } from "../../profile/api/registrationApi";
 import {
   useCallback,
@@ -668,6 +671,17 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
     if (!hasTrigger) setCanvasError("");
   }, [hasTrigger]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
+  const sharedRuns = useBoardRunSummaries(API_BASE, workflowId, useBoardSnapshotExecution && !boardDeleted);
+  const [selectedSharedRunId, setSelectedSharedRunId] = useState<string | null>(null);
+  const [sharedDetailId, setSharedDetailId] = useState<string | null>(null);
+  useEffect(() => { setSharedDetailId(null); setSelectedSharedRunId(null); }, [workflowId, useBoardSnapshotExecution, boardDeleted]);
+  const sharedRun = useMemo(() => {
+    if (activeRunId) return null;
+    const candidates = sharedRuns.filter(entry => entry.id !== run?.id);
+    return candidates.find(entry => entry.id === selectedSharedRunId)
+      ?? candidates.filter(entry => entry.status === 'running' || entry.status === 'queued').at(-1)
+      ?? candidates.at(-1) ?? null;
+  }, [activeRunId, run?.id, selectedSharedRunId, sharedRuns]);
   useEffect(() => {
     if (!boardDeleted) return;
     setBoardAccess("denied");
@@ -738,7 +752,12 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
   }, [run]);
   const canvasStates = useMemo(() => {
     const states = new Map<string, NodeExecutionState>();
-    for (const entry of [run, ...previousRuns.slice().reverse()]) {
+    if (sharedRun) for (const item of sharedRun.nodes) {
+      if (executionGraph.nodes.some(node => node.id === item.nodeId)) {
+        states.set(item.nodeId, { status: item.status, stale: false, count: item.executions });
+      }
+    }
+    for (const entry of sharedRun ? [] : [run, ...previousRuns.slice().reverse()]) {
       if (!entry?.snapshot) continue;
       const changed = changedExecutionNodes(entry.snapshot, executionGraph);
       for (const item of entry.nodeRuns.slice().reverse()) {
@@ -747,7 +766,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
       }
     }
     return states;
-  }, [run, previousRuns, executionGraph]);
+  }, [run, previousRuns, executionGraph, sharedRun]);
   // Preserve an open draft for copying if a peer deletes the underlying node.
   const openedNode = useRef<WorkflowNode | null>(null);
   const liveNode = nodes.find(node => node.id === editingNodeId);
@@ -1005,7 +1024,6 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
   useEffect(() => {
     if (!activeRunId || pollPaused) return;
     const controller = new AbortController();
-    let timer: ReturnType<typeof setTimeout>;
     let failures = 0;
     const poll = async () => {
       try {
@@ -1022,7 +1040,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
           savePendingRun(workflowId, sessionStorage, null);
           // Do not retain inaccessible server data (404 can also hide an ACL denial).
           if (activeRunBoardId || res.status === 401 || res.status === 403) { setRun(null); setPreviousRuns([]); }
-          return;
+          return null;
         }
         if (!res.ok) throw Error(`無法取得後端執行狀態（HTTP ${res.status}）`);
         const data = (await readExecutionJson(res)) as WorkflowRun;
@@ -1034,7 +1052,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
         if (isTerminalRun(data.status)) {
           savePendingRun(workflowId, sessionStorage, null);
           setPreviousRuns(history => mergeRunHistory(history, [data]));
-          return;
+          return null;
         }
       } catch (error) {
         if (controller.signal.aborted) return;
@@ -1042,14 +1060,20 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
         if (failures >= MAX_POLL_FAILURES) {
           setRunError("暫停查詢：連續無法取得執行狀態，後端可能仍在執行。請重新查詢或嘗試停止。");
           setPollPaused(true);
-          return;
+          return null;
         }
         setRunError(`暫時無法取得執行狀態，正在重試（${failures}/${MAX_POLL_FAILURES}）。`);
       }
-      timer = setTimeout(poll, failures ? pollRetryDelay(failures) : 450);
+      return failures ? -pollRetryDelay(failures) : 450;
     };
-    void poll();
-    return () => { controller.abort(); clearTimeout(timer); };
+    const stop = watchRunEvents({base: API_BASE, boardId: activeRunBoardId, runId: activeRunId, sessionKey: executionSession, poll,
+      onDenied: () => {
+        controller.abort(); setRun(null); setPreviousRuns([]); setActiveRunId(null);
+        savePendingRun(workflowId, sessionStorage, null);
+        setRunError("執行權限已失效或紀錄已過期。");
+      },
+    });
+    return () => { controller.abort(); stop(); };
   }, [activeRunId, activeRunBoardId, executionSession, pollPaused, pollAttempt, workflowId]);
 
   const doAction = useCallback(
@@ -2587,6 +2611,17 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
                   demoMode={demoMode}
                   demoRoom={demoRoom}
                 />
+                {sharedRuns.length > 0 && <details className="editor-run-live">
+                  <summary>協作執行 · {sharedRuns.filter(entry => entry.status === 'queued' || entry.status === 'running').length} 進行中</summary>
+                  <div className="editor-run-live-list">
+                    {sharedRuns.slice().reverse().map(entry => <button key={entry.id} type="button"
+                      aria-pressed={sharedRun?.id === entry.id}
+                      onClick={() => { setSelectedSharedRunId(entry.id); setSharedDetailId(entry.id); setExecutionOpen(false); }}>
+                      {entry.executorName} · {entry.status}{entry.cancelledByName ? ` · 取消者：${entry.cancelledByName}` : ""} · {entry.nodes.length}/{executionGraph.nodes.filter(node => node.type !== 'stickyNote').length} 節點 · {entry.id.slice(0, 8)}
+                    </button>)}
+                    <p>選擇執行紀錄以查看完整輸入、輸出及錯誤；編輯者可取消執行。</p>
+                  </div>
+                </details>}
                 <button type="button" className="editor-invite editor-preview-button" aria-haspopup="dialog"
                   disabled={!ready || !!editingAnnotationId} onClick={openBoardPreview}>預覽</button>
                 {executing ? (
@@ -2659,6 +2694,14 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
                 if (localTemplates && !executionGraph.edges.some(item => item.id === edge.id)) return edge;
                 if (executionScope && (!executionScope.has(edge.source) || !executionScope.has(edge.target))) return edge;
                 const entries = run?.nodeRuns.filter(n => n.nodeId === edge.source && n.status === "success") || [];
+                const sharedNode = sharedRun?.nodes.find(node => node.nodeId === edge.source && node.status === 'success');
+                const sharedEdge = sharedRun?.edges.some(saved => saved.id === edge.id && saved.source === edge.source && saved.target === edge.target && saved.sourceHandle === edge.sourceHandle);
+                if (sharedRun && (!sharedNode || !sharedEdge)) return edge;
+                if (sharedNode && sharedEdge) {
+                  const count = sharedNode.outputCounts[edge.sourceHandle || 'main'] ?? 0;
+                  return { ...edge, label: `${count} ${count === 1 ? 'item' : 'items'}`, labelShowBg: true,
+                    labelStyle: { fill: '#64748b', fontSize: 11 }, style: { ...edge.style, stroke: count ? '#16a34a' : '#9ca3af' } };
+                }
                 if (!entries.length || staleNodeIds.has(edge.source) || staleNodeIds.has(edge.target) || !run?.snapshot?.edges.some(e => e.id === edge.id && e.source === edge.source && e.target === edge.target && e.sourceHandle === edge.sourceHandle)) return edge;
                 const count = entries.reduce((sum,n) => sum + (n.outputItemsByPort[edge.sourceHandle || "main"]?.length || 0), 0);
                 return { ...edge, label: `${count} ${count === 1 ? "item" : "items"}${entries.length > 1 ? " total" : ""}`, labelShowBg: true, labelStyle: { fill: "#64748b", fontSize: 11 }, style: { ...edge.style, stroke: count ? "#16a34a" : "#9ca3af" } };
@@ -3001,6 +3044,10 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
                 }
                 stale={editingStale}
               />
+            )}
+            {sharedDetailId && useBoardSnapshotExecution && !boardDeleted && !executionOpen && (
+              <SharedExecutionPanel key={`${workflowId}:${sharedDetailId}`} base={API_BASE} boardId={workflowId}
+                runId={sharedDetailId} canCancel={canExecute} onClose={() => setSharedDetailId(null)} />
             )}
             {executionOpen && (
               <ExecutionPanel

@@ -6,7 +6,7 @@ import { chromium } from 'playwright';
 // Optional Windows browser acceptance; install Playwright separately, do not commit dependency changes.
 // npm run dev --workspace web
 // node apps/web/test/browser/data-mapping.browser.mjs
-const browser = await chromium.launch({headless:true});
+const browser = await chromium.launch({headless:true, ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {})});
 const page = await browser.newPage({viewport:{width:1440,height:1000}});
 const errors=[];page.on('pageerror', e=>errors.push(e.message));
 const url=process.env.MAPPING_TEST_URL || 'http://127.0.0.1:5173/test/browser/condition-mapping.html';
@@ -46,7 +46,7 @@ try {
 // Optional real-browser acceptance. Install Playwright separately, do not commit package changes.
 // npm run dev --workspace web
 // node apps/web/test/browser/data-mapping.browser.mjs
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true, ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {})});
 const page=await browser.newPage({viewport:{width:1440,height:1000}});
 const base=process.env.MAPPING_TEST_URL || 'http://127.0.0.1:5173/test/browser/condition-mapping.html';
 const errors=[]; page.on('pageerror',e=>errors.push(e.message));
@@ -79,7 +79,7 @@ try{
 
 {
 // Optional Windows browser acceptance; run Vite and install Playwright as described in the README.
-const browser=await chromium.launch({headless:true});
+const browser=await chromium.launch({headless:true, ...(process.env.CHROME_PATH ? {executablePath:process.env.CHROME_PATH} : {})});
 const context=await browser.newContext({viewport:{width:1440,height:1000},permissions:['clipboard-read','clipboard-write']});
 const page=await context.newPage();
 const errors=[];page.on('pageerror',e=>errors.push(e.message));

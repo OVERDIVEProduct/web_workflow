@@ -32,6 +32,13 @@
     "db:seed:check": "node seeds/seed.js check",
     "db:seed:reset": "node seeds/seed.js reset",
     "db:open-workbench": "powershell -ExecutionPolicy Bypass -File scripts/open-required-sql.ps1",
-    "precheck": "npm run db:check"
+    "precheck": "npm run db:check",
+    "diagnostics:collect": "node scripts/diagnostics/collect.mjs",
+    "logs:query": "node scripts/diagnostics/collect.mjs query",
+    "logs:status": "node scripts/diagnostics/collect.mjs status",
+    "logs:clear": "node scripts/diagnostics/collect.mjs clear",
+    "logs:collect": "node scripts/diagnostics/collect.mjs collect",
+    "logs:enable": "node scripts/diagnostics/collect.mjs enable",
+    "logs:disable": "node scripts/diagnostics/collect.mjs disable"
   }
 }

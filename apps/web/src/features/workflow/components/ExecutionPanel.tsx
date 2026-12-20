@@ -16,10 +16,13 @@ type NodeRun = {
   outputItemsByPort: Record<string, ViewerItem[]>;
   durationMs?: number;
   reused?: boolean;
+  httpResponses?: { statusCode: number; statusText: string; durationMs: number; responseBytes: number; contentType: string }[];
 };
 export type WorkflowRun = {
   id: string;
   status: string;
+  executorName?: string;
+  cancelledByName?: string;
   createdAt?: string;
   startedAt?: string;
   finishedAt?: string;
@@ -74,6 +77,8 @@ export default function ExecutionPanel({
         <button onClick={onClose}>關閉</button>
       </header>
       <p>執行紀錄為暫存，過期或服務重啟後可能無法取得。</p>
+      {displayedRun?.executorName && <p>執行者：{displayedRun.executorName}</p>}
+      {displayedRun?.cancelledByName && <p>取消者：{displayedRun.cancelledByName}</p>}
       {displayedRun?.finishedAt && <p>完成時間：{new Date(displayedRun.finishedAt).toLocaleString()}</p>}
       {displayedRun?.snapshotVersion && <p>執行快照：Board R{displayedRun.snapshotVersion.boardRevision} · Workflow R{displayedRun.snapshotVersion.workflowRevision}</p>}
       {(earlierRuns.length > 0 || browsingHistory) && (
@@ -124,6 +129,7 @@ export default function ExecutionPanel({
                 {current.status} · {current.durationMs ?? "—"} ms
               </p>
               {current.error && <p>{current.error}</p>}
+              {current.httpResponses?.map((response, index) => <p key={index}>HTTP {response.statusCode} {response.statusText} · {response.durationMs} ms · {response.responseBytes} bytes · {response.contentType}</p>)}
               <b>Input</b>
               <NodeDataViewer
                 preferenceKey={`execution:${current.nodeId}:input`}

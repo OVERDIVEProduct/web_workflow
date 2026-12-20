@@ -1,6 +1,10 @@
 // WebSocket persistence, multi-user collaboration, authorization and recovery.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { RunStore } from '../src/runStore.js';
+import { attachRunEventsGateway } from '../src/runEventsGateway.js';
+import { runWorkflow } from '../../worker/src/engine.js';
 import http from 'node:http';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
@@ -393,4 +397,34 @@ test('S14: forged comment author and edits to another author are rejected before
     assert.equal(g.receipts.some(r=>r.id===82)||g2.receipts.some(r=>r.id===83),false);
   } finally {await h.close();}
 });
+test('S17 independent execution stream during actual Worker run and durable Yjs updates', async () => {
+  const h = await harness();
+  const server = http.createServer(), store = new RunStore();
+  const runEvents = attachRunEventsGateway(server,{boardStore:store,localStore:new RunStore(),
+    allowedOrigins:new Set([origin]),authorize:async()=>({id:'viewer'}),localAllowed:()=>false,batchMs:10});
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/boards/${A}/run-events`,{headers:{origin}});
+  const events=[];ws.on('message',m=>events.push(JSON.parse(m).type));ws.on('open',()=>ws.send(JSON.stringify({type:'subscribe'})));
+  try {
+    const owner=h.client('owner'), viewer=h.client('viewer');
+    await until(()=>owner.provider.synced&&viewer.provider.synced&&events.includes('run.ready'));
+    const id=randomUUID(),controller=new AbortController();
+    assert(store.begin({id,owner:{kind:'account',id:'owner',boardId:A},workflowId:A,controller}));
+    const n=(id,type,config={})=>({id,type,data:{config}});
+    const execution=runWorkflow({id:A,nodes:[n('t','manualTrigger'),n('h','httpRequest',{url:'https://httpbin.org/data'}),n('o','output')],
+      edges:[{id:'e1',source:'t',target:'h',sourceHandle:'main'},{id:'e2',source:'h',target:'o',sourceHandle:'main'}]},
+      {runId:id,triggerId:'t',signal:controller.signal,fetchImpl:async()=>{await pause(120);return new Response(JSON.stringify({value:'x'.repeat(1000000)}),{headers:{'content-type':'application/json'}});},
+      onEvent:run=>store.update(id,run)}).finally(()=>store.finish(id));
+    note(owner.doc,'during-run');
+    await until(()=>viewer.doc.getMap('nodes').has('during-run')&&events.includes('run.invalidate'));
+    ws.terminate(); // execution-only transport failure must not reset collaboration
+    note(owner.doc,'after-run-stream-disconnect');
+    await until(()=>viewer.doc.getMap('nodes').has('after-run-stream-disconnect'));
+    await execution;
+    const result=store.getBoardRun(id,A,{kind:'account',id:'viewer',boardId:A}); assert.equal(result.status,'success',JSON.stringify(result).slice(0,1500));
+    assert.deepEqual(owner.closed,[]);assert.deepEqual(viewer.closed,[]);
+    assert.equal(h.db.get(A).graph.nodes.length,2);
+  } finally {ws.terminate();runEvents.close();await new Promise(r=>server.close(r));await h.close();}
+});
+
 }

@@ -63,7 +63,8 @@ runBoardTest("board-lock-settings", async (browser) => {
     page.getByText("Execute Workflow", { exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "預覽", exact: true }).click();
-  await page.getByRole("button", { name: "關閉預覽" }).click();
+  await page.getByRole("button", { name: "退出展示" }).click();
+  await page.getByRole("dialog", { name: "白板預覽" }).waitFor({ state: "hidden" });
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   await trigger.dblclick();
   await lock.click();

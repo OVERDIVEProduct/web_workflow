@@ -168,18 +168,18 @@ runBoardTest("board-lock", async (browser) => {
     b.click();
     b.click();
   });
-  await page.waitForURL("**/workflows/local-*");
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
+  await lock.click();
+  await page.getByText("另存本機白板", { exact: true }).click();
+  await page.waitForURL("**/demo/drafts/demo-draft-*");
   await page.locator(".react-flow__node").first().waitFor();
   await lock.click();
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   await expect(page.locator(".react-flow__node.draggable")).toHaveCount(0);
   assert.deepEqual(saved, await graph());
-  assert.deepEqual(
-    await page.evaluate(
-      "JSON.parse(localStorage.getItem('overdrive:boards')).length",
-    ),
-    1,
-  );
+  await page.reload();
+  await page.locator(".react-flow__node").first().waitFor();
+  assert.deepEqual(saved, await graph());
   assert(!JSON.stringify(await graph()).includes("isBoardLocked"));
   console.log(
     "PASS local controls, selection, history, persistence, tabs and reload",

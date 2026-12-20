@@ -1,3 +1,5 @@
+import { monitorSocketHealth, sendCollaborationFrame } from "../socketHealth.js";
+import { diagnostic, observeSocket } from "../diagnostics/log.js";
 import WebSocket from "ws";
 import * as Y from "yjs";
 import * as syncProtocol from "y-protocols/sync";
@@ -107,7 +109,7 @@ function sendSyncStep1(socket, doc) {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, MESSAGE_SYNC);
   syncProtocol.writeSyncStep1(encoder, doc);
-  socket.send(encoding.toUint8Array(encoder));
+  sendCollaborationFrame(socket, encoding.toUint8Array(encoder));
 }
 
 function sendUpdate(socket, update) {
@@ -115,7 +117,7 @@ function sendUpdate(socket, update) {
   const encoder = encoding.createEncoder();
   encoding.writeVarUint(encoder, MESSAGE_SYNC);
   syncProtocol.writeUpdate(encoder, update);
-  socket.send(encoding.toUint8Array(encoder));
+  sendCollaborationFrame(socket, encoding.toUint8Array(encoder));
 }
 
 export class BoardCollaborationRooms {
@@ -211,7 +213,7 @@ export class BoardCollaborationRooms {
         encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
         encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(room.awareness, changed));
         const message = encoding.toUint8Array(encoder);
-        for (const socket of room.connections) if (socket !== origin && socket.readyState === WebSocket.OPEN) socket.send(message);
+        for (const socket of room.connections) if (socket !== origin && socket.readyState === WebSocket.OPEN) sendCollaborationFrame(socket, message);
       });
       this.#rooms.set(boardId, room);
       return room;
@@ -231,7 +233,7 @@ export class BoardCollaborationRooms {
       const encoder = encoding.createEncoder();
       encoding.writeVarUint(encoder, MESSAGE_AWARENESS);
       encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(room.awareness, states));
-      socket.send(encoding.toUint8Array(encoder));
+      sendCollaborationFrame(socket, encoding.toUint8Array(encoder));
     }
     socket.on("message", message => { void this.#handleMessage(boardId, room, socket, new Uint8Array(message)); });
     socket.on("close", () => this.#detach(room, socket));
@@ -340,7 +342,7 @@ export class BoardCollaborationRooms {
               expectedRevision: room.snapshotRevision, throughUpdateSeq: room.updateSeq,
             }, actor);
             room.updateCount = 0;
-          } catch (error) { console.error("[board-yjs-snapshot]", error); }
+          } catch (error) { diagnostic("database.snapshot_error",{boardId,code:error.code},"error"); console.error("[board-yjs-snapshot]", error); }
         }
         return result;
     } catch (error) {
@@ -494,7 +496,7 @@ export class BoardCollaborationRooms {
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, YJS_DURABILITY_MESSAGE);
         encoding.writeVarString(encoder, JSON.stringify(receipt));
-        socket.send(encoding.toUint8Array(encoder));
+        sendCollaborationFrame(socket, encoding.toUint8Array(encoder));
         return;
       }
       if (messageType !== MESSAGE_SYNC) return;
@@ -508,7 +510,7 @@ export class BoardCollaborationRooms {
           if (socket.boardActor.revalidateReads) await this.service.loadBoard(boardId, socket.boardActor);
           this.#requireSocket(room, socket);
           syncProtocol.writeSyncStep2(encoder, room.doc, vector);
-          if (socket.readyState === WebSocket.OPEN) socket.send(encoding.toUint8Array(encoder));
+          if (socket.readyState === WebSocket.OPEN) sendCollaborationFrame(socket, encoding.toUint8Array(encoder));
         });
         return;
       }
@@ -523,6 +525,8 @@ export class BoardCollaborationRooms {
       const update = decoding.readVarUint8Array(decoder);
       await this.submitUpdate(boardId, room, update, socket.boardActor, socket);
     } catch (error) {
+      diagnostic("yjs.update_error", {boardId,code:error.code,status:error.cause?.status??error.status}, "error");
+      if((error.cause?.status??error.status)===403)diagnostic("acl.denied",{boardId,status:403},"warn");
       console.error("[board-yjs-update]", error);
       const cause = error.cause ?? error;
       this.#disconnect(room, socket, cause.status === 403 ? 4403 : cause.status === 404 ? 4404 : [400, 413, 422].includes(cause.status) ? 4422 : 1011, "Board update was not persisted");
@@ -572,6 +576,7 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
         ? await service.repository.transaction(connection => actor.authorizeBoard(connection, boardId, "board:read"))
         : await actor.authorizeBoard(pool, boardId, "board:read");
       if (!stillAuthorized) {
+        diagnostic("acl.denied",{boardId,status:403},"warn");
         socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n");
         socket.destroy();
         return;
@@ -581,6 +586,8 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
         : await actor.authorizeBoard(pool, boardId, "board:edit");
       if (socket.destroyed) return;
       wss.handleUpgrade(request, socket, head, ws => {
+        observeSocket(ws, "board", boardId, request);
+        monitorSocketHealth(ws, {kind:"board", boardId});
         ws.boardActor = actor;
         ws.boardCanEdit = mayEdit;
         rooms.attach(boardId, room, ws);
@@ -603,6 +610,7 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
       });
     } catch (error) {
       if (socket.destroyed) return;
+      diagnostic("yjs.connect_error", {boardId,code:error.code}, "warn");
       console.error("[board-yjs-connect]", error);
       // These errors occur only after an authorized board read. Provide a
       // terminal WebSocket reason without exposing stored data or SQL details.

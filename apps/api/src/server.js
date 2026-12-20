@@ -1,3 +1,4 @@
+import { withRequestDiagnostics, flushDiagnostics, diagnostic, observeServer, diagnosticsEnabled, recordClientEvent } from "./diagnostics/log.js";
 import { createMetadataFeed } from './metadataFeed.js';
 import { attachDemoRooms } from './demoRooms.js';
 import { attachMetadataGateway } from './metadataGateway.js';
@@ -211,7 +212,8 @@ async function replaceAccountSession(req, accountId) {
   return next;
 }
 
-const server = http.createServer(async (req, res) => {
+const diagnosticRates = new Map();
+const server = http.createServer(withRequestDiagnostics(async (req, res) => {
   setCorsHeaders(req, res);
   if (req.method === "OPTIONS") return sendJson(res, 204, {});
 
@@ -223,6 +225,19 @@ const server = http.createServer(async (req, res) => {
   }
 
   try {
+    if (url.pathname === "/diagnostics/client" && req.method === "POST") {
+      if (!diagnosticsEnabled) return sendJson(res, 404, {});
+      if (!boardOrigins.has(req.headers.origin)) return sendJson(res, 403, {});
+      const session = await getAccountSession(pool, req);
+      if (!session) return sendJson(res, 401, {});
+      const minute = Math.floor(Date.now()/60000);
+      for (const [key,value] of diagnosticRates) if(value.minute !== minute) diagnosticRates.delete(key);
+      const rate = diagnosticRates.get(session.id) ?? {minute,count:0};
+      if (rate.count >= 60 || (!diagnosticRates.has(session.id) && diagnosticRates.size >= 1000)) return sendJson(res,429,{});
+      rate.count++; diagnosticRates.set(session.id,rate);
+      const body = await readJsonBody(req, 2048);
+      return sendJson(res, recordClientEvent(body) ? 200 : 400, {});
+    }
     if (await demoRooms.handleHttp(req, res, url)) return;
     if (await handlePayments(req, res, url)) return;
     if (url.pathname === "/api/auth/board-session" && req.method === "GET") {
@@ -862,16 +877,18 @@ const server = http.createServer(async (req, res) => {
       return sendJson(res, 413, { error: "Request body is too large" });
     if (error.status === 400 && error.message === "Invalid JSON")
       return sendJson(res, 400, { error: "Invalid JSON" });
+    diagnostic("api.error", {code:error.code}, "error");
     console.error("[api]", error);
     return sendJson(res, 500, { error: "Internal server error" });
   }
-});
+}));
 
 const demoRooms = attachDemoRooms(server, {allowedOrigins:[...boardOrigins]});
 
 try {
   await assertSchemaVersion(pool, { anonymousDev: Boolean(anonymousDevAdapter) });
 } catch (error) {
+  diagnostic("database.startup_error", {code:error.code}, "error");
   await pool.end();
   throw error;
 }
@@ -903,6 +920,7 @@ const metadataFeed=metadataGateway?createMetadataFeed(pool,{
   onError:()=>console.error('[metadata] event feed unavailable; retrying'),
 }):null;
 metadataFeed?.start();
+observeServer(server);
 server.listen(port, host, () =>
   console.log(`API listening at http://${host}:${port}`),
 );
@@ -914,7 +932,7 @@ async function shutdown() {
   collaborationGateway.close();
   demoRooms.close();
   await pool.end();
-  server.close(() => process.exit(0));
+  server.close(async () => { await flushDiagnostics(); process.exit(0); });
 }
 
 process.on("SIGINT", shutdown);

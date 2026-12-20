@@ -1,3 +1,4 @@
+import { diagnostic } from "../diagnostics/log.js";
 import { randomUUID } from "node:crypto";
 import { invalidBoardId, revisionConflict } from "./errors.js";
 
@@ -9,17 +10,22 @@ export class MysqlBoardRepository {
   constructor(pool) { this.pool = pool; }
 
   async transaction(work) {
-    const connection = await this.pool.getConnection();
+    const started=performance.now();
+    let connection;
     try {
+      connection = await this.pool.getConnection();
       await connection.beginTransaction();
       const value = await work(connection);
       await connection.commit();
+      const durationMs=performance.now()-started;
+      if(durationMs>1000)diagnostic("database.transaction_slow",{durationMs},"warn");
       return value;
     } catch (error) {
-      try { await connection.rollback(); } catch { /* preserve the original transaction error */ }
+      diagnostic("database.transaction_error",{code:error.code,status:error.status,durationMs:performance.now()-started},"warn");
+      try { await connection?.rollback(); } catch { /* preserve the original transaction error */ }
       throw error;
     } finally {
-      connection.release();
+      connection?.release();
     }
   }
 

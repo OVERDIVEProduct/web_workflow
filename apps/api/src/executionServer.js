@@ -1,7 +1,9 @@
+import { withRequestDiagnostics, flushDiagnostics, diagnostic, observeServer } from "./diagnostics/log.js";
+import { attachRunEventsGateway } from "./runEventsGateway.js";
 import { authorizeBoardSession } from "./accountSessions.js";
 import { createMetadataFeed } from "./metadataFeed.js";
 import { readJsonBody } from "./readJsonBody.js";
-import { RunStore, validExecutionSession } from "./runStore.js";
+import { RunStore, boardRunCapacity, validExecutionSession } from "./runStore.js";
 import { requiresWriteConfirmation } from "./boardModules/executionSnapshot.js";
 import { createMemberBoardAclAdapter, allowsLocalExecutionDev, isPublicExecutionRoute } from "./boardModules/memberAccessPolicy.js";
 import { createBoardRunHandler } from "./boardModules/boardRunHandler.js";
@@ -20,8 +22,8 @@ import { assertSchemaVersion, isOfflineExecutionDev, schemaVersion } from "./sch
 import { createBoardPersistenceService } from "./boardModules/index.js";
 
 const runs = new RunStore();
-const boardRuns = new RunStore();
-const publicRuns = new RunStore({ ttlMs: 5 * 60_000, maxRuns: 8, maxActive: 2, maxBytes: 16_000_000 });
+const boardRuns = new RunStore(boardRunCapacity());
+const publicRuns = new RunStore({ ttlMs: 5 * 60_000, maxRuns: 8, maxActive: 2, maxRunBytes: 8_000_000, maxBytes: 16_000_000 });
 const port = Number(process.env.API_PORT || 3001);
 const host = process.env.EXECUTION_BIND_HOST ?? "127.0.0.1";
 if (process.env.OVERDRIVE_LOCAL_EXECUTION_DEV === "1" && process.env.NODE_ENV === "development" && !["127.0.0.1", "::1", "localhost"].includes(host)) throw new Error("Local development execution must bind to loopback.");
@@ -98,7 +100,7 @@ async function publicFetch(url, init) {
   return publicHttpFetch(new URL(String(url)), init);
 }
 
-const server = createServer(async (req, res) => {
+const server = createServer(withRequestDiagnostics(async (req, res) => {
   let url;
   try { url = new URL(req.url ?? "/", "http://localhost"); }
   catch { return json(res, 400, { error: "Invalid request URL" }); }
@@ -246,7 +248,7 @@ const server = createServer(async (req, res) => {
         fetchImpl: publicFetch,
         allowAnyHost: publicRequest,
         usePinnedData: !publicRequest,
-        onEvent: run => runStore.update(id, run),
+        onEvent: run => runStore.update(id, run, { ownedSnapshot: true }),
       }).catch(error => runStore.fail(id, error)).finally(() => runStore.finish(id));
       return json(res, 202, { runId: id });
     } catch (e) {
@@ -254,26 +256,45 @@ const server = createServer(async (req, res) => {
     }
   }
   json(res, 404, { error: "Not found" });
-});
+}));
 if (!offlineExecutionDev) {
   try { await assertSchemaVersion(mysqlPool, { anonymousDev: Boolean(anonymousDevAdapter) }); }
-  catch (error) { await mysqlPool.end(); throw error; }
+  catch (error) { diagnostic("database.startup_error", {code:error.code}, "error"); await mysqlPool.end(); throw error; }
 }
+const runEvents = attachRunEventsGateway(server, {
+  boardStore: boardRuns, localStore: runs, allowedOrigins: boardExecutionOrigins,
+  localAllowed: request => allowsLocalExecutionDev(process.env, request),
+  authorize: async (request, boardId, expected) => {
+    if (offlineExecutionDev) return null;
+    return boardPersistence.repository.transaction(async connection => {
+      const session = await boardAclAdapter.getSession(connection, request);
+      if (!session || session.anonymousGuest || session.anonymousDev) return null;
+      const allowed = await authorizeBoardSession({
+        adapter: boardAclAdapter, getSession: (db, req) => boardAclAdapter.getSession(db, req),
+        connection, request, expected: expected ?? session, boardId, action: "board:read", revalidate: true,
+      });
+      return allowed ? session : null;
+    });
+  },
+});
 const metadataFeed=offlineExecutionDev||anonymousDevAdapter?null:createMetadataFeed(mysqlPool,{
-  onBatch:async events=>{const ids=new Set(events.flatMap(e=>e.recipients));await Promise.all([...activeAccessChecks].filter(w=>ids.has(w.userId)).map(w=>w.check()));},
+  onBatch:async events=>{const ids=new Set(events.flatMap(e=>e.recipients));runEvents.recheck(ids);await Promise.all([...activeAccessChecks].filter(w=>ids.has(w.userId)).map(w=>w.check()));},
   onError:()=>console.error('[execution metadata] feed unavailable; existing ACL safety check remains active'),
 });
 metadataFeed?.start();
+observeServer(server);
 server.listen(port, host, () =>
   console.log(`Execution API http://${host}:${port}`),
 );
 
 async function shutdown() {
   clearInterval(pruneTimer);
+  runEvents.close();
   await metadataFeed?.stop();
   for (const store of [runs, publicRuns, boardRuns]) store.abortAll();
   server.close(async () => {
     await mysqlPool.end();
+    await flushDiagnostics();
     process.exit(0);
   });
 }

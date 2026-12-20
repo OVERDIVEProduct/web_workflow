@@ -16,6 +16,8 @@
     "google-auth-library": "^11.3.4",
     "lib0": "0.2.120",
     "mysql2": "^3.26.0",
+    "pino": "^10.4.0",
+    "pino-pretty": "^13.2.0",
     "ws": "6.2.7",
     "y-protocols": "1.0.7",
     "yjs": "13.6.33"

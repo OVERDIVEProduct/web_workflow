@@ -4,12 +4,12 @@ import { publicHttpFetch } from "../../../worker/src/publicHttp.js";
 import { randomUUID } from "node:crypto";
 import { planExecutionTarget, runWorkflow, validateGraph, runNodeStep } from "../../../worker/src/engine.js";
 import { getAccountSession, authorizeBoardSession } from "../accountSessions.js";
-import { RunStore } from "../runStore.js";
+import { RunStore, boardRunCapacity } from "../runStore.js";
 import { boardRunOwner } from "./boardRunOwnership.js";
 
 // The private Board Run store is deliberately not exposed to the legacy /api/runs routes.
 export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAdapter, anonymousDevAdapter,
-  boardExecutionOrigins, active, watchBoardDeletion, json, runStore = new RunStore({ active }) }) {
+  boardExecutionOrigins, active, watchBoardDeletion, json, runStore = new RunStore({ active, ...boardRunCapacity() }) }) {
   return async function handleBoardRun(req, res, boardRunMatch, { step = false } = {}) {
     const origin = req.headers.origin;
     if (origin && !boardExecutionOrigins.has(origin)) return json(res, 403, { error: "Board execution origin is not allowed." });
@@ -36,18 +36,30 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
           adapter: boardAclAdapter, getSession, connection, request: req, expected: session, boardId: id, action,
         }),
       };
+      if (!step && boardRunMatch[2] === 'live' && !boardRunMatch[3]) {
+        if (req.method !== 'GET') return json(res, 405, { error: 'Method not allowed' });
+        const allowed = await boardPersistence.repository.transaction(connection => actor.authorizeBoard(connection, boardId, 'board:read'));
+        if (!allowed) return json(res, 403, { error: 'Board access is not authorized.' });
+        return json(res, 200, { runs: runStore.boardSummaries(boardId) });
+      }
       // Re-check permission for run access as well as at run creation so revoked
       // users cannot continue polling or cancelling a board's executions.
       if (!step && boardRunMatch[2]) {
+        const runId = boardRunMatch[2];
+        if (runId !== "history" && req.method === "GET" && !boardRunMatch[3]) {
+          const allowed = await boardPersistence.repository.transaction(connection => actor.authorizeBoard(connection, boardId, 'board:read'));
+          if (!allowed) return json(res, 403, { error: 'Board access is not authorized.' });
+          const knownRevision = new URL(req.url || "/", "http://localhost").searchParams.get("revision");
+          const run = runStore.getBoardRun(runId, boardId, principal, knownRevision);
+          return run ? json(res, 200, run) : json(res, 404, { code: "RUN_NOT_FOUND", error: "Run not found" });
+        }
         if (typeof boardPersistence.assertWorkflowExecutionAccess === "function") await boardPersistence.assertWorkflowExecutionAccess(boardId, actor);
         else await boardPersistence.loadWorkflowExecutionSnapshot(boardId, actor);
-        const runId = boardRunMatch[2];
         if (runId === "history" && req.method === "GET" && !boardRunMatch[3]) return json(res, 200, { runs: runStore.history(principal) });
-        const run = runStore.get(runId, principal);
-        if (!run) return json(res, 404, { code: "RUN_NOT_FOUND", error: "Run not found" });
-        if (req.method === "GET" && !boardRunMatch[3]) return json(res, 200, run);
         if (req.method === "POST" && boardRunMatch[3]) {
-          return json(res, 202, runStore.cancel(runId, principal));
+          const result = runStore.cancelBoardRun(runId, boardId, session.display_name);
+          if (!result) return json(res, 404, { code: "RUN_NOT_FOUND", error: "Run not found" });
+          return json(res, 202, result);
         }
         return json(res, 405, { error: "Method not allowed" });
       }
@@ -99,14 +111,14 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
       if (payload.targetNodeId === undefined && requiresWriteConfirmation(graph.nodes) && payload.confirmWrites !== true) return json(res, 409, { code: "CONFIRM_WRITES", error: "這次執行可能會發送修改外部資料的 HTTP 請求，是否繼續？" });
       const runId = randomUUID();
       const controller = new AbortController();
-      if (!runStore.begin({ id: runId, owner: principal, workflowId: graph.id, targetNodeId: payload.targetNodeId, snapshotVersion, controller })) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
+      if (!runStore.begin({ id: runId, owner: principal, workflowId: graph.id, targetNodeId: payload.targetNodeId, snapshotVersion, controller, executorName: session.display_name })) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
       const stopDeletionWatch = watchBoardDeletion(boardId, controller, req, session);
       void runWorkflow(graph, {
         triggerId: payload.triggerId, targetNodeId: payload.targetNodeId,
         previousRuns, runId, signal: controller.signal, beforeTask:stopDeletionWatch.check,
         fetchImpl:async(url,init)=>{if(stopDeletionWatch.check&&!await stopDeletionWatch.check())throw Error("白板執行權限已撤銷。");return publicHttpFetch(new URL(String(url)), init);},
         allowAnyHost: false, usePinnedData: true,
-        onEvent: run => runStore.update(runId, run),
+        onEvent: run => runStore.update(runId, run, { ownedSnapshot: true }),
       }).catch(error => runStore.fail(runId, error)).finally(() => { stopDeletionWatch(); runStore.finish(runId); });
       return json(res, 202, { runId, snapshotVersion });
     } catch (error) {

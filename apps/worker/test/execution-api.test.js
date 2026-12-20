@@ -262,7 +262,7 @@ test('S10 all nine nodes through local, public and revision-checked board API', 
   t.after(()=>{https.request=original;});
   const acl={getSession:async(_,req)=>req.headers['x-test-actor']==='guest'?{id:null,anonymousGuest:true}:{id:req.headers['x-test-actor']??'owner'},authorizeBoard:async(_,{userId,boardId})=>userId==='owner'&&boardId==='s10-board'};
   const verify=async(id,actor)=>{if(!await actor.authorizeBoard({},id,'workflow:execute'))throw new BoardPersistenceError('BOARD_FORBIDDEN','forbidden',403);};
-  const persistence={assertWorkflowExecutionAccess:verify,async loadWorkflowExecutionSnapshot(id,actor){await verify(id,actor);return {workflowId:graph.id,graph:structuredClone(graph),...version};}};
+  const persistence={repository:{transaction:fn=>fn({})},assertWorkflowExecutionAccess:verify,async loadWorkflowExecutionSnapshot(id,actor){await verify(id,actor);return {workflowId:graph.id,graph:structuredClone(graph),...version};}};
   const json=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json'});res.end(JSON.stringify(body));};
   const handler=createBoardRunHandler({mysqlPool:{},boardPersistence:persistence,boardAclAdapter:acl,boardExecutionOrigins:new Set(),watchBoardDeletion:()=>()=>{},json});
   const server=createHttpServer((req,res)=>{const step=req.url.match(/^\/api\/boards\/([^/]+)\/steps$/);const run=req.url.match(/^\/api\/boards\/([^/]+)\/runs(?:\/([^/]+)(\/cancel)?)?$/);if(step||run)void handler(req,res,step||run,{step:!!step});else json(res,404,{});}).listen(0,'127.0.0.1');
