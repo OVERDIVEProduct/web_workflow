@@ -5,7 +5,6 @@ import {projectAccess} from '../src/projectAccess.js';
 import {createProjectRepository} from '../src/projectRepository.js';
 import {handleProjectRequest} from '../src/projectHttpApi.js';
 import {createTeamBoardAclAdapter} from '../src/boardModules/teamBoardAcl.js';
-import {canManageBoardShare} from '../src/boardModules/boardShareRepository.js';
 import {hashSessionToken} from '../src/accountSessions.js';
 const owner={id:'owner',email:'owner@example.invalid'}, viewer={id:'viewer',email:'viewer@example.invalid'}, outsider={id:'outsider',email:'outside@example.invalid'};
 const base={id:'project',teamId:'team',ownerId:owner.id,projectOwnerId:null,projectVisibility:'Private',name:'Project',createdAt:new Date(1),teamName:'Team',description:'',priority:null};
@@ -93,7 +92,6 @@ test('team inheritance applies to public projects without bypassing private proj
  assert.equal(projectAccess({...memberContext, teamRole:null}, viewer.id).canView, false);
  assert.equal(projectAccess({...memberContext, teamRole:'編輯者'}, viewer.id).canManage, true);
  const privateProject = {...memberContext, projectVisibility:'Private'};
- assert.equal(canManageBoardShare({...privateProject, creatorId:viewer.id, teamRole:'管理員'}, viewer.id), false);
 
  const acl = createTeamBoardAclAdapter({});
  const request = {userId:viewer.id, email:viewer.email, boardId:'b'};

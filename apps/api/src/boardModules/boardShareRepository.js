@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isTeamManager, projectAccess } from '../projectAccess.js';
+import { createTeamBoardAclAdapter } from './teamBoardAcl.js';
 import { teamVerifiedEmailSql, invitationDays } from '../teamRepository.js';
 
 import { boardAccessMode } from './boardAccessMode.js';
@@ -14,35 +14,15 @@ const live = `status='待接受' AND (expires_at IS NULL OR expires_at>CURRENT_T
 function validRole(role) { if (!['檢視者','編輯者'].includes(role)) fail(400,'白板權限無效。'); return role; }
 export function boardInvitationDays(value = '24h') { return invitationDays(value); }
 
-// Sharing management deliberately preserves S07's narrower creator/team-manager rule.
-// A direct collaborator, even with edit/execute permission, is not a sharing manager.
 async function context(db, boardId, userId, accessModeStorage) {
-  return one(db, `SELECT b.id,b.name,b.project_id AS projectId,b.direct_team_id AS directTeamId,b.created_by_user_id AS creatorId,
+  return one(db, `SELECT b.created_by_user_id AS creatorId,
       b.owner_user_id AS boardOwnerId,u.email AS creatorEmail,COALESCE(b.direct_team_id,p.team_id) AS teamId,
-      t.owner_user_id AS ownerId,tm.role AS teamRole,COALESCE(p.visibility,'Public') AS projectVisibility,
-      p.owner_user_id AS projectOwnerId,pm.role AS projectRole,pm.source AS projectMemberSource,COALESCE(${accessModeStorage.expression},?) AS accessMode
+      t.owner_user_id AS ownerId,tm.role AS teamRole,COALESCE(${accessModeStorage.expression},?) AS accessMode
     FROM boards b LEFT JOIN user_accounts u ON u.id=b.created_by_user_id
     LEFT JOIN projects p ON p.id=b.project_id LEFT JOIN teams t ON t.id=COALESCE(b.direct_team_id,p.team_id)
     LEFT JOIN team_members tm ON tm.team_id=t.id AND tm.user_id=?
-    LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=?
     ${accessModeStorage.join}
-    WHERE b.id = ? AND b.deleted_at IS NULL LIMIT 1`,[TEAM_ACCESS,userId,userId,boardId]);
-}
-export function canManageBoardShare(board,userId) {
-  if(!board||!userId)return false;
-  if(!board.teamId)return board.boardOwnerId===userId;
-  const access=projectAccess(board,userId);
-  const publicProject=board.projectVisibility==='Public';
-  return board.ownerId===userId||(access.canView&&access.teamMember&&(
-    (publicProject&&isTeamManager(board.teamRole))||
-    (board.creatorId===userId&&(publicProject||access.canManage))
-  ));
-}
-async function manager(db,boardId,actor,accessModeStorage){
-  const board=await context(db,boardId,actor.id,accessModeStorage);
-  if(!board)fail(404,'找不到白板或沒有存取權限。');
-  if(!canManageBoardShare(board,actor.id))fail(403,'只有白板擁有者、合法建立者或團隊管理者可管理分享。');
-  return board;
+    WHERE b.id = ? AND b.deleted_at IS NULL LIMIT 1`,[TEAM_ACCESS,userId,boardId]);
 }
 async function recipientAllowed(db,boardId,userId,accessModeStorage){
   const c=await context(db,boardId,userId,accessModeStorage);
@@ -56,6 +36,14 @@ async function resolveAccount(db,email){
 }
 
 export function createBoardShareRepository(pool,{allowUnverifiedInvitation=false,checkSession,journal,accessModeStorage=boardAccessMode}={}){
+  const acl=createTeamBoardAclAdapter(pool,{accessModeStorage});
+  async function manager(db,boardId,actor){
+    const board=await context(db,boardId,actor.id,accessModeStorage);
+    if(!board)fail(404,'找不到白板或沒有存取權限。');
+    const role=await acl.getBoardRole(db,{boardId,userId:actor.id,email:actor.email});
+    if(role!=='owner'&&role!=='editor')fail(403,'只有白板擁有者與內部編輯者可管理分享。');
+    return board;
+  }
   // Serialize with S07 move, project/team writes, and each competing invite mutation.
   async function transaction(boardId,actor,work,action){
     const db=await pool.getConnection();
@@ -82,7 +70,7 @@ export function createBoardShareRepository(pool,{allowUnverifiedInvitation=false
   }
   async function sharing(actor,boardId){
     return transaction(boardId,actor,async(db,a)=>{
-    const b=await manager(db,boardId,a,accessModeStorage);
+    const b=await manager(db,boardId,a);
     const rules=await rows(db,`SELECT r.user_id AS userId,LOWER(u.email) AS email,r.is_allowed,r.role_override AS permission FROM board_member_rules r JOIN user_accounts u ON u.id=r.user_id WHERE r.board_id=? ORDER BY u.email`,[boardId]);
     const members=b.teamId?await rows(db,'SELECT m.user_id AS userId,LOWER(u.email) AS email,m.role FROM team_members m JOIN user_accounts u ON u.id=m.user_id WHERE m.team_id=? ORDER BY u.email',[b.teamId]):[];
     // Display current active grant, not the invitation's former role, and retain history in MySQL.
@@ -95,7 +83,7 @@ export function createBoardShareRepository(pool,{allowUnverifiedInvitation=false
   }
   async function updateRules(actor,boardId,body){
     return transaction(boardId,actor,async(db,a)=>{
-      const b=await manager(db,boardId,a,accessModeStorage),mode=body.accessMode;
+      const b=await manager(db,boardId,a),mode=body.accessMode;
       if(!b.teamId)fail(400,'未分類白板不設定團隊內部權限。');
       if(![TEAM_ACCESS,RESTRICTED].includes(mode))fail(400,'白板存取模式無效。');
       // Never turn a stale email from a previously loaded roster into a new member ID.
@@ -122,7 +110,7 @@ export function createBoardShareRepository(pool,{allowUnverifiedInvitation=false
     const email=normalizeShareEmail(input.email),role=validRole(input.permission),days=boardInvitationDays(input.duration);
     if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email))fail(400,'請輸入有效 Email。');
     return transaction(boardId,actor,async(db,a)=>{
-      await manager(db,boardId,a,accessModeStorage);
+      await manager(db,boardId,a);
       const recipient=await resolveAccount(db,email);
       if(recipient.id===a.id)fail(400,'不能邀請自己。');
       await recipientAllowed(db,boardId,recipient.id,accessModeStorage);
@@ -165,7 +153,7 @@ export function createBoardShareRepository(pool,{allowUnverifiedInvitation=false
     if(typeof id!=='string'||!id)fail(400,'請指定邀請 ID。');
     if(!remove)validRole(role);
     return transaction(boardId,actor,async(db,a)=>{
-      await manager(db,boardId,a,accessModeStorage);
+      await manager(db,boardId,a);
       const i=await one(db,`SELECT * FROM board_invitations WHERE id=? AND board_id=? FOR UPDATE`,[id,boardId]);
       if(!i)fail(404,'找不到邀請。');
       if(i.status==='待接受'){

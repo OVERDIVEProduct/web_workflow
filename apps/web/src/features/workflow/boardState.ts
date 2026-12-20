@@ -9,6 +9,9 @@ const boardAccessRoles: readonly NonNullable<Board['accessRole']>[] = ['owner', 
 function isBoardAccessRole(value: unknown): value is NonNullable<Board['accessRole']> {
   return boardAccessRoles.some(role => role === value);
 }
+export function canManageBoardSharing(role: Board['accessRole']): boolean {
+  return role === 'owner' || role === 'editor';
+}
 export type BoardMode = 'demo' | 'local' | 'server';
 export function boardMode(id: string, board?: Board): BoardMode {
   if (id === 'demo') return 'demo';

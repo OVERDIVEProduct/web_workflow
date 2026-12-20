@@ -4,7 +4,8 @@ import { ROUTES } from '../../app/routes';
 import { deleteBoard, renameBoard, setBoardFavorite, type Board } from '../../features/workflow/boards';
 import FloatingMenu from './FloatingMenu';
 import BoardOwnershipDialog from '../../features/workflow/components/BoardOwnershipDialog';
-import { boardScopeLabel } from '../../features/workflow/boardState';
+import BoardSharingDialog from '../../features/workflow/components/BoardSharingDialog';
+import { boardScopeLabel, canManageBoardSharing } from '../../features/workflow/boardState';
 import TeamDialog from '../../features/teams/TeamDialog';
 import BoardCardPreview from './BoardCardPreview';
 
@@ -13,8 +14,10 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
   const [deleting, setDeleting] = useState(false);
   const [moving,setMoving]=useState(false);
   const [renaming, setRenaming] = useState(false);
+  const [sharing, setSharing] = useState(false);
   const [error, setError] = useState('');
   const path = ROUTES.workflow(board.id);
+  const canShare = board.storage === 'server' && canManageBoardSharing(board.accessRole);
   const saved = board.storage === "server" ? board.updatedAt || board.createdAt : Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
   const date = saved ? new Date(saved).toLocaleDateString('zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
   return <><article className="board-card">
@@ -38,12 +41,14 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
       </button>
       <FloatingMenu label={`「${board.name}」的更多選項`} items={[
         { label: '開啟白板', icon: 'edit', onSelect: () => navigate(path) },
+        ...(canShare ? [{ label: '分享設定', icon: 'members' as const, onSelect: () => setSharing(true) }] : []),
         ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:'移動白板',icon:'edit' as const,onSelect:()=>setMoving(true)}] : []),
         ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: '重新命名', icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: '刪除白板', icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
       ]} />
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
   </article>
+  {canShare && sharing && <BoardSharingDialog boardId={board.id} boardName={board.name} onClose={() => setSharing(false)} />}
   {moving && <BoardOwnershipDialog board={board} onClose={()=>setMoving(false)}/>}
   {deleting && <TeamDialog title="刪除白板" action="確認刪除" danger
     onClose={() => setDeleting(false)} onSubmit={() => deleteBoard(board)}>

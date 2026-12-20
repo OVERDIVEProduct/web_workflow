@@ -109,7 +109,7 @@ import { exportBoardJsonFromServer, fetchBoardAccess, fetchWorkflowDocument, imp
 import { exportBoardJson, remapImportedGraph, serializeBoardDownload, type ParsedBoardImport } from "../api/boardTransfer";
 import BoardTransferDialog from "./BoardTransferDialog";
 import { getBoards, saveBoard, createLocalBoard, boardsChanged } from "../boards";
-import { boardMode, mayExecute, mayUseComments, type Board } from "../boardState";
+import { boardMode, canManageBoardSharing, mayExecute, mayUseComments, type Board } from "../boardState";
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
 import { validatePinnedData, validatePinnedDataCollection } from "../../../../../../packages/shared/src/pinnedData.js";
 
@@ -2582,7 +2582,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
                   roomId={collab.roomId}
                   boardId={mode === "server" ? workflowId : undefined}
                   boardName={boardMetadata?.name ?? "白板"}
-                  canManageSharing={memberSession?.kind === "member" && authorizedMetadata?.accessRole === "owner"}
+                  canManageSharing={memberSession?.kind === "member" && canManageBoardSharing(authorizedMetadata?.accessRole)}
                   localDraft={isLocalDraft && !demoRoom}
                   demoMode={demoMode}
                   demoRoom={demoRoom}
