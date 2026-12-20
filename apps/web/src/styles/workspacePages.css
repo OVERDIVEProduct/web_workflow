@@ -100,11 +100,12 @@
 .team-overview-list { display: grid; gap: 14px; margin: 0; padding: 0; list-style: none; }
 .team-overview-list:not(.team-overview-list-rows) { grid-template-columns: repeat(auto-fit, minmax(min(520px, 100%), 1fr)); }
 .team-overview-group { overflow: visible; padding: 16px; border: 1px solid var(--surface-active); }
-.team-overview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; cursor: pointer; }
+.team-overview-header { display: flex; align-items: center; justify-content: space-between; gap: 10px; cursor: pointer; }
 .team-overview-header:has(+ .team-overview-projects) { padding-bottom: 12px; border-bottom: 1px solid var(--surface-active); }
 .team-overview-header.is-expanded { margin-bottom: 2px; }
 .team-overview-header h2 { margin: 0; font-size: 17px; }
-.team-disclosure { display: inline-flex; align-items: center; gap: 9px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.team-disclosure { display: inline-flex; flex: 1; align-items: center; gap: 9px; min-width: 0; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; overflow-wrap: anywhere; cursor: pointer; }
+.team-disclosure > svg { flex-shrink: 0; }
 .team-disclosure span { display: grid; min-width: 0; gap: 3px; }
 .team-disclosure small { color: var(--text-secondary); }
 .team-overview-header p, .team-overview-empty { margin: 4px 0 0; color: var(--text-secondary); font-size: 13px; }
@@ -114,7 +115,10 @@
 .team-overview-project + .team-overview-project { margin-top: 4px; }
 .team-overview-projects-grid > .team-overview-project { flex-direction: column; align-items: stretch; gap: 8px; min-width: 0; padding: 12px; border: 1px solid var(--surface-active); border-radius: 8px; background: var(--surface); }
 .team-overview-projects-grid > .team-overview-project + .team-overview-project { margin-top: 0; }
-.team-overview-projects-grid .team-row-actions { align-self: flex-end; }
+.team-role-actions { display: flex; flex-shrink: 0; align-items: center; justify-content: flex-end; gap: 6px; }
+.team-role-badge { display: inline-flex; align-items: center; padding: 3px 8px; border: 1px solid var(--surface-active); border-radius: 999px; background: var(--surface-subtle); color: var(--text-primary); font-size: 12px; font-weight: 600; white-space: nowrap; }
+.team-role-badge[data-role="擁有者"] { border-color: var(--accent-hover); }
+.team-overview-projects-grid .team-role-actions { align-self: flex-end; }
 .team-view-all-projects { display: flex; align-items: center; min-height: 44px; width: 100%; margin-top: 8px; padding: 8px 4px 0; border-top: 1px solid var(--surface-active); border-radius: 6px; color: var(--text-primary); font-size: 13px; font-weight: 600; text-decoration: none; }
 .team-view-all-projects:hover, .team-view-all-projects:focus-visible { background: var(--surface-subtle); }
 .team-view-all-projects:focus-visible { outline: 2px solid var(--version-text); outline-offset: 1px; }
@@ -313,238 +317,88 @@
   .team-result, .team-result:not(.is-project) { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto; grid-template-areas: "identity meta actions" "description description description"; }
 }
 
-/* Expanded team project rows: keep identity, description, and actions in stable columns. */
-.team-overview-group .team-overview-projects-list > .team-overview-project {
+.team-project-rows > .team-overview-project {
   display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) minmax(180px, 220px) minmax(140px, 160px) 48px;
+  grid-template-columns: minmax(140px, 240px) minmax(0, 1fr) minmax(120px, 220px) minmax(112px, 160px) auto;
   grid-template-areas: "info description owner created actions";
   align-items: center;
   gap: 12px;
 }
-.team-overview-group .team-overview-projects-list .team-project-main {
+.team-project-rows .team-project-main {
   grid-column: 1 / 3;
   grid-row: 1;
   display: grid;
   grid-template-columns: subgrid;
   align-items: center;
 }
-.team-overview-group .team-overview-projects-list .team-project-identity {
-  grid-column: 1;
-  min-width: 0;
-}
-.team-overview-group .team-overview-projects-list .team-project-identity > strong {
+.team-project-rows .team-project-identity { grid-column: 1; min-width: 0; }
+.team-project-rows .team-project-identity > strong {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.team-overview-group .team-overview-projects-list .team-project-description {
-  grid-column: 2;
-  align-self: center;
-}
-.team-overview-group .team-overview-projects-list .team-project-row-meta { display: contents; }
-.team-overview-group .team-overview-projects-list .team-project-owner,
-.team-overview-group .team-overview-projects-list .team-project-created {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: end;
-}
-.team-overview-group .team-overview-projects-list .team-project-owner { grid-area: owner; }
-.team-overview-group .team-overview-projects-list .team-project-created { grid-area: created; }
-.team-overview-group .team-overview-projects-list .team-row-actions {
-  grid-area: actions;
-  justify-self: end;
-  width: 48px;
-  display: grid;
-  place-items: center;
-}
+.team-project-rows .team-result-badges { min-width: 0; flex-wrap: wrap; }
+.team-project-rows .team-project-description { grid-column: 2; align-self: center; }
+.team-project-rows .team-project-row-meta { display: contents; }
+.team-project-rows .team-project-owner,
+.team-project-rows .team-project-created { min-width: 0; overflow-wrap: anywhere; text-align: end; }
+.team-project-rows .team-project-owner { grid-area: owner; }
+.team-project-rows .team-project-created { grid-area: created; }
+.team-project-rows .team-role-actions { grid-area: actions; justify-self: end; }
+
 .team-overview-group .team-overview-projects-grid > .team-overview-project {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 40px;
+  grid-template-columns: minmax(0, 1fr) auto;
   grid-template-areas: "info actions" "description description" "meta meta";
   align-items: center;
   gap: 8px 12px;
 }
-.team-overview-group .team-overview-projects-grid .team-project-main { grid-column: 1 / -1; grid-row: 1 / 3; display: grid; grid-template-columns: subgrid; grid-template-rows: subgrid; }
-.team-overview-group .team-overview-projects-grid .team-project-identity { grid-column: 1; grid-row: 1; }
+.team-overview-group .team-overview-projects-grid .team-project-main {
+  grid-column: 1 / -1;
+  grid-row: 1 / 3;
+  display: grid;
+  grid-template-columns: subgrid;
+  grid-template-rows: subgrid;
+}
+.team-overview-group .team-overview-projects-grid .team-project-identity { grid-column: 1; grid-row: 1; overflow-wrap: anywhere; }
 .team-overview-group .team-overview-projects-grid .team-project-description { grid-column: 1 / -1; grid-row: 2; }
 .team-overview-group .team-overview-projects-grid .team-project-row-meta { grid-area: meta; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; min-width: 0; text-align: start; }
 .team-overview-group .team-overview-projects-grid .team-project-owner,
 .team-overview-group .team-overview-projects-grid .team-project-created { min-width: 0; overflow-wrap: anywhere; }
-.team-overview-group .team-overview-projects-grid .team-row-actions { grid-area: actions; justify-self: end; align-self: center; }
+.team-overview-group .team-overview-projects-grid .team-role-actions { grid-area: actions; justify-self: end; align-self: center; }
 
 @media (min-width: 768px) and (max-width: 1023px) {
-  .team-overview-group .team-overview-projects-list > .team-overview-project {
-    grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.5fr) minmax(140px, 0.9fr) 40px;
-    grid-template-areas: "info description owner actions" "info description created actions";
+  .team-project-rows > .team-overview-project {
+    grid-template-columns: minmax(100px, 0.8fr) minmax(0, 1.5fr) minmax(100px, 0.9fr) auto;
+    grid-template-areas: "info description meta actions";
   }
-  .team-overview-group .team-overview-projects-list .team-project-row-meta { grid-area: owner; display: grid; align-self: center; gap: 4px; min-width: 0; text-align: end; }
-  .team-overview-group .team-overview-projects-list .team-project-owner,
-  .team-overview-group .team-overview-projects-list .team-project-created { grid-area: auto; }
-  .team-overview-group .team-overview-projects-list .team-row-actions { width: 40px; }
+  .team-project-rows .team-project-row-meta { grid-area: meta; display: grid; gap: 4px; min-width: 0; }
+  .team-project-rows .team-project-owner,
+  .team-project-rows .team-project-created { grid-area: auto; }
 }
 
 @media (max-width: 767px) {
-  .team-overview-group .team-overview-projects-list > .team-overview-project {
-    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.55fr) 40px;
-    grid-template-areas: "info info actions" "description description ." "meta meta .";
-    align-items: center;
+  .team-project-rows > .team-overview-project {
+    grid-template-columns: minmax(0, 1fr) auto;
+    grid-template-areas: "info actions" "description description" "meta meta";
     gap: 6px 8px;
   }
-  .team-overview-group .team-overview-projects-list .team-project-row-meta { grid-area: meta; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; min-width: 0; text-align: start; }
-  .team-overview-group .team-overview-projects-list .team-project-owner,
-  .team-overview-group .team-overview-projects-list .team-project-created { grid-area: auto; text-align: start; }
-  .team-overview-group .team-overview-projects-list .team-project-identity > strong {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .team-overview-group .team-overview-projects-list .team-project-description { grid-column: auto; }
-  .team-overview-group .team-overview-projects-list .team-row-actions { width: 40px; }
+  .team-project-rows .team-project-main { grid-area: 1 / 1 / 3 / -1; grid-template-rows: subgrid; }
+  .team-project-rows .team-project-identity { grid-row: 1; }
+  .team-project-rows .team-project-identity > strong { white-space: normal; overflow-wrap: anywhere; }
+  .team-project-rows .team-project-description { grid-column: 1 / -1; grid-row: 2; }
+  .team-project-rows .team-project-row-meta { grid-area: meta; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 8px; min-width: 0; }
+  .team-project-rows .team-project-owner,
+  .team-project-rows .team-project-created { grid-area: auto; text-align: start; }
 }
 
 @media (max-width: 479px) {
-  .team-overview-group .team-overview-projects-list > .team-overview-project,
-  .team-overview-group .team-overview-projects-grid > .team-overview-project {
-    grid-template-columns: minmax(0, 1fr) 40px;
-    gap: 6px 8px;
-    padding-inline: 0;
-  }
-  .team-overview-group .team-overview-projects-list .team-row-actions > .icon-control,
-  .team-overview-group .team-overview-projects-grid .team-row-actions > .icon-control {
-    width: 40px;
-    height: 40px;
-  }
-  .team-overview-group .team-overview-projects-list .team-result-badges { flex-wrap: wrap; }
+  .team-project-rows > .team-overview-project,
+  .team-overview-group .team-overview-projects-grid > .team-overview-project { padding-inline: 0; }
+  .team-project-rows .team-row-actions > .icon-control,
+  .team-overview-group .team-overview-projects-grid .team-row-actions > .icon-control { width: 40px; height: 40px; }
 }
 
-@media (max-width: 479px) {
-  .team-overview-group .team-overview-projects-list > .team-overview-project {
-    grid-template-columns: minmax(0, 1fr) 40px;
-    grid-template-areas: "info actions" "description ." "owner ." "created .";
-  }
-  .team-overview-group .team-overview-projects-list .team-project-row-meta { display: contents; }
-  .team-overview-group .team-overview-projects-list .team-project-owner,
-  .team-overview-group .team-overview-projects-list .team-project-created { text-align: start; }
-}
-
-/* Full team project list: align description and project metadata in stable columns. */
-.team-projects-results.team-overview-projects-list > .team-overview-project {
-  display: grid;
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) minmax(180px, 220px) minmax(140px, 160px);
-  grid-template-areas: "info description owner created";
-  align-items: center;
-  gap: 12px;
-}
-.team-projects-results.team-overview-projects-list > .team-overview-project.has-actions {
-  grid-template-columns: minmax(180px, 240px) minmax(0, 1fr) minmax(180px, 220px) minmax(140px, 160px) 40px;
-  grid-template-areas: "info description owner created actions";
-}
-.team-projects-results.team-overview-projects-list .team-project-main {
-  grid-column: 1 / 3;
-  grid-row: 1;
-  display: grid;
-  grid-template-columns: subgrid;
-  align-items: center;
-}
-.team-projects-results.team-overview-projects-list .team-project-identity { grid-column: 1; min-width: 0; }
-.team-projects-results.team-overview-projects-list .team-project-identity > strong {
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.team-projects-results.team-overview-projects-list .team-result-badges { min-width: 0; flex-wrap: wrap; }
-.team-projects-results.team-overview-projects-list .team-project-description {
-  grid-column: 2;
-  align-self: center;
-}
-.team-projects-results.team-overview-projects-list .team-project-row-meta { display: contents; }
-.team-projects-results.team-overview-projects-list .team-project-owner {
-  grid-area: owner;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: end;
-}
-.team-projects-results.team-overview-projects-list .team-project-created {
-  grid-area: created;
-  min-width: 0;
-  overflow-wrap: anywhere;
-  text-align: end;
-}
-.team-projects-results.team-overview-projects-list .team-row-actions {
-  grid-area: actions;
-  align-self: center;
-  justify-self: end;
-  width: 40px;
-}
-
-@media (min-width: 768px) and (max-width: 1023px) {
-  .team-projects-results.team-overview-projects-list > .team-overview-project {
-    grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.5fr) minmax(140px, 0.9fr);
-    grid-template-areas: "info description owner" "info description created";
-    gap: 8px 12px;
-  }
-  .team-projects-results.team-overview-projects-list > .team-overview-project.has-actions {
-    grid-template-columns: minmax(140px, 0.8fr) minmax(0, 1.5fr) minmax(140px, 0.9fr) 40px;
-    grid-template-areas: "info description owner actions" "info description created actions";
-  }
-  .team-projects-results.team-overview-projects-list .team-project-row-meta {
-    grid-area: owner;
-    display: grid;
-    align-self: center;
-    gap: 4px;
-    min-width: 0;
-    text-align: end;
-  }
-  .team-projects-results.team-overview-projects-list .team-project-owner,
-  .team-projects-results.team-overview-projects-list .team-project-created { grid-area: auto; text-align: end; }
-}
-
-@media (max-width: 767px) {
-  .team-projects-results.team-overview-projects-list > .team-overview-project {
-    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.55fr);
-    grid-template-areas: "info owner" "description created";
-    align-items: start;
-    gap: 8px 12px;
-  }
-  .team-projects-results.team-overview-projects-list > .team-overview-project.has-actions {
-    grid-template-columns: minmax(0, 1fr) minmax(110px, 0.55fr) 40px;
-    grid-template-areas: "info owner actions" "description created .";
-  }
-  .team-projects-results.team-overview-projects-list .team-project-identity > strong {
-    white-space: normal;
-    overflow-wrap: anywhere;
-  }
-  .team-projects-results.team-overview-projects-list .team-project-row-meta {
-    grid-area: owner;
-    display: grid;
-    align-self: center;
-    gap: 4px;
-    min-width: 0;
-  }
-  .team-projects-results.team-overview-projects-list .team-project-owner,
-  .team-projects-results.team-overview-projects-list .team-project-created { grid-area: auto; text-align: start; }
-  .team-projects-results.team-overview-projects-list .team-project-owner,
-  .team-projects-results.team-overview-projects-list .team-project-created { min-width: 0; overflow-wrap: anywhere; }
-  .team-projects-results.team-overview-projects-list .team-project-description { grid-area: description; }
-  .team-projects-results.team-overview-projects-list .team-row-actions { width: 40px; }
-}
-
-@media (max-width: 479px) {
-  .team-projects-results.team-overview-projects-list > .team-overview-project,
-  .team-projects-results.team-overview-projects-list > .team-overview-project.has-actions {
-    grid-template-columns: minmax(0, 1fr) 40px;
-    grid-template-areas: "info actions" "description ." "owner ." "created .";
-    gap: 6px 8px;
-    padding-inline: 0;
-  }
-  .team-projects-results.team-overview-projects-list > .team-overview-project:not(.has-actions) {
-    grid-template-areas: "info ." "description ." "owner ." "created .";
-  }
-  .team-projects-results.team-overview-projects-list .team-project-row-meta { display: contents; }
-  .team-projects-results.team-overview-projects-list .team-project-owner,
-  .team-projects-results.team-overview-projects-list .team-project-created { text-align: start; }
-  .team-projects-results.team-overview-projects-list .team-row-actions > .icon-control { width: 40px; height: 40px; }
-}
 .demo-board-page { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .demo-board-page .demo-board-navigation { min-height: 60px; height: auto; gap: 12px; }
 .demo-home-link { color: var(--text-primary); text-decoration: none; }

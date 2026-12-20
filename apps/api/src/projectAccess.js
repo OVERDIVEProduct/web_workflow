@@ -11,7 +11,10 @@ export function projectAccess(context,actorId) {
   const sharedWithTeam=teamMember&&context.projectVisibility==='Public';
   const canManage=teamOwner||projectOwner||(explicit&&isEditor(context.projectRole))||
     (sharedWithTeam&&(isTeamManager(context.teamRole)||isEditor(context.teamRole)));
-  return {canView:canManage||explicit||sharedWithTeam,canManage,canCreateBoard:canManage,teamMember,projectOwner,explicit};
+  const canView=canManage||explicit||sharedWithTeam;
+  const inheritsOwner=teamOwner&&!context.projectOwnerId;
+  const accessRole=projectOwner||inheritsOwner?'擁有者':canManage?'編輯者':canView?'檢視者':null;
+  return {canView,canManage,canCreateBoard:canManage,teamMember,projectOwner,explicit,accessRole};
 }
 export async function readProjectContext(db,id,actorId,{lock=false}={}) {
  const [rows]=await db.execute(`SELECT p.id,p.team_id AS teamId,p.name,p.description,p.priority,p.created_at AS createdAt,p.visibility AS projectVisibility,p.owner_user_id AS projectOwnerId,t.name AS teamName,t.owner_user_id AS ownerId,tm.role AS teamRole,pm.role AS projectRole,pm.source AS projectMemberSource,u.email AS ownerEmail

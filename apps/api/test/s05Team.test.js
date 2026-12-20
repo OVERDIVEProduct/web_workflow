@@ -68,6 +68,18 @@ test('S05 roster and list query scope uses current member ID, not old email snap
  const queries=[];const p={async execute(s,a){queries.push([s,a]);if(s.includes('FROM teams t JOIN user_accounts'))return [[{id:'team',ownerUserId:owner.id,role:'擁有者',createdAt:new Date(1)}]];if(s.includes('FROM team_members m JOIN user_accounts'))return [[{userId:owner.id,email:'new@example.invalid',name:'owner',role:'擁有者',createdAt:new Date(2)}]];if(s.includes('FROM projects p LEFT JOIN project_members'))return [[]];throw Error(s);}};
  const teams=await createTeamRepository(p).list(owner);assert.equal(teams[0].members[0].email,'new@example.invalid');assert.ok(teams[0].canDelete);assert.deepEqual(queries[0][1],[owner.id,owner.id]);for(const [s,a] of queries.slice(1)){assert.match(s,/m.user_id=\?/);assert.deepEqual(a,s.includes('project_members')?[owner.id,owner.id,'team',owner.id]:['team',owner.id,'team',owner.id]);}
 });
+test('team list labels the current actor by effective team role', async () => {
+  for (const [actor,role,accessRole] of [
+    [owner,null,'擁有者'],[viewer,'編輯者','編輯者'],[viewer,'檢視者','檢視者'],[viewer,'admin','編輯者'],
+  ]) {
+    const pool = {async execute(sql) {
+      return [sql.includes('FROM teams t JOIN user_accounts') ?
+        [{id:'team',ownerUserId:owner.id,role,createdAt:new Date(1)}] : []];
+    }};
+    const [team] = await createTeamRepository(pool).list(actor);
+    assert.equal(team.accessRole,accessRole);
+  }
+});
 test('S05 HTTP cookie, origin, expected-account binding, CRUD and invitation routing',async()=>{
  const requests=[];const fakeRepo=new Proxy({}, {get:(_,name)=>async(...args)=>{requests.push([name,args]);return name==='list'?[{id:'team',members:[]}]:name==='inbox'?[]:{ok:true};}});
  const pool={async execute(s,a){assert.match(s,/FROM account_sessions/);return [a[0].equals(hashSessionToken('s05'))?[owner]:[]];}};

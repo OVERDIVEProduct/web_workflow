@@ -45,6 +45,7 @@ test('project lists and direct reads require explicit private access and inherit
  const publicProject=fixture({visibility:'Public'});
  assert.equal((await publicProject.repo.list(viewer))[0].id,'project');
  assert.equal((await publicProject.repo.get(viewer,'project')).canManage,false);
+ assert.equal((await publicProject.repo.get(viewer,'project')).accessRole,'檢視者');
  assert.deepEqual(await publicProject.repo.list(outsider),[]);
  assert.equal((await f.repo.list(owner))[0].name,'Project');assert.equal((await f.repo.get(owner,'project')).canManageMembers,true);
 });
@@ -137,3 +138,15 @@ test('S06 HTTP routes require valid session, allowed origin and expected account
  }finally{await new Promise(r=>server.close(r));}
 });
 test('S06.13 owner inheritance stores NULL without copying team owner; explicit valid owner remains allowed',async()=>{const f=fixture();await f.repo.create(owner,{...data,ownerEmail:''});assert.equal(f.writes[0].a[5],null);const g=fixture();await g.repo.create(owner,data);assert.equal(g.writes[0].a[5],owner.id);});
+
+test('project access labels reflect effective permissions independently of team roles', async () => {
+  const restricted = fixture({teamRole:'編輯者',memberRole:'檢視者',memberSource:'team'});
+  const promoted = fixture({teamRole:'檢視者',memberRole:'編輯者',memberSource:'team'});
+  assert.equal((await restricted.repo.list(viewer))[0].accessRole,'檢視者');
+  assert.equal((await promoted.repo.list(viewer))[0].accessRole,'編輯者');
+  assert.equal((await promoted.repo.get(owner,'project')).accessRole,'擁有者');
+  const delegated = {...base,projectOwnerId:viewer.id};
+  assert.equal(projectAccess({...delegated,teamRole:'檢視者'},viewer.id).accessRole,'擁有者');
+  assert.equal(projectAccess(delegated,owner.id).accessRole,'編輯者');
+  assert.equal(projectAccess(delegated,outsider.id).accessRole,null);
+});

@@ -4,9 +4,9 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import FloatingMenu from '../components/ui/FloatingMenu';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
 import TeamDialog from '../features/teams/TeamDialog';
+import TeamRoleBadge from '../features/teams/TeamRoleBadge';
 import { mutateProject, type Project } from '../features/teams/teamStore';
 import { useTeamData } from '../features/teams/useTeamData';
-import { getRegisteredAccountDetails } from '../features/profile/api/registrationApi';
 import { ROUTES, type TeamProjectsListState, type TeamRouteState } from '../app/routes';
 
 const pageSize = 5;
@@ -32,11 +32,6 @@ export default function TeamProjectsPage() {
   const [page, setPage] = useState(initial?.page ?? 1);
   const [deleteProject, setDeleteProject] = useState<Project | null>(null);
   const team = data.teams.find(item => item.id === teamId);
-  const account = getRegisteredAccountDetails();
-  const email = normalizeEmail(account?.email ?? undefined);
-  const teamMember = team?.members.find(member => normalizeEmail(member.email) === email);
-  const teamOwner = Boolean(team && ((email && normalizeEmail(team.ownerEmail) === email) ||
-    teamMember?.role === '擁有者'));
 
   const allProjects = useMemo(() => data.projects.filter(project => project.teamId === teamId)
     .sort((a, b) => sortProjects(a, b, sort)), [data.projects, sort, teamId]);
@@ -89,7 +84,6 @@ export default function TeamProjectsPage() {
     <Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link>
   </div>;
 
-  const myRole = teamOwner ? '擁有者' : teamMember?.role;
   const ownerLabel = (project: Project) => {
     if (!project.ownerEmail) return '沿用團隊管理權限';
     const member = team.members.find(item => normalizeEmail(item.email) === normalizeEmail(project.ownerEmail));
@@ -107,7 +101,7 @@ export default function TeamProjectsPage() {
       <span aria-current="page">{team.name} 的專案</span>
     </nav>
     <header className="team-projects-heading">
-      <div><h1>{team.name} 的專案</h1><p>共 {allProjects.length} 個專案{team.members.length ? ` · ${team.members.length} 位成員` : ''}{myRole ? ` · 你的團隊角色：${myRole}` : ''}</p></div>
+      <div><h1>{team.name} 的專案</h1><p>共 {allProjects.length} 個專案{team.members.length ? ` · ${team.members.length} 位成員` : ''}{team.accessRole ? ` · 你的團隊角色：${team.accessRole}` : ''}</p></div>
       <Link className="team-secondary" to={{ pathname: ROUTES.teams, search: routeState?.teamOverview?.search ?? '' }} state={routeState?.teamOverview ? { teamOverview: routeState.teamOverview } : null}>團隊管理</Link>
     </header>
 
@@ -127,11 +121,11 @@ export default function TeamProjectsPage() {
       <BoardViewToggle list={list} onChange={value => { setList(value); setPage(1); }} label="專案檢視方式" />
     </div>
 
-    {pageProjects.length ? <ul className={`panel team-overview-projects team-projects-results${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>
+    {pageProjects.length ? <ul className={`panel team-overview-projects team-projects-results ${list ? 'team-project-rows' : 'team-overview-projects-grid'}`}>
       {pageProjects.map(project => {
         const { canManage } = accessFor(project);
         const updated = project.createdAt > 1_000_000_000_000 ? new Date(project.createdAt).toLocaleDateString('zh-TW') : '';
-        return <li className={`team-overview-project${canManage ? ' has-actions' : ''}`} key={project.id}>
+        return <li className="team-overview-project" key={project.id}>
           <Link className="team-project-main" to={ROUTES.projectBoards(project.id)} state={projectsRouteState}>
             <span className="team-project-identity"><strong>{project.name}</strong>
             {(project.privacy === 'Public' || project.priority) && <span className="team-result-badges">{project.privacy === 'Public' && <span className="visibility-badge" data-privacy="Public">公開</span>}{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>}
@@ -139,13 +133,16 @@ export default function TeamProjectsPage() {
             <span className="team-project-description">{project.description || '尚無專案簡述'}</span>
           </Link>
           <div className="team-project-row-meta"><small className="team-project-owner">{ownerLabel(project)}</small>{updated && <small className="team-project-created">建立於 {updated}</small>}</div>
-          {canManage && <div className="team-row-actions">
-            <FloatingMenu key={location.key + ':' + currentPage} label={project.name + '更多選項'} items={[
-              ...(project.canManageMembers ? [{ label: '成員管理', icon: 'members' as const, onSelect: () => navigateProject(ROUTES.projectMembers(project.id)) }] : []),
-              { label: '專案編輯', icon: 'edit', onSelect: () => navigateProject(ROUTES.projectEdit(project.id)) },
-              { label: '刪除專案', icon: 'trash', onSelect: () => setDeleteProject(project) },
-            ]} />
-          </div>}
+          <div className="team-role-actions">
+            {canManage && <div className="team-row-actions">
+              <FloatingMenu key={location.key + ':' + currentPage} label={project.name + '更多選項'} items={[
+                ...(project.canManageMembers ? [{ label: '成員管理', icon: 'members' as const, onSelect: () => navigateProject(ROUTES.projectMembers(project.id)) }] : []),
+                { label: '專案編輯', icon: 'edit', onSelect: () => navigateProject(ROUTES.projectEdit(project.id)) },
+                { label: '刪除專案', icon: 'trash', onSelect: () => setDeleteProject(project) },
+              ]} />
+            </div>}
+            <TeamRoleBadge role={project.accessRole} scope="專案" />
+          </div>
         </li>;
       })}
     </ul> : <p className="panel team-projects-empty">{allProjects.length ? '沒有符合目前搜尋與篩選條件的專案。' : '此團隊目前沒有專案。'}</p>}
