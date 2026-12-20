@@ -118,6 +118,14 @@
         "v42.s09.metadata-events"
       ],
       "sha256": "8b644c0f2b8d4d273ade09d1d2bbbd26f94f9da38987564adb5dbefa628ac939"
+    },
+    {
+      "id": "v42.s14.comment-notifications.v1",
+      "path": "migrations/013_comment_notifications.sql",
+      "dependsOn": [
+        "v42.s10.account-password-resets"
+      ],
+      "sha256": "0747acb9201f14a31170533c15a724962a06f81b93641482aa6e3a511e616fbe"
     }
   ]
 }

@@ -120,7 +120,7 @@ try {
   await server.listen();
   const cases = (
     live
-      ? ["-access", "-execute", "-live"]
+      ? ["-access", "-execute", "-live", "-notifications"]
       : ["", "-comments", "-copy", "-settings", "-templates", "-tools"]
   ).map((s) => "board-lock" + s + ".browser.mjs");
   const filters = process.argv.slice(2).filter((s) => s !== "--mysql");

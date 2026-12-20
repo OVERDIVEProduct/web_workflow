@@ -758,6 +758,7 @@ export class BoardPersistenceService {
         const { before, after } = commentChange.project();
         await this.commentRepository.applyChanges(connection, boardId, before, after, {
           verifiedAuthors: commentChange.verifiedAuthors,
+          actorId: actor.userId, updateSeq: receipt.updateSeq,
         });
       }
       return {

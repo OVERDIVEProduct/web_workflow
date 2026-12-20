@@ -1,3 +1,4 @@
+import { commentEvents, notifyComments } from "../commentNotifications.js";
 import {
   assertCommentKey, commentColumns, equalCommentRows, planCommentChanges, verifiedCommentAccount,
 } from "./commentProjection.js";
@@ -109,7 +110,7 @@ export class MysqlCommentRepository {
    * An equal target is a replay. A different target must match the known
    * previous projection before it can change. Missing rows require reconciliation.
    */
-  async applyChanges(connection, boardId, before, after, { verifiedAuthors = new Map() } = {}) {
+  async applyChanges(connection, boardId, before, after, { verifiedAuthors = new Map(), actorId, updateSeq } = {}) {
     const { missing, different } = planCommentChanges(boardId, before, after);
     const result = { inserted: 0, updated: 0 };
     if (!missing.length && !different.length) return result;
@@ -142,6 +143,11 @@ export class MysqlCommentRepository {
     for (const row of pendingUpdates) {
       await connection.execute(update, [row.body, row.edited_at_ms, row.is_deleted, row.resolved, boardId, row.comment_id]);
       result.updated++;
+    }
+    if (actorId && updateSeq) {
+      const changed = new Set(pendingUpdates.map(row => row.comment_id));
+      await notifyComments(connection, boardId, actorId, updateSeq,
+        commentEvents(pendingInserts, different.filter(({ expected }) => changed.has(expected.comment_id))));
     }
     return result;
   }
