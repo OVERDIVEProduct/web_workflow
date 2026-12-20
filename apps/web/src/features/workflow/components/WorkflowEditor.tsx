@@ -33,7 +33,7 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 import { createPortal } from "react-dom";
-import { useNavigate, useOutletContext } from "react-router";
+import { useLocation, useNavigate, useOutletContext } from "react-router";
 import {
   ReactFlow,
   Background,
@@ -538,6 +538,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
     historyGuard,
     mayWrite,
     demoRoom,
+    readOnlyBoard,
   );
   useEffect(() => {
     if (!checkRole) return;
@@ -662,6 +663,27 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const [runError, setRunError] = useState("");
   const [canvasError, setCanvasError] = useState("");
+  const route = useLocation();
+  const targetThread = new URLSearchParams(route.search).get("comment");
+  const located = useRef<string>("");
+  useEffect(() => {
+    if (!targetThread || located.current === route.key || boardAccess !== "authorized") return;
+    const thread = threads.find(item => item.id === targetThread);
+    const timeout = window.setTimeout(() => {
+      clearInterval(timer);
+      setCanvasError("留言已移除、無權限或尚未同步，請稍後再試。");
+    }, 15000);
+    const locate = () => {
+      if (!thread || !canUseComments || !flowRef.current?.viewportInitialized) return;
+      clearInterval(timer);
+      clearTimeout(timeout);
+      located.current = route.key;
+      openComment(thread, true);
+    };
+    const timer = window.setInterval(locate, 150);
+    return () => { clearInterval(timer); clearTimeout(timeout); };
+  }, [route.key, targetThread, threads, boardAccess, canUseComments]);
+
   const [boardAccessError, setBoardAccessError] = useState("");
   const hasTrigger = nodes.some((node) => isTriggerNode(node.type));
   useEffect(() => {

@@ -17,7 +17,7 @@ test('S14 isolated schema, access mode, and formal member ACL', {skip:!enabled},
     await assertSchemaVersion(db);
     const [tables]=await db.query("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()");
     const names=new Set(tables.map(t=>t.name));
-    assert.equal(names.size,29);
+    assert.equal(names.size,30);
     assert.deepEqual([...names].sort(),schemaContract.tables.map(t=>t.name).sort());
     await db.beginTransaction();
     const owner=randomUUID(),member=randomUUID(),team=randomUUID(),board='board-'+randomUUID();

@@ -141,10 +141,13 @@ export class BoardCollaborationRooms {
         // metadata events handle idle connections; this also covers dispatcher lag.
         for (const socket of [...room.connections]) {
           if(socket.boardActor?.revalidateReads&&this.service.repository?.transaction){
-            try{if(!await this.service.repository.transaction(db=>socket.boardActor.authorizeBoard(db,boardId,"board:read")))throw Error("Access revoked");}
+            try{if(!await this.service.repository.transaction(db=>socket.boardActor.authorizeBoard(db,boardId,socket.boardCanEdit ? "board:edit" : "board:read")))throw Error("Access revoked");}
             catch{this.#disconnect(room,socket,4403,"Board access revoked or unverifiable");continue;}
           }
-          if(room.connections.has(socket))sendUpdate(socket,update);
+          if (!room.connections.has(socket)) continue;
+          if (socket.viewerDoc) {
+            socket.viewerDoc.transact(() => writeGraphToDoc(socket.viewerDoc, graphFromDoc(room.doc)));
+          } else sendUpdate(socket, update);
         }
       },
     });
@@ -225,7 +228,16 @@ export class BoardCollaborationRooms {
     if (room.invalid) { socket.close(1012, "Room must reconnect"); return; }
     room.connections.add(socket);
     socket.awarenessClientIds = new Set();
-    sendSyncStep1(socket, room.doc);
+    // Raw Yjs updates can contain comments even if the viewer hides its UI.
+    // A separate graph-only document keeps their sync vectors and deltas consistent.
+    if (socket.boardCanEdit === false) {
+      const view = new Y.Doc();
+      seedDoc(view, graphFromDoc(room.doc));
+      view.on("update", update => sendUpdate(socket, update));
+      socket.viewerDoc = view;
+      socket.once("close", () => view.destroy());
+    }
+    sendSyncStep1(socket, socket.viewerDoc ?? room.doc);
     const states = [...room.awareness.getStates().keys()];
     if (states.length) {
       const encoder = encoding.createEncoder();
@@ -505,9 +517,15 @@ export class BoardCollaborationRooms {
         const vector = decoding.readVarUint8Array(decoder);
         await this.#enqueue(room, async () => {
           this.#requireSocket(room, socket);
-          if (socket.boardActor.revalidateReads) await this.service.loadBoard(boardId, socket.boardActor);
+          if (socket.boardActor.revalidateReads) {
+            await this.service.loadBoard(boardId, socket.boardActor);
+            if (socket.boardCanEdit && !await this.service.repository.transaction(db =>
+              socket.boardActor.authorizeBoard(db, boardId, "board:edit"))) {
+              throw Object.assign(new Error("Comment access revoked"), { status: 403 });
+            }
+          }
           this.#requireSocket(room, socket);
-          syncProtocol.writeSyncStep2(encoder, room.doc, vector);
+          syncProtocol.writeSyncStep2(encoder, socket.viewerDoc ?? room.doc, vector);
           if (socket.readyState === WebSocket.OPEN) socket.send(encoding.toUint8Array(encoder));
         });
         return;
