@@ -2,7 +2,7 @@
 :is(.nce-overlay .nce-shell, .dv-viewer) :is(input, select, textarea).nce-field-control {
   box-sizing: border-box;
   border: 1px solid var(--surface-subtle, #f5f5f5);
-  border-radius: 8px;
+  border-radius: 4px;
   padding-inline: 9px;
   background: var(--surface, #fff);
   color: var(--text-primary, #444445);
@@ -13,14 +13,14 @@
 }
 :is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control::placeholder { color: var(--text-placeholder, #bcbcc9); opacity: 1; }
 :is(.nce-overlay .nce-shell, .dv-viewer) select.nce-field-control:has(option:checked[value=""]):not(:disabled):not([readonly]):not(:focus):not(:hover) { color: var(--text-placeholder, #bcbcc9); }
-:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:hover:not(:disabled):not([readonly]):not(:is([aria-invalid="true"], .is-error, :user-invalid)) {
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:hover:not(:focus):not(:disabled):not([readonly]):not(:is([aria-invalid="true"], .is-error, :user-invalid)) {
   border-color: var(--accent, #ede186);
   color: var(--text-primary, #444445);
 }
-:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:hover:not(:disabled):not([readonly]):not(:is([aria-invalid="true"], .is-error, :user-invalid))::placeholder {
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:hover:not(:focus):not(:disabled):not([readonly]):not(:is([aria-invalid="true"], .is-error, :user-invalid))::placeholder {
   color: var(--text-primary, #444445);
 }
-:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:focus:not(:disabled) {
+:is(.nce-overlay .nce-shell, .dv-viewer) .nce-field-control:focus:not(:disabled):not([readonly]) {
   border-color: var(--accent, #ede186);
   color: var(--text-primary, #444445);
   outline: none;

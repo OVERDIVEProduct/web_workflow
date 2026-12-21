@@ -225,7 +225,7 @@
   width: 280px; height: 36px; flex-shrink: 0; display: flex; align-items: center; gap: 8px;
   padding: 0 12px; border: 1px solid #dfe3e8; border-radius: 4px;
 }
-.editor-tool-search:focus-within { border-color: #ede186; outline: 1px solid #ede186; }
+.editor-tool-search:focus-within { border-color: #ede186; outline: none; box-shadow: none; }
 .editor-tool-search input { width: 100%; min-width: 0; border: 0; outline: 0; background: transparent; font-size: 12px; color: #444445; }
 .editor-tool-search input::placeholder { color: var(--surface-active); }
 .editor-tool-search img { display: block; flex-shrink: 0; }
@@ -787,9 +787,9 @@
 
 /* Server durability is separate from the WebSocket online indicator. */
 .editor-durability-status {
-  position: absolute; z-index: 12; bottom: 94px; left: 50%; transform: translateX(-50%);
+  position: absolute; z-index: 12; top: 8px; left: 8px;
   display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px;
-  max-width: calc(100% - 40px); padding: 6px 10px; border-radius: 8px;
+  width: max-content; max-width: calc(100% - 16px); overflow-wrap: anywhere; padding: 6px 10px; border-radius: 8px;
   border: 1px solid #a16207; background: #fff8e1; color: #854d0e; font-size: 12px;
 }
 .editor-durability-status[data-saved="true"] { background: #ecfdf5; border-color: #86efac; color: #166534; }
@@ -807,3 +807,7 @@
 
 /* Keep the existing lock accessible while the full-screen settings dialog is open. */
 .editor-canvas-controls.config-open { position: fixed; z-index: 1; background: white; }
+
+/* General editor controls; px and color geometry is retained. */
+.editor-tool-search, .editor-invite-notice input, .template-group-panel input, .annotation-panel select { border-radius: 4px; }
+.editor-durability-status button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }

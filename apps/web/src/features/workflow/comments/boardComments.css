@@ -233,7 +233,7 @@
   padding: 8px;
   overflow: auto;
   border: 1px solid var(--surface-active);
-  border-radius: 8px;
+  border-radius: 4px;
   font: inherit;
 }
 .board-comment-form textarea { resize: vertical; }

@@ -1,3 +1,5 @@
+@import "/src/styles/inputFocus.css";
+
 :root {
   --surface: #fff;
   --text-primary: #444445;
@@ -239,12 +241,12 @@ p { margin: 0 0 18px; line-height: 1.6; }
   background: var(--surface);
   color: var(--text-primary);
   border: 1px solid var(--surface-subtle);
-  border-radius: 8px;
+  border-radius: 4px;
   font: 400 12px var(--font-chinese);
 }
 .field-control::placeholder { color: var(--text-placeholder); }
 .field-control:hover { border-color: var(--input-border-hover); }
-.field-control:focus { border-color: var(--accent); outline: 1px solid var(--accent); outline-offset: 0; }
+.field-control:focus { border-color: var(--accent); outline: none; box-shadow: none; }
 input.field-control[readonly] { border-color: var(--text-primary); }
 .field-control:disabled { border: 0; background: var(--surface-active); color: var(--surface-subtle); }
 .field-control.field-control:is([aria-invalid="true"], .is-error, :user-invalid):not(:disabled) {
@@ -252,7 +254,7 @@ input.field-control[readonly] { border-color: var(--text-primary); }
   background: var(--surface);
 }
 .field-control.field-control:is([aria-invalid="true"], .is-error, :user-invalid):not(:disabled):focus {
-  outline: 1px solid var(--input-border-error);
+  outline: none;
   outline-offset: 0;
 }
 .form-panel .primary-button, .board-form .primary-button { justify-self: end; }
@@ -492,10 +494,16 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
 }
 .execution-panel {
   position: fixed;
-  right: 18px;
-  bottom: 18px;
-  width: min(710px, 90vw);
-  height: min(440px, 65vh);
+  right: 16px;
+  bottom: 16px;
+  box-sizing: border-box;
+  width: min(900px, calc(100vw - 32px));
+  height: min(620px, calc(100dvh - 32px));
+  max-height: calc(100dvh - 32px);
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  overscroll-behavior: contain;
   z-index: 1000;
   background: white;
   border: 1px solid #bccbe4;
@@ -504,38 +512,66 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
   display: flex;
   flex-direction: column;
 }
-.execution-panel header {
+.execution-panel {
+  color: var(--text-primary);
+  font: 400 12px/1.5 var(--font-chinese);
+}
+.execution-panel > header {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 8px 12px;
+  flex: 0 1 auto;
+  max-height: 24%;
+  overflow: auto;
   border-bottom: 1px solid #e2e8f0;
 }
-.execution-panel header button {
-  margin-left: auto;
+.execution-panel > header strong {
+  font-size: 14px;
 }
+.execution-panel > header button { flex: 0 0 auto; min-height: 28px; padding: 3px 9px; border: 1px solid var(--surface-active); border-radius: 4px; background: var(--surface); color: inherit; font: inherit; cursor: pointer; }
+.execution-panel > header button:first-of-type { margin-left: auto; }
+.execution-panel > header button:disabled { color: var(--text-placeholder); cursor: not-allowed; }
+.execution-panel > header button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.execution-run-status { font-size: 11px; }
+.execution-run-status[data-status="success"] { color: #278559; }
+.execution-panel > .execution-summary, .execution-panel > .execution-footer { flex: 0 1 auto; min-height: 0; max-height: 18%; overflow: auto; padding: 5px 12px; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.execution-panel > .execution-summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 24px; font-size: 11px; color: #66666d; }
+.execution-panel > .execution-summary:empty { display: none; }
+.execution-panel p { margin: 3px 0; line-height: 1.5; }
+.execution-panel > .execution-summary p, .execution-panel > .execution-footer p { margin: 0; }
+.execution-panel > .execution-footer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 3px 16px; max-height: 20%; border-top: 1px solid #e2e8f0; font-size: 11px; color: #66666d; }
+.execution-panel > .execution-footer > p:last-child { flex-basis: 100%; }
+.execution-error { color: #c02d3c; }
 .execution-history-select {
   display: flex;
-  flex-wrap: wrap;
+  flex: 0 0 auto;
   align-items: center;
   gap: 8px;
+  min-width: 0;
+  font-size: 11px;
   padding: 6px 12px;
   border-bottom: 1px solid #e2e8f0;
 }
 .execution-history-select select {
+  min-width: 0;
+  flex: 1;
   max-width: 100%;
-  padding: 5px 8px;
+  padding: 4px 8px;
   border: 1px solid #d3deeb;
-  border-radius: 6px;
+  border-radius: 4px;
   font: inherit;
 }
 .execution-columns {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 30%) minmax(0, 1fr);
   min-height: 0;
-  flex: 1;
+  flex: 1 1 0;
 }
 .execution-columns aside {
-  width: 210px;
+  min-width: 0;
+  overscroll-behavior: contain;
   overflow: auto;
   border-right: 1px solid #e2e8f0;
   display: flex;
@@ -543,20 +579,49 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
   align-items: stretch;
 }
 .execution-columns aside button {
+  flex-shrink: 0;
+  font: inherit;
+  color: inherit;
+  overflow-wrap: anywhere;
+  cursor: pointer;
   text-align: left;
-  padding: 10px;
+  min-height: 36px;
+  padding: 8px 10px;
   background: white;
   border: 0;
   border-bottom: 1px solid #eee;
 }
 .execution-columns aside button.active {
-  background: #eaf1ff;
+  background: #fff9d9;
 }
+.execution-columns aside button:focus-visible { outline: 2px solid #ede186; outline-offset: -2px; }
+.execution-node-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.execution-node-heading > span:first-child { min-width: 0; }
+.execution-node-status { color: #777780; font-size: 11px; white-space: nowrap; }
+.execution-node-arrow { flex: 0 0 auto; font-size: 9px; color: #777780; }
+.execution-node-id { display: block; margin-top: 6px; font-size: 11px; overflow-wrap: anywhere; }
+.execution-data > div, .execution-data section, .execution-data .dv-viewer { min-width: 0; max-width: 100%; }
+/* Execution viewers sit in normal document flow, rather than the fixed-height
+   editor columns. A zero flex basis would collapse their table/JSON body. */
+.execution-data .dv-viewer { flex: none; }
+.execution-data .dv-viewer :is(.dv-table, .dv-json, .dv-schema) { flex: 0 0 auto; max-height: 300px; overflow: auto; }
+.execution-data .dv-viewer .ns-viewtabs { padding: 3px 6px; }
+.execution-data .dv-viewer .dv-tools { padding: 4px 6px; }
+.execution-data .dv-viewer .ns-pagination { padding: 3px 5px; }
 .execution-data {
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
   overflow: auto;
   flex: 1;
   min-width: 0;
-  padding: 13px;
+  padding: 10px 12px;
+}
+.execution-data > div > b { display: block; margin-top: 8px; font-size: 12px; }
+.execution-data > div > b:first-child { margin-top: 0; }
+@media (max-width: 480px) {
+  .execution-columns { grid-template-columns: minmax(0, 35%) minmax(0, 1fr); }
+  .execution-panel { font-size: 12px; }
+  .execution-data, .execution-columns aside button { padding: 8px; }
 }
 .execution-data pre {
   white-space: pre-wrap;

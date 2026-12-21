@@ -41,6 +41,7 @@
       select.value = id;
       select.dispatchEvent(new Event("change", { bubbles: true }));
     });
+    const expandFirst = () => flushSync(() => container.querySelector('.execution-columns aside button').click());
     const check = (condition, message) => {
       if (!condition) throw Error(message);
     };
@@ -48,13 +49,15 @@
     try {
       render();
       selectRun(oldRun.id);
-      check(container.querySelector(".execution-data b")?.textContent === "old-output", "歷史 Run 未選取");
+      expandFirst();
+      check(container.querySelector(".execution-node-id")?.textContent === "old-output", "歷史 Run 未選取");
       render("啟動請求遭拒");
       check(container.querySelector('[role="alert"]')?.textContent === "最新執行：啟動請求遭拒", "歷史預覽隱藏了啟動錯誤");
       check(container.querySelector("header span")?.textContent === "success", "舊 Run 的狀態被新錯誤覆蓋");
-      check(container.querySelector(".execution-data b")?.textContent === "old-output", "舊 Run 的資料被替換");
+      check(container.querySelector(".execution-node-id")?.textContent === "old-output", "舊 Run 的資料被替換");
       selectRun("");
-      check(container.querySelector(".execution-data b")?.textContent === "new-output", "無法切回最新 Run");
+      expandFirst();
+      check(container.querySelector(".execution-node-id")?.textContent === "new-output", "無法切回最新 Run");
       render();
       check(!container.querySelector('[role="alert"]'), "清除新執行錯誤後仍有提示");
       result.textContent = "PASS: execution history and launch error";

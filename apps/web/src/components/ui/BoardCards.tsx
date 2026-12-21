@@ -44,8 +44,8 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
       </button>
       <FloatingMenu label={t(language, 'boardMoreOptions', { name: board.name })} items={[
         { label: t(language, 'boardOpen'), icon: 'edit', onSelect: () => navigate(path) },
-        ...(canShare ? [{ label: t(language, 'boardShareSettings'), icon: 'members' as const, onSelect: () => setSharing(true) }] : []),
-        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:t(language, 'boardMove'),icon:'edit' as const,onSelect:()=>setMoving(true)}] : []),
+        ...(canShare ? [{ label: t(language, 'boardShareSettings'), icon: 'share' as const, onSelect: () => setSharing(true) }] : []),
+        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:t(language, 'boardMove'),icon:'move' as const,onSelect:()=>setMoving(true)}] : []),
         ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: t(language, 'boardRename'), icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: t(language, 'boardDelete'), icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
       ]} />
     </div>

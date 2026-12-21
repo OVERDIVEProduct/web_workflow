@@ -16,7 +16,10 @@ try {
     await contexts[i].route('**/api/boards/board-a/runs/run-a/cancel', route => { assert.equal(i, 1); status = 'cancelled'; cancelledByName = 'Bob'; return route.fulfill({ status: 202, contentType: 'application/json', body: JSON.stringify({ cancelling: true }) }); });
   }
   await Promise.all(pages.map((p,i) => p.goto(`http://127.0.0.1:5198/test/browser/shared-execution-fixture.html?role=${i===2?'viewer':'editor'}`)));
-  for (const page of pages) await page.getByText('shared-output', { exact: false }).first().waitFor();
+  for (const page of pages) {
+    await page.locator('.execution-columns aside button').first().click();
+    await page.getByText('shared-output', { exact: false }).first().waitFor();
+  }
   assert.equal(await pages[2].getByRole('button', { name: 'Stop' }).isDisabled(), true);
   pages[1].once('dialog', dialog => dialog.accept());
   await pages[1].getByRole('button', { name: 'Stop' }).click();
