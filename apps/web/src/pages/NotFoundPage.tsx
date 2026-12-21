@@ -172,9 +172,9 @@ export default function NotFoundPage() {
       <div className="not-found-actions">
         {authReady ? <Link className="button-link" to={signedIn ? ROUTES.dashboard : ROUTES.home}>回去吧</Link>
           : <button className="primary-button" disabled>回去吧</button>}
-        <button type="button" className="not-found-reset" onClick={reset}>重新排列</button>
       </div>
       <span className="not-found-sr-only" role="status">{announcement}</span>
     </div>
+    <button type="button" className="not-found-reset" onClick={reset}>重新排列</button>
   </main>;
 }
