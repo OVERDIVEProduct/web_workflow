@@ -1,0 +1,18 @@
+.landing-templates { padding-block: 48px; }
+.landing-template-content { padding-block: 0; }
+.landing-template-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; padding-top: 16px; }
+.landing-template-item { min-width: 0; }
+.landing-template-item figure { margin: 0; }
+.landing-template-item .template-thumbnail { width: 100%; height: 180px; }
+.landing-template-item figcaption { text-align: center; padding-top: 16px; }
+.landing-template-item h3 { margin: 0 0 9px; font-size: 18px; }
+.landing-template-item p { margin: 0; font-size: 14px; line-height: 1.8; color: var(--text-secondary, #777782); }
+.landing-template-banner { display: grid; place-items: center; height: 260px; margin-top: 32px; overflow: hidden; background-color: var(--surface-subtle); background-image: radial-gradient(var(--input-border-hover) 1px, transparent 1px); background-size: 18px 18px; }
+.landing-template-cta { width: 34%; text-align: center; }
+.landing-template-cta h3 { margin: 0 0 20px; font-size: clamp(21px, 2.5vw, 28px); }
+.landing-template-cta .button-link { display: inline-flex; justify-content: center; }
+@media (max-width: 680px) {
+  .landing-template-grid { grid-template-columns: minmax(0, 1fr); gap: 36px; }
+  .landing-template-item .template-thumbnail { height: 200px; }
+  .landing-template-cta { width: 48%; }
+}

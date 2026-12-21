@@ -52,7 +52,7 @@ export default function AccountMenu({ account, unavailable = false, onRetry, onS
 
   return <div className="topbar-account-menu" ref={menuRef}>
     <button type="button" className="topbar-account icon-control" aria-label="開啟使用者選單" aria-expanded={open} aria-haspopup="menu" title="使用者選單" onClick={() => setOpen(value => !value)}>
-      {unavailable ? <UserRound size={20} aria-hidden="true" /> : <UserAvatar {...avatar} width={20} height={20} alt="" />}
+      {unavailable ? <UserRound size={20} aria-hidden="true" /> : <UserAvatar {...avatar} width={34} height={34} alt="" />}
     </button>
     {open && <div className="topbar-account-card-list" role="menu" aria-label="使用者選單">
       {unavailable ? <>

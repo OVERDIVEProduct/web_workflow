@@ -1,0 +1,21 @@
+.hero-animation { position: relative; margin: 0; min-width: 0; color: var(--text-primary); background: transparent; border: 0; }
+/* Reserve the previous frame height so the left column retains its position. */
+.hero-animation::before { content: ''; display: block; padding-top: calc(61.6667% + 94px); }
+.hero-demo-label { position: absolute; right: 5%; top: 8%; color: #777782; font-size: 11px; }
+.hero-animation-viewport { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); width: 90%; overflow: hidden; background: transparent; }
+.hero-animation-scene > svg { display: block; width: 100%; height: auto; }
+.hero-toolbar-layer, .hero-cursor-layer { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.hero-toolbar-layer { z-index: 1; }
+.hero-cursor-layer { z-index: 2; }
+.hero-small { fill: #73737d; font: 400 12px var(--font-chinese); }
+.hero-board-text { fill: #444445; font: 400 14px var(--font-chinese); }
+.hero-error { fill: #e05454; }
+.hero-node-object, .hero-note-object { overflow: visible; }
+.hero-animation .workflow-node { box-sizing: border-box; }
+.hero-note-object .sticky-note { box-sizing: border-box; cursor: default; }
+.hero-wire { fill: none; stroke: #b1b1b7; stroke-width: 2; stroke-linejoin: round; }
+.hero-data-flow { fill: none; stroke: #81afdf; stroke-width: 3; stroke-dasharray: 6 10; animation: hero-data-travel .65s linear infinite; }
+.hero-toolbar-surface { filter: drop-shadow(0 4px 8px rgb(32 34 53 / .08)); }
+.hero-animation[data-paused=true] * { animation-play-state: paused !important; transition: none !important; }
+@keyframes hero-data-travel { to { stroke-dashoffset: -32; } }
+@media (prefers-reduced-motion: reduce) { .hero-animation * { animation: none !important; transition: none !important; } }

@@ -1,4 +1,5 @@
 import BoardPreviewDialog from "../preview/BoardPreviewDialog";
+import CollaboratorCursor from './CollaboratorCursor';
 import TemplateUnlockDialog from '../../payments/TemplateUnlockDialog';
 import { useTemplateAccess } from '../../payments/useTemplateAccess';
 import { markTemplateGraph, nodeTemplateId, paidTemplate, templateMutationIssue } from '../../../../../../packages/shared/src/templateAccess.js';
@@ -2791,10 +2792,7 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
               <ConnectionKeyboardShortcuts disabled={!canEditBoard} onCancel={cancelConnection} />
               {collab.connected && ready && <ViewportPortal>
                 {collab.collaborators.filter(person => !person.isSelf && person.cursor).map(person => (
-                  <div key={person.clientId} className="editor-remote-cursor" style={{ left: person.cursor!.x, top: person.cursor!.y, color: person.color || "#475569" }}>
-                    <svg width="15" height="20" viewBox="0 0 15 20" aria-hidden="true"><path d="M1 1 L1 16 L5 12 L9 19 L12 17 L8 10 L14 9 Z" fill="currentColor" stroke="white" /></svg>
-                    <span style={{ backgroundColor: person.color || "#475569" }}>{person.name}</span>
-                  </div>
+                  <CollaboratorCursor key={person.clientId} x={person.cursor!.x} y={person.cursor!.y} name={person.name} color={person.color || '#475569'} />
                 ))}
               </ViewportPortal>}
               {canUseComments && <CommentMarkers threads={threads} selectedId={selectedCommentId}

@@ -10,6 +10,7 @@ import {
 } from "./commentStore";
 import "./boardComments.css";
 import UserAvatar from '../../../components/ui/UserAvatar';
+import { isDefaultAvatar } from '../../profile/defaultAvatar';
 import { boardAvatarSource } from "../api/workflowApi";
 
 const filters = ["全部", "未解決", "已解決"] as const;
@@ -54,11 +55,12 @@ export function Avatar({ author }: { author: CommentAuthor }) {
   const avatar = current?.authorId === author.id && current.avatar !== undefined ? current.avatar : author.avatar;
   const thumbnail = avatar?.startsWith("data:image/jpeg;base64,") ? avatar : undefined;
   const live = member && current?.boardId ? boardAvatarSource(current.boardId, author.id.slice('account:'.length)) : undefined;
+  const fallback = thumbnail ?? (isDefaultAvatar(avatar) ? avatar : undefined);
   return <UserAvatar kind={member ? 'member' : 'guest'} identity={author.id}
-    className="board-comment-avatar" src={live ?? thumbnail} fallbackSrc={live ? thumbnail : undefined} width={32} height={32} alt="" />;
+    className="board-comment-avatar" src={live ?? thumbnail} fallbackSrc={fallback} width={32} height={32} alt="" />;
 }
 
-function CommentBubble({ author }: { author: CommentAuthor }) {
+export function CommentBubble({ author }: { author: CommentAuthor }) {
   return <>
     <svg className="board-comment-bubble" viewBox="0 0 32 32" aria-hidden="true">
       <path d="M16 1.5C8 1.5 1.5 7.7 1.5 15.4c0 4.1 1.7 7.6 4.5 10.2L4 31.25l8.5-2.25c1.1.2 2.3.3 3.5.3 8 0 14.5-6.2 14.5-13.9S24 1.5 16 1.5Z" />
