@@ -2,7 +2,7 @@ import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
 import { useEffect, useState } from "react";
 import type { WorkflowNodeKind } from "../types/workflow";
 import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
-import { Download, Upload } from "lucide-react";
+import { Upload } from "lucide-react";
 import BoardSharingDialog from "./BoardSharingDialog";
 import { usePreferences } from "../../preferences/preferences";
 import { t, type TranslationKey } from "../../preferences/translations";
@@ -24,6 +24,7 @@ const nodeTextKeys: Record<Exclude<WorkflowNodeKind, 'stickyNote'>, { name: Tran
   splitOut: { name: 'nodeSplitOut', summary: 'nodeSplitOutSummary' },
   output: { name: 'nodeOutput', summary: 'nodeOutputSummary' },
 };
+const toolbarAssets = `${assets}/toolbar`;
 const tools = executableNodeKinds.map((type) => {
   const definition = nodeRegistry[type];
   return {
@@ -134,7 +135,7 @@ export function EditorToolbar({
 }) {
   const { language, toolbarPosition } = usePreferences();
   return (
-    <div className="editor-dock" data-position={toolbarPosition} role="toolbar" aria-label={t(language, "toolbarLabel")}>
+    <div className="editor-dock" data-position={toolbarPosition} role="toolbar" aria-orientation={toolbarPosition === "side" ? "vertical" : "horizontal"} aria-label={t(language, "toolbarLabel")}>
       <button
         type="button"
         title={t(language, "select")}
@@ -142,7 +143,7 @@ export function EditorToolbar({
         aria-pressed={!commentMode && !activeAnnotation && mode === "select"}
         onClick={() => onMode("select")}
       >
-        <img src={`${assets}/select.svg`} width={24} height={24} alt="" />
+        <img src={`${toolbarAssets}/select.svg`} width={24} height={24} alt="" />
       </button>
       <button
         type="button"
@@ -151,9 +152,9 @@ export function EditorToolbar({
         aria-pressed={!commentMode && !activeAnnotation && mode === "pan"}
         onClick={() => onMode("pan")}
       >
-        <img src={`${assets}/pan.svg`} width={24} height={24} alt="" />
+        <img src={`${toolbarAssets}/pan.svg`} width={24} height={24} alt="" />
       </button>
-      <span className="editor-dock-divider" />
+      <span className="editor-dock-divider" aria-hidden="true" />
       <button
         type="button"
         title={readOnly ? t(language, "stickyDisabled") : t(language, "sticky")}
@@ -162,7 +163,7 @@ export function EditorToolbar({
         aria-pressed={!commentMode && activeAnnotation === "sticky"}
         onClick={() => !readOnly && onAnnotation("sticky")}
       >
-        <img src={`${assets}/sticky.svg`} width={24} height={24} alt="" />
+        <img src={`${toolbarAssets}/sticky.svg`} width={24} height={24} alt="" />
       </button>
       {(["text", "shape"] as const).map((icon) => (
         <button
@@ -174,14 +175,14 @@ export function EditorToolbar({
           onClick={() => !readOnly && onAnnotation(icon)}
           disabled={readOnly}
         >
-          <img src={`${assets}/${icon}.svg`} width={24} height={24} alt="" />
+          <img src={`${toolbarAssets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
       ))}
       <button type="button" title={t(language, "comment")} aria-label={t(language, "comment")}
         aria-pressed={commentMode} disabled={!onStartComment} onClick={onStartComment}>
-        <img src={`${assets}/comment.svg`} width={24} height={24} alt="" />
+        <img src={`${toolbarAssets}/comment.svg`} width={24} height={24} alt="" />
       </button>
-      <span className="editor-dock-divider" />
+      <span className="editor-dock-divider" aria-hidden="true" />
       <button
         type="button"
         className="editor-dock-wide"
@@ -192,7 +193,7 @@ export function EditorToolbar({
         aria-controls={templatePanelOpen ? "editor-template-catalog" : undefined}
         onClick={onToggleTemplatePanel}
       >
-        <img src={`${assets}/template.svg`} width={24} height={24} alt="" />
+        <img src={`${toolbarAssets}/template.svg`} width={24} height={24} alt="" />
       </button>
       <button
         type="button"
@@ -203,13 +204,13 @@ export function EditorToolbar({
         title={t(language, "nodes")}
         onClick={onTogglePanel}
       >
-        <img src={`${assets}/nodes.svg`} width={24} height={24} alt="" />
+        <img src={`${toolbarAssets}/nodes.svg`} width={24} height={24} alt="" />
       </button>
       <button type="button" className="editor-dock-wide" title={readOnly ? t(language, "importDisabled") : t(language, "import")} aria-label={t(language, "import")} disabled={readOnly || !onImport} onClick={readOnly ? undefined : onImport}>
-        <Upload size={20} aria-hidden="true" />
+        <img src={`${toolbarAssets}/import.svg`} width={24} height={24} alt="" />
       </button>
       <button type="button" className="editor-dock-wide" title={t(language, "export")} aria-label={t(language, "export")} disabled={!onExport} onClick={onExport}>
-        <Download size={20} aria-hidden="true" />
+        <Upload size={24} aria-hidden="true" />
       </button>
     </div>
   );

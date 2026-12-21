@@ -82,13 +82,13 @@ export default function ArrowPanel({ edge, onChange: commit, onBack, readOnly = 
       <section className="arrow-heads" aria-label="箭頭端點樣式">
         <div className="arrow-head-heading"><h3>箭頭樣式</h3>
           <img src={`/images/editor/arrow-start-${start}.svg`} width="23" height="19" alt={`起點：${arrowNames[start]}`} />
-          <button type="button" title={linked ? "取消起終點連動" : "連動起終點箭頭"} aria-label="連動起終點箭頭" aria-pressed={linked}
+          <button type="button" className="arrow-link-toggle" title={linked ? "取消起終點連動" : "連動起終點箭頭"} aria-label="連動起終點箭頭" aria-pressed={linked}
             onClick={() => onChange({type: "overdrive", markerStart: undefined, markerEnd: undefined,
               data: {...edge.data, arrowPath: path, arrowLinked: !linked, arrowStart: start, arrowEnd: linked ? end : start}})}>
-            <img src={linked ? "/images/editor/text-link.svg" : "/images/editor/arrow-unlink-0.svg"} width="15" height="15" alt="" /></button>
+            <span className="arrow-link-icon" aria-hidden="true" style={{ maskImage: `url(${linked ? "/images/editor/text-link.svg" : "/images/editor/arrow-unlink-0.svg"})` }} /></button>
           <img src={`/images/editor/arrow-end-${end}.svg`} width="23" height="19" alt={`終點：${arrowNames[end]}`} />
         </div>
-        {(["start", "end"] as const).map(side => <div className="arrow-options" key={side} role="group" aria-label={side === "start" ? "起點箭頭" : "終點箭頭"}>
+        {(linked ? ["start"] as const : ["start", "end"] as const).map(side => <div className="arrow-options" key={side} role="group" aria-label={linked ? "起終點箭頭" : side === "start" ? "起點箭頭" : "終點箭頭"}>
           {arrowNames.map((label, index) => <button type="button" key={label} title={label} aria-label={`${side === "start" ? "起點" : "終點"}：${label}`}
             aria-pressed={(side === "start" ? start : end) === index} onClick={() => selectArrow(side, index)}>
             <img src={`/images/editor/arrow-${side}-${index}.svg`} width="23" height="19" alt="" /></button>)}

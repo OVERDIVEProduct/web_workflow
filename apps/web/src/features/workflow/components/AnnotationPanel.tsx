@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { CSSProperties } from "react";
 import ColorEditor from "./ColorEditor";
 import ColorOpenButton from "./ColorOpenButton";
@@ -44,6 +44,8 @@ export function AnnotationPanel({ beforeLock, style, onChange: commitChange, onB
 }) {
   const [colorField, setColorField] = useState<"backgroundColor" | "color" | "borderColor" | null>(null);
   const [editingLink, setEditingLink] = useState(false);
+  const [linkError, setLinkError] = useState("");
+  const linkErrorId = useId();
   useEffect(() => {
     if (disabled) { setColorField(null); setEditingLink(false); }
   }, [disabled]);
@@ -125,10 +127,15 @@ export function AnnotationPanel({ beforeLock, style, onChange: commitChange, onB
         <div className="annotation-align" role="group" aria-label="文字格式">
           {([["bold","粗體"],["strike","刪除線"],["bullets","條列式"]] as const).map(([key,label]) =>
             <button key={key} title={label} aria-label={label} aria-pressed={!!style[key]} onClick={() => onChange({[key]:!style[key]})}><img src={`/images/editor/text-${key}.svg`} width="16" height="16" alt="" /></button>)}
-          <button title="超連結" aria-label="超連結" aria-expanded={editingLink} aria-pressed={!!style.link} onClick={() => setEditingLink(!editingLink)}><img src="/images/editor/text-link.svg" width="16" height="16" alt="" /></button>
+          <button title="超連結" aria-label="超連結" aria-expanded={editingLink} aria-pressed={!!style.link} onClick={() => { setLinkError(""); setEditingLink(!editingLink); }}><img src="/images/editor/text-link.svg" width="16" height="16" alt="" /></button>
         </div>
-        {editingLink && <form onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("url") as HTMLInputElement; onChange({link:input.value.trim()}); setEditingLink(false); }}>
-          <input ref={link} aria-label="連結網址" name="url" type="url" pattern="https?://.+" defaultValue={style.link ?? ""} placeholder="https://" autoFocus /><button>套用</button>
+        {editingLink && <form className="annotation-link-form" onSubmit={e => { e.preventDefault(); const input = e.currentTarget.elements.namedItem("url") as HTMLInputElement; onChange({link:input.value.trim()}); setLinkError(""); setEditingLink(false); }}>
+          <input ref={link} className="annotation-link-input" aria-label="連結網址" aria-invalid={linkError ? true : undefined} aria-describedby={linkError ? linkErrorId : undefined}
+            name="url" type="url" pattern="https?://.+" defaultValue={style.link ?? ""} placeholder="https://" autoFocus
+            onInvalid={e => setLinkError(e.currentTarget.validationMessage)}
+            onInput={e => { if (linkError) setLinkError(e.currentTarget.validity.valid ? "" : e.currentTarget.validationMessage); }} />
+          <button type="submit" className="annotation-link-apply">套用</button>
+          {linkError && <p id={linkErrorId} className="annotation-link-error" role="alert">{linkError}</p>}
         </form>}
         <div role="group" aria-label="文字排版" className="annotation-align">{alignments.map(([value, label]) => <button type="button" key={value} title={label} aria-label={label} aria-pressed={textAlign === value} disabled={style.kind === "shape" && value !== "center"} onClick={() => onChange({ textAlign: value })}><img src={`/images/editor/text-${value}.svg`} width="16" height="16" alt="" /></button>)}</div>
       </section>
