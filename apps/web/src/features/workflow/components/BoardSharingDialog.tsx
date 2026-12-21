@@ -14,14 +14,22 @@ export default function BoardSharingDialog({ boardId, boardName, onClose }: { bo
   const [email, setEmail] = useState('');
   const [principal] = useState(getRegisteredAccountId);
   const [duration,setDuration]=useState<BoardInviteDuration>('24h');
-  const [linkMessage,setLinkMessage]=useState('');
+  const [copyState, setCopyState] = useState<'copied' | 'manual'>();
+  const boardUrl = new URL(ROUTES.workflow(boardId), window.location.origin).href;
   const [permission, setPermission] = useState<GuestPermission>('檢視者');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   async function reload() { const value = await fetchBoardSharing(boardId,principal??undefined); setSharing(value); setMode(value.accessMode); setAllowed(value.allowedMemberIds); setMemberPermissions(value.memberPermissions ?? []); }
   useEffect(() => { ref.current?.showModal(); void reload().catch(issue => setError(issue instanceof Error ? issue.message : '無法讀取分享設定。')); }, [boardId]);
   useEffect(()=>{const close=()=>{if(getRegisteredAccountId()!==principal)onClose();};window.addEventListener(accountChanged,close);window.addEventListener('storage',close);return()=>{window.removeEventListener(accountChanged,close);window.removeEventListener('storage',close);};},[principal,onClose]);
-  async function run(task: () => Promise<unknown>, fallback: string) { setBusy(true); setError(''); try { await task(); await reload(); } catch (issue) { setError(issue instanceof Error ? issue.message : fallback); } finally { setBusy(false); } }
+  async function run(task: () => Promise<unknown>, fallback: string) {
+    setBusy(true); setError('');
+    try { await task(); await reload(); }
+    catch (issue) {
+      if (issue instanceof Error && 'status' in issue && (issue.status === 401 || issue.status === 403)) setSharing(null);
+      setError(issue instanceof Error ? issue.message : fallback);
+    } finally { setBusy(false); }
+  }
   function invite(event: FormEvent<HTMLFormElement>) { event.preventDefault(); void run(async () => { await inviteBoardGuest(boardId, email, permission,duration,principal??''); setEmail(''); }, '邀請外部協作者失敗。'); }
   return <dialog ref={ref} className="board-dialog board-sharing-dialog" aria-labelledby="board-sharing-title" onCancel={event => { event.preventDefault(); onClose(); }}>
     <div className="section-heading"><h2 id="board-sharing-title">分享</h2><button type="button" className="icon-control" aria-label="關閉" onClick={onClose}>×</button></div>
@@ -55,8 +63,9 @@ export default function BoardSharingDialog({ boardId, boardName, onClose }: { bo
           </section>;
         })}
       </section>
-      <button type="button" className="team-secondary" onClick={async()=>{try{await navigator.clipboard.writeText(new URL(ROUTES.workflow(boardId), window.location.origin).href);setLinkMessage('連結已複製，僅有白板權限的會員可開啟。');}catch{setLinkMessage('請複製瀏覽器網址。');}}}>複製白板連結</button>
-      {linkMessage&&<p role="status">{linkMessage}</p>}
+      <button type="button" className="team-secondary" onClick={async()=>{try{await navigator.clipboard.writeText(boardUrl);setCopyState('copied');}catch{setCopyState('manual');}}}>複製白板連結</button>
+      {copyState === 'copied' && <p role="status">連結已複製，僅有白板權限的會員可開啟。</p>}
+      {copyState === 'manual' && <label>白板連結<input className="field-control" value={boardUrl} readOnly onFocus={event => event.currentTarget.select()} /></label>}
     </> : !error && <p className="notice">正在載入分享設定…</p>}
     {error && <p className="notice" role="alert">{error}</p>}
   </dialog>;

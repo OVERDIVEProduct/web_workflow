@@ -237,7 +237,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
     setSharingOpen(false);
     if (!boardId || !account || !canManageSharing || localDraft) return;
     let current = true;
-    // 分享管理權由既有分享 API 確認，畫布的擁有者角色僅作為初步條件。
+    // Verify the current sharing permission before exposing the editor action.
     void fetchBoardSharing(boardId, account).then(() => {
       if (current) setVerifiedShare({ boardId, account });
     }).catch(() => { /* 未確認分享權限時不顯示管理入口。 */ });

@@ -22,7 +22,7 @@ async function request<T>(path: string, method = 'GET', body: object = {}, expec
     ...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,expectedAccountId:id})}) });
   const payload = await response.json().catch(() => null) as (T & { error?: string; accountId?: string }) | null;
   if(getRegisteredAccountId()!==id)throw new Error('會員已切換。');
-  if (!response.ok || !payload) throw new Error(payload?.error ?? `分享設定請求失敗（${response.status}）。`);
+  if (!response.ok || !payload) throw Object.assign(new Error(payload?.error ?? `分享設定請求失敗（${response.status}）。`), { status: response.status });
   if(payload.accountId!==id)throw new Error('會員工作階段已變更，請重新整理。');
   return payload;
 }

@@ -11,6 +11,7 @@ import {
 import "./boardComments.css";
 import UserAvatar from '../../../components/ui/UserAvatar';
 import { isDefaultAvatar } from '../../profile/defaultAvatar';
+import { boardAvatarSource } from "../api/workflowApi";
 
 const filters = ["全部", "未解決", "已解決"] as const;
 const pageSize = 5;
@@ -46,14 +47,17 @@ export function useBoardComments(store?: CommentStore) {
   return threads;
 }
 
-export const CurrentCommentAvatar = createContext<{ authorId: string; avatar: string | null } | undefined>(undefined);
+export const CurrentCommentAvatar = createContext<{ authorId: string; avatar?: string | null; boardId?: string } | undefined>(undefined);
 
 export function Avatar({ author }: { author: CommentAuthor }) {
   const current = useContext(CurrentCommentAvatar);
-  const avatar = current?.authorId === author.id ? current.avatar : author.avatar;
-  const source = avatar?.startsWith("data:image/jpeg;base64,") ? avatar : undefined;
-  return <UserAvatar kind={author.id.startsWith('account:') ? 'member' : 'guest'} identity={author.id}
-    className="board-comment-avatar" src={source} fallbackSrc={isDefaultAvatar(avatar) ? avatar : undefined} width={32} height={32} alt="" />;
+  const member = author.id.startsWith('account:');
+  const avatar = current?.authorId === author.id && current.avatar !== undefined ? current.avatar : author.avatar;
+  const thumbnail = avatar?.startsWith("data:image/jpeg;base64,") ? avatar : undefined;
+  const live = member && current?.boardId ? boardAvatarSource(current.boardId, author.id.slice('account:'.length)) : undefined;
+  const fallback = thumbnail ?? (isDefaultAvatar(avatar) ? avatar : undefined);
+  return <UserAvatar kind={member ? 'member' : 'guest'} identity={author.id}
+    className="board-comment-avatar" src={live ?? thumbnail} fallbackSrc={fallback} width={32} height={32} alt="" />;
 }
 
 export function CommentBubble({ author }: { author: CommentAuthor }) {

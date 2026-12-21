@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
-import { createBoardShareRepository,boardInvitationDays,canManageBoardShare } from '../src/boardModules/boardShareRepository.js';
+import { createBoardShareRepository,boardInvitationDays } from '../src/boardModules/boardShareRepository.js';
 import { handleBoardSharingRequest,allowsUnverifiedBoardInvitation } from '../src/boardModules/boardSharing.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { hashSessionToken } from '../src/accountSessions.js';
@@ -24,7 +24,12 @@ function fixture({scope='personal',verified=true,allowDev=false,recipientRole=nu
     if(sql.startsWith('SELECT id,project_id,direct_team_id FROM boards')){assert.match(sql,/FOR UPDATE/);events.push('board-lock');return read(a[0]===boardId?[{id:boardId,project_id:project?'project-a':null,direct_team_id:scope==='team'?'team-a':null}]:[]);}
     if(sql.startsWith('SELECT id,team_id FROM projects')){events.push('project-lock');return read([{id:'project-a',team_id:'team-a'}]);}
     if(sql.startsWith('SELECT id FROM teams')){events.push('team-lock');return read([{id:'team-a'}]);}
+    if(sql.startsWith('SELECT project_id AS projectId'))return read(a[0]===boardId?[context(owner.id)]:[]);
+    if(sql.includes('WHERE id = ? AND owner_user_id = ?'))return read(a[0]===boardId&&a[1]===owner.id?[{id:boardId}]:[]);
     if(sql.includes('FROM boards b LEFT JOIN user_accounts'))return read(a.at(-1)===boardId?[context(a[1])]:[]);
+    if(sql.includes('FROM boards b')&&sql.includes('AS creatorId'))return read(a.at(-1)===boardId?[context(a[1])]:[]);
+    if(sql.startsWith('SELECT role_override AS permission'))return read(state.rules.filter(r=>r[0]===a[0]&&r[1]===a[1]).map(r=>({isAllowed:r[2],permission:r[3]})));
+    if(sql.startsWith('SELECT role AS permission FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)).map(g=>({permission:g.role})));
     if(sql.startsWith('SELECT id,email FROM user_accounts')){assert.match(sql,/FOR UPDATE/);const m=accounts.filter(x=>x.email===a[0]);return read(unknown?[]:ambiguous?[...m,...m]:m);}
     if(sql.startsWith('SELECT u.id,u.email,')){assert.match(sql,/attempts<5/);assert.match(sql,/LOWER\(v.email\)=LOWER\(u.email\)/);return read(accounts.filter(x=>x.id===a[0]));}
     if(sql.startsWith('SELECT 1 FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)));
@@ -92,7 +97,23 @@ test('S08 personal direct grants list and authorize by stable ID (not reused ema
  const r={boardId,userId:recipient.id,email:'changed@invalid.example'};assert.equal(await acl.getBoardRole(db,r),'guest-viewer');assert.equal(await acl.authorizeBoard(db,{...r,action:'board:read'}),true);assert.equal(await acl.authorizeBoard(db,{...r,action:'board:edit'}),false);assert.equal(await acl.authorizeBoard(db,{...r,action:'board:delete'}),false);const list=await acl.listBoards(db,r);assert.equal(list.length,1);assert.equal(list[0].isDirectShare,true);assert.equal(list[0].canMove,false);
  assert.equal(await acl.authorizeBoard(db,{...r,userId:other.id,email:recipient.email,action:'board:read'}),false);permission='編輯者';assert.equal(await acl.authorizeBoard(db,{...r,action:'workflow:execute'}),true);permission=null;assert.equal(await acl.authorizeBoard(db,{...r,action:'board:read'}),false);assert.ok(calls.every(([s])=>!s.includes('board_team_guest_invitations')));
 });
-test('S08 original management boundary does not confer manage to external editors',()=>{for(const [b,id,expected] of [[{boardOwnerId:owner.id},owner.id,true],[{boardOwnerId:owner.id},recipient.id,false],[{teamId:'t',creatorId:owner.id,teamRole:'檢視者',projectVisibility:'Public'},owner.id,true],[{teamId:'t',creatorId:owner.id,projectMemberSource:'external',projectRole:'編輯者'},owner.id,false],[{teamId:'t',ownerId:owner.id},owner.id,true]])assert.equal(canManageBoardShare(b,id),expected);});
+test('sharing follows the effective board role and rechecks it for mutations', async () => {
+ const rules = { accessMode:'團隊成員皆可存取', allowedMemberIds:[], memberPermissions:[] };
+ const internal = fixture({scope:'project',recipientRole:'編輯者'});
+ assert.equal((await internal.repo.sharing(recipient,boardId)).teamId,'team-a');
+ await internal.repo.updateRules(recipient,boardId,rules);
+ await internal.repo.updateRules(owner,boardId,{...rules, memberPermissions:[{userId:recipient.id,permission:'檢視者'}]});
+ const count = internal.writes.length;
+ await assert.rejects(internal.repo.sharing(recipient,boardId),{status:403});
+ await assert.rejects(internal.repo.updateRules(recipient,boardId,rules),{status:403});
+ assert.equal(internal.writes.length,count);
+
+ const personal = fixture();
+ const {id} = await personal.repo.invite(owner,boardId,{...inviteInput,permission:'編輯者'});
+ await personal.repo.respond(recipient,id,true);
+ await assert.rejects(personal.repo.sharing(recipient,boardId),{status:403});
+ await assert.rejects(personal.repo.invite(recipient,boardId,{email:other.email,permission:'檢視者'}),{status:403});
+});
 test('S08 HTTP requires cookie, origin, expectedAccountId; routes all mutations and rechecks after successful commit only',async()=>{
  const calls=[],rechecks=[];const pool={async execute(s,a){assert.match(s,/account_sessions/);return [a[0].equals(hashSessionToken('s08'))?[owner]:[]];}};
  const repo=new Proxy({}, {get:(_,name)=>async(...args)=>{calls.push([name,args]);if(name==='inbox')return [];if(name==='sharing')return {guests:[]};return {ok:true,boardId,accessChanged:name==='change'};}});

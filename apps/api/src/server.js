@@ -40,6 +40,7 @@ import { createMysqlPoolOptions } from "./mysqlConfig.js";
 import { assertSchemaVersion, schemaVersion } from "./schemaContract.js";
 import { createBoardPersistenceService } from "./boardModules/index.js";
 import { handleBoardApiRequest } from "./boardModules/boardHttpApi.js";
+import { sendAccountAvatar } from "./accountAvatar.js";
 import { attachBoardCollaborationGateway } from "./boardModules/boardCollaboration.js";
 import {
   isEmailConfigured,
@@ -730,15 +731,9 @@ const server = http.createServer(async (req, res) => {
           "SELECT avatar_data, avatar_mime_type FROM user_accounts WHERE id = ?",
           [session.id],
         );
-        if (!rows[0]?.avatar_data)
+        if (!sendAccountAvatar(res, rows[0]))
           return sendJson(res, 404, { error: "尚未設定頭像。" });
-        res.writeHead(200, {
-          "Content-Type": rows[0].avatar_mime_type,
-          "Content-Length": rows[0].avatar_data.length,
-          "Cache-Control": "private, no-store",
-          "X-Content-Type-Options": "nosniff",
-        });
-        return res.end(rows[0].avatar_data);
+        return;
       }
 
       if (url.pathname === "/api/account/avatar" && req.method === "PUT") {
