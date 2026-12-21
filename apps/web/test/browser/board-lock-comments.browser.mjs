@@ -47,6 +47,78 @@ runBoardTest("board-lock-comments", async (browser) => {
   await expect(items).toHaveCount(5);
   await click("已解決");
   await expect(items).toHaveCount(0);
+  async function checkPanels(count) {
+    await expect(page.locator(".board-comment-panel")).toHaveCount(count);
+    await expect.poll(() => page.evaluate(() => {
+      const rect = (selector) => document.querySelector(selector).getBoundingClientRect();
+      const board = rect(".editor-wrap");
+      const dock = rect(".editor-dock");
+      const panels = [...document.querySelectorAll(".board-comment-panel")];
+      const overlaps = (a, b) => a.left < b.right && a.right > b.left &&
+        a.top < b.bottom && a.bottom > b.top;
+      return panels.every((panel, i) => {
+        const box = panel.getBoundingClientRect();
+        const heading = panel.querySelector(".board-comment-heading").getBoundingClientRect();
+        return box.left >= Math.max(0, board.left) && box.top >= Math.max(0, board.top) &&
+          box.right <= Math.min(innerWidth, board.right) && box.bottom <= Math.min(innerHeight, board.bottom) &&
+          heading.top >= box.top && heading.bottom <= box.bottom &&
+          !overlaps(box, dock) && (!i || !overlaps(box, panels[0].getBoundingClientRect()));
+      });
+    })).toBe(true);
+  }
+
+  async function switchToolbar(toolbarPosition) {
+    await page.evaluate(async (toolbarPosition) => {
+      const { updatePreferences } = await import("/src/features/preferences/preferences.ts");
+      updatePreferences({ toolbarPosition });
+    }, toolbarPosition);
+    await expect(page.locator(".editor-dock")).toHaveAttribute("data-position", toolbarPosition);
+  }
+
+  await click("全部");
+  for (const width of [1440, 640, 400]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : 620 });
+    for (const position of ["bottom", "side"]) {
+      await switchToolbar(position);
+      await checkPanels(1);
+    }
+  }
+  await items.first().click();
+  await checkPanels(2);
+  await click("展開留言總覽");
+  await checkPanels(2);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await checkPanels(2);
+  await switchToolbar("bottom");
+  await checkPanels(2);
+  await page.setViewportSize({ width: 640, height: 520 });
+  await checkPanels(2);
+  await click("收折留言總覽");
+  await click("關閉留言總覽");
+  await checkPanels(1);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await click("關閉留言討論");
+
+  for (const position of ["bottom", "side"]) {
+    await switchToolbar(position);
+    const board = await page.locator(".editor-wrap").boundingBox();
+    for (const x of [12, board.width - 12]) {
+      for (const y of [12, board.height - 12]) {
+        await click("新增留言");
+        await page.getByLabel("在白板選擇留言位置").click({ position: { x, y } });
+        await checkPanels(1);
+        const panel = await page.locator(".board-comment-floating").boundingBox();
+        assert(x === 12 ? panel.x > board.x + x : panel.x + panel.width < board.x + x);
+        await page.locator(".board-comment-form textarea").fill("邊界測試");
+        await click("送出留言");
+        await expect(page.locator(".board-comment-messages")).toContainText("邊界測試");
+        await checkPanels(1);
+        const discussion = await page.locator(".board-comment-floating").boundingBox();
+        assert(x === 12 ? discussion.x > board.x + x : discussion.x + discussion.width < board.x + x);
+        await click("關閉留言討論");
+      }
+    }
+  }
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   assert.deepEqual(await graph(), before);
   console.log("PASS local Markdown, filters, pages and IndexedDB isolation");

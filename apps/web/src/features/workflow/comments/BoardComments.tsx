@@ -20,6 +20,18 @@ const panelGap = 14;
 const dateFormat = new Intl.DateTimeFormat("zh-TW", { dateStyle: "short", timeStyle: "short" });
 const timeFormat = new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
+function panelArea(board: HTMLElement, dock: Element | null) {
+  const bounds = board.getBoundingClientRect();
+  const toolbar = dock?.getBoundingClientRect();
+  const side = dock?.getAttribute("data-position") === "side";
+  const left = Math.max(0, -bounds.left) + 12;
+  const top = Math.max(0, -bounds.top) + 12;
+  const right = Math.min(bounds.right, window.innerWidth, side && toolbar ? toolbar.left : Infinity) - bounds.left - 12;
+  const bottom = Math.min(bounds.bottom, window.innerHeight, !side && toolbar ? toolbar.top : Infinity) - bounds.top - 12;
+  const width = Math.min(panelWidth, Math.max(0, right - left));
+  return { bounds, left, top, right, bottom, width, stack: right - left < width * 2 + panelGap };
+}
+
 function formatDate(timestamp: number) {
   const date = new Date(timestamp);
   return date.toDateString() === new Date().toDateString() ? `今天 ${timeFormat.format(date)}` : dateFormat.format(date);
@@ -114,12 +126,13 @@ function ReplyCount({ count }: { count: number }) {
   </span>;
 }
 
-export function CommentOverview({ threads, selectedId, anchor, canvas, panel, collapsed, onCollapse, onClose, onLocate }: {
+export function CommentOverview({ threads, selectedId, anchor, canvas, panel, hasFloating, collapsed, onCollapse, onClose, onLocate }: {
   threads: CommentThread[];
   selectedId?: string;
   anchor: RefObject<HTMLButtonElement | null>;
   canvas: RefObject<HTMLDivElement | null>;
   panel: RefObject<HTMLElement | null>;
+  hasFloating: boolean;
   collapsed: boolean;
   onCollapse: () => void;
   onClose: () => void;
@@ -138,15 +151,19 @@ export function CommentOverview({ threads, selectedId, anchor, canvas, panel, co
     const board = canvas.current;
     const element = panel.current;
     if (!board || !element || !button) return;
+    const dock = board.querySelector(".editor-dock");
     function layout() {
       if (!board || !element || !button) return;
-      const bounds = board.getBoundingClientRect();
+      const area = panelArea(board, dock);
+      const { bounds, width, right, bottom } = area;
       const target = button.getBoundingClientRect();
-      const top = target.bottom + panelGap - bounds.top;
-      const width = Math.min(panelWidth, Math.max(0, bounds.width - 16));
-      const left = Math.max(8, Math.min(bounds.width - width - 8, target.right - bounds.left - width));
+      const top = Math.max(area.top, target.bottom + panelGap - bounds.top);
+      const edge = hasFloating ? right : Math.min(right, target.right - bounds.left);
+      const left = Math.max(area.left, edge - width);
+      const available = bottom - top;
+      const maxHeight = hasFloating && area.stack ? Math.max(160, available * .45) : available;
       Object.assign(element.style, { width: `${width}px`, left: `${left}px`, top: `${top}px`,
-        maxHeight: `${Math.max(0, bounds.height - top - 12)}px` });
+        maxHeight: `${Math.max(0, Math.min(available, maxHeight))}px` });
     }
     layout();
     let frame = 0;
@@ -156,6 +173,7 @@ export function CommentOverview({ threads, selectedId, anchor, canvas, panel, co
     };
     const observer = new ResizeObserver(scheduleLayout);
     observer.observe(board);
+    if (dock) observer.observe(dock);
     observer.observe(button);
     if (button.parentElement) observer.observe(button.parentElement);
     window.addEventListener("resize", scheduleLayout);
@@ -164,7 +182,7 @@ export function CommentOverview({ threads, selectedId, anchor, canvas, panel, co
       cancelAnimationFrame(frame);
       window.removeEventListener("resize", scheduleLayout);
     };
-  }, [anchor, canvas, panel]);
+  }, [anchor, canvas, panel, hasFloating]);
 
   useLayoutEffect(() => {
     if (!collapsed && list.current) list.current.scrollTop = savedScroll.current;
@@ -306,37 +324,37 @@ export function CommentFloatingPanel({ point, canvas, overview, isOverviewVisibl
     const element = panel.current;
     if (!board || !element) return;
     const dock = board.querySelector(".editor-dock");
-    const overviewPanel = overview.current;
+    const overviewPanel = overview.current ?? board.querySelector(".board-comment-overview");
 
     function layout() {
       if (!board || !element) return;
-      const bounds = board.getBoundingClientRect();
-      const width = Math.min(panelWidth, Math.max(0, bounds.width - 24));
-      const dockTop = dock ? dock.getBoundingClientRect().top - bounds.top : bounds.height;
-      const maxHeight = Math.max(0, dockTop - 24);
+      const area = panelArea(board, dock);
+      const { bounds, width, bottom } = area;
+      const rect = overviewPanel?.getBoundingClientRect();
+      const minTop = rect && area.stack ? rect.bottom - bounds.top + panelGap : area.top;
+      const maxHeight = Math.max(0, bottom - minTop);
       element.style.width = `${width}px`;
       element.style.maxHeight = `${maxHeight}px`;
       const height = element.offsetHeight;
       const x = point.x * viewport.zoom + viewport.x;
       const y = point.y * viewport.zoom + viewport.y;
-      const maxLeft = Math.max(12, bounds.width - width - 12);
-      const clampLeft = (left: number) => Math.min(maxLeft, Math.max(12, left));
-      const maxTop = Math.max(12, dockTop - height - 12);
-      const clampTop = (top: number) => Math.min(maxTop, Math.max(12, top));
+      const maxLeft = area.right - width;
+      const clampLeft = (left: number) => Math.max(area.left, Math.min(maxLeft, left));
+      const clampTop = (top: number) => Math.max(minTop, Math.min(bottom - height, top));
       const preferredTop = clampTop(y - 30);
       const right = x + 38;
       const left = x - width - panelGap;
       const preferred = right <= maxLeft ? right : left;
       const candidates = [preferred, preferred === right ? left : right].map(position =>
         ({ left: clampLeft(position), top: preferredTop }));
-      if (overviewPanel) {
-        const rect = overviewPanel.getBoundingClientRect();
+      if (rect && !area.stack) {
         const ox = rect.left - bounds.left;
         const oy = rect.top - bounds.top;
         const overlap = (candidate: { left: number; top: number }) =>
           Math.max(0, Math.min(candidate.left + width, ox + rect.width) - Math.max(candidate.left, ox)) *
           Math.max(0, Math.min(candidate.top + height, oy + rect.height) - Math.max(candidate.top, oy));
         candidates.push({ left: clampLeft(preferred), top: clampTop(oy + rect.height + panelGap) });
+        candidates.push({ left: clampLeft(ox - width - panelGap), top: preferredTop });
         candidates.sort((a, b) => overlap(a) - overlap(b));
       }
       element.style.left = `${candidates[0].left}px`;

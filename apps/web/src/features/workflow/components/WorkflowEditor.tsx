@@ -3092,7 +3092,8 @@ export default function WorkflowEditor({ workflowId, templateTest = false, demoM
             {canUseComments && commentPanel?.kind === "placing" && <button type="button" className="board-comment-placement"
               aria-label="在白板選擇留言位置" autoFocus onPointerDown={event => event.stopPropagation()} onClick={placeComment} />}
             {canUseComments && commentOverview && <CommentOverview threads={threads} selectedId={activeComment?.id} anchor={commentOverviewButton}
-              canvas={editorRef} panel={commentOverviewElement} collapsed={commentOverview === "collapsed"}
+              canvas={editorRef} panel={commentOverviewElement} hasFloating={Boolean(commentDraft || visibleDiscussion)}
+              collapsed={commentOverview === "collapsed"}
               onCollapse={() => setCommentOverview(value => value === "collapsed" ? "expanded" : "collapsed")}
               onClose={() => setCommentOverview(undefined)} onLocate={thread => openComment(thread, true)} />}
             {commentConfirm.confirmation && <CommentConfirm kind={commentConfirm.confirmation.kind}
