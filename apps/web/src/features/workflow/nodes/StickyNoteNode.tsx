@@ -9,6 +9,7 @@ import { getTemplateTextPadding } from "../templates/catalog";
 import MarkdownText from "../components/MarkdownText";
 import { useShapeTextBounds } from "./useShapeTextBounds";
 import ShapeResizeControls from "./ShapeResizeControls";
+import StickyNotePaper from "../components/StickyNotePaper";
 
 const templatePorts = {
   left: Position.Left, right: Position.Right, top: Position.Top, bottom: Position.Bottom,
@@ -218,9 +219,7 @@ export default function StickyNoteNode({
       }}
       title={readOnly ? "唯讀" : editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯") : kind === "sticky" ? "雙擊編輯便條紙（支援 Markdown）" : "雙擊編輯文字（支援 Markdown）"}
     >
-      {kind === "sticky" && <div className="sticky-note-paper-shadow" aria-hidden="true">
-        <div className="sticky-note-paper" style={{ backgroundColor: appearance.backgroundColor ?? "var(--note-bg)" }} />
-      </div>}
+      {kind === "sticky" && <StickyNotePaper backgroundColor={appearance.backgroundColor} />}
       {shape && <svg className="annotation-geometry" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
         <path d={shape[1]} fill={appearance.backgroundColor ?? "#FFFFFF"} stroke={appearance.borderColor ?? "#444445"} strokeWidth={appearance.borderWidth ?? 1} vectorEffect="non-scaling-stroke" strokeLinejoin="round" />
       </svg>}

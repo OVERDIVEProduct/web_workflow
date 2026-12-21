@@ -6328,6 +6328,169 @@ export default function WorkflowEditor({
                     onBack={closeStylePanel}
                   />
                 )}
+                workflowId={workflowId}
+                onChange={(changes, defaults) =>
+                  updateNodeConfig(editingNode.id, changes, defaults)
+                }
+                onPinnedDataChange={canEditBoard && liveNode ? pinnedData => updateNodePinnedData(editingNode.id, pinnedData) : undefined}
+                onClose={() => { openedNode.current = null; setEditingNodeId(null); }}
+                onExecuteToHere={() => startWorkflow(editingNode.id)}
+                onExecuteStep={executeNodeStep}
+                executionAllowed={canExecute && canEditBoard && Boolean(liveNode)}
+                onCancelExecution={() => void cancelWorkflow()}
+                executionBusy={executing}
+                targetStatus={isEditingRunTarget ? run?.status : undefined}
+                executionError={
+                  isEditingRunTarget ? runError || run?.error || "" : ""
+                }
+                stale={editingStale}
+              />
+            )}
+            {sharedDetailId && useBoardSnapshotExecution && !boardDeleted && !executionOpen && (
+              <SharedExecutionPanel key={`${workflowId}:${sharedDetailId}`} base={API_BASE} boardId={workflowId}
+                runId={sharedDetailId} canCancel={canExecute} onClose={() => setSharedDetailId(null)} />
+            )}
+            {executionOpen && (
+              <ExecutionPanel
+                key={activeRunId}
+                run={run}
+                previousRuns={previousRuns}
+                error={runError}
+                onClose={() => setExecutionOpen(false)}
+                onCancel={() => void cancelWorkflow()}
+                active={executing}
+                onRetry={pollPaused ? () => { setPollPaused(false); setPollAttempt(n => n + 1); } : undefined}
+                staleNodeIds={staleNodeIds}
+                staleByRun={new Map(viewerRunGroups.map(group => [group.id, group.staleNodeIds]))}
+              />
+            )}
+            {templateTest && (
+              <div className="template-test-connection" role="status">
+                {!collab.connected ? "即時 WebSocket 尚未連線（Room: " + collab.roomId + "），範本可離線操作。" :
+                  !ready ? "WebSocket 已連線，正在載入測試白板…" : "即時協作已同步 · " + collab.collaborators.length + " 人在線"}
+              </div>
+            )}
+            {canUseComments && commentPanel?.kind === "placing" && <button type="button" className="board-comment-placement"
+              aria-label="在白板選擇留言位置" autoFocus onPointerDown={event => event.stopPropagation()} onClick={placeComment} />}
+            {canUseComments && commentOverview && <CommentOverview threads={threads} selectedId={activeComment?.id} anchor={commentOverviewButton}
+              canvas={editorRef} panel={commentOverviewElement} hasFloating={Boolean(commentDraft || visibleDiscussion)}
+              collapsed={commentOverview === "collapsed"}
+              onCollapse={() => setCommentOverview(value => value === "collapsed" ? "expanded" : "collapsed")}
+              onClose={() => setCommentOverview(undefined)} onLocate={thread => openComment(thread, true)} />}
+            {commentConfirm.confirmation && <CommentConfirm kind={commentConfirm.confirmation.kind}
+              onAccept={commentConfirm.accept} onCancel={commentConfirm.cancel} />}
+            <EditorToolbar
+              readOnly={!canEditBoard}
+              mode={toolMode}
+              onMode={mode => changeCommentTool(() => {
+                setRetainedAnnotation(undefined);
+                if (activeStyle) setClosingStyle(activeStyle);
+                setPlacementTemplate(undefined); setPlacementPoint(undefined);
+                setSelectedGroupId(undefined); setDraftKind(undefined); setToolMode(mode);
+                setToolPanel(null); setAnnotationId(null); setEdgePanelId(null);
+              })}
+              activeAnnotation={activeStyle && (activeStyle.kind ?? "sticky")}
+              onAnnotation={kind => mayWrite() && changeCommentTool(() => chooseAnnotation(kind))}
+              commentMode={commentPanel?.kind === "placing" || commentPanel?.kind === "draft"}
+              onStartComment={canUseComments ? startComment : undefined}
+              panelOpen={toolPanel === "nodes"}
+              onTogglePanel={() => changeCommentTool(() => toggleToolPanel("nodes"))}
+              templatePanelOpen={toolPanel === "templates"}
+              onToggleTemplatePanel={localTemplates ? () => changeCommentTool(() => toggleToolPanel("templates")) : undefined}
+              onImport={(boardAccess === "local" || boardAccess === "authorized") && canEditBoard ? () => changeCommentTool(() => { if (mayWrite()) setTransferMode("import"); }) : undefined}
+              onExport={(boardAccess === "local" && ready) || boardAccess === "authorized" ? () => changeCommentTool(() => setTransferMode("export")) : undefined}
+            />
+          </div>
+          {transferMode && (transferMode === "export" || canEditBoard) && !templateTest && (boardAccess === "local" || boardAccess === "authorized") && <BoardTransferDialog
+            key={transferMode} mode={transferMode} mayImport={mayWrite} submitting={importing}
+            boardName={boardMetadata?.name ?? "白板"}
+            settings={boardMetadata ? { width: boardMetadata.width, height: boardMetadata.height, pixelRatio: boardMetadata.pixelRatio } : undefined}
+            graph={{ nodes, edges, groups }}
+            serverExportAvailable={serverExportAvailable}
+            serverImportAvailable={serverImportAvailable}
+            onExport={serverExportAvailable ? (includePinnedData) => {
+              if (!isDurablySaved()) { requestConfirmation(); throw Error("MySQL 尚未確認目前編輯，請等待儲存完成後匯出。"); }
+              return exportBoardJsonFromServer(workflowId, includePinnedData);
+            } : undefined}
+            onClose={() => setTransferMode(null)}
+            onImport={async (data: ParsedBoardImport) => {
+              if (!mayWrite()) throw Error("白板目前無法匯入。");
+              if (serverImportAvailable) {
+                if (!isDurablySaved()) { requestConfirmation(); throw Error("目前白板尚未確認儲存；請先確認或匯出備份再匯入新白板。"); }
+                const document = exportBoardJson({ boardName: data.board.name, settings: data.board.settings, graph: data.graph, includePinnedData: true });
+                const result = await importBoardJsonToServer(targetProjectId ?? undefined, document);
+                const id = result.boardId;
+                saveBoard({ id, name: data.board.name, owner: "self", createdAt: Date.now(), projectId: result.board?.project_id ?? undefined, storage: "server", isMine:true,isDirectShare:false,canMove:!result.board?.project_id, ...data.board.settings });
+                try { localStorage.setItem("overdrive:board-import-notice:" + id, "匯入完成：伺服器已建立新白板；新 Yjs 狀態已初始化。"); } catch { /* confirmed server import is not undone by a failed notice */ }
+                setTransferMode(null);
+                navigate("/workflows/" + encodeURIComponent(id));
+                return;
+              }
+              if (boardAccess !== "local" && authorizedMetadata?.accessRole !== "guest-editor") throw new Error("尚未取得白板權限，不能匯入。");
+              if (isLocalDraft && !await localPersistence.flush({ id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current })) throw Error("本機原始白板尚未儲存成功，請先備份或重試。");
+              if (!mayWrite()) throw Error("匯入操作已失效。");
+              const id = (demoMode ? "demo-draft-" : "local-") + crypto.randomUUID();
+              const importedGraph = remapImportedGraph(data.graph);
+              const imported = { id, nodes: importedGraph.nodes, edges: importedGraph.edges, groups: importedGraph.groups ?? [] };
+              if (demoMode) {
+                await addLocalDocument(imported);
+                setTransferMode(null);
+                navigate(`/demo/drafts/${id}`);
+                return;
+              }
+              await createLocalBoard({ id, name: data.board.name.slice(0, 116) + "（匯入）", owner: "self", storage: "local", createdAt: Date.now(), ...data.board.settings }, imported,
+                "匯入完成：目前為本機白板草稿；未寫入 MySQL，不與其他裝置同步。");
+              setTransferMode(null);
+              navigate("/workflows/" + encodeURIComponent(id));
+            }}
+          />}
+          {localImportNotice && <div className="board-import-local-notice" role="status">{localImportNotice}<button type="button" onClick={() => { localStorage.removeItem("overdrive:board-import-notice:" + workflowId); setLocalImportNotice(""); }}>知道了</button></div>}
+          {legacyEdges.length > 0 && <div className="editor-canvas-error editor-legacy-filter-warning" role="alert">
+            <strong>Filter 舊版連線需要修復（{legacyEdges.length} 條）</strong>
+            <div>不相容連線已暫停顯示及執行，原始資料仍保留。若需分流，請改用 IF False。</div>
+            <ul>{legacyEdges.map(edge => <li key={edge.id}>{legacyFilterEdgeMessage(edge)}</li>)}</ul>
+            <button type="button" disabled={!canEditBoard || !ready || boardAccess === "denied" || boardAccess === "loading" || templateTest || executing} onClick={removeLegacyFilterConnections}>移除不相容連線</button>
+          </div>}
+          {!templateTest && isLocalDraft && ready && <div className="editor-durability-status" role="status" data-saved={localPersistence.status === "saved"}>
+            {demoRoom ? collab.connected ? '臨時房間已連線；本機 IndexedDB 保留畫布備份' : '房間連線中斷；請確認連線並匯出 JSON 備份' : localPersistence.status === "saved" ? "白板已儲存至本機 IndexedDB（不含留言）" : localPersistence.status === "error" ? "本機儲存失敗，請匯出 JSON 備份" : "本機儲存中…"}
+            {!readOnlyBoard&&<button type="button" onClick={save}>儲存（Ctrl+S）</button>}
+            {demoMode&&!demoRoom&&<button type="button" disabled={sharingBusy} onClick={async()=>{
+              setSharingBusy(true);
+              try{
+                if(!await localPersistence.flush({id:workflowId,nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current}))throw Error('請先保存本機白板。');
+                const room=await createDemoRoom({nodes:nodesRef.current,edges:edgesRef.current,groups:groupsRef.current});
+                navigate(demoRoomUrl(room.id,room.editorToken).replace(location.origin,''));
+              }catch(error){setCanvasError(error instanceof Error?error.message:'無法建立範例協作房間。');}
+              finally{setSharingBusy(false);}
+            }}>建立多人協作房間</button>}
+            {memberSession?.kind === "member" && memberSession.personal && <button type="button" disabled={sharingBusy} onClick={() => {if(mayWrite()) void saveCopy("account");}}>另存至帳號</button>}
+            {mode === "demo" && !demoRoom && <><button type="button" disabled={!canEditBoard || executing} onClick={() => { if (mayWrite() && window.confirm("恢復 Demo 預設範例？目前示範修改將被取代。")) doAction(clone({ ...demoGraph, groups: [] })); }}>恢復預設</button>
+              <button type="button" disabled={sharingBusy} onClick={() => { if(mayWrite()) void saveCopy("local"); }}>另存本機白板</button></>}
+          </div>}
+          {mode === "server" && !templateTest && boardAccess === "authorized" && <div className="editor-durability-status" role="status" data-saved={collab.durability.saved}>
+            {collab.durability.saved ? `MySQL 已確認儲存 · Workflow R${collab.durability.receipt?.moduleRevisions.workflow ?? 0}` : !collab.connected ? "協作未連線 · 不保證儲存，勿關閉頁面" : !collab.durability.synced ? "等待 Yjs 同步" : "等待 MySQL 確認儲存"}
+            {authorizedMetadata?.accessRole === "guest-editor" && <span>{anonymousGuestEditor ? "受邀編輯者（不可執行或管理白板）" : "受邀編輯者（不可管理白板）"}</span>}
+            {readOnlyBoard && <span>檢視者（唯讀）</span>}
+            {!collab.durability.saved && <><button type="button" onClick={requestConfirmation}>重新確認</button><button type="button" onClick={downloadUnconfirmedBackup}>下載目前畫面備份（不含 Pin Data）</button></>}
+          </div>}
+          {demoRoom && boardAccess === "denied" && <button type="button" onClick={downloadUnconfirmedBackup}>下載目前畫面 JSON 備份</button>}
+          {canvasError && (
+            <div className="editor-canvas-error" role="alert">
+              {canvasError}
+            </div>
+          )}
+          {boardAccessError && (
+            <div className="editor-canvas-error" role="alert">
+              {boardAccessError}
+            </div>
+          )}
+          {toolPanel === "nodes" && <EditorToolPanel ready={ready && !templateTest && boardAccess !== "denied" && boardAccess !== "loading" && canEditBoard} onAdd={addNode} />}
+          {localTemplates && toolPanel === "templates" && (
+            <aside id="editor-template-catalog" className="editor-tool-panel template-test-catalog" aria-label="範本">
+              <div className="editor-tool-heading">
+                <h2>範本</h2>
+                <p>{placementTemplate ? "點擊畫布放置，或按 Esc 取消。" : "選擇範本後，可在畫布上放置。"}</p>
+                <p>{collab.connected && ready ? "範本會與同一房間的協作者同步。" : "離線變更會在重新連線後同步。"}</p>
               </div>
               {previewOpen && ready && (
                 <TemplateEditRequestContext.Provider value={undefined}>
