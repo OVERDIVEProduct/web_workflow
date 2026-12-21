@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { AnnotationStyle } from "./AnnotationPanel";
+import StickyNotePaper from "./StickyNotePaper";
 
 type Point = { x: number; y: number };
 export type StickyNoteDropTarget = Point & { zoom: number };
@@ -76,9 +77,7 @@ export default function StickyNoteDragPreview({ style, disabled, getDropTarget, 
     fontWeight: value.bold ? 700 : 400, textDecoration: value.strike ? "line-through" : undefined,
     textAlign: value.textAlign ?? "left", opacity: value.opacity ?? 1,
   });
-  const paper = (value: AnnotationStyle) => <div className="sticky-note-paper-shadow" aria-hidden="true">
-    <div className="sticky-note-paper" style={{ backgroundColor: value.backgroundColor ?? "#FFF2A8" }} />
-  </div>;
+  const paper = (value: AnnotationStyle) => <StickyNotePaper backgroundColor={value.backgroundColor ?? "#FFF2A8"} />;
   return <section className="sticky-drag-source" aria-label="新增便利貼">
     <button type="button" className="sticky-note annotation-sticky sticky-drag-card" aria-label="拖曳便利貼到白板" title="拖曳便利貼到白板"
       data-hold={holding} disabled={disabled} style={paint(style)} onPointerDown={start}>
