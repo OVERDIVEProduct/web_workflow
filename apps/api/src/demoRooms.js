@@ -1,3 +1,5 @@
+import { monitorSocketHealth, sendCollaborationFrame } from "./socketHealth.js";
+import { observeSocket } from "./diagnostics/log.js";
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import WebSocket from 'ws';
 import * as Y from 'yjs';
@@ -21,7 +23,7 @@ const compare = (a,b) => typeof b === 'string' && /^[A-Za-z0-9_-]{43}$/.test(b)
   && timingSafeEqual(Buffer.from(a),Buffer.from(b));
 const token = () => randomBytes(32).toString('base64url');
 const json = (res,status,body) => {res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return true;};
-const send = (ws,bytes) => {if(ws.readyState===WebSocket.OPEN)ws.send(bytes);};
+const send = sendCollaborationFrame;
 const syncMessage = (write,doc) => {
   const encoder=encoding.createEncoder();
   encoding.writeVarUint(encoder,0);
@@ -202,6 +204,8 @@ export function attachDemoRooms(server,{allowedOrigins=[],ttlMs=TTL}={}) {
     const {room,role}=access;
     if(room.clients.size>=MAX_CLIENTS)return reject('429 Too Many Requests');
     wss.handleUpgrade(req,socket,head,ws=>{
+      observeSocket(ws, "demo", undefined, req);
+      monitorSocketHealth(ws, {kind:"demo"});
       room.clients.add(ws);
       send(ws,syncMessage(sync.writeSyncStep1,room.doc));
       const current=[...room.awareness.getStates().keys()];

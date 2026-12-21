@@ -15,14 +15,15 @@ function Layout() {
 }
 
 function Board() {
-  const { id } = useParams();
+  const { id, draftId } = useParams();
+  const boardId = id ?? draftId;
   return (
-    id && (
+    boardId && (
       <section
         className="workflow-page"
         style={{ height: "calc(100vh - 60px)" }}
       >
-        <WorkflowEditor key={id} workflowId={id} />
+        <WorkflowEditor key={boardId} workflowId={boardId} demoMode={Boolean(draftId)} />
       </section>
     )
   );
@@ -33,6 +34,7 @@ createRoot(document.getElementById("root")!).render(
     <Routes>
       <Route element={<Layout />}>
         <Route path="/workflows/:id" element={<Board />} />
+        <Route path="/demo/drafts/:draftId" element={<Board />} />
       </Route>
     </Routes>
   </BrowserRouter>,

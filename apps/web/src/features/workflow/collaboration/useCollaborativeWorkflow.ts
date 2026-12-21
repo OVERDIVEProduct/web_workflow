@@ -323,6 +323,16 @@ export function useCollaborativeWorkflow(
       doc,
       { disableBc: true, connect: false, ...(demoRoom ? {params:{token:demoRoom.token}} : {}) },
     );
+    const diagnosticId = crypto.randomUUID?.() ?? String(Math.random());
+    const report = (event: string, data: {status?: string; code?: number} = {}) => {
+      if (import.meta.env.VITE_COLLAB_DIAGNOSTICS !== '1' || !serverBoard) return;
+      void fetch(`${apiBaseUrl}/diagnostics/client`, {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({event,connectionId:diagnosticId,boardId:workflowId,...data})}).catch(()=>{});
+    };
+    report('provider.created');
+    const network = () => report('browser.network',{status:navigator.onLine?'online':'offline'});
+    const visibility = () => report('browser.visibility',{status:document.visibilityState});
+    window.addEventListener('online',network); window.addEventListener('offline',network);
+    document.addEventListener('visibilitychange',visibility);
     const session: Session = {
       doc,
       nodes,
@@ -501,6 +511,7 @@ export function useCollaborativeWorkflow(
       updatePresence();
     };
     const onConnectionError = () => {
+      report("provider.error");
       resetConfirmation();
       setConnectionStatus("error");
       setConnectionError(connectionErrorMessage);
@@ -508,6 +519,7 @@ export function useCollaborativeWorkflow(
     };
     let terminalClose = false;
     const onConnectionClose = (event: CloseEvent | null) => {
+      report("provider.close", {code:event?.code});
       if (!event && terminalClose) return;
       terminalClose = Boolean(event && event.code >= 4400 && event.code < 4500);
       resetConfirmation();
@@ -554,7 +566,10 @@ export function useCollaborativeWorkflow(
       });
       bootstrapOfflineDocument();
     };
+    let previouslyConnected = false;
     provider.on("status", ({ status }: { status: string }) => {
+      report("provider.status", {status});
+      if(status==="connected"){if(previouslyConnected)report("provider.reconnected");previouslyConnected=true;}
       // y-websocket emits disconnected after connection-close. Do not erase
       // the terminal access/recovery error shown by that earlier event.
       if (terminalClose && status !== "connected") return;
@@ -649,7 +664,7 @@ export function useCollaborativeWorkflow(
       updatePresence();
     };
     session.completeSync = completeSync;
-    const onSync = (isSynced: boolean) => { if (isSynced) completeSync(); };
+    const onSync = (isSynced: boolean) => { if (isSynced) { report("provider.sync"); completeSync(); } };
     provider.on('sync', onSync);
     if (!localOnly) provider.connect();
     if (localOnly) {
@@ -660,6 +675,9 @@ export function useCollaborativeWorkflow(
     completeSync();
 
     return () => {
+      report("provider.destroyed");
+      window.removeEventListener("online",network); window.removeEventListener("offline",network);
+      document.removeEventListener("visibilitychange",visibility);
       disposed = true; clearConfirmationTimers();
       window.removeEventListener("beforeunload", warnBeforeUnload);
       document.removeEventListener("click", guardNavigation, true);

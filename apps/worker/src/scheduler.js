@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { setImmediate as yieldToIo } from "node:timers/promises";
 import { MAX_TASKS } from "./executionLimits.js";
 import { ensureWorkflowItemIds } from "./itemLineage.js";
 
@@ -14,6 +15,8 @@ function sourceContextFor(run, nodeRun, node, outputPort) {
 
 export async function scheduleWorkflow({ run, nodes, edges, queued, cached, signal, execute, notify, beforeTask }) {
   while (queued.length) {
+    // Let sockets and cancellation run between tasks with large in-memory outputs.
+    await yieldToIo();
     if (signal.aborted) {
       run.status = "cancelled";
       break;

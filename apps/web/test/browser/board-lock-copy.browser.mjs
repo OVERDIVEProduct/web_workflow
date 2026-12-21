@@ -41,7 +41,7 @@ runBoardTest("board-lock-copy", async (browser) => {
   page.on("dialog", async (d) => await d.accept());
   await page.goto(BASE + "/workflows/demo");
   await page.getByText("另存本機白板", { exact: true }).click();
-  await page.waitForURL("**/workflows/local-*");
+  await page.waitForURL("**/demo/drafts/demo-draft-*");
   const source = page.url().split("/").at(-1);
   const copy = page.getByText("另存至帳號", { exact: true });
   await expect(copy).toBeEnabled();
@@ -79,9 +79,12 @@ runBoardTest("board-lock-copy", async (browser) => {
     b.click();
     b.click();
   });
-  await expect(copy).toBeEnabled();
   await expect(lock).toHaveAttribute("aria-pressed", "true");
-  assert.deepEqual(requests.length, 1);
+  assert.equal(requests.length, 0, "locked board must not create an account copy");
+  await lock.click();
+  await copy.click();
+  await expect.poll(() => requests.length).toBe(1);
+  await expect(copy).toBeEnabled();
   await copy.click();
   await page.waitForURL("**/workflows/board-testcopy");
   await expect(lock).toHaveAttribute("aria-pressed", "false");

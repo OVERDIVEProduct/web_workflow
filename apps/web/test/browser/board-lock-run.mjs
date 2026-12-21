@@ -10,7 +10,9 @@ import { once } from "node:events";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 const live = process.argv.includes("--mysql");
-const port = live ? 5198 : 5196;
+const port = live ? Number(process.env.BOARD_LOCK_LIVE_PORT ?? 5198) : 5196;
+const apiPort = Number(process.env.BOARD_LOCK_API_PORT ?? 18787);
+const executionPort = Number(process.env.BOARD_LOCK_EXECUTION_PORT ?? 13001);
 const services = [];
 let container, server;
 const docker = (...args) =>
@@ -83,7 +85,7 @@ async function stack() {
   execFileSync("docker", mysql, {
     input: readFileSync(root + "mysql/S14_全新資料庫初始化.sql"),
   });
-  const origin = "http://127.0.0.1:5198";
+  const origin = `http://127.0.0.1:${port}`;
   const env = {
     PATH: process.env.PATH,
     MYSQL_HOST: "127.0.0.1",
@@ -91,20 +93,20 @@ async function stack() {
     MYSQL_USER: "probe",
     MYSQL_PASSWORD: password,
     MYSQL_PORT: mysqlPort,
-    PORT: "18787",
-    API_PORT: "13001",
+    PORT: String(apiPort),
+    API_PORT: String(executionPort),
     OVERDRIVE_BOARD_ALLOWED_ORIGINS: origin,
     EXECUTION_ALLOWED_ORIGINS: origin,
     API_CORS_ORIGIN: origin,
   };
-  await start("server.js", 18787, env);
-  await start("executionServer.js", 13001, env);
+  await start("server.js", apiPort, env);
+  await start("executionServer.js", executionPort, env);
   Object.assign(process.env, {
     LOCK_MYSQL_ID: container,
     MYSQL_COMMENT_TEST_PORT: mysqlPort,
     MYSQL_COMMENT_TEST_PASSWORD: password,
-    OVERDRIVE_MAIN_API_PROXY_TARGET: "http://127.0.0.1:18787",
-    OVERDRIVE_EXECUTION_API_PROXY_TARGET: "http://127.0.0.1:13001",
+    OVERDRIVE_MAIN_API_PROXY_TARGET: `http://127.0.0.1:${apiPort}`,
+    OVERDRIVE_EXECUTION_API_PROXY_TARGET: `http://127.0.0.1:${executionPort}`,
   });
 }
 try {

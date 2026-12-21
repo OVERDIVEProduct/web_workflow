@@ -21,7 +21,15 @@ export async function createBoardOnServer(input: {
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
     body: JSON.stringify(input),
   });
-  if (!response.ok) throw new Error(`伺服器建立白板失敗（HTTP ${response.status}）；沒有建立本機冒充的已儲存白板。`);
+  if (!response.ok) {
+    const body = await response.json().catch(() => null) as { error?: unknown } | null;
+    const reason = body?.error;
+    const message = response.status === 401 ? "登入已失效，請重新登入後再建立白板。"
+      : response.status === 403 && reason === "來源未授權。" ? "目前網站網址未獲伺服器授權，請從正式網站入口開啟後重試。"
+      : response.status === 403 && reason === "沒有白板存取權限。" ? "你沒有在此位置建立白板的權限。"
+      : `伺服器建立白板失敗（HTTP ${response.status}）。`;
+    throw new Error(message);
+  }
   const result = await response.json();
   if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new Error("伺服器建立回應缺少有效 Board ID；請重新整理清單確認結果，不要直接重試。");
   return result;

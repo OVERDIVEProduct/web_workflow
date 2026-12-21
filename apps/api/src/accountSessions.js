@@ -1,3 +1,4 @@
+import { diagnostic } from "./diagnostics/log.js";
 import { createHash, randomBytes } from 'node:crypto';
 
 export const accountSessionCookie = 'overdrive_account_session';
@@ -61,8 +62,10 @@ export function isSameBoardPrincipal(expected, current) {
 
 export async function authorizeBoardSession({ adapter, getSession, connection, request, expected, boardId, action, revalidate = adapter.revalidateReads === true }) {
   const session = revalidate ? await getSession(connection, request) : expected;
-  if (!isSameBoardPrincipal(expected, session)) return false;
-  return adapter.authorizeBoard(connection, {
+  if (!isSameBoardPrincipal(expected, session)) { diagnostic("acl.session_mismatch",{boardId,status:401},"warn"); return false; }
+  const allowed = await adapter.authorizeBoard(connection, {
     userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, boardId, action,
   });
+  if(!allowed)diagnostic("acl.denied",{boardId,status:403},"warn");
+  return allowed;
 }

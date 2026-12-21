@@ -5,7 +5,7 @@
 import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 const base = process.env.MAPPING_TEST_URL || 'http://127.0.0.1:5173/test/browser/condition-mapping.html';
-const browser = await chromium.launch({ headless: true });
+const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
 await context.grantPermissions(['clipboard-read', 'clipboard-write']);
 const page = await context.newPage();
@@ -67,7 +67,7 @@ try {
     await right.press('Control+y'); await expectValue(right, '3.14', 'Fixed');
     await page.waitForFunction(() => {
       const c = JSON.parse(document.querySelector('#saved-config').textContent);
-      return c.conditions[0].right.kind === 'literal' && c.conditions[0].right.value === 3.14;
+      return c.conditions?.[0]?.right?.kind === 'literal' && c.conditions[0].right.value === 3.14;
     });
     await view('Schema');
     await drag(src('stock'), left); await expectValue(left, expression('stock'), 'Expression');
@@ -105,10 +105,11 @@ try {
       return c.conditions[0].left.segments?.[0] === 'stock' && c.conditions[0].right.segments?.[0] === 'price';
     });
     await page.getByLabel('上游節點').selectOption('branch');
-    await page.getByLabel('上游 Run').selectOption('branch-run-1');
-    await page.getByLabel('上游輸出端口').selectOption('false');
+    await page.getByLabel('上游 Run').selectOption('branch-run-2');
+    await page.getByLabel('上游輸出端口').selectOption('true');
+    await view('Table');
     await drag(src('price'), left);
-    const upstreamExpression = '{{ $node["branch"].item("false").json.price }}';
+    const upstreamExpression = '{{ $node["branch"].item("true").json.price }}';
     await expectValue(left, upstreamExpression, 'Expression');
     await page.waitForFunction((expected) => {
       const c = JSON.parse(document.querySelector('#saved-config').textContent);

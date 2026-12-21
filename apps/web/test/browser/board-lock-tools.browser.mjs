@@ -217,7 +217,7 @@ runBoardTest("board-lock-tools", async (browser) => {
   const edge = page.locator(".react-flow__edge-interaction").first();
   const rect = await edge.boundingBox();
   await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
-  await expect(page.locator(".arrow-text")).toHaveAttribute("readonly", "");
+  await expect(page.locator(".arrow-text")).toBeDisabled();
   await expect(page.getByLabel("線寬")).toBeDisabled();
   await expect(
     page.locator(".arrow-panel button[aria-pressed]:enabled"),

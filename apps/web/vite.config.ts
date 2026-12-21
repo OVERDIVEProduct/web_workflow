@@ -10,6 +10,8 @@ export default defineConfig({
   server: {
     allowedHosts: ['.trycloudflare.com'],
     proxy: {
+      '^/api/boards/[^/]+/run-events$': { target: executionApiTarget, ws: true },
+      '^/api/run-events/local$': { target: executionApiTarget, ws: true },
       // Board runs require server-verified ACL/session, including authorized tunnel clients.
       '^/api/boards/[^/]+/(?:runs|steps)(?:/|\\?|$)': { target: executionApiTarget },
       "^/api/public/(?:youbike|steps|runs(?:/[a-z0-9-]+(?:/cancel)?)?)(?:\\?.*)?$": executionApiTarget,

@@ -125,6 +125,8 @@ services:
     command: ["node", "apps/api/src/executionServer.js"]
     environment:
       EXECUTION_BIND_HOST: "0.0.0.0"
+      BOARD_RUN_MAX_BYTES: ${BOARD_RUN_MAX_BYTES:-32000000}
+      BOARD_RUN_TOTAL_BYTES: ${BOARD_RUN_TOTAL_BYTES:-128000000}
       MYSQL_HOST: mysql
       MYSQL_DATABASE: overdrive
       MYSQL_USER: overdrive_app

@@ -30,6 +30,8 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $rootEnvPath = Join-Path $repoRoot '.env.local'
 $webEnvPath = Join-Path $repoRoot 'apps\web\.env.local'
 $logDir = Join-Path $repoRoot '.tmp\quick-tunnel'
+$processStatePath = Join-Path $logDir 'processes.json'
+$startedProcesses = @()
 $userCloudflaredDir = Join-Path $env:USERPROFILE 'bin'
 $userCloudflaredExe = Join-Path $userCloudflaredDir 'cloudflared.exe'
 if (Test-Path $userCloudflaredExe) { $env:Path = "$userCloudflaredDir;$env:Path" }
@@ -46,6 +48,37 @@ function Assert-NoCloudflaredProcess {
     $ids = ($existing | ForEach-Object Id) -join ', '
     throw "A cloudflared process is already running (PID: $ids). Stop it before starting a new Quick Tunnel."
   }
+}
+
+function Save-StartedProcess([System.Diagnostics.Process]$Process) {
+  $script:startedProcesses += [pscustomobject]@{
+    pid = $Process.Id
+    name = $Process.ProcessName
+    startTime = $Process.StartTime.ToUniversalTime().ToString('o')
+  }
+  ConvertTo-Json -InputObject @($script:startedProcesses) -Compress | Set-Content -LiteralPath $processStatePath -Encoding UTF8
+}
+
+function Stop-PreviousCloudflareSession {
+  if (!(Test-Path -LiteralPath $processStatePath -PathType Leaf)) { return }
+  $previous = @(Get-Content -LiteralPath $processStatePath -Raw | ConvertFrom-Json)
+  foreach ($record in $previous) {
+    if ($record.name -notin @('powershell', 'cloudflared') -or $record.pid -notmatch '^\d+$') {
+      throw 'Unexpected process record. Check .tmp/quick-tunnel/processes.json before restarting.'
+    }
+    $process = Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue
+    if (!$process -or $process.ProcessName -ne $record.name -or
+        $process.StartTime.ToUniversalTime().ToString('o') -ne $record.startTime) { continue }
+    Write-Host "Stopping previous $($record.name) process (PID $($process.Id))..."
+    if ($process.ProcessName -eq 'cloudflared') {
+      Stop-Process -InputObject $process -ErrorAction Stop
+    } else {
+      $stop = Start-Process -FilePath 'taskkill.exe' -ArgumentList @('/PID', [string]$process.Id, '/T', '/F') -WindowStyle Hidden -Wait -PassThru
+      if ($stop.ExitCode -ne 0 -and !$process.HasExited) { throw "Could not stop the previous process tree (PID $($process.Id))." }
+    }
+    if (!$process.WaitForExit(5000)) { throw "Previous process did not stop (PID $($process.Id))." }
+  }
+  Remove-Item -LiteralPath $processStatePath
 }
 
 function Test-Port([string]$HostName, [int]$Port) {
@@ -72,6 +105,30 @@ function Read-MySqlPassword {
 }
 
 function Get-MySqlPassword {
+  $envFile = Join-Path $repoRoot '.env'
+  if (Test-Path -LiteralPath $envFile -PathType Leaf) {
+    $readPassword = @'
+const { readFileSync } = require('node:fs');
+const { parseEnv } = require('node:util');
+try {
+  const config = parseEnv(readFileSync(process.argv[1], 'utf8'));
+  if ((config.MYSQL_HOST ?? '127.0.0.1') === process.env.MYSQL_HOST &&
+      (config.MYSQL_PORT ?? '3306') === process.env.MYSQL_PORT &&
+      (config.MYSQL_DATABASE ?? 'overdrive') === process.env.MYSQL_DATABASE &&
+      (config.MYSQL_USER ?? 'overdrive_app') === process.env.MYSQL_USER && config.MYSQL_PASSWORD) {
+    process.stdout.write(JSON.stringify(config.MYSQL_PASSWORD));
+  }
+} catch {
+  process.exitCode = 1;
+}
+'@
+    $value = & node -e $readPassword $envFile
+    if ($LASTEXITCODE -ne 0) { throw 'Could not read the project .env file.' }
+    if ($value) {
+      Write-Host 'Using MySQL password from the project .env.'
+      return ($value | ConvertFrom-Json)
+    }
+  }
   $passwordFile = Join-Path $repoRoot 'infra\secrets\mysql-app.txt'
   if (Test-Path -LiteralPath $passwordFile -PathType Leaf) {
     return [System.IO.File]::ReadAllText($passwordFile).TrimEnd("`r", "`n")
@@ -142,13 +199,16 @@ function Wait-ForTunnelUrl(
 
 Require-Command 'npm'
 Require-Command 'cloudflared'
+New-Item -ItemType Directory -Force -Path $logDir | Out-Null
+# Prevent simultaneous launchers from stopping a session that is still starting.
+$startupLock = [System.IO.File]::Open((Join-Path $logDir 'startup.lock'), 'OpenOrCreate', 'Write', 'None')
+Stop-PreviousCloudflareSession
 Assert-NoCloudflaredProcess
 if (Test-Port '127.0.0.1' $ApiPort) { throw "API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
 if (Test-Port '127.0.0.1' $ExecutionPort) { throw "Execution API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
 if (Test-Port '127.0.0.1' $WebPort) {
   throw "Vite is already using 127.0.0.1:$WebPort. Stop it before Cloudflare mode so it can load the proxy environment."
 }
-New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $webServerLog = Join-Path $logDir 'web-server.log'
 $tunnelStdoutLog = Join-Path $logDir 'cloudflare-tunnel.stdout.log'
 $tunnelStderrLog = Join-Path $logDir 'cloudflare-tunnel.stderr.log'
@@ -178,6 +238,7 @@ try {
   $viteProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
     '-NoExit', '-Command', ("npm run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog)
   ) -PassThru
+  Save-StartedProcess $viteProcess
   Wait-ForPort '127.0.0.1' $WebPort $TimeoutSeconds
 
   Write-Host 'Creating the single Cloudflare Quick Tunnel...' -ForegroundColor Cyan
@@ -190,6 +251,7 @@ try {
     -RedirectStandardError $tunnelStderrLog `
     -WindowStyle Hidden `
     -PassThru
+  Save-StartedProcess $tunnelProcess
   $webUrl = Wait-ForTunnelUrl `
     -LogPaths @($tunnelStdoutLog, $tunnelStderrLog) `
     -TunnelProcess $tunnelProcess `
@@ -233,16 +295,18 @@ if ($AnonymousDev) {
 }
 try {
 Write-Host 'Starting the API with the exact Cloudflare Origin allowlist...' -ForegroundColor Cyan
-Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
+$apiProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
   '-NoExit', '-Command', 'npm run dev --workspace api'
-) | Out-Null
+) -PassThru
+Save-StartedProcess $apiProcess
 $apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
 $env:API_PORT = [string]$ExecutionPort
 $env:EXECUTION_ALLOWED_ORIGINS = $webUrl
 Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
-Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
+$executionProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
   '-NoExit', '-Command', 'npm run dev:execution'
-) | Out-Null
+) -PassThru
+Save-StartedProcess $executionProcess
 $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
 } finally {
   $env:MYSQL_PASSWORD = $null
@@ -256,7 +320,8 @@ Write-Host ("Quick Tunnel: {0}" -f $webUrl) -ForegroundColor Green
 
 Write-Host ''
 Write-Host 'Cloudflare mode started.' -ForegroundColor Green
-Write-Host "Frontend:    $webUrl/workflows/demo"
+Write-Host "Frontend:    $($webUrl.TrimEnd('/'))/"
+Write-Host "Demo:        $($webUrl.TrimEnd('/'))/workflows/demo"
 Write-Host "WebSocket:   $wsUrl"
 Write-Host "API:         $apiUrl"
 Write-Host "Execution:   $webUrl/api/public (proxied to local port $ExecutionPort)"
@@ -265,3 +330,4 @@ Write-Host "Health check: $apiHealth"
 Write-Host "Execution health: $executionHealth"
 Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop with: Stop-Process -Id $($tunnelProcess.Id))"
 Write-Host 'Keep the Vite, API, execution API, and cloudflared processes running.' -ForegroundColor Yellow
+$startupLock.Dispose()

@@ -19,7 +19,7 @@ export async function runWorkflow(graph, {
   allowAnyHost = false,
   usePinnedData = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
-  onEvent = () => {},
+  onEvent,
   beforeTask,
   runId = randomUUID(),
 } = {}) {
@@ -49,7 +49,9 @@ export async function runWorkflow(graph, {
     error: null,
   };
   // Scheduler can mark a terminal status before final timestamps/error codes are set.
-  const notify = (final = false) => { if (final || run.status === "running") onEvent(clone({ ...run, nodeRuns: run.nodeRuns })); };
+  const notify = (final = false) => {
+    if (onEvent && (final || run.status === "running")) onEvent(clone(run));
+  };
   notify();
   const execution = createExecutionScope(signal, timeoutMs);
   try {

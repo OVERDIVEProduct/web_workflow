@@ -1,0 +1,34 @@
+[
+  {
+    "mode": "polling",
+    "clients": 4,
+    "durationMs": 4518,
+    "apiRequests": 40,
+    "responseBytes": 41954240,
+    "wsMessages": 0,
+    "wsBytes": 0,
+    "completedReads": 40,
+    "cpuMs": 986,
+    "maxEventLoopMs": 33.03,
+    "firstObservedUpdateMs": [
+      402,
+      397
+    ]
+  },
+  {
+    "mode": "websocket",
+    "clients": 4,
+    "durationMs": 4519,
+    "apiRequests": 16,
+    "responseBytes": 16781696,
+    "wsMessages": 12,
+    "wsBytes": 280,
+    "completedReads": 16,
+    "cpuMs": 388,
+    "maxEventLoopMs": 37.72,
+    "firstObservedUpdateMs": [
+      111,
+      112
+    ]
+  }
+]

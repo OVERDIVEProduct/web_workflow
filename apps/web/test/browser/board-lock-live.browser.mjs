@@ -167,18 +167,20 @@ runBoardTest("board-lock-live", async (browser) => {
   await expect(a.locator(".react-flow__node")).toHaveCount(4);
   await b.keyboard.press("Delete");
   await expect(a.locator(".react-flow__node")).toHaveCount(3);
+  const originalTransform = await note(b).evaluate((n) => n.style.transform);
   const box = await note(b).boundingBox();
-  const [x, y] = [box.x + 30, box.y + 30];
+  assert(box);
+  const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];
   await b.mouse.move(x, y);
   await b.mouse.down();
   await b.mouse.move(x + 60, y + 40, { steps: 8 });
   await b.mouse.up();
-  await b.waitForTimeout(500);
-  assert.deepEqual(
-    await note(a).evaluate((n) => n.style.transform),
-    await note(b).evaluate((n) => n.style.transform),
-  );
-  assert.notDeepEqual(snapshot().graph, before);
+  const transform = (page) => note(page).evaluate((n) => n.style.transform);
+  await expect.poll(() => transform(b)).not.toBe(originalTransform);
+  const movedTransform = await transform(b);
+  await expect.poll(() => transform(a)).toBe(movedTransform);
+  const initialPosition = before.nodes.find((node) => node.id === "note").position;
+  await expect.poll(() => snapshot().graph.nodes.find((node) => node.id === "note").position).not.toEqual(initialPosition);
   await a.context().setOffline(true);
   await a.evaluate("window.live.close()");
   await a.waitForTimeout(500);

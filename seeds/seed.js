@@ -1,6 +1,6 @@
 // S14 fixtures for disposable or explicitly opted-in local development databases.
 import assert from 'node:assert/strict';
-import { createHash } from 'node:crypto';
+import { createHash, createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import mysql from 'mysql2/promise';
 import { registerAccount, verifyAccount } from '../apps/api/src/registerAccount.js';
@@ -34,8 +34,11 @@ const uuid = name => {
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`;
 };
 const board = name => namespace + name;
-const email = name => `${namespace}${name}@example.test`;
 const accountNames = ['alice', 'bob', 'carol', 'dave', 'erin'];
+const legacyEmail = name => `${namespace}${name}@example.test`;
+let email = legacyEmail;
+const fixtureName = (english, chinese) => localDev ? chinese : english;
+const emailSlots = accountNames.map(() => '?').join(',');
 const ids = Object.fromEntries(accountNames.map(name => [name, uuid('user-' + name)]));
 const teamA = uuid('team-alpha'), teamB = uuid('team-beta');
 const projectA = uuid('project-alpha'), projectB = uuid('project-beta');
@@ -73,22 +76,22 @@ async function seed(db) {
       }
     }
     // Stable IDs for relational fixtures. Account IDs are reused from the first import.
-    await insert(db, 'teams', ['id','name','owner_email','owner_user_id'], [teamA,'Seed Alpha',email('alice'),ids.alice]);
-    await insert(db, 'teams', ['id','name','owner_email','owner_user_id'], [teamB,'Seed Beta',email('dave'),ids.dave]);
+    await insert(db, 'teams', ['id','name','owner_email','owner_user_id'], [teamA,fixtureName('Seed Alpha', '測試甲組'),email('alice'),ids.alice]);
+    await insert(db, 'teams', ['id','name','owner_email','owner_user_id'], [teamB,fixtureName('Seed Beta', '測試乙組'),email('dave'),ids.dave]);
     for (const [team, who, role] of [[teamA,'alice','擁有者'],[teamA,'bob','編輯者'],[teamA,'carol','檢視者'],[teamB,'dave','擁有者'],[teamB,'erin','編輯者']]) {
       await insert(db, 'team_members', ['team_id','email','role','user_id'], [team,email(who),role,ids[who]]);
     }
-    await insert(db, 'projects', ['id','team_id','name','owner_user_id','visibility'], [projectA,teamA,'Seed private project',ids.alice,'Private']);
-    await insert(db, 'projects', ['id','team_id','name','owner_user_id','visibility'], [projectB,teamB,'Seed Beta project',ids.dave,'Public']);
+    await insert(db, 'projects', ['id','team_id','name','owner_user_id','visibility'], [projectA,teamA,fixtureName('Seed private project', '甲組私人專案'),ids.alice,'Private']);
+    await insert(db, 'projects', ['id','team_id','name','owner_user_id','visibility'], [projectB,teamB,fixtureName('Seed Beta project', '乙組公開專案'),ids.dave,'Public']);
     for (const [project,who,role,source] of [[projectA,'alice','擁有者','team'],[projectA,'bob','編輯者','team'],[projectB,'dave','擁有者','team']]) {
       await insert(db, 'project_members', ['project_id','user_id','role','source'], [project,ids[who],role,source]);
     }
     for (const [id,creator,owner,team,project,mode,name] of [
-      [boardIds[0],'alice','alice',null,null,null,'Seed personal board'],
-      [boardIds[1],'alice',null,teamA,null,'團隊成員皆可存取','Seed open team board'],
-      [boardIds[2],'alice',null,teamA,null,'僅限指定成員','Seed restricted team board'],
-      [boardIds[3],'alice',null,null,projectA,'僅限指定成員','Seed private project board'],
-      [boardIds[4],'dave',null,teamB,null,'團隊成員皆可存取','Seed other team board'],
+      [boardIds[0],'alice','alice',null,null,null,fixtureName('Seed personal board', '個人測試白板')],
+      [boardIds[1],'alice',null,teamA,null,'團隊成員皆可存取',fixtureName('Seed open team board', '甲組開放白板')],
+      [boardIds[2],'alice',null,teamA,null,'僅限指定成員',fixtureName('Seed restricted team board', '甲組指定成員白板')],
+      [boardIds[3],'alice',null,null,projectA,'僅限指定成員',fixtureName('Seed private project board', '私人專案白板')],
+      [boardIds[4],'dave',null,teamB,null,'團隊成員皆可存取',fixtureName('Seed other team board', '乙組測試白板')],
     ]) await insert(db, 'boards', ['id','created_by_user_id','owner_user_id','direct_team_id','project_id','access_mode','name','metadata_json'],
       [id,ids[creator],owner ? ids[owner] : null,team,project,mode,name,'{}']);
     await insert(db, 'board_member_rules', ['board_id','user_id','is_allowed','role_override'], [boardIds[2],ids.bob,1,'編輯者']);
@@ -119,7 +122,7 @@ async function seed(db) {
       await insert(db,'board_modules',['board_id','module_type','schema_version','revision','data_json','updated_by_user_id'],
         [id,'canvas',1,1,JSON.stringify(parts.canvas),ids[creator]]);
       await insert(db,'workflows',['id','board_id','owner_account_id','name','graph_json','updated_by_user_id'],
-        [id,id,ids[creator],index===0?'Seed multi-batch workflow':'Seed empty workflow',JSON.stringify(parts.workflow),ids[creator]]);
+        [id,id,ids[creator],index===0?fixtureName('Seed multi-batch workflow', '多批次測試工作流程'):fixtureName('Seed empty workflow', '空白測試工作流程'),JSON.stringify(parts.workflow),ids[creator]]);
       await query(db,'UPDATE boards SET revision=3 WHERE id=? AND revision=1',[id]);
       await insert(db,'board_yjs_snapshots',['board_id','revision','through_update_seq','state_update','state_vector'],
         [id,1,0,Buffer.from(initial.stateUpdate),Buffer.from(initial.stateVector)]);
@@ -132,14 +135,15 @@ async function seed(db) {
 async function check(db, expectedRows = accountNames.length) {
   const counts = {};
   for (const table of schemaContract.tables) {
-    const filter = table.name === 'user_accounts' ? "email LIKE 's14-seed-%@example.test'" :
+    const filter = table.name === 'user_accounts' ? `email IN (${emailSlots})` :
       table.name === 'boards' ? `id LIKE '${boardPrefix}%'` : null;
-    const [[row]] = await db.query(`SELECT COUNT(*) AS count FROM ${table.name}${filter ? ' WHERE '+filter : ''}`);
+    const [[row]] = await db.query(`SELECT COUNT(*) AS count FROM ${table.name}${filter ? ' WHERE '+filter : ''}`,
+      table.name === 'user_accounts' ? accountNames.map(email) : []);
     counts[table.name] = row.count;
   }
   const [fk] = await db.query('SELECT TABLE_NAME,CONSTRAINT_NAME FROM information_schema.REFERENTIAL_CONSTRAINTS WHERE CONSTRAINT_SCHEMA=DATABASE()');
-  assert.equal(fk.length, 45);
-  const [accounts] = await query(db,"SELECT id,email FROM user_accounts WHERE email LIKE 's14-seed-%@example.test'");
+  assert.equal(fk.length, schemaContract.tables.reduce((total, table) => total + (table.foreignKeys?.length ?? 0), 0));
+  const [accounts] = await query(db, `SELECT id,email FROM user_accounts WHERE email IN (${emailSlots})`, accountNames.map(email));
   assert.equal(accounts.length, expectedRows);
   const [boards] = await query(db,`SELECT id FROM boards WHERE id LIKE '${boardPrefix}%'`);
   assert.equal(boards.length, expectedRows ? boardIds.length : 0);
@@ -166,7 +170,8 @@ async function check(db, expectedRows = accountNames.length) {
     const setRun = result.nodeRuns.find(run => run.nodeId === 'set');
     assert.deepEqual(setRun.outputItemsByPort.main.map(item => item.json.copied), [3,7]);
   }
-  console.log(JSON.stringify({schemaTables:29,foreignKeys:fk.length,accounts:accounts.length,boards:boards.length,tableCounts:counts},null,2));
+  console.log(JSON.stringify({schemaTables:schemaContract.tables.length,foreignKeys:fk.length,accounts:accounts.length,boards:boards.length,
+    ...(localDev ? { loginEmails: accountNames.map(email) } : {}), tableCounts:counts},null,2));
 }
 
 async function reset(db) {
@@ -189,10 +194,14 @@ async function reset(db) {
   } catch (error) { await db.rollback(); throw error; }
 }
 
-const serverPublicKey = readFileSync(process.env.MYSQL_SEED_SERVER_PUBLIC_KEY_PATH, 'utf8');
+const serverPublicKey = createPublicKey(readFileSync(process.env.MYSQL_SEED_SERVER_PUBLIC_KEY_PATH, 'utf8').trim()).export({ type: 'spki', format: 'pem' });
 const db = await mysql.createConnection({host,port,database,user:process.env.MYSQL_SEED_USER,password:process.env.MYSQL_SEED_PASSWORD,serverPublicKey,multipleStatements:false});
 try {
   await guard(db);
+  if (localDev) {
+    const [legacy] = await query(db, `SELECT email FROM user_accounts WHERE email IN (${emailSlots})`, accountNames.map(legacyEmail));
+    if (!legacy.length) email = name => `${name}@test.com`;
+  }
   if (mode === 'seed') await seed(db);
   if (mode === 'reset') await reset(db);
   await check(db, mode === 'reset' ? 0 : accountNames.length);
