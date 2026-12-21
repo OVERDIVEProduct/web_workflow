@@ -155,6 +155,19 @@ test('S14 formal viewer receives updates, ignores local handshake data and canno
         assert.equal(owner.doc.getMap('nodes').has('forbidden'), false);
     } finally { await h.close(); }
 });
+
+test('formal presence publishes the authenticated account for avatar lookup', async () => {
+ const h=await harness();
+ try {
+  const owner=h.client('owner'), viewer=h.client('viewer');
+  viewer.provider.awareness.setLocalStateField('user', {accountId:'other', avatarUrl:'https://example.invalid/photo', avatarVersion:123});
+  await until(()=>owner.provider.awareness.getStates().get(viewer.doc.clientID)?.user?.avatarVersion===123,'verified avatar presence');
+  const user=owner.provider.awareness.getStates().get(viewer.doc.clientID).user;
+  assert.equal(user.accountId,'viewer');
+  assert.equal(user.avatarUrl,undefined);
+  assert.equal(user.hasAvatar,true);
+ } finally { await h.close(); }
+});
 test("real WebSocket forwards only verified new-message evidence to persistence", async () => {
     const h = await harness();
     try {

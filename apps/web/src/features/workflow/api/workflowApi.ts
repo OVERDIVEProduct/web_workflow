@@ -5,6 +5,12 @@ import { normalizeServerBoard, type Board } from "../boardState.ts";
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "/backend").replace(/\/$/, "");
 
+export function boardAvatarSource(boardId: string, accountId: unknown, version?: unknown): string | undefined {
+  if (typeof accountId !== "string" || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(accountId)) return;
+  const query = typeof version === "number" && Number.isSafeInteger(version) && version > 0 ? `?v=${version}` : "";
+  return `${apiBaseUrl}/api/boards/${encodeURIComponent(boardId)}/avatars/${accountId}${query}`;
+}
+
 export async function createBoardOnServer(input: {
   projectId?: string;
   name: string;

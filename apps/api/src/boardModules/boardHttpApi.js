@@ -1,6 +1,8 @@
 import { readJsonBody } from "../readJsonBody.js";
 import { getAccountSession, isMemberSession, authorizeBoardSession, isSameBoardPrincipal } from "../accountSessions.js";
 import { BoardPersistenceError, persistenceUnavailable } from "./errors.js";
+import { sendAccountAvatar } from "../accountAvatar.js";
+import { isBoardId } from "./mysqlBoardRepository.js";
 
 const json = (res, status, value) => {
   res.writeHead(status, { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" });
@@ -18,10 +20,11 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
   const access = pathname.match(/^\/api\/boards\/([^/]+)\/access$/);
   const exporting = pathname.match(/^\/api\/boards\/([^/]+)\/export$/);
   const favorite = pathname.match(/^\/api\/boards\/([^/]+)\/favorite$/);
+  const avatar = pathname.match(/^\/api\/boards\/([^/]+)\/avatars\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/i);
   const match = pathname.match(/^\/api\/boards\/([^/]+)$/);
-  if (!listing && !creating && !importing && !exporting && !favorite && !access && !match) return false;
+  if (!listing && !creating && !importing && !exporting && !favorite && !access && !avatar && !match) return false;
   if (!pool || !service) return false;
-  const allowedMethod = listing || exporting || access ? req.method === "GET" : favorite ? ["PUT", "DELETE"].includes(req.method) : creating || importing ? req.method === "POST"
+  const allowedMethod = listing || exporting || access || avatar ? req.method === "GET" : favorite ? ["PUT", "DELETE"].includes(req.method) : creating || importing ? req.method === "POST"
     : match ? ["GET", "PUT", "PATCH", "DELETE"].includes(req.method) : false;
   if (!allowedMethod) {
     json(res, 405, { error: "Method not allowed" });
@@ -56,6 +59,23 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
         userId: session.id, email: session.email, anonymousSessionId: session.anonymousSessionId, projectId, teamId, action,
       }) ?? false,
     };
+    if (avatar) {
+      const boardId = decodeURIComponent(avatar[1]);
+      const accountId = avatar[2];
+      const image = isMemberSession(session) && isBoardId(boardId) && await service.repository.transaction(async connection => {
+        if (!await actor.authorizeBoard(connection, boardId, "board:read")) return null;
+        if (accountId !== session.id) {
+          const [[account]] = await connection.execute("SELECT id,email FROM user_accounts WHERE id=?", [accountId]);
+          if (!account || !await aclAdapter.authorizeBoard(connection, {
+            userId: account.id, email: account.email, boardId, action: "board:read",
+          })) return null;
+        }
+        const [[stored]] = await connection.execute("SELECT avatar_data,avatar_mime_type FROM user_accounts WHERE id=?", [accountId]);
+        return stored;
+      });
+      if (!sendAccountAvatar(res, image)) json(res, 404, { error: "找不到白板成員頭像。" });
+      return true;
+    }
     if(access){
       const boardId=decodeURIComponent(access[1]);
       const result=await service.repository.transaction(async connection=>{

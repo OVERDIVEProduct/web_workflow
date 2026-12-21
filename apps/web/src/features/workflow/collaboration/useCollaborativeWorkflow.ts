@@ -1,4 +1,5 @@
 import { awaitExecutionVersion } from "../api/executionSnapshot";
+import { boardAvatarSource } from "../api/workflowApi";
 import {getDemoRoom} from '../api/demoRooms';
 import { currentAnonymousIdentity, invalidateBoardSession } from "../api/anonymousSession";
 import { accountAvatarVersionKey, accountChanged, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
@@ -420,27 +421,37 @@ export function useCollaborativeWorkflow(
     const anonymous = !demoRoom && !templateTest && !localOnly ? currentAnonymousIdentity() : null;
     const guestName = (clientId: number) => `訪客-${String(clientId).slice(-4)}`;
     const updatePresence = () => {
-      const participants = Array.from(provider.awareness.getStates(), ([clientId, state]) => ({
-        clientId,
-        name: (clientId === doc.clientID && anonymous ? anonymous.displayName : undefined) || (typeof state.user?.name === "string" ? state.user.name.trim().slice(0, 40) : "") || guestName(clientId),
-        isSelf: clientId === doc.clientID,
-        color: clientId === doc.clientID && anonymous ? anonymous.color : typeof state.user?.color === "string" && /^#[0-9a-f]{6}$/i.test(state.user.color) ? state.user.color : undefined,
-        cursor: state.cursor && Number.isFinite(state.cursor.x) && Number.isFinite(state.cursor.y)
-          && Math.abs(state.cursor.x) < 1e7 && Math.abs(state.cursor.y) < 1e7 ? { x: Number(state.cursor.x), y: Number(state.cursor.y) } : undefined,
-        avatarUrl: (clientId === doc.clientID && typeof state.user?.avatarUrl === "string") || isDefaultAvatar(state.user?.avatarUrl) ? state.user.avatarUrl : undefined,
-        defaultAvatarUrl: isDefaultAvatar(state.user?.defaultAvatarUrl) ? state.user.defaultAvatarUrl : undefined,
-      }));
+      const participants = Array.from(provider.awareness.getStates(), ([clientId, state]) => {
+        const isSelf = clientId === doc.clientID;
+        const memberId = serverBoard && !anonymous
+          ? isSelf ? getRegisteredAccountId() : state.user?.accountId
+          : undefined;
+        const memberAvatar = boardAvatarSource(workflowId, memberId, state.user?.avatarVersion);
+        const localAvatar = isSelf && !demoRoom && !templateTest && !serverBoard && state.user?.avatarVersion
+          ? `${apiBaseUrl}/api/account/avatar?v=${state.user.avatarVersion}` : undefined;
+        return {
+          clientId,
+          name: (isSelf && anonymous ? anonymous.displayName : undefined) || (typeof state.user?.name === "string" ? state.user.name.trim().slice(0, 40) : "") || guestName(clientId),
+          isSelf,
+          color: isSelf && anonymous ? anonymous.color : typeof state.user?.color === "string" && /^#[0-9a-f]{6}$/i.test(state.user.color) ? state.user.color : undefined,
+          cursor: state.cursor && Number.isFinite(state.cursor.x) && Number.isFinite(state.cursor.y)
+            && Math.abs(state.cursor.x) < 1e7 && Math.abs(state.cursor.y) < 1e7 ? { x: Number(state.cursor.x), y: Number(state.cursor.y) } : undefined,
+          avatarUrl: (isSelf || state.user?.hasAvatar === true) ? memberAvatar ?? localAvatar : undefined,
+          defaultAvatarUrl: memberAvatar ? defaultAvatar('member', memberId)
+            : isDefaultAvatar(state.user?.defaultAvatarUrl) ? state.user.defaultAvatarUrl : undefined,
+        };
+      });
       participants.sort((a, b) => Number(b.isSelf) - Number(a.isSelf) || a.clientId - b.clientId);
       setCollaborators(participants);
     };
     const publishDisplayName = () => {
       const user = currentAvatarIdentity();
       const fallback = defaultAvatar(demoRoom || templateTest || anonymous ? 'guest' : user.kind, anonymous?.id || user.identity);
-      const avatarVersion = !demoRoom && !templateTest && !anonymous ? localStorage.getItem(accountAvatarVersionKey) : null;
+      const avatarVersion = !demoRoom && !templateTest && !anonymous ? Number(localStorage.getItem(accountAvatarVersionKey)) : 0;
       provider.awareness.setLocalStateField("user", {
         name: anonymous?.displayName || (!demoRoom && !templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
         color: anonymous?.color,
-        avatarUrl: avatarVersion ? `${apiBaseUrl}/api/account/avatar?v=${encodeURIComponent(avatarVersion)}` : fallback,
+        avatarVersion: Number.isSafeInteger(avatarVersion) && avatarVersion > 0 ? avatarVersion : undefined,
         defaultAvatarUrl: fallback,
       });
     };
