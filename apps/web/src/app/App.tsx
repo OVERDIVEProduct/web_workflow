@@ -50,8 +50,8 @@ export default function App() {
         <Route path="/orders/:id" element={<OrderPage />} />
         <Route path={ROUTES.orders} element={<OrdersPage />} />
         <Route path={ROUTES.profile} element={<ProfilePage />} />
-        <Route path="*" element={<NotFoundPage />} />
       </Route>
+      <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>
   );

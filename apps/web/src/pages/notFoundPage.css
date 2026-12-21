@@ -1,0 +1,47 @@
+.not-found-page {
+  --text-primary: #444445;
+  --accent: #ede186;
+  --accent-hover: #dfd16a;
+  --primary-pressed: #e6d33f;
+  min-height: 100svh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 20px 48px;
+  background: #fff;
+  background-image: radial-gradient(circle, #e5e5e9 .7px, transparent .8px);
+  background-size: 20px 20px;
+  color: var(--text-primary, #444445);
+}
+.not-found-stage { position: relative; width: min(100%, 1000px); height: clamp(220px, 48svh, 440px); overflow: clip; }
+.not-found-canvas { position: absolute; left: 50%; top: 50%; transform-origin: center; }
+.not-found-canvas .sticky-note.not-found-note {
+  position: absolute;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  --sticky-fold-size: 10px;
+}
+.not-found-note > .sticky-note-paper-shadow { filter: drop-shadow(0 2px 3px rgba(81, 71, 34, .14)); }
+.not-found-note[data-hold="true"] { cursor: grabbing; }
+.not-found-note:focus-visible { outline: 3px solid #625629; outline-offset: 4px; }
+.not-found-content { text-align: center; width: min(100%, 540px); padding-top: 12px; }
+.not-found-message { margin: 0 0 12px; font-size: clamp(20px, 3vw, 26px); font-weight: 500; }
+.not-found-help { margin: 0; color: #6d6d76; font-size: 13px; line-height: 1.8; }
+.not-found-actions { display: flex; flex-wrap: wrap; justify-content: center; align-items: center; gap: 16px; margin-top: 28px; }
+.not-found-actions .button-link, .not-found-actions .primary-button { min-width: 132px; min-height: 44px; }
+.not-found-reset { border: 0; border-radius: 8px; background: transparent; padding: 12px 16px; min-height: 44px; color: #62626b; font: inherit; cursor: pointer; }
+.not-found-reset:hover { background: #f3f3f5; color: #444445; }
+.not-found-actions :focus-visible { outline: 2px solid #625629; outline-offset: 4px; }
+.not-found-sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; border: 0; }
+@media (max-width: 480px) {
+  .not-found-page { padding: 24px 16px 40px; background-size: 16px 16px; }
+  .not-found-stage { height: 240px; }
+  .not-found-help { max-width: 280px; margin-inline: auto; }
+}
