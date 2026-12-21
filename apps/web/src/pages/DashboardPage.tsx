@@ -7,8 +7,11 @@ import BoardViewToggle from "../components/ui/BoardViewToggle";
 import { useTeamData } from "../features/teams/useTeamData";
 import { accountNameKey } from "../features/profile/api/registrationApi";
 import type { WorkspaceContext } from "../components/layout/AppLayout";
+import { usePreferences } from "../features/preferences/preferences";
+import { t } from "../features/preferences/translations";
 
 export default function DashboardPage() {
+  const { language } = usePreferences();
   const { boards, boardListError, boardListLoading, openCreate } = useOutletContext<WorkspaceContext>();
   const [list, setList] = useState(false);
   const {data:teamData,loading:teamLoading,error:teamError}=useTeamData();
@@ -16,31 +19,31 @@ export default function DashboardPage() {
   return (
     <div className="page-container dashboard-page">
       <PageTitle
-        title={name ? `${name}，歡迎回來！` : "歡迎回來！"}
+        title={name ? `${name}，${t(language, "welcomeBack")}` : t(language, "welcomeBack")}
         actions={
           <button type="button" className="primary-button" onClick={openCreate}>
-            建立新白板
+            {t(language, "createNewBoard")}
           </button>
         }
       />
-      {boardListLoading && <p className="notice" role="status">正在載入伺服器白板清單…</p>}
-    {boardListError && <p className="notice" role="status">{boardListError}伺服器清單未確認；若保留上次清單，僅供暫時顯示。</p>}
+      {boardListLoading && <p className="notice" role="status">{t(language, "loadingBoardList")}</p>}
+    {boardListError && <p className="notice" role="status">{boardListError}{t(language, "boardListUnconfirmed")}</p>}
       <div className="stat-grid">
-        <Link className="panel stat-card" to={ROUTES.workflows} aria-label="前往白板清單">
-          <small>白板數量</small>
+        <Link className="panel stat-card" to={ROUTES.workflows} aria-label={t(language, "goToBoardList")}>
+          <small>{t(language, "boardCount")}</small>
           <strong>{boards.length}</strong>
         </Link>
-        <Link className="panel stat-card" to={ROUTES.teams} aria-label="前往團隊管理">
-          <small>團隊數量</small>
+        <Link className="panel stat-card" to={ROUTES.teams} aria-label={t(language, "goToTeamManagement")}>
+          <small>{t(language, "teamCount")}</small>
           <strong>{teamLoading?"…":teamError?"—":teamData.teams.length}</strong>
-          <small>{teamError?"團隊查詢失敗":"伺服器團隊"}</small>
+          <small>{t(language, teamError ? "teamQueryFailed" : "serverTeams")}</small>
         </Link>
       </div>
       <section aria-labelledby="recent-boards">
         <div className="section-heading recent-boards-heading">
-          <h2 id="recent-boards">最近的白板</h2>
+          <h2 id="recent-boards">{t(language, "recentBoards")}</h2>
           <div className="recent-boards-actions">
-            <Link to={ROUTES.workflows}>查看全部</Link>
+            <Link to={ROUTES.workflows}>{t(language, "viewAll")}</Link>
             <BoardViewToggle list={list} onChange={setList} />
           </div>
         </div>

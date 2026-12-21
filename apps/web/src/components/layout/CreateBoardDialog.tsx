@@ -9,16 +9,19 @@ import { instantiateTemplate, ungroupTemplateNodes } from "../../features/workfl
 import { TemplateCards } from "../../features/workflow/templates/TemplateCards";
 import { createBoardOnServer } from "../../features/workflow/api/workflowApi";
 import { accountNameKey } from "../../features/profile/api/registrationApi";
+import { usePreferences } from "../../features/preferences/preferences";
+import { t } from "../../features/preferences/translations";
 import "../../features/workflow/components/editorChrome.css";
 
 const modes = ["n8n", "白板", "心智圖", "流程圖", "便利貼", "範本選擇"] as const;
 const templateModes = ["心智圖", "流程圖", "範本選擇"] as const;
 const directTemplates = { 心智圖: "mind-map", 流程圖: "flowchart" };
 const dimensionFields = [
-  { name: "height", label: "長度", min: "1" },
-  { name: "width", label: "寬度", min: "1" },
-  { name: "pixelRatio", label: "像素", min: "0.01", step: "any" },
+  { name: "height", label: "boardHeight", min: "1" },
+  { name: "width", label: "boardWidth", min: "1" },
+  { name: "pixelRatio", label: "pixels", min: "0.01", step: "any" },
 ] as const;
+const modeKeys = { n8n: undefined, "白板": "boardModeWhiteboard", "心智圖": "boardModeMindMap", "流程圖": "boardModeFlowchart", "便利貼": "boardModeStickyNotes", "範本選擇": "boardModeTemplate" } as const;
 
 export default function CreateBoardDialog({
   onClose,
@@ -29,6 +32,7 @@ export default function CreateBoardDialog({
   onCreate: (board: Board) => void;
   projectId?: string;
 }) {
+  const { language } = usePreferences();
   const ref = useRef<HTMLDialogElement>(null);
   const templateAccess = useTemplateAccess();
   const [unlockTemplateId, setUnlockTemplateId] = useState<string>();
@@ -168,7 +172,7 @@ export default function CreateBoardDialog({
       onCancel={event => { event.preventDefault(); if (!submitting.current) onClose(); }}
     >
       <div className="section-heading">
-        <h2 id="create-title">建立新設計</h2>
+        <h2 id="create-title">{t(language, "createBoardDialogTitle")}</h2>
         <button
           type="button"
           className="icon-control"
@@ -195,7 +199,7 @@ export default function CreateBoardDialog({
         ) : (
           <>
             <label>
-              白板名稱
+              {t(language, "boardName")}
               <input
                 className="field-control"
                 name="name"
@@ -210,7 +214,7 @@ export default function CreateBoardDialog({
             <div className="dimension-grid">
               {dimensionFields.map(({ name, label, min, ...input }) => (
                 <label key={name}>
-                  {label}
+                  {t(language, label)}
                   <input
                     className="field-control"
                     name={name}
@@ -226,12 +230,10 @@ export default function CreateBoardDialog({
               ))}
             </div>
             <p className="notice">
-              {mode === "n8n"
-                ? "尺寸可留空。n8n 白板採自由畫布，尺寸只記錄在白板資料。"
-                : "尺寸可留空。指定尺寸時，範本會等比例置中並保留四周留白。"}
+              {t(language, mode === "n8n" ? "boardDimensionsN8n" : "boardDimensionsTemplate")}
             </p>
             <fieldset>
-              <legend>白板模式</legend>
+              <legend>{t(language, "boardMode")}</legend>
               <div className="mode-grid">
                 {modes.map((item) => (
                   <label key={item} className="mode-option">
@@ -246,8 +248,8 @@ export default function CreateBoardDialog({
                         setMode(item);
                       }}
                     />
-                    {item}
-                    {!enabled(item) && <small>尚未開放</small>}
+                    {modeKeys[item] ? t(language, modeKeys[item]!) : item}
+                    {!enabled(item) && <small>— {t(language, "comingSoon")}</small>}
                   </label>
                 ))}
               </div>
@@ -267,19 +269,19 @@ export default function CreateBoardDialog({
                 setError("");
               }}
             >
-              上一步
+              {t(language, "boardTemplateBack")}
             </button>
             <button
               type="submit"
               className="primary-button"
               disabled={!selectedId || saving || !canServer}
             >
-              {saving ? "儲存中…" : "建立"}
+              {saving ? t(language, "boardSaving") : t(language, "boardCreate")}
             </button>
           </div>
         ) : (
           <button type="submit" className="primary-button" disabled={saving || !canServer}>
-            {saving ? "儲存中…" : mode === "範本選擇" ? "下一步" : "建立"}
+            {saving ? t(language, "boardSaving") : mode === "範本選擇" ? t(language, "boardTemplateNext") : t(language, "boardCreate")}
           </button>
         )}
       </form>

@@ -5,10 +5,13 @@ import BoardCards from '../components/ui/BoardCards';
 import type { WorkspaceContext } from '../components/layout/AppLayout';
 import { useTeamData } from '../features/teams/useTeamData';
 import { ROUTES } from '../app/routes';
+import { usePreferences } from '../features/preferences/preferences';
+import { t } from '../features/preferences/translations';
 
 const PROJECT_BOARDS_PAGE_SIZE = 15;
 
 export default function ProjectBoardsPage() {
+  const { language } = usePreferences();
   const { projectId = '' } = useParams();
   const navigate = useNavigate();
   const { boards, boardListError, boardListLoading, openCreateForProject } = useOutletContext<WorkspaceContext>();
@@ -32,31 +35,31 @@ export default function ProjectBoardsPage() {
   useEffect(() => {
     if (page !== currentPage) setPage(currentPage);
   }, [currentPage, page]);
-  if (!project && (loading||error)) return <div className="page-container"><p role="status">{error||'正在載入專案…'}</p></div>;
-  if (!project) return <div className="page-container"><p className="panel">找不到此專案。</p><Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link></div>;
+  if (!project && (loading||error)) return <div className="page-container"><p role="status">{error||t(language, 'loadingProject')}</p></div>;
+  if (!project) return <div className="page-container"><p className="panel">{t(language, 'projectNotFound')}</p><Link className="team-secondary" to={ROUTES.teams}>{t(language, 'backToTeamManagement')}</Link></div>;
   function goBack() {
     // The board editor may be the immediate history entry when this page is
     // opened from its project link. This page's parent is always Team Management.
     navigate(ROUTES.teams);
   }
   return <div className="page-container">
-    <button type="button" className="project-board-back" onClick={goBack}><ArrowLeft size={16} aria-hidden="true" />返回</button>
+    <button type="button" className="project-board-back" onClick={goBack}><ArrowLeft size={16} aria-hidden="true" />{t(language, 'back')}</button>
     <div className="page-heading project-board-heading">
       <div className="project-board-heading-main">
-        <div><h1>{project.name}</h1><p>{team?.name ?? project.teamName ?? '所屬團隊'} · 專案白板</p></div>
+        <div><h1>{project.name}</h1><p>{team?.name ?? project.teamName ?? t(language, 'owningTeam')} · {t(language, 'projectBoards')}</p></div>
       </div>
-      {project.canCreateBoard&&<button className="primary-button" onClick={() => openCreateForProject(project.id)}>建立白板</button>}
+      {project.canCreateBoard&&<button className="primary-button" onClick={() => openCreateForProject(project.id)}>{t(language, 'navCreateBoard')}</button>}
     </div>
-    <p className="notice team-preview-note">專案與白板資料由伺服器管理。</p>
-    {boardListLoading && <p className="notice" role="status">正在載入伺服器白板清單…</p>}
-    {boardListError && <p className="notice" role="status">{boardListError}伺服器清單未確認。</p>}
+    <p className="notice team-preview-note">{t(language, 'projectBoardsServerNotice')}</p>
+    {boardListLoading && <p className="notice" role="status">{t(language, 'loadingBoardList')}</p>}
+    {boardListError && <p className="notice" role="status">{boardListError}{t(language, 'boardListUnconfirmed')}</p>}
     <BoardCards boards={pageBoards} />
     {projectBoards.length > PROJECT_BOARDS_PAGE_SIZE && <footer className="team-pagination project-boards-pagination">
-      <span>第 {currentPage} 頁，共 {totalPages} 頁</span>
-      <nav aria-label="白板分頁" className="team-pagination-controls">
-        <button type="button" className="team-secondary" disabled={currentPage === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>上一頁</button>
+      <span>{t(language, 'pageOf', { page: currentPage, pageCount: totalPages })}</span>
+      <nav aria-label={t(language, 'boardPagination')} className="team-pagination-controls">
+        <button type="button" className="team-secondary" disabled={currentPage === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>{t(language, 'previousPage')}</button>
         {Array.from({ length: totalPages }, (_, index) => index + 1).map(pageNumber => <button type="button" key={pageNumber} className={`team-page-number${pageNumber === currentPage ? ' is-current' : ''}`} aria-current={pageNumber === currentPage ? 'page' : undefined} onClick={() => setPage(pageNumber)}>{pageNumber}</button>)}
-        <button type="button" className="team-secondary" disabled={currentPage === totalPages} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一頁</button>
+        <button type="button" className="team-secondary" disabled={currentPage === totalPages} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>{t(language, 'nextPage')}</button>
       </nav>
     </footer>}
   </div>;
