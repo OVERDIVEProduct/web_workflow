@@ -9,6 +9,7 @@ import { hasLegacyProjectsForTeam, mutateTeam, mutateProject, type Team, type Pr
 import { ROUTES, type TeamRouteState, type TeamOverviewState } from '../app/routes';
 import { useTeamData } from '../features/teams/useTeamData';
 import TeamMembersDialog from '../features/teams/TeamMembersDialog';
+import TeamRoleBadge from '../features/teams/TeamRoleBadge';
 
 type Dialog = { kind: 'team' | 'project' } | { kind: 'editTeam' | 'deleteTeam'; team: Team } | { kind: 'deleteProject'; project: Project };
 const normalizeEmail = (email: string | undefined) => email?.trim().toLocaleLowerCase() ?? '';
@@ -110,15 +111,18 @@ export default function TeamsPage() {
           return <li className="panel team-overview-group" key={team.id}>
             <header className={`team-overview-header${isOpen ? ' is-expanded' : ''}`} onClick={() => setExpanded(value => isOpen ? value.filter(id => id !== team.id) : [...value, team.id])}>
               <button type="button" className="team-disclosure" aria-expanded={isOpen}>{isOpen ? <ChevronDown size={19}/> : <ChevronRight size={19}/>}<span><strong>{team.name}</strong><small>{projects.length} 個專案 · {team.owner}</small></span></button>
-              {team.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
-                <FloatingMenu label={team.name + '更多選項'} items={[
-                  { label: '成員管理', icon: 'members', onSelect: () => setMemberTeamId(team.id) },
-                  { label: '重新命名', icon: 'rename', onSelect: () => setDialog({ kind: 'editTeam', team }) },
-                  ...(team.canDelete ? [{ label: '刪除團隊', icon: 'trash' as const, onSelect: () => setDialog({ kind: 'deleteTeam', team }) }] : []),
-                ]} />
-              </div>}
+              <div className="team-role-actions">
+                {team.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
+                  <FloatingMenu label={team.name + '更多選項'} items={[
+                    { label: '成員管理', icon: 'members', onSelect: () => setMemberTeamId(team.id) },
+                    { label: '重新命名', icon: 'rename', onSelect: () => setDialog({ kind: 'editTeam', team }) },
+                    ...(team.canDelete ? [{ label: '刪除團隊', icon: 'trash' as const, onSelect: () => setDialog({ kind: 'deleteTeam', team }) }] : []),
+                  ]} />
+                </div>}
+                <TeamRoleBadge role={team.accessRole} scope="團隊" />
+              </div>
             </header>
-            {isOpen && <><ul className={`team-overview-projects${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>{projects.length ? projects.slice(0, 5).map(project => {
+            {isOpen && <><ul className={`team-overview-projects ${list ? 'team-project-rows' : 'team-overview-projects-grid'}`}>{projects.length ? projects.slice(0, 5).map(project => {
               const created = project.createdAt > 1_000_000_000_000 ? new Date(project.createdAt).toLocaleDateString('zh-TW') : '';
               return <li className="team-overview-project" key={project.id}>
               <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}>
@@ -128,9 +132,12 @@ export default function TeamsPage() {
                 <span className="team-project-description">{project.description || '尚無專案簡述'}</span>
               </Link>
               <div className="team-project-row-meta"><small className="team-project-owner">{projectOwnerLabel(project)}</small>{created && <small className="team-project-created">建立於 {created}</small>}</div>
-              {project.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
-                <FloatingMenu label={project.name + '更多選項'} items={projectMenuItems(project)} />
-              </div>}
+              <div className="team-role-actions">
+                {project.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
+                  <FloatingMenu label={project.name + '更多選項'} items={projectMenuItems(project)} />
+                </div>}
+                <TeamRoleBadge role={project.accessRole} scope="專案" />
+              </div>
             </li>;
             }) : <li className="team-overview-empty">{query ? '沒有符合搜尋條件的專案。' : '此團隊目前沒有專案。'}</li>}</ul>
             {allTeamProjects.length > 5 && <Link className="team-view-all-projects" to={ROUTES.teamProjects(team.id)} state={{ teamOverview: overviewState }}>查看全部 {allTeamProjects.length} 個專案</Link>}
@@ -144,11 +151,14 @@ export default function TeamsPage() {
           if (!unassigned.length) return null;
           return <li className="panel team-overview-unassigned" key="unassigned">
             <header><div><strong>外部協作專案</strong><small>{unassigned.length} 個專案</small></div></header>
-            <ul className={`team-overview-projects${list ? ' team-overview-projects-list' : ' team-overview-projects-grid'}`}>{unassigned.map(project => <li className="team-overview-project" key={project.id}>
+            <ul className={`team-overview-projects${list ? '' : ' team-overview-projects-grid'}`}>{unassigned.map(project => <li className="team-overview-project" key={project.id}>
               <Link className="team-project-main" to={ROUTES.projectBoards(project.id)}><strong>{project.name}</strong><small>{project.description || '尚無專案簡述'}</small></Link>
-              {project.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
-                <FloatingMenu label={project.name + '更多選項'} items={projectMenuItems(project)} />
-              </div>}
+              <div className="team-role-actions">
+                {project.canManage && <div className="team-row-actions" onClick={event => event.stopPropagation()}>
+                  <FloatingMenu label={project.name + '更多選項'} items={projectMenuItems(project)} />
+                </div>}
+                <TeamRoleBadge role={project.accessRole} scope="專案" />
+              </div>
             </li>)}</ul>
           </li>;
         })()}

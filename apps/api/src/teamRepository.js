@@ -63,6 +63,7 @@ export function createTeamRepository(pool, {allowUnverifiedInvitation=false,jour
       const projects=await rows(pool,`SELECT p.id,p.team_id AS teamId,p.name,p.description,p.priority,p.created_at AS createdAt,p.visibility AS projectVisibility,p.owner_user_id AS projectOwnerId,pm.role AS projectRole,pm.source AS projectMemberSource,t.owner_user_id AS ownerId,tm.role AS teamRole FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=? JOIN teams t ON t.id=p.team_id LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=? WHERE p.team_id=? AND (t.owner_user_id=? OR tm.user_id IS NOT NULL) ORDER BY p.created_at DESC`,[actor.id,actor.id,t.id,actor.id]);
       t.projects=projects.filter(p=>projectAccess(p,actor.id).canView);
       t.createdAt=ms(t.createdAt); t.canManage=t.ownerUserId===actor.id||managers.has(t.role); t.canDelete=t.ownerUserId===actor.id;
+      t.accessRole=t.canDelete?'擁有者':managers.has(t.role)||editors.has(t.role)?'編輯者':'檢視者';
       t.role=t.ownerUserId===actor.id?'擁有者':roleLabel(t.role);
     }
     return teams;
