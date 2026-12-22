@@ -30,13 +30,27 @@
 
 :root[data-theme="dark"] {
   color-scheme: dark;
+  --bg-app: #1c2130;
+  --bg-canvas: #171c28;
+  --surface-panel: #242a3a;
+  --surface-card: #2a3142;
+  --surface-raised: #30384b;
+  --surface-input: #202635;
+  --overlay: rgb(0 0 0 / 60%);
+  --text-primary: #f0f2f7;
+  --text-secondary: #bec6d6;
+  --text-muted: #9da9bf;
+  --text-placeholder: #95a2ba;
+  --text-link: #a6c5ff;
+  --border-subtle: #394256;
+  --border-control: #65728b;
+  --border-hover: #8492aa;
   --surface: #17191d;
-  --text-primary: #e5e7eb;
+  --text-primary: #f0f2f7;
   --surface-subtle: #22252b;
   --surface-active: #343841;
   --input-border-hover: #4b505a;
   --input-border-error: #f08080;
-  --text-placeholder: #a1a7b2;
   --search-border: #414650;
   --accent: #a89b45;
   --accent-hover: #c1b35b;
@@ -51,28 +65,77 @@
 :root[data-theme="dark"] body,
 :root[data-theme="dark"] #root,
 :root[data-theme="dark"] .app-shell,
+:root[data-theme="dark"] .main-area {
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+}
 :root[data-theme="dark"] .sidebar,
 :root[data-theme="dark"] .topbar,
-:root[data-theme="dark"] .main-area,
-:root[data-theme="dark"] .page-content,
-:root[data-theme="dark"] .panel,
 :root[data-theme="dark"] .editor-dock,
 :root[data-theme="dark"] .editor-tool-panel,
 :root[data-theme="dark"] .editor-session-popover,
 :root[data-theme="dark"] .editor-invite-notice,
+:root[data-theme="dark"] .panel {
+  background-color: var(--surface-panel);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .page-content,
+:root[data-theme="dark"] .editor-wrap {
+  background-color: var(--bg-canvas);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .board-card,
+:root[data-theme="dark"] .stat-grid .panel {
+  background-color: var(--surface-card);
+}
 :root[data-theme="dark"] .board-dialog,
 :root[data-theme="dark"] dialog {
-  background-color: var(--surface);
+  background-color: var(--surface-raised);
+  border-color: var(--border-subtle);
   color: var(--text-primary);
 }
-:root[data-theme="dark"] :is(input, select, textarea, button, .field-control) {
+:root[data-theme="dark"] :is(input, select, textarea, .field-control) {
   color: var(--text-primary);
+  border-color: var(--border-control);
+}
+:root[data-theme="dark"] :is(input, select, textarea, .field-control) { background-color: var(--surface-input); }
+:root[data-theme="dark"] .editor-dock-divider { background: var(--surface-active); }
+:root[data-theme="dark"] :is(input, select, textarea, .field-control):hover:not(:disabled) { border-color: var(--border-hover); }
+:root[data-theme="dark"] button {
+  color: #e5e7eb;
   border-color: var(--input-border-hover);
 }
-:root[data-theme="dark"] :is(input, select, textarea, .field-control) { background-color: var(--surface-subtle); }
-:root[data-theme="dark"] .editor-dock button { color: var(--text-primary); }
-:root[data-theme="dark"] .editor-dock-divider { background: var(--surface-active); }
-:root[data-theme="dark"] dialog::backdrop { background: rgb(0 0 0 / .58); }
+:root[data-theme="dark"] dialog::backdrop,
+:root[data-theme="dark"] .board-dialog::backdrop { background: var(--overlay); }
+:root[data-theme="dark"] .board-preview { background: var(--surface-input); }
+:root[data-theme="dark"] .board-card small,
+:root[data-theme="dark"] .board-card time,
+:root[data-theme="dark"] .board-more-card small { color: var(--text-muted); }
+:root[data-theme="dark"] .board-more-card { background: var(--surface-card); border-color: var(--border-subtle); }
+:root[data-theme="dark"] .board-more-card:hover { background: var(--surface-raised); border-color: var(--border-hover); }
+:root[data-theme="dark"] .sidebar .nav-item img {
+  filter: brightness(0) saturate(100%) invert(79%) sepia(9%) saturate(440%) hue-rotate(184deg) brightness(91%) contrast(89%);
+}
+:root[data-theme="dark"] .sidebar .nav-item.active img,
+:root[data-theme="dark"] .sidebar .nav-item:hover img { filter: brightness(0) invert(1); }
+:root[data-theme="dark"] .sidebar .nav-item.active { color: var(--text-primary); background: var(--surface-active); }
+:root[data-theme="dark"] .sidebar .nav-item:hover { color: var(--text-primary); background: var(--surface-raised); }
+:root[data-theme="dark"] .board-view-toggle .icon-control {
+  border-color: var(--border-control);
+  background: var(--surface-panel);
+  color: var(--text-secondary);
+}
+:root[data-theme="dark"] .board-view-toggle .icon-control[aria-pressed="true"] {
+  border-color: var(--border-hover);
+  background: var(--surface-raised);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .board-view-toggle .icon-control:hover { background: var(--surface-card); }
+:root[data-theme="dark"] .board-actions img { filter: brightness(0) invert(.72); }
+:root[data-theme="dark"] .board-actions button:hover img,
+:root[data-theme="dark"] .board-actions summary:hover img { filter: brightness(0) invert(1); }
+:root[data-theme="dark"] .board-actions img[src*="board-favorite-active"] { filter: none; }
 
 * { box-sizing: border-box; }
 .user-avatar { border-radius: 50%; object-fit: cover; flex-shrink: 0; }
@@ -630,6 +693,33 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
   border-radius: 6px;
   padding: 10px;
   font-size: 11px;
+}
+:root[data-theme="dark"] .execution-panel {
+  background: var(--surface-raised);
+  border-color: var(--border-subtle);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .execution-panel header,
+:root[data-theme="dark"] .execution-history-select,
+:root[data-theme="dark"] .execution-columns aside { border-color: var(--border-subtle); }
+:root[data-theme="dark"] .execution-history-select select {
+  background: var(--surface-input);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .execution-columns aside button {
+  background: var(--surface-panel);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+:root[data-theme="dark"] .execution-columns aside button.active {
+  background: var(--surface-card);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .execution-data { color: var(--text-primary); }
+:root[data-theme="dark"] .execution-data pre {
+  background: var(--surface-input);
+  color: var(--text-secondary);
 }
 
 .registration-page {

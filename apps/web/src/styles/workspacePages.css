@@ -46,6 +46,20 @@
 .team-menu :is(button, a[role="menuitem"]):hover, .team-menu :is(button, a[role="menuitem"]):focus-visible { background: var(--surface-subtle); }
 .team-menu button.team-menu-danger { color: #9b2335; }
 .team-menu button.team-menu-danger:hover, .team-menu button.team-menu-danger:focus-visible { background: var(--surface-subtle); }
+:root[data-theme="dark"] .team-row-actions > button,
+:root[data-theme="dark"] .team-row-actions > summary { color: var(--text-secondary); }
+:root[data-theme="dark"] .team-row-actions > button:hover,
+:root[data-theme="dark"] .team-row-actions > summary:hover,
+:root[data-theme="dark"] .team-row-actions > button:focus-visible,
+:root[data-theme="dark"] .team-row-actions > summary:focus-visible { color: var(--text-primary); }
+:root[data-theme="dark"] .team-menu { color: var(--text-primary); }
+:root[data-theme="dark"] .team-menu :is(button, a[role="menuitem"]) svg { color: var(--text-secondary); }
+:root[data-theme="dark"] .team-menu :is(button, a[role="menuitem"]):hover svg,
+:root[data-theme="dark"] .team-menu :is(button, a[role="menuitem"]):focus-visible svg { color: var(--text-primary); }
+:root[data-theme="dark"] .team-menu button.team-menu-danger svg { color: #f08080; }
+:root[data-theme="dark"] .team-role-actions .floating-menu-trigger img { filter: brightness(0) invert(.72); }
+:root[data-theme="dark"] .team-role-actions .floating-menu-trigger:hover img,
+:root[data-theme="dark"] .team-role-actions .floating-menu-trigger:focus-visible img { filter: brightness(0) invert(1); }
 .team-form { max-width: none; }
 .team-textarea { padding: 9px; min-height: 108px; resize: vertical; }
 .team-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; }
