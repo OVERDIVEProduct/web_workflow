@@ -1,5 +1,5 @@
 .dv-viewer .dv-tools { display:flex; flex-wrap:wrap; align-items:center; gap:6px; padding:8px 12px; font-size:11px; border-bottom:1px solid #e8e8e9; }
-.dv-tools input { flex:1 1 110px; min-width:0; padding:6px 8px; border:1px solid #e8e8e9; border-radius:6px; background:var(--surface); color:var(--text-primary); }
+.dv-tools input { flex:1 1 110px; min-width:0; padding:6px 8px; border:1px solid #e8e8e9; border-radius: 4px; background:var(--surface); color:var(--text-primary); }
 .dv-tools button,.dv-copy,.dv-toggle { font:inherit; cursor:pointer; border:0; background:transparent; color:inherit; }
 .dv-tools button { border:1px solid #e8e8e9; border-radius:5px; padding:5px 8px; }
 .dv-viewer .dv-table table { border-collapse:separate; border-spacing:0; width:max-content; min-width:100%; table-layout:fixed; font-size:12px; }
@@ -57,7 +57,7 @@
 .dv-example { flex:1 1 90px; min-width:0; white-space:pre-wrap; }
 .dv-json-key { color:#5b3299; }.dv-json-string { color:#7b2cbf; }.dv-json-number { color:#087c4a; }.dv-json-literal { color:#ad4b10; }
 .dv-viewer mark { background:#ede186; color:#333; }
-.dv-viewer select { border:1px solid #e8e8e9; background:var(--surface); color:var(--text-primary); border-radius:4px; }
+.dv-viewer select { border:1px solid #e8e8e9; background:var(--surface); color:var(--text-primary); border-radius: 4px; }
 /* V3.1: measured columns, compact controls, independent scroll body. */
 .dv-viewer { flex:1 1 0; min-height:0; }
 .dv-viewer .ns-viewtabs { padding:5px 8px; flex-shrink:0; }

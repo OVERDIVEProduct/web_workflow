@@ -1,0 +1,35 @@
+/* Common editable controls. Canvas, px controls and the whole color editor
+   keep their existing geometry and focus treatment. State rules below only
+   affect editable fields, so disabled and readonly retain their appearance. */
+:root :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="url"], input[type="tel"], input[type="number"], textarea, select):not(:where(.color-editor *, .annotation-font-row input, .shape-stroke-controls input, .template-object-size input, .arrow-font-size input, .arrow-width input, .react-flow__node *, .sticky-note-input, .editor-tool-search input, .http-request-editor .filter input, .input-icon input)) {
+  border-radius: 4px;
+}
+
+/* Explicit !important focus properties prevent feature styles from adding a
+   second outline; dimensions, typography and padding remain feature-owned. */
+:root :is(input:not([type]), input[type="text"], input[type="email"], input[type="password"], input[type="search"], input[type="url"], input[type="tel"], input[type="number"], textarea, select):focus:not(:disabled):not([readonly]):not(:where(.color-editor *, .annotation-font-row input, .shape-stroke-controls input, .template-object-size input, .arrow-font-size input, .arrow-width input, .react-flow__node *, .sticky-note-input)) {
+  background-color: #fff !important;
+  border: 1px solid #ede186 !important;
+  border-radius: 4px !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+:root :is(input, textarea, select):is([aria-invalid="true"], .is-error, :user-invalid):focus:not(:disabled):not([readonly]):not(:where(.color-editor *, .annotation-font-row input, .shape-stroke-controls input, .template-object-size input, .arrow-font-size input, .arrow-width input, .react-flow__node *, .sticky-note-input)) {
+  border-color: #e05454 !important;
+}
+
+/* Composite search fields own the border; their inner input stays borderless. */
+:root :is(.editor-tool-search, .http-request-editor .filter, .input-icon):has(input:focus:not(:disabled):not([readonly])) {
+  border: 1px solid #ede186;
+  border-radius: 4px;
+  background-color: #fff;
+  outline: none;
+  box-shadow: none;
+}
+:root :is(.editor-tool-search, .http-request-editor .filter, .input-icon) input:focus:not(:disabled):not([readonly]) {
+  border: 0 !important;
+  border-radius: 0 !important;
+  outline: none !important;
+  box-shadow: none !important;
+}
+:root :is(.editor-tool-search, .http-request-editor .filter, .input-icon):has(input:focus:is([aria-invalid="true"], .is-error, :user-invalid)) { border-color: #e05454; }

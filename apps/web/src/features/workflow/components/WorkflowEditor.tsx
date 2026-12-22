@@ -2522,6 +2522,7 @@ export default function WorkflowEditor({
   const retainedPanel =
     !draftKind &&
     !styledEdge &&
+    retainedAnnotation?.data.config?.kind !== "shape" &&
     !selectedNodes.some((node) => node.type !== "stickyNote")
       ? retainedAnnotation
       : undefined;

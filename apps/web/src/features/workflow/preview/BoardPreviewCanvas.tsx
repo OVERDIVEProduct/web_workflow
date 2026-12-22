@@ -16,6 +16,8 @@ export type PreviewGraph = Readonly<{
 const noEditActions = {
   commitText: () => {},
   canResize: false,
+  canEdit: () => false,
+  readOnly: true,
   stopCapture: () => {},
   onEditingChange: () => {},
 };

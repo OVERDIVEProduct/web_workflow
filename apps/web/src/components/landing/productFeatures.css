@@ -43,11 +43,11 @@
 .feature-comment-heading button { font-size: 12px; padding: 5px 8px; }
 .feature-comment-panel .board-comment-messages { max-height: 220px; overflow: auto; }
 .feature-execution-demo { min-width: 0; height: 460px; display: grid; place-items: center; }
-.feature-execution-demo .execution-panel { position: relative; inset: auto; width: 100%; height: 460px; z-index: auto; min-width: 0; box-shadow: none; font-size: 12px; }
+.feature-execution-demo .execution-panel { position: relative; inset: auto; width: 100%; height: 460px; max-height: 100%; z-index: auto; min-width: 0; box-shadow: none; font-size: 12px; }
 .feature-execution-demo .execution-panel > header { flex-wrap: wrap; gap: 8px; }
 .feature-execution-demo .execution-panel > p { padding-inline: 12px; }
 .feature-execution-demo .execution-columns { overflow: hidden; }
-.feature-execution-demo .execution-columns > aside { width: 120px; flex-shrink: 0; }
+.feature-execution-demo .execution-columns { grid-template-columns: minmax(0, 32%) minmax(0, 1fr); }
 .feature-execution-demo .execution-data { padding: 8px; }
 @keyframes feature-panel-enter { from { opacity: 0; } to { opacity: 1; } }
 @media (max-width: 680px) {

@@ -1,7 +1,9 @@
-import { useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { lazy, Suspense, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import { exportBoardJson, MAX_BOARD_JSON_BYTES, parseBoardJson, serializeBoardDownload, type BoardExportDocument, type BoardSettings, type ParsedBoardImport, type TransferGraph } from "../api/boardTransfer";
 import { usePreferences } from '../../preferences/preferences';
 import { t } from '../../preferences/translations';
+
+const ImportBoardPreview = lazy(() => import('../preview/ImportBoardPreview'));
 
 type Props = {
   mayImport: () => boolean;
@@ -62,30 +64,37 @@ export default function BoardTransferDialog({ mayImport, submitting, mode, board
     finally { submitting.current = false; }
   }
   return <div className="board-transfer-backdrop" role="presentation" onMouseDown={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
-    <section className="board-transfer-dialog" role="dialog" aria-modal="true" aria-labelledby="board-transfer-title">
+    <section className={`board-transfer-dialog${mode === "import" ? " board-transfer-dialog-import" : ""}${mode === "import" && parsed ? " board-transfer-dialog-preview" : ""}`} role="dialog" aria-modal="true" aria-labelledby="board-transfer-title">
       <header><h2 id="board-transfer-title">{t(language, mode === "export" ? 'exportBoardJson' : 'importBoardJson')}</h2>
         <button type="button" className="board-transfer-close" onClick={onClose} disabled={busy} aria-label={t(language, 'close')}>×</button></header>
       {mode === "export" ? <>
         <p>{t(language, 'boardJsonExportDescription')}</p>
         <label className="board-transfer-check"><input type="checkbox" checked={includePins} onChange={event => setIncludePins(event.target.checked)} />{t(language, 'exportPinData')}</label>
         <p className="board-transfer-note">{t(language, 'boardJsonExportExclusions')}{serverExportAvailable && ` ${t(language, 'serverExportVersionNotice')}`}</p>
-        <button type="button" className="board-transfer-primary" disabled={busy} onClick={() => void download()}>{t(language, serverExportAvailable ? 'exportServerVersion' : 'downloadCurrentJson')}</button>
       </> : <>
         <p>{t(language, 'boardJsonImportDescription')}</p>
         <label className="board-transfer-file">{t(language, 'chooseJsonFile')}<input type="file" accept=".json,application/json" disabled={busy} onChange={event => void chooseFile(event.target.files?.[0])} /></label>
         {parsed && <div className="board-transfer-preview" aria-live="polite">
+          <div className="board-transfer-visual" role="region" aria-label={language === "en" ? "Imported board visual preview" : "匯入白板圖像預覽"}>
+            <Suspense fallback={<p role="status">{language === "en" ? "Loading board preview…" : "正在載入白板預覽…"}</p>}><ImportBoardPreview graph={parsed.graph} /></Suspense>
+          </div>
+          <div className="board-transfer-summary" role="region" aria-label={language === "en" ? "Imported board information" : "匯入白板文字資訊"} tabIndex={0}>
           <strong>{t(language, 'importPreview', { name: parsed.board.name })}</strong>
           <span>{t(language, 'canvasObjectCount', { count: parsed.counts.canvasObjects })}</span><span>{t(language, 'workflowNodeCount', { count: parsed.counts.workflowNodes })}</span>
           <span>{t(language, 'edgeGroupCount', { edges: parsed.counts.edges, groups: parsed.counts.groups })}</span>
           <span>{t(language, serverImportAvailable ? 'newServerIdsNotice' : 'newLocalIdsNotice')}</span>
           <span>{t(language, serverImportAvailable ? 'serverImportNotice' : 'localImportNotice')}</span>
           <span>{t(language, 'importExclusionsNotice')}</span>
+          </div>
         </div>}
-        <button type="button" className="board-transfer-primary" disabled={!parsed || busy} onClick={importBoard}>{busy ? t(language, 'creating') : t(language, 'createNewBoard')}</button>
       </>}
       {error && <p className="board-transfer-error" role="alert">{error}</p>}
       {message && <p className="board-transfer-success" role="status">{message}</p>}
-      <button type="button" className="board-transfer-secondary" disabled={busy} onClick={onClose}>{t(language, 'close')}</button>
+      <footer className="board-transfer-actions">
+        {mode === "export" && <button type="button" className="board-transfer-primary" disabled={busy} onClick={() => void download()}>{t(language, serverExportAvailable ? 'exportServerVersion' : 'downloadCurrentJson')}</button>}
+        {mode === "import" && <button type="button" className="board-transfer-primary" disabled={!parsed || busy} onClick={importBoard}>{busy ? t(language, 'creating') : t(language, 'createNewBoard')}</button>}
+        <button type="button" className="board-transfer-secondary" disabled={busy} onClick={onClose}>{t(language, 'close')}</button>
+      </footer>
     </section>
   </div>;
 }
