@@ -5,7 +5,7 @@ import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
 import { Download, Upload } from "lucide-react";
 import BoardSharingDialog from "./BoardSharingDialog";
 import { usePreferences } from "../../preferences/preferences";
-import { t } from "../../preferences/translations";
+import { t, type TranslationKey } from "../../preferences/translations";
 import { fetchBoardSharing } from "../api/boardSharing";
 import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import UserAvatar from '../../../components/ui/UserAvatar';
@@ -13,13 +13,24 @@ import { useCurrentAvatar } from '../../profile/useCurrentAvatar';
 import { demoRoomUrl, type DemoRoom } from '../api/demoRooms';
 
 const assets = "/images/editor";
+const nodeTextKeys: Record<Exclude<WorkflowNodeKind, 'stickyNote'>, { name: TranslationKey; summary: TranslationKey }> = {
+  manualTrigger: { name: 'nodeManualTrigger', summary: 'nodeManualTriggerSummary' },
+  httpRequest: { name: 'nodeHttpRequest', summary: 'nodeHttpRequestSummary' },
+  filter: { name: 'nodeFilter', summary: 'nodeFilterSummary' },
+  if: { name: 'nodeIf', summary: 'nodeIfSummary' },
+  set: { name: 'nodeSet', summary: 'nodeSetSummary' },
+  sort: { name: 'nodeSort', summary: 'nodeSortSummary' },
+  limit: { name: 'nodeLimit', summary: 'nodeLimitSummary' },
+  splitOut: { name: 'nodeSplitOut', summary: 'nodeSplitOutSummary' },
+  output: { name: 'nodeOutput', summary: 'nodeOutputSummary' },
+};
 const tools = executableNodeKinds.map((type) => {
   const definition = nodeRegistry[type];
   return {
     type,
     tag: definition.toolTag,
-    name: definition.toolName,
-    summary: definition.toolSummary,
+    nameKey: nodeTextKeys[type].name,
+    summaryKey: nodeTextKeys[type].summary,
     icon: definition.icon,
     order: definition.toolOrder,
   };
@@ -32,9 +43,10 @@ export function EditorToolPanel({
   ready: boolean;
   onAdd: (type: WorkflowNodeKind) => void;
 }) {
+  const { language } = usePreferences();
   const [query, setQuery] = useState("");
   const matches = tools.filter((tool) =>
-    `${tool.name} ${tool.type} ${tool.summary} ${tool.tag}`
+    `${t(language, tool.nameKey)} ${tool.type} ${t(language, tool.summaryKey)} ${tool.tag}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -42,11 +54,11 @@ export function EditorToolPanel({
     <aside
       className="editor-tool-panel"
       id="editor-node-tools"
-      aria-label="節點工具"
+      aria-label={t(language, "nodes")}
     >
       <div className="editor-tool-heading">
-        <h2>節點工具</h2>
-        <p>選擇工具，開始串起你的工作自動化</p>
+        <h2>{t(language, "nodes")}</h2>
+        <p>{t(language, "nodeToolsDescription")}</p>
       </div>
       <div className="editor-tool-divider" />
       <label className="editor-tool-search">
@@ -55,8 +67,8 @@ export function EditorToolPanel({
           type="search"
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder="搜尋工具"
-          aria-label="搜尋節點工具"
+          placeholder={t(language, "searchTools")}
+          aria-label={t(language, "searchNodeTools")}
         />
       </label>
       <div className="editor-tool-list">
@@ -66,13 +78,13 @@ export function EditorToolPanel({
             type="button"
             className="editor-tool-card"
             disabled={!ready}
-            title={!ready ? "目前無法新增節點" : undefined}
+            title={!ready ? t(language, "cannotAddNodeNow") : undefined}
             onClick={() => ready && onAdd(tool.type)}
-            aria-label={`新增${tool.name}`}
+            aria-label={t(language, "addNamedNode", { name: t(language, tool.nameKey) })}
           >
             <span className="editor-tool-card-top">
               <img src={`${assets}/node-${tool.icon}.svg`} width={24} height={24} alt="" />
-              <span className="editor-tool-card-name">{tool.name}</span>
+              <span className="editor-tool-card-name">{t(language, tool.nameKey)}</span>
               <img
                 src={`${assets}/add.svg`}
                 width={18.5}
@@ -80,11 +92,11 @@ export function EditorToolPanel({
                 alt=""
               />
             </span>
-            <span className="editor-tool-card-summary">{tool.summary}</span>
+            <span className="editor-tool-card-summary">{t(language, tool.summaryKey)}</span>
           </button>
         ))}
         {!matches.length && (
-          <p className="editor-search-empty">找不到符合的工具</p>
+          <p className="editor-search-empty">{t(language, "noMatchingTools")}</p>
         )}
       </div>
     </aside>
@@ -209,6 +221,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
   connectionError: string; roomId: string; boardId?: string; boardName: string; canManageSharing: boolean; localDraft?: boolean;
   demoMode?: boolean; demoRoom?: DemoRoom;
 }) {
+  const { language } = usePreferences();
   const currentAvatar = useCurrentAvatar();
   const online = connected && ready ? collaborators : [];
   const onlineCount = online.length;
@@ -222,10 +235,10 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
     return () => window.clearTimeout(timer);
   }, [demoRoom?.expiresAt]);
   const demoConnected = Boolean(demoRoom && !roomExpired && connected && ready && connectionStatus === 'connected');
-  const demoLabel = !demoRoom ? '本機保存' : roomExpired ? '房間已到期' : demoConnected
-    ? `${onlineCount} 人在線 · 即時協作`
-    : connectionStatus === 'connecting' || (connected && !ready) ? '重新連線中' : '協作已斷線';
-  const connectionLabel = localDraft ? "本機草稿" : connectionError || connectionStatus === "error" ? "連線錯誤" : connectionStatus === "connected" ? "即時連線" : connectionStatus === "connecting" ? "連線中" : connectionStatus === "disabled" ? "未啟用" : "已斷線";
+  const demoLabel = !demoRoom ? t(language, 'localSave') : roomExpired ? t(language, 'roomExpired') : demoConnected
+    ? t(language, 'usersOnlineRealtime', { count: onlineCount })
+    : connectionStatus === 'connecting' || (connected && !ready) ? t(language, 'reconnecting') : t(language, 'collaborationDisconnected');
+  const connectionLabel = localDraft ? t(language, 'localDraft') : connectionError || connectionStatus === "error" ? t(language, 'connectionError') : connectionStatus === "connected" ? t(language, 'liveConnection') : connectionStatus === "connecting" ? t(language, 'connecting') : connectionStatus === "disabled" ? t(language, 'notEnabled') : t(language, 'disconnected');
   const [inviteMessage, setInviteMessage] = useState("");
   const [inviteLink, setInviteLink] = useState("");
   const [sharingOpen, setSharingOpen] = useState(false);
@@ -247,10 +260,10 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
     const link = window.location.href;
     try {
       await navigator.clipboard.writeText(link);
-      setInviteMessage("協作連結已複製");
+      setInviteMessage(t(language, 'collaborationLinkCopied'));
     } catch {
       setInviteLink(link);
-      setInviteMessage("複製下方連結，邀請夥伴一起協作");
+      setInviteMessage(t(language, 'copyLinkToInviteCollaborators'));
     }
   }
   const avatarImage = (avatarUrl: string | undefined, fallbackSrc: string | undefined, identity: string, size: number) => (
@@ -261,8 +274,8 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
     <>
       <details className="editor-session-menu">
         <summary
-          aria-label="在線協作者"
-          title={`目前 ${onlineCount} 人在線；查看在線協作者`}
+          aria-label={t(language, 'onlineCollaborators')}
+          title={t(language, 'onlineCollaboratorsCount', { count: onlineCount })}
         >
           <span className="editor-avatars">
             {online.slice(0, 3).map(({ clientId, avatarUrl, defaultAvatarUrl, color }, index) => (
@@ -285,34 +298,34 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           </span>
           {demoMode ? <span className="demo-connection-status" role="status">
             {demoConnected && <span className="demo-connection-dot" aria-hidden="true" />}{demoLabel}
-          </span> : <small className="editor-connection-state">WebSocket：{connectionLabel}</small>}
+          </span> : <small className="editor-connection-state">WebSocket: {connectionLabel}</small>}
         </summary>
         <div className="editor-session-popover">
           <p role="status">
-            {localDraft ? "本機草稿模式：編輯內容只保存在此瀏覽器，不會加入協作 Room。"
-              : connectionStatus === "connected" ? (ready ? "WebSocket 已連線 · " + onlineCount + " 人在線" : "WebSocket 已連線，等待首次同步")
-              : connectionStatus === "connecting" ? "WebSocket 連線中…"
+            {localDraft ? t(language, 'localDraftCollaborationNotice')
+              : connectionStatus === "connected" ? (ready ? t(language, 'websocketOnlineCount', { count: onlineCount }) : t(language, 'websocketWaitingSync'))
+              : connectionStatus === "connecting" ? t(language, 'websocketConnecting')
               : connectionStatus === "error" || connectionError ? ready
-                ? "即時協作暫時中斷；目前可離線編輯，伺服器同步狀態需重新確認。"
-                : "WebSocket 連線失敗，尚未載入協作文件。"
-              : connected ? "等待首次同步" : "WebSocket 已斷線，等待重新連線"}
+                ? t(language, 'collaborationOfflineSyncUnconfirmed')
+                : t(language, 'websocketFailedDocumentNotLoaded')
+              : connected ? t(language, 'waitingInitialSync') : t(language, 'websocketDisconnectedReconnecting')}
           </p>
           {!localDraft && <p className="editor-room-id">Room：<code>{roomId}</code></p>}
-          {demoRoom && <p>房間到期：{new Date(demoRoom.expiresAt).toLocaleString()}</p>}
+          {demoRoom && <p>{t(language, 'roomExpiresAt', { date: new Date(demoRoom.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') })}</p>}
           {demoRoom?.viewerToken && <button type="button" onClick={async () => {
             const url = demoRoomUrl(demoRoom.id, demoRoom.viewerToken!);
             try { await navigator.clipboard.writeText(url); }
-            catch { window.prompt('複製檢視網址', url); }
-          }}>複製檢視網址</button>}
+            catch { window.prompt(t(language, 'copyViewerUrl'), url); }
+          }}>{t(language, 'copyViewerUrl')}</button>}
           {connectionError && <p role="alert">{connectionError}</p>}
           {onlineCount > 0 && (
-            <ul className="editor-collaborator-list" aria-label="在線使用者">
+            <ul className="editor-collaborator-list" aria-label={t(language, 'onlineUsers')}>
               {online.map(({ clientId, name, isSelf, avatarUrl, defaultAvatarUrl, color }) => (
                 <li key={clientId}>
                   {color && <span className="editor-anonymous-color" style={{ backgroundColor: color }} aria-hidden="true" />}
                   {avatarImage(avatarUrl, defaultAvatarUrl, String(clientId), 20)}
                   <span>{name}</span>
-                  {isSelf && <small>你</small>}
+                  {isSelf && <small>{t(language, 'you')}</small>}
                 </li>
               ))}
             </ul>
@@ -320,10 +333,10 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
         </div>
       </details>
       {boardId && sharingVerified && !localDraft && <button type="button" className="editor-invite" onClick={() => setSharingOpen(true)} disabled={!ready}>
-        分享
+        {t(language, 'share')}
       </button>}
       {!boardId && <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
-        分享
+        {t(language, 'share')}
       </button>}
       {sharingOpen && boardId && sharingVerified && <BoardSharingDialog key={boardId} boardId={boardId} boardName={boardName} onClose={() => setSharingOpen(false)} />}
       {inviteMessage && (
@@ -331,7 +344,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           <span>{inviteMessage}</span>
           {inviteLink && (
             <input
-              aria-label="協作連結"
+              aria-label={t(language, 'collaborationLink')}
               value={inviteLink}
               readOnly
               onFocus={(event) => event.target.select()}
@@ -339,7 +352,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           )}
           <button
             type="button"
-            aria-label="關閉通知"
+            aria-label={t(language, 'dismissNotice')}
             onClick={() => {
               setInviteMessage("");
               setInviteLink("");

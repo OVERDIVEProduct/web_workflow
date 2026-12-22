@@ -1,15 +1,17 @@
 import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { Bold, Code, Eye, Italic, Link, List, Send } from "lucide-react";
 import MarkdownText from "../components/MarkdownText";
+import { usePreferences } from '../../preferences/preferences';
+import { t } from '../../preferences/translations';
 
 export const CommentDrafts = createContext<Set<string> | undefined>(undefined);
 
 const formats = [
-  { name: "粗體", Icon: Bold, wrap: (text: string) => ["**", text || "文字", "**"] },
-  { name: "斜體", Icon: Italic, wrap: (text: string) => ["*", text || "文字", "*"] },
-  { name: "項目清單", Icon: List, wrap: (text: string) => ["- ", (text || "文字").replace(/\n/g, "\n- "), ""] },
-  { name: "行內程式碼", Icon: Code, wrap: (text: string) => ["`", text || "程式碼", "`"] },
-  { name: "超連結", Icon: Link, wrap: (text: string) => ["[", text || "連結文字", "](https://)"] },
+  { name: "markdownBold", Icon: Bold, wrap: (text: string, empty: string) => ["**", text || empty, "**"] },
+  { name: "markdownItalic", Icon: Italic, wrap: (text: string, empty: string) => ["*", text || empty, "*"] },
+  { name: "markdownList", Icon: List, wrap: (text: string, empty: string) => ["- ", (text || empty).replace(/\n/g, "\n- "), ""] },
+  { name: "markdownInlineCode", Icon: Code, wrap: (text: string, empty: string) => ["`", text || empty, "`"] },
+  { name: "markdownLink", Icon: Link, wrap: (text: string, empty: string) => ["[", text || empty, "](https://)"] },
 ];
 
 export function CommentComposer({ label, submitLabel, initial = "", compact = false, iconSubmit = false, disabled = false,
@@ -23,6 +25,7 @@ export function CommentComposer({ label, submitLabel, initial = "", compact = fa
   onSubmit: (body: string) => boolean | void;
   onCancel?: () => void;
 }) {
+  const { language } = usePreferences();
   const [body, setBody] = useState(initial);
   const [preview, setPreview] = useState(false);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -49,7 +52,8 @@ export function CommentComposer({ label, submitLabel, initial = "", compact = fa
     const field = input.current;
     if (!field) return;
     const { selectionStart: start, selectionEnd: end } = field;
-    const [before, selected, after] = formats[index].wrap(body.slice(start, end));
+    const formatName = t(language, formats[index].name as 'markdownBold'|'markdownItalic'|'markdownList'|'markdownInlineCode'|'markdownLink');
+    const [before, selected, after] = formats[index].wrap(body.slice(start, end), formatName);
     const prefix = index === 2 && start > 0 && body[start - 1] !== "\n" ? "\n" : "";
     const from = start + prefix.length + before.length;
     selection.current = { start: from, end: from + selected.length };
@@ -64,14 +68,16 @@ export function CommentComposer({ label, submitLabel, initial = "", compact = fa
   }
 
   return <form className="board-comment-form" onSubmit={submit}>
-    <div className="board-comment-format" role="group" aria-label="Markdown 格式">
+    <div className="board-comment-format" role="group" aria-label={t(language, 'markdownFormat')}>
       {formats.map(({ name, Icon }, index) => (
-        <button type="button" key={name} title={name} aria-label={name} disabled={preview || disabled}
+        (() => { const label = t(language, name as 'markdownBold'|'markdownItalic'|'markdownList'|'markdownInlineCode'|'markdownLink'); return (
+        <button type="button" key={name} title={label} aria-label={label} disabled={preview || disabled}
           onMouseDown={event => event.preventDefault()} onClick={() => applyFormat(index)}>
           <Icon size={16} aria-hidden="true" />
         </button>
+        ); })()
       ))}
-      <button type="button" title="Markdown 預覽" aria-label="Markdown 預覽" aria-pressed={preview}
+      <button type="button" title={t(language, 'markdownPreview')} aria-label={t(language, 'markdownPreview')} aria-pressed={preview}
         onClick={() => {
           if (preview) requestAnimationFrame(() => input.current?.focus());
           setPreview(value => !value);
@@ -79,13 +85,13 @@ export function CommentComposer({ label, submitLabel, initial = "", compact = fa
     </div>
     <textarea ref={input} aria-label={label} placeholder={label} value={body} hidden={preview}
       readOnly={disabled} rows={compact ? 2 : 5} onChange={event => setBody(event.target.value)} />
-    {preview && <div className="board-comment-preview" aria-label="Markdown 預覽內容">
-      {body.trim() ? <MarkdownText text={body} /> : <p>尚無預覽內容</p>}
+    {preview && <div className="board-comment-preview" aria-label={t(language, 'markdownPreviewContent')}>
+      {body.trim() ? <MarkdownText text={body} /> : <p>{t(language, 'noPreviewContent')}</p>}
     </div>}
     <div className="board-comment-form-footer">
-      <small>支援 Markdown</small>
+      <small>{t(language, 'markdownSupported')}</small>
       <div className="board-comment-actions">
-        {onCancel && <button type="button" onClick={onCancel}>取消</button>}
+        {onCancel && <button type="button" onClick={onCancel}>{t(language, 'cancel')}</button>}
         <button className="board-comment-primary" type="submit" disabled={!body.trim() || disabled}
           title={iconSubmit ? submitLabel : undefined} aria-label={iconSubmit ? submitLabel : undefined}>
           {iconSubmit ? <Send size={16} aria-hidden="true" /> : submitLabel}

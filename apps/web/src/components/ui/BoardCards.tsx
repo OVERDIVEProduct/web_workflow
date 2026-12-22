@@ -8,8 +8,11 @@ import BoardSharingDialog from '../../features/workflow/components/BoardSharingD
 import { canManageBoardSharing } from '../../features/workflow/boardState';
 import TeamDialog from '../../features/teams/TeamDialog';
 import BoardCardPreview from './BoardCardPreview';
+import { usePreferences } from '../../features/preferences/preferences';
+import { t } from '../../features/preferences/translations';
 
 function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolean; allowOwnership:boolean }) {
+  const { language } = usePreferences();
   const [deleting, setDeleting] = useState(false);
   const [moving,setMoving]=useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -17,8 +20,9 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
   const [error, setError] = useState('');
   const path = ROUTES.workflow(board.id);
   const canShare = board.storage === 'server' && canManageBoardSharing(board.accessRole);
+  const canEditSettings = board.storage !== 'server' || canShare;
   const saved = board.storage === "server" ? board.updatedAt || board.createdAt : Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
-  const date = saved ? new Date(saved).toLocaleDateString('zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
+  const date = saved ? new Date(saved).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
   const teamName = board.teamName?.trim();
   const projectName = board.projectName?.trim();
   const affiliation = [teamName, projectName].filter((name): name is string => Boolean(name)).join(' / ');
@@ -29,51 +33,52 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
       {affiliation && <small>{affiliation}</small>}
     </div>
     <div className="board-details">
-      <span>{list && <small>最近更新</small>}{date}</span>
-      {board.owner === 'demo' && <span className="board-visibility visibility-badge" data-privacy="Public">公開</span>}
+      <span>{list && <small>{t(language, 'boardRecentlyUpdated')}</small>}{date}</span>
+      {board.owner === 'demo' && <span className="board-visibility visibility-badge" data-privacy="Public">{t(language, 'boardPublic')}</span>}
     </div>
     <div className="board-actions">
-      <button type="button" disabled={board.storage !== 'server'} title={board.storage !== 'server' ? '此白板尚未儲存在伺服器，無法收藏' : undefined}
-        aria-label={`${board.isFavorite ? '取消收藏' : '收藏'}「${board.name}」`} aria-pressed={board.isFavorite === true}
-        onClick={() => { setError(''); void setBoardFavorite(board, !board.isFavorite).catch(issue => setError(issue instanceof Error ? issue.message : '無法更新收藏狀態，請再試一次。')); }}>
+      <button type="button" disabled={board.storage !== 'server'} title={board.storage !== 'server' ? t(language, 'boardFavoriteUnavailable') : undefined}
+        aria-label={t(language, board.isFavorite ? 'boardUnfavorite' : 'boardFavorite', { name: board.name })} aria-pressed={board.isFavorite === true}
+        onClick={() => { setError(''); void setBoardFavorite(board, !board.isFavorite).catch(issue => setError(issue instanceof Error ? issue.message : t(language, 'boardFavoriteError'))); }}>
         <img width={34} height={34} src={`/images/navigation/board-favorite${board.isFavorite ? '-active' : ''}.svg`} alt="" />
       </button>
-      <FloatingMenu label={`「${board.name}」的更多選項`} items={[
-        { label: '白板設定', icon: 'edit', onSelect: () => setRenaming(true) },
-        ...(canShare ? [{ label: '分享設定', icon: 'members' as const, onSelect: () => setSharing(true) }] : []),
-        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:'移動白板',icon:'edit' as const,onSelect:()=>setMoving(true)}] : []),
-        ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: '刪除白板', icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
+      <FloatingMenu label={t(language, 'boardMoreOptions', { name: board.name })} items={[
+        { label: t(language, 'boardSettings'), icon: 'edit', onSelect: () => setRenaming(true) },
+        ...(canShare ? [{ label: t(language, 'boardShareSettings'), icon: 'members' as const, onSelect: () => setSharing(true) }] : []),
+        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label: t(language, 'boardMove'), icon: 'edit' as const, onSelect: () => setMoving(true) }] : []),
+        ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: t(language, 'boardDelete'), icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
       ]} />
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
   </article>
   {canShare && sharing && <BoardSharingDialog boardId={board.id} boardName={board.name} onClose={() => setSharing(false)} />}
   {moving && <BoardOwnershipDialog board={board} onClose={()=>setMoving(false)}/>}
-  {deleting && <TeamDialog title="刪除白板" action="確認刪除" danger
+  {deleting && <TeamDialog title={t(language, 'deleteBoardTitle')} action={t(language, 'confirmDelete')} danger
     onClose={() => setDeleting(false)} onSubmit={() => deleteBoard(board)}>
-    <p>確定要刪除「{board.name}」？{board.storage === 'server' ? '此白板會從共用清單移除，並停止目前開啟的協作連線。' : '此白板將從目前瀏覽器的清單移除。'}</p>
+    <p>{t(language, 'deleteBoardPrompt', { name: board.name })}{board.storage === 'server' ? t(language, 'deleteSharedBoardInfo') : t(language, 'deleteLocalBoardInfo')}</p>
   </TeamDialog>}
-  {renaming && <TeamDialog title="白板設定" action="儲存設定"
-    onClose={() => setRenaming(false)} onSubmit={form => renameBoard(board, String(form.get('name') ?? ''))}>
-    <label htmlFor={`board-name-${board.id}`}>白板名稱</label>
-    <input id={`board-name-${board.id}`} name="name" className="field-control" defaultValue={board.name} required maxLength={80} autoFocus />
-    <label>團隊／專案歸屬</label>
-    <p className="notice">{affiliation || '未設定團隊或專案歸屬'}</p>
-    <label htmlFor={`board-description-${board.id}`}>白板簡述</label>
-    <textarea id={`board-description-${board.id}`} className="field-control" rows={3} disabled placeholder="目前白板資料未提供可儲存的簡述欄位。" />
-    <label htmlFor={`board-priority-${board.id}`}>優先程度</label>
+  {renaming && <TeamDialog title={t(language, 'boardSettings')} action={t(language, 'saveBoardSettings')} disabled={!canEditSettings}
+    onClose={() => setRenaming(false)} onSubmit={form => { if (canEditSettings) return renameBoard(board, String(form.get('name') ?? '')); }}>
+    <label htmlFor={`board-name-${board.id}`}>{t(language, 'boardName')}</label>
+    <input id={`board-name-${board.id}`} name="name" className="field-control" defaultValue={board.name} readOnly={!canEditSettings} required maxLength={80} autoFocus />
+    <label>{t(language, 'boardAffiliation')}</label>
+    <p className="notice">{affiliation || t(language, 'boardAffiliationUnset')}</p>
+    <label htmlFor={`board-description-${board.id}`}>{t(language, 'boardDescription')}</label>
+    <textarea id={`board-description-${board.id}`} className="field-control" rows={3} disabled placeholder={t(language, 'boardDescriptionUnavailable')} />
+    <label htmlFor={`board-priority-${board.id}`}>{t(language, 'priority')}</label>
     <select id={`board-priority-${board.id}`} className="field-control" disabled defaultValue="">
-      <option value="">目前白板資料未提供可儲存的優先程度欄位</option>
-      <option value="low">低優先</option><option value="medium">中優先</option><option value="high">高優先</option>
+      <option value="">{t(language, 'boardPriorityUnavailable')}</option>
+      <option value="low">{t(language, 'priorityLow')}</option><option value="medium">{t(language, 'priorityMedium')}</option><option value="high">{t(language, 'priorityHigh')}</option>
     </select>
-    <label>協作資訊</label>
-    {canShare ? <button type="button" className="team-secondary" onClick={() => { setRenaming(false); setSharing(true); }}>分享與權限</button> : <p className="notice">分享設定不可用</p>}
+    <label>{t(language, 'boardCollaboration')}</label>
+    {canShare ? <button type="button" className="team-secondary" onClick={() => { setRenaming(false); setSharing(true); }}>{t(language, 'boardSharingPermissions')}</button> : <p className="notice">{t(language, 'boardSharingUnavailable')}</p>}
   </TeamDialog>}
   </>;
 }
 
 export default function BoardCards({ boards, list = false, allowOwnership=false, showMore=false }: { boards: Board[]; list?: boolean; allowOwnership?:boolean; showMore?: boolean }) {
-  if (!boards.length) return <p className="panel">沒有符合條件的白板。</p>;
+  const { language } = usePreferences();
+  if (!boards.length) return <p className="panel">{t(language, 'noMatchingBoards')}</p>;
 
   return <ul className={`board-grid${list ? ' board-grid-list' : ''}`}>
     {boards.map(board => <li key={board.id}>
@@ -81,8 +86,8 @@ export default function BoardCards({ boards, list = false, allowOwnership=false,
     </li>)}
     {showMore && <li><Link className="board-more-card" to={ROUTES.workflows}>
       <svg className="board-more-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h11M4 12h11M4 18h11M18 9l3 3-3 3" /></svg>
-      <strong>顯示更多白板</strong>
-      <small>查看所有白板與收藏</small>
+      <strong>{t(language, 'showMoreBoards')}</strong>
+      <small>{t(language, 'viewAllBoardsAndFavorites')}</small>
     </Link></li>}
   </ul>;
 }

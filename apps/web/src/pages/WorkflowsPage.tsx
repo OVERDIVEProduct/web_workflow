@@ -9,8 +9,11 @@ import type { WorkspaceContext } from '../components/layout/AppLayout';
 import { fetchBoardGuestInvitations, respondBoardGuestInvitation, type BoardGuestInvitation } from '../features/workflow/api/boardSharing';
 
 import { getRegisteredAccountId, accountChanged } from '../features/profile/api/registrationApi';
+import { usePreferences } from '../features/preferences/preferences';
+import { t } from '../features/preferences/translations';
 
 export default function WorkflowsPage() {
+  const { language } = usePreferences();
   const { boards, boardListError, boardListLoading, openCreate } = useOutletContext<WorkspaceContext>();
   const [params] = useSearchParams();
   const [scope,setScope]=useState<'all'|BoardScope>('all');
@@ -28,13 +31,14 @@ export default function WorkflowsPage() {
   async function respond(id: string, action: 'accept' | 'reject') {
     setInvitationBusy(true); setInvitationError('');
     try { await respondBoardGuestInvitation(id, action,principal??''); if (action === 'accept') { window.location.reload(); return; } setInvitations(await fetchBoardGuestInvitations(principal??undefined)); }
-    catch (issue) { setInvitationError(issue instanceof Error ? issue.message : '處理邀請失敗。'); }
+    catch (issue) { setInvitationError(issue instanceof Error ? issue.message : t(language, 'invitationProcessFailed')); }
     finally { setInvitationBusy(false); }
   }
   const query = params.get('q')?.trim().toLocaleLowerCase() ?? '';
   const teams=[...new Map(boards.filter(b=>b.teamId).map(b=>[b.teamId!,b.teamName??b.teamId!])).entries()];
   const projects=[...new Map(boards.filter(b=>b.projectId&&(!teamId||b.teamId===teamId)).map(b=>[b.projectId!,b.projectName??b.projectId!])).entries()];
-  const sortedBoards = filterBoardList(boards,scope,owner,query,teamId,projectId)
+  const sortedBoards = filterBoardList(boards,scope,owner === 'favorites' ? 'all' : owner,query,teamId,projectId)
+    .filter(board => owner !== 'favorites' || board.isFavorite === true)
     .map((board, index) => ({ board, index }))
     .sort((a, b) => Number(b.board.isFavorite === true) - Number(a.board.isFavorite === true) || (sort === 'name' ? a.board.name.localeCompare(b.board.name, 'zh-Hant') : sort === 'oldest' ? a.board.createdAt - b.board.createdAt : (b.board.updatedAt || b.board.createdAt) - (a.board.updatedAt || a.board.createdAt)) || a.index - b.index)
     .map(({ board }) => board);
@@ -42,16 +46,16 @@ export default function WorkflowsPage() {
   const visibleBoards = sortedBoards.slice((page - 1) * 15, page * 15);
 
   return <div className="page-container">
-    <PageTitle title="白板清單" actions={<button type="button" className="primary-button" onClick={openCreate}>建立新白板</button>} />
-    {boardListLoading && <p className="notice" role="status">正在載入伺服器白板清單…</p>}
-    {boardListError && <p className="notice" role="status">{boardListError}伺服器清單未確認；若保留上次清單，僅供暫時顯示，實際權限以伺服器為準。</p>}
-    {principal===getRegisteredAccountId() && invitations.length > 0 && <section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title"><h2 id="board-guest-invitations-title">白板分享邀請</h2>{invitations.map(invite => <article key={invite.id}><div><strong>{invite.boardName}</strong><p>{invite.email} · {invite.permission} · {invite.expiresAt?'到期 '+new Date(invite.expiresAt).toLocaleString('zh-TW'):'永久有效'}</p></div><div><button type="button" className="primary-button" disabled={invitationBusy} onClick={() => void respond(invite.id, 'accept')}>接受</button><button type="button" className="team-secondary" disabled={invitationBusy} onClick={() => void respond(invite.id, 'reject')}>拒絕</button></div></article>)}{invitationError && <p className="notice" role="alert">{invitationError}</p>}</section>}
+    <PageTitle title={t(language, 'navBoards')} actions={<button type="button" className="primary-button" onClick={openCreate}>{t(language, 'createNewBoard')}</button>} />
+    {boardListLoading && <p className="notice" role="status">{t(language, 'loadingBoardList')}</p>}
+    {boardListError && <p className="notice" role="status">{boardListError}{t(language, 'boardListUnconfirmedDetailed')}</p>}
+    {principal===getRegisteredAccountId() && invitations.length > 0 && <section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title"><h2 id="board-guest-invitations-title">{t(language, 'boardInvitations')}</h2>{invitations.map(invite => <article key={invite.id}><div><strong>{invite.boardName}</strong><p>{invite.email} · {invite.permission} · {invite.expiresAt?`${t(language, 'expiresAt')} ${new Date(invite.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW')}`:t(language, 'neverExpires')}</p></div><div><button type="button" className="primary-button" disabled={invitationBusy} onClick={() => void respond(invite.id, 'accept')}>{t(language, 'accept')}</button><button type="button" className="team-secondary" disabled={invitationBusy} onClick={() => void respond(invite.id, 'reject')}>{t(language, 'reject')}</button></div></article>)}{invitationError && <p className="notice" role="alert">{invitationError}</p>}</section>}
     <section aria-labelledby="boards-heading">
       <div className="section-heading">
-        <h2 id="boards-heading">{query ? '搜尋結果' : '最近的白板'}</h2>
+        <h2 id="boards-heading">{query ? t(language, 'searchResults') : t(language, 'recentBoards')}</h2>
         <div className="board-section-tools">
-          <nav aria-label="白板分類" className="board-filters board-scope-filters">
-            {([['all','全部白板'],['personal','未分類白板'],['project','專案白板']] as const).map(([key,label]) => (
+          <nav aria-label={t(language, 'boardCategories')} className="board-filters board-scope-filters">
+            {([['all','allBoards'],['personal','uncategorizedBoards'],['project','projectBoards']] as const).map(([key,labelKey]) => (
               <button
                 key={key}
                 type="button"
@@ -64,7 +68,7 @@ export default function WorkflowsPage() {
                   setPage(1);
                 }}
               >
-                {label}
+                {t(language, labelKey)}
               </button>
             ))}
           </nav>
@@ -72,29 +76,31 @@ export default function WorkflowsPage() {
           <div className="board-filters board-filter-row">
             <select
               className="field-control"
-              aria-label="白板存取來源"
+              aria-label={t(language, 'boardAccessSource')}
               value={owner}
               onChange={event => {
                 setOwner(event.target.value);
                 setPage(1);
               }}
             >
-              <option value="all">所有白板</option>
-              <option value="mine">我的白板</option>
-              <option value="shared">與我分享</option>
+              <option value="all">{t(language, 'allBoards')}</option>
+              <option value="mine">{t(language, 'myBoards')}</option>
+              <option value="shared">{t(language, 'sharedWithMe')}</option>
+              <option value="favorites">{t(language, 'favorites')}</option>
+              <option value="favorites">{t(language, 'favorites')}</option>
             </select>
 
-          {scope==='project'&&<select className="field-control" aria-label="篩選團隊" value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');setPage(1);}}><option value="">所有團隊</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
-          {scope==='project'&&<select className="field-control" aria-label="篩選專案" value={projectId} onChange={e=>{setProjectId(e.target.value);setPage(1);}}><option value="">所有專案</option>{projects.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
-          <select className="field-control" aria-label="排序" value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
-            <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option><option value="name">名稱排序</option>
+          {scope==='project'&&<select className="field-control" aria-label={t(language, 'filterTeam')} value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');setPage(1);}}><option value="">{t(language, 'allTeams')}</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
+          {scope==='project'&&<select className="field-control" aria-label={t(language, 'filterProject')} value={projectId} onChange={e=>{setProjectId(e.target.value);setPage(1);}}><option value="">{t(language, 'allProjects')}</option>{projects.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
+          <select className="field-control" aria-label={t(language, 'sort')} value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
+            <option value="newest">{t(language, 'sortNewest')}</option><option value="oldest">{t(language, 'sortOldest')}</option><option value="name">{t(language, 'sortName')}</option>
           </select>
           <BoardViewToggle list={list} onChange={setList} />
           </div>
         </div>
       </div>
       <BoardCards boards={visibleBoards} list={list} allowOwnership />
-      {sortedBoards.length > 15 && <nav className="board-pagination" aria-label="白板分頁"><button type="button" className="team-secondary" disabled={page===1} onClick={()=>setPage(p=>p-1)}>上一頁</button><span>第 {page} / {pageCount} 頁</span><button type="button" className="team-secondary" disabled={page===pageCount} onClick={()=>setPage(p=>p+1)}>下一頁</button></nav>}
+      {sortedBoards.length > 15 && <nav className="board-pagination" aria-label={t(language, 'boardPagination')}><button type="button" className="team-secondary" disabled={page===1} onClick={()=>setPage(p=>p-1)}>{t(language, 'previousPage')}</button><span>{t(language, 'pageOf', { page, pageCount })}</span><button type="button" className="team-secondary" disabled={page===pageCount} onClick={()=>setPage(p=>p+1)}>{t(language, 'nextPage')}</button></nav>}
     </section>
   </div>;
 }

@@ -6,6 +6,8 @@ import { logoutBoardAccount, getBoardSession } from '../../features/workflow/api
 import { useCurrentAvatar } from '../../features/profile/useCurrentAvatar';
 import UserAvatar from '../ui/UserAvatar';
 import './boardTopbar.css';
+import { usePreferences } from '../../features/preferences/preferences';
+import { t } from '../../features/preferences/translations';
 
 type Props = {
   account?: { displayName: string } | null;
@@ -15,6 +17,7 @@ type Props = {
 };
 
 export default function AccountMenu({ account, unavailable = false, onRetry, onSignedOut }: Props) {
+  const { language } = usePreferences();
   const avatar = useCurrentAvatar();
   const { pathname } = useLocation();
   const [open, setOpen] = useState(false);
@@ -46,26 +49,26 @@ export default function AccountMenu({ account, unavailable = false, onRetry, onS
       if (onSignedOut) onSignedOut();
       else window.location.assign(ROUTES.login);
     } catch (error) {
-      setLogoutError(error instanceof Error ? error.message : '登出失敗。');
+      setLogoutError(error instanceof Error ? error.message : t(language, 'logoutFailed'));
     }
   };
 
   return <div className="topbar-account-menu" ref={menuRef}>
-    <button type="button" className="topbar-account icon-control" aria-label="開啟使用者選單" aria-expanded={open} aria-haspopup="menu" title="使用者選單" onClick={() => setOpen(value => !value)}>
+    <button type="button" className="topbar-account icon-control" aria-label={t(language, 'accountMenuOpen')} aria-expanded={open} aria-haspopup="menu" title={t(language, 'accountMenu')} onClick={() => setOpen(value => !value)}>
       {unavailable ? <UserRound size={20} aria-hidden="true" /> : <UserAvatar {...avatar} width={34} height={34} alt="" />}
     </button>
-    {open && <div className="topbar-account-card-list" role="menu" aria-label="使用者選單">
+    {open && <div className="topbar-account-card-list" role="menu" aria-label={t(language, 'accountMenu')}>
       {unavailable ? <>
-        <p role="alert">暫時無法確認登入狀態</p>
-        <button type="button" className="topbar-account-card" role="menuitem" onClick={() => { setOpen(false); onRetry?.(); }}>重試</button>
+        <p role="alert">{t(language, 'loginStatusUnavailable')}</p>
+        <button type="button" className="topbar-account-card" role="menuitem" onClick={() => { setOpen(false); onRetry?.(); }}>{t(language, 'retry')}</button>
       </> : <>
         <Link to={account ? ROUTES.profile : ROUTES.login} className="topbar-account-card" role="menuitem" onClick={() => setOpen(false)}>
           <UserAvatar {...avatar} width={20} height={20} alt="" />
-          <span>{account ? `${account.displayName}的帳號資訊` : '登入帳號'}</span>
+          <span>{account ? t(language, 'accountInfoFor', { name: account.displayName }) : t(language, 'loginAccount')}</span>
         </Link>
-        <Link to={ROUTES.orders} className="topbar-account-card" role="menuitem" onClick={() => setOpen(false)}><span>我的訂單</span></Link>
-        <Link to={ROUTES.login} className="topbar-account-card topbar-account-switch" role="menuitem" onClick={() => setOpen(false)}><span>切換帳號</span></Link>
-        {(member || account) && <button type="button" className="topbar-account-card" role="menuitem" onClick={() => void signOut()}>登出</button>}
+        <Link to={ROUTES.orders} className="topbar-account-card" role="menuitem" onClick={() => setOpen(false)}><span>{t(language, 'pageOrders')}</span></Link>
+        <Link to={ROUTES.login} className="topbar-account-card topbar-account-switch" role="menuitem" onClick={() => setOpen(false)}><span>{t(language, 'switchAccount')}</span></Link>
+        {(member || account) && <button type="button" className="topbar-account-card" role="menuitem" onClick={() => void signOut()}>{t(language, 'logout')}</button>}
         {logoutError && <p role="alert">{logoutError}</p>}
         <div className="topbar-account-card topbar-account-card-placeholder" aria-hidden="true" />
       </>}

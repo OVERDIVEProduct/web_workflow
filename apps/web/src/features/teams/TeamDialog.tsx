@@ -1,4 +1,6 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { usePreferences } from '../preferences/preferences';
+import { t } from '../preferences/translations';
 
 export default function TeamDialog({ title, action, onClose, onSubmit, children, disabled = false, danger = false }: {
   title: string;
@@ -9,6 +11,7 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
   disabled?: boolean;
   danger?: boolean;
 }) {
+  const { language } = usePreferences();
   const ref = useRef<HTMLDialogElement>(null);
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -23,7 +26,7 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
       await onSubmit(new FormData(event.currentTarget));
       onClose();
     } catch (failure) {
-      setError(failure instanceof Error ? failure.message : '無法儲存，請再試一次。');
+      setError(failure instanceof Error ? failure.message : t(language, 'saveFailedRetry'));
     } finally {
       setLoading(false);
     }
@@ -32,24 +35,25 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
   return <dialog ref={ref} className="board-dialog" aria-labelledby="team-dialog-title" onCancel={event => { event.preventDefault(); if (!loading) onClose(); }}>
     <div className="section-heading">
       <h2 id="team-dialog-title">{title}</h2>
-      <button type="button" className="icon-control" onClick={onClose} aria-label="關閉" disabled={loading}>×</button>
+      <button type="button" className="icon-control" onClick={onClose} aria-label={t(language, 'close')} disabled={loading}>×</button>
     </div>
     <form className="board-form team-form" onSubmit={submit}>
       {children}
       {error && <p role="alert">{error}</p>}
       <div className="team-dialog-actions">
-        <button type="button" className="team-secondary" onClick={onClose} disabled={loading}>取消</button>
-        <button type="submit" className={danger ? 'team-danger' : 'primary-button'} disabled={disabled || loading}>{loading ? '處理中…' : action}</button>
+        <button type="button" className="team-secondary" onClick={onClose} disabled={loading}>{t(language, 'cancel')}</button>
+        <button type="submit" className={danger ? 'team-danger' : 'primary-button'} disabled={disabled || loading}>{loading ? t(language, 'processing') : action}</button>
       </div>
     </form>
   </dialog>;
 }
 
-export function MemberQueue({ emails, setEmails, addLabel = '加入清單' }: {
+export function MemberQueue({ emails, setEmails, addLabel }: {
   emails: string[];
   setEmails: (emails: string[]) => void;
   addLabel?: string;
 }) {
+  const { language } = usePreferences();
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
 
@@ -58,11 +62,11 @@ export function MemberQueue({ emails, setEmails, addLabel = '加入清單' }: {
     if (!field) return;
     const email = field.value.trim().toLowerCase();
     if (!email || !field.checkValidity()) {
-      setError('請輸入有效的 Email。');
+      setError(t(language, 'validEmailRequired'));
       return;
     }
     if (emails.includes(email)) {
-      setError('此 Email 已在待新增清單中。');
+      setError(t(language, 'emailAlreadyQueued'));
       return;
     }
     setEmails([...emails, email]);
@@ -72,21 +76,21 @@ export function MemberQueue({ emails, setEmails, addLabel = '加入清單' }: {
   }
 
   return <div className="team-member-queue">
-    <label htmlFor="queue-email">新增成員 Email</label>
+    <label htmlFor="queue-email">{t(language, 'addMemberEmail')}</label>
     <div className="team-toolbar">
       <input ref={input} className="field-control" id="queue-email" type="email" placeholder="name@example.com"
         aria-invalid={error ? true : undefined} aria-describedby={error ? 'queue-email-error' : undefined}
         maxLength={254} onChange={() => setError('')} onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); enqueue(); }
         }} />
-      <button type="button" className="team-secondary" onClick={enqueue}>{addLabel}</button>
+      <button type="button" className="team-secondary" onClick={enqueue}>{addLabel ?? t(language, 'addToList')}</button>
     </div>
     {error && <p id="queue-email-error" role="alert">{error}</p>}
-    <h3>已新增成員</h3>
+    <h3>{t(language, 'queuedMembers')}</h3>
     {emails.length ? <ul>{emails.map(email => <li key={email}>
       <span>{email}</span>
-      <button type="button" className="icon-control" aria-label={`移除 ${email}`}
+        <button type="button" className="icon-control" aria-label={t(language, 'removeEmail', { email })}
         onClick={() => setEmails(emails.filter(item => item !== email))}>×</button>
-    </li>)}</ul> : <p className="notice">尚未加入成員。</p>}
+    </li>)}</ul> : <p className="notice">{t(language, 'noMembersAdded')}</p>}
   </div>;
 }

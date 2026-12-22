@@ -22,16 +22,18 @@ import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.
 import OpenNavButton from "./OpenNavButton";
 import AccountMenu from './AccountMenu';
 import BrandLogo from '../ui/BrandLogo';
+import { usePreferences } from '../../features/preferences/preferences';
+import { t, type TranslationKey } from '../../features/preferences/translations';
 import "./boardTopbar.css";
 import "./openNav.css";
 
 const iconRoot = "/images/navigation";
-const nav = [
-  { to: ROUTES.dashboard, label: "總覽", icon: "home" },
-  { to: ROUTES.workflows, label: "白板清單", icon: "grid" },
-  { to: ROUTES.teams, label: "團隊管理", icon: "team" },
-  { to: ROUTES.settings, label: "設定", icon: "settings" },
-  { to: ROUTES.profile, label: "帳號資訊", icon: "user" },
+const nav: { to: string; key: TranslationKey; icon: string }[] = [
+  { to: ROUTES.dashboard, key: "navDashboard", icon: "home" },
+  { to: ROUTES.workflows, key: "navBoards", icon: "grid" },
+  { to: ROUTES.teams, key: "navTeams", icon: "team" },
+  { to: ROUTES.settings, key: "settings", icon: "settings" },
+  { to: ROUTES.profile, key: "navProfile", icon: "user" },
 ];
 
 export type WorkspaceContext = {
@@ -44,6 +46,7 @@ export type WorkspaceContext = {
 };
 
 export default function AppLayout() {
+  const { language } = usePreferences();
   const { pathname, search } = useLocation();
   const editorRoute = matchPath("/workflows/:id", pathname);
   const navigate = useNavigate();
@@ -51,7 +54,7 @@ export default function AppLayout() {
   const isBoardList = pathname === ROUTES.workflows;
   const isTeams = pathname === ROUTES.teams;
   const isProjectPage = pathname.startsWith('/projects/');
-  const searchPlaceholder = isTeams ? "搜尋所有團隊和專案" : "關鍵字搜尋白板";
+  const searchPlaceholder = t(language, isTeams ? "searchTeams" : "searchBoards");
   const [workflowHeader, setWorkflowHeader] = useState<HTMLDivElement | null>(
     null,
   );
@@ -85,18 +88,17 @@ export default function AppLayout() {
   const [compactViewport, setCompactViewport] = useState(() => window.matchMedia('(max-width: 650px)').matches);
   const sidebarExpanded = sidebarOverride ?? (!isEditor && !compactViewport);
   const [query, setQuery] = useState("");
-  const title =
-    nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))
-      ?.label ??
+  const routeTitleKey = nav.find(({ to }) => pathname === to || pathname.startsWith(`${to}/`))?.key;
+  const title = routeTitleKey ? t(language, routeTitleKey) :
     (pathname === ROUTES.paymentTest
-      ? "測試付款"
+      ? t(language, "pagePaymentTest")
       : pathname === ROUTES.orders
-        ? '我的訂單'
+        ? t(language, "pageOrders")
       : pathname.startsWith('/orders/')
-        ? "訂單狀態"
+        ? t(language, "pageOrderStatus")
         : isProjectPage
-          ? "專案管理"
-          : "找不到頁面");
+          ? t(language, "pageProjectManagement")
+          : t(language, "pageNotFound"));
   const account = getRegisteredAccountDetails();
   const currentProject = currentBoard?.projectId
     ? readTeamData().projects.find(project => project.id === currentBoard.projectId)
@@ -168,7 +170,7 @@ export default function AppLayout() {
     const refreshRemote = async (force = false) => {
       const number = ++requestNumber;
       try { await refreshBoardsFromServer(force); if (active && number === requestNumber) setBoardListError(""); return true; }
-      catch (error) { if (active && number === requestNumber) setBoardListError(error instanceof Error ? error.message : "無法更新伺服器白板清單。"); return false; }
+      catch (error) { if (active && number === requestNumber) setBoardListError(error instanceof Error ? error.message : t(language, "boardListFetchError")); return false; }
       finally { if (active && number === requestNumber) setBoardListLoading(false); }
     };
     const sessionChanged = () => {
@@ -269,7 +271,7 @@ export default function AppLayout() {
     openCreate(projectId);
   }
 
-  if (!authReady) return <main className="page-content"><p className="panel">正在載入工作區…</p></main>;
+  if (!authReady) return <main className="page-content"><p className="panel">{t(language, "loadingWorkspace")}</p></main>;
 
   return (
     <FloatingMenuProvider>
@@ -281,13 +283,15 @@ export default function AppLayout() {
             className="brand"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="另開分頁前往 OVERDRIVE 官網首頁"
-            title="另開分頁前往官網首頁"
+            aria-label={t(language, "navBrandHomeAria")}
+            title={t(language, "navBrandHomeTitle")}
           >
             <BrandLogo compact={!sidebarExpanded} />
           </NavLink>
-          <nav className="nav-list" aria-label="主要導覽">
-            {nav.map(({ to, label, icon }, index) => (
+          <nav className="nav-list" aria-label={t(language, "navMain")}>
+            {nav.map(({ to, key, icon }, index) => {
+              const label = t(language, key);
+              return (
               <div
                 className={index === nav.length - 1 ? "nav-account" : undefined}
                 key={to}
@@ -297,7 +301,7 @@ export default function AppLayout() {
                   aria-label={label}
                   title={label}
                   className={({ isActive }) =>
-                    `nav-item${isActive || (to === ROUTES.teams && isProjectPage) ? " active" : ""}`
+                    `nav-item${key === "navTeams" && language === "en" ? " nav-team-en" : ""}${isActive || (to === ROUTES.teams && isProjectPage) ? " active" : ""}`
                   }
                 >
                   {icon === "team" ? (
@@ -317,8 +321,8 @@ export default function AppLayout() {
                     type="button"
                     className="nav-item nav-create"
                     onClick={() => openCreate()}
-                    aria-label="建立白板"
-                    title="建立白板"
+                    aria-label={t(language, "navCreateBoard")}
+                    title={t(language, "navCreateBoard")}
                   >
                     <img
                       src={`${iconRoot}/board-add.svg`}
@@ -326,11 +330,11 @@ export default function AppLayout() {
                       height={20}
                       alt=""
                     />
-                    <span>建立白板</span>
+                    <span>{t(language, "navCreateBoard")}</span>
                   </button>
                 )}
               </div>
-            ))}
+            );})}
           </nav>
         </div>
       </aside>
@@ -343,7 +347,7 @@ export default function AppLayout() {
                 <Link className="editor-project-link" to={ROUTES.projectBoards(currentBoard.projectId)} title={projectName}>{projectName}</Link>
                 <span className="editor-title-divider" aria-hidden="true">/</span>
               </>}
-              <span className="editor-board-name" title={currentBoard?.name}>{currentBoard?.name ?? "團隊協作白板"}</span>
+              <span className="editor-board-name" title={currentBoard?.name}>{currentBoard?.name ?? t(language, "editorDefaultBoard")}</span>
             </> : title}
           </span>
           {isEditor ? (
@@ -366,7 +370,7 @@ export default function AppLayout() {
                 <button
                   type="submit"
                   className="icon-control"
-                  aria-label="搜尋"
+                  aria-label={t(language, "search")}
                 >
                   <img
                     src={isBoardList ? "/images/navigation/board-search.svg" : "/images/editor/search.svg"}
@@ -383,7 +387,7 @@ export default function AppLayout() {
         </header>
         <main className="page-content">
           {protectedBoardRoute && !principal ? <section className="panel" role="status">
-            {boardListLoading ? "正在確認會員身分…" : <><p>{boardListError || "請先登入正式會員，才能操作白板。"}</p><Link to={ROUTES.login}>前往登入</Link></>}
+            {boardListLoading ? t(language, "confirmingMember") : <><p>{boardListError || t(language, "loginRequiredBoard")}</p><Link to={ROUTES.login}>{t(language, "goToLogin")}</Link></>}
           </section> : <Outlet key={principal ?? accountId ?? "guest"}
             context={
               { workflowHeader, boards, boardListError, boardListLoading, openCreate: () => openCreate(), openCreateForProject } satisfies WorkspaceContext

@@ -8,6 +8,8 @@ import TeamRoleBadge from '../features/teams/TeamRoleBadge';
 import { mutateProject, type Project } from '../features/teams/teamStore';
 import { useTeamData } from '../features/teams/useTeamData';
 import { ROUTES, type TeamProjectsListState, type TeamRouteState } from '../app/routes';
+import { usePreferences } from '../features/preferences/preferences';
+import { t } from '../features/preferences/translations';
 
 const pageSize = 5;
 const sortProjects = (a: Project, b: Project, sort: string) =>
@@ -18,6 +20,7 @@ const sortProjects = (a: Project, b: Project, sort: string) =>
 const normalizeEmail = (email: string | undefined) => email?.trim().toLocaleLowerCase() ?? '';
 
 export default function TeamProjectsPage() {
+  const { language } = usePreferences();
   const { teamId = '' } = useParams();
   const location = useLocation();
   const navigate = useNavigate();
@@ -78,14 +81,14 @@ export default function TeamProjectsPage() {
     setDeleteProject(null);
   }
 
-  if (!team && (loading||error)) return <div className="page-container"><p role="status">{error||'正在載入團隊…'}</p></div>;
+  if (!team && (loading||error)) return <div className="page-container"><p role="status">{error||t(language, 'loadingTeams')}</p></div>;
   if (!team) return <div className="page-container">
-    <p className="panel">找不到此團隊。</p>
-    <Link className="team-secondary" to={ROUTES.teams}>返回團隊管理</Link>
+    <p className="panel">{t(language, 'teamNotFound')}</p>
+    <Link className="team-secondary" to={ROUTES.teams}>{t(language, 'backToTeamManagement')}</Link>
   </div>;
 
   const ownerLabel = (project: Project) => {
-    if (!project.ownerEmail) return '沿用團隊管理權限';
+    if (!project.ownerEmail) return t(language, 'inheritTeamManagement');
     const member = team.members.find(item => normalizeEmail(item.email) === normalizeEmail(project.ownerEmail));
     return member?.name || project.ownerEmail;
   };
@@ -93,32 +96,32 @@ export default function TeamProjectsPage() {
 
   return <div className="page-container">
     <button type="button" className="project-board-back" onClick={returnOverview}>
-      <ArrowLeft size={16} aria-hidden="true" />返回團隊管理
+      <ArrowLeft size={16} aria-hidden="true" />{t(language, 'backToTeamManagement')}
     </button>
-    <nav className="team-breadcrumb" aria-label="麵包屑導覽">
-      <Link to={{ pathname: ROUTES.teams, search: routeState?.teamOverview?.search ?? '' }} state={routeState?.teamOverview ? { teamOverview: routeState.teamOverview } : null}>團隊管理</Link>
+    <nav className="team-breadcrumb" aria-label={t(language, 'breadcrumb')}>
+      <Link to={{ pathname: ROUTES.teams, search: routeState?.teamOverview?.search ?? '' }} state={routeState?.teamOverview ? { teamOverview: routeState.teamOverview } : null}>{t(language, 'teamManagement')}</Link>
       <span aria-hidden="true">/</span>
-      <span aria-current="page">{team.name} 的專案</span>
+      <span aria-current="page">{t(language, 'teamProjectsTitle', { name: team.name })}</span>
     </nav>
     <header className="team-projects-heading">
-      <div><h1>{team.name} 的專案</h1><p>共 {allProjects.length} 個專案{team.members.length ? ` · ${team.members.length} 位成員` : ''}{team.accessRole ? ` · 你的團隊角色：${team.accessRole}` : ''}</p></div>
-      <Link className="team-secondary" to={{ pathname: ROUTES.teams, search: routeState?.teamOverview?.search ?? '' }} state={routeState?.teamOverview ? { teamOverview: routeState.teamOverview } : null}>團隊管理</Link>
+      <div><h1>{t(language, 'teamProjectsTitle', { name: team.name })}</h1><p>{t(language, 'teamProjectSummary', { projects: allProjects.length })}{team.members.length ? ` · ${t(language, 'teamMemberCount', { count: team.members.length })}` : ''}{team.accessRole ? ` · ${t(language, 'yourRole', { scope: t(language, 'team'), role: t(language, team.accessRole === '擁有者' ? 'roleOwner' : team.accessRole === '編輯者' ? 'roleEditor' : 'roleViewer') })}` : ''}</p></div>
+      <Link className="team-secondary" to={{ pathname: ROUTES.teams, search: routeState?.teamOverview?.search ?? '' }} state={routeState?.teamOverview ? { teamOverview: routeState.teamOverview } : null}>{t(language, 'teamManagement')}</Link>
     </header>
 
     <div className="team-toolbar team-filters team-projects-filters">
-      <input className="field-control team-project-search" type="search" aria-label="搜尋專案名稱或描述" placeholder="搜尋專案名稱或描述" value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
-      <select className="field-control" aria-label="公開範圍" value={privacy} onChange={event => { setPrivacy(event.target.value); setPage(1); }}>
-        <option value="all">所有公開範圍</option><option value="Public">公開</option><option value="Private">私人</option>
+      <input className="field-control team-project-search" type="search" aria-label={t(language, 'searchProjectNameOrDescription')} placeholder={t(language, 'searchProjectNameOrDescription')} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
+      <select className="field-control" aria-label={t(language, 'visibilityScope')} value={privacy} onChange={event => { setPrivacy(event.target.value); setPage(1); }}>
+        <option value="all">{t(language, 'allVisibilityScopes')}</option><option value="Public">{t(language, 'public')}</option><option value="Private">{t(language, 'private')}</option>
       </select>
-      <select className="field-control" aria-label="擁有者" value={owner} onChange={event => { setOwner(event.target.value); setPage(1); }}>
-        <option value="">所有擁有者</option>
-        {ownerOptions.map(value => <option key={value} value={value}>{value === '__unassigned' ? '沿用團隊管理權限' : team.members.find(member => normalizeEmail(member.email) === value)?.name || value}</option>)}
+      <select className="field-control" aria-label={t(language, 'owner')} value={owner} onChange={event => { setOwner(event.target.value); setPage(1); }}>
+        <option value="">{t(language, 'allOwners')}</option>
+        {ownerOptions.map(value => <option key={value} value={value}>{value === '__unassigned' ? t(language, 'inheritTeamManagement') : team.members.find(member => normalizeEmail(member.email) === value)?.name || value}</option>)}
       </select>
-      <select className="field-control" aria-label="排序" value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
-        <option value="newest">日期新到舊</option><option value="oldest">日期舊到新</option>
-        <option value="az">名稱 A–Z</option><option value="za">名稱 Z–A</option>
+      <select className="field-control" aria-label={t(language, 'sort')} value={sort} onChange={event => { setSort(event.target.value); setPage(1); }}>
+        <option value="newest">{t(language, 'sortNewest')}</option><option value="oldest">{t(language, 'sortOldest')}</option>
+        <option value="az">{t(language, 'sortAZ')}</option><option value="za">{t(language, 'sortZA')}</option>
       </select>
-      <BoardViewToggle list={list} onChange={value => { setList(value); setPage(1); }} label="專案檢視方式" />
+      <BoardViewToggle list={list} onChange={value => { setList(value); setPage(1); }} label={t(language, 'projectView')} />
     </div>
 
     {pageProjects.length ? <ul className={`panel team-overview-projects team-projects-results ${list ? 'team-project-rows' : 'team-overview-projects-grid'}`}>
@@ -128,36 +131,36 @@ export default function TeamProjectsPage() {
         return <li className="team-overview-project" key={project.id}>
           <Link className="team-project-main" to={ROUTES.projectBoards(project.id)} state={projectsRouteState}>
             <span className="team-project-identity"><strong>{project.name}</strong>
-            {(project.privacy === 'Public' || project.priority) && <span className="team-result-badges">{project.privacy === 'Public' && <span className="visibility-badge" data-privacy="Public">公開</span>}{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{project.priority === 'high' ? '高優先' : project.priority === 'medium' ? '中優先' : '低優先'}</span>}</span>}
+            {(project.privacy === 'Public' || project.priority) && <span className="team-result-badges">{project.privacy === 'Public' && <span className="visibility-badge" data-privacy="Public">{t(language, 'public')}</span>}{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{t(language, project.priority === 'high' ? 'priorityHigh' : project.priority === 'medium' ? 'priorityMedium' : 'priorityLow')}</span>}</span>}
             </span>
-            <span className="team-project-description">{project.description || '尚無專案簡述'}</span>
+            <span className="team-project-description">{project.description || t(language, 'noProjectDescription')}</span>
           </Link>
-          <div className="team-project-row-meta"><small className="team-project-owner">{ownerLabel(project)}</small>{updated && <small className="team-project-created">建立於 {updated}</small>}</div>
+          <div className="team-project-row-meta"><small className="team-project-owner">{ownerLabel(project)}</small>{updated && <small className="team-project-created">{t(language, 'createdAt', { date: updated })}</small>}</div>
           <div className="team-role-actions">
             {canManage && <div className="team-row-actions">
-              <FloatingMenu key={location.key + ':' + currentPage} label={project.name + '更多選項'} items={[
-                ...(project.canManageMembers ? [{ label: '成員管理', icon: 'members' as const, onSelect: () => navigateProject(ROUTES.projectMembers(project.id)) }] : []),
-                { label: '專案編輯', icon: 'edit', onSelect: () => navigateProject(ROUTES.projectEdit(project.id)) },
-                { label: '刪除專案', icon: 'trash', onSelect: () => setDeleteProject(project) },
+              <FloatingMenu key={location.key + ':' + currentPage} label={t(language, 'teamMoreOptions', { name: project.name })} items={[
+                ...(project.canManageMembers ? [{ label: t(language, 'memberManagement'), icon: 'members' as const, onSelect: () => navigateProject(ROUTES.projectMembers(project.id)) }] : []),
+                { label: t(language, 'projectEdit'), icon: 'edit', onSelect: () => navigateProject(ROUTES.projectEdit(project.id)) },
+                { label: t(language, 'deleteProject'), icon: 'trash', onSelect: () => setDeleteProject(project) },
               ]} />
             </div>}
-            <TeamRoleBadge role={project.accessRole} scope="專案" />
+            <TeamRoleBadge role={project.accessRole} scope="project" />
           </div>
         </li>;
       })}
-    </ul> : <p className="panel team-projects-empty">{allProjects.length ? '沒有符合目前搜尋與篩選條件的專案。' : '此團隊目前沒有專案。'}</p>}
+    </ul> : <p className="panel team-projects-empty">{allProjects.length ? t(language, 'noProjectsMatchFilters') : t(language, 'teamHasNoProjects')}</p>}
 
     <footer className="team-pagination">
-      <span>{visibleProjects.length ? `顯示 ${(currentPage - 1) * pageSize + 1}–${Math.min(currentPage * pageSize, visibleProjects.length)}，共 ${visibleProjects.length} 個專案` : '共 0 個符合條件的專案'}</span>
-      {visibleProjects.length > pageSize && <nav aria-label="專案分頁" className="team-pagination-controls">
-        <button type="button" className="team-secondary" disabled={currentPage === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>上一頁</button>
+      <span>{visibleProjects.length ? t(language, 'projectResultsSummary', { start: (currentPage - 1) * pageSize + 1, end: Math.min(currentPage * pageSize, visibleProjects.length), count: visibleProjects.length }) : t(language, 'noProjectsMatchFilters')}</span>
+      {visibleProjects.length > pageSize && <nav aria-label={t(language, 'projectPagination')} className="team-pagination-controls">
+        <button type="button" className="team-secondary" disabled={currentPage === 1} onClick={() => setPage(value => Math.max(1, value - 1))}>{t(language, 'previousPage')}</button>
         {Array.from({ length: totalPages }, (_, index) => index + 1).map(pageNumber => <button type="button" key={pageNumber} className={`team-page-number${pageNumber === currentPage ? ' is-current' : ''}`} aria-current={pageNumber === currentPage ? 'page' : undefined} onClick={() => setPage(pageNumber)}>{pageNumber}</button>)}
-        <button type="button" className="team-secondary" disabled={currentPage === totalPages} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>下一頁</button>
+        <button type="button" className="team-secondary" disabled={currentPage === totalPages} onClick={() => setPage(value => Math.min(totalPages, value + 1))}>{t(language, 'nextPage')}</button>
       </nav>}
     </footer>
 
-    {deleteProject && <TeamDialog title="刪除專案" action="確認刪除" danger onClose={() => setDeleteProject(null)} onSubmit={removeProject}>
-      <p>確定要刪除「{deleteProject.name}」？</p>
+    {deleteProject && <TeamDialog title={t(language, 'deleteProject')} action={t(language, 'confirmDelete')} danger onClose={() => setDeleteProject(null)} onSubmit={removeProject}>
+      <p>{t(language, 'deleteNamedProjectPrompt', { name: deleteProject.name })}</p>
     </TeamDialog>}
   </div>;
 }
