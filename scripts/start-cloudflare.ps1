@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [int]$WebPort = 5173,
   [int]$ApiPort = 8787,
@@ -15,6 +15,14 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+trap {
+  # Keep actionable launcher errors readable in npm without a PowerShell stack dump.
+  if ($_.Exception.Message -match '^\[') {
+    [Console]::Error.WriteLine($_.Exception.Message)
+    exit 1
+  }
+  break
+}
 $previousNodeEnvironment = $env:NODE_ENV
 if ($AnonymousDev -and $previousNodeEnvironment -eq 'production') { throw 'Anonymous development mode cannot run with NODE_ENV=production.' }
 if ($AnonymousDev -and $AnonymousAllowedClientIp.Count -eq 0) {
@@ -40,7 +48,7 @@ if (Test-Path $userCloudflaredExe) { $env:Path = "$userCloudflaredDir;$env:Path"
 
 function Require-Command([string]$Name) {
   if (-not (Get-Command $Name -ErrorAction SilentlyContinue)) {
-    throw "Command not found: $Name. Install it and add it to PATH."
+    throw "[工具] 找不到 $Name。請安裝後加入 PATH，重新開啟終端。"
   }
 }
 
@@ -60,10 +68,13 @@ function Stop-PreviousCloudflareSession {
     Remove-Item -LiteralPath $processStatePath
     return
   }
-  $previous = @($json | ConvertFrom-Json)
+  # Windows PowerShell 5.1 emits the entire JSON array as one pipeline item.
+  try { $previous = $json | ConvertFrom-Json -ErrorAction Stop }
+  catch { throw '[程序清理] processes.json 格式錯誤。請先核對 .tmp/quick-tunnel 的程序紀錄，避免誤關其他服務。' }
+  if ($null -eq $previous) { throw '[程序清理] processes.json 沒有有效紀錄。請檢查檔案內容。' }
   foreach ($record in $previous) {
     if ($record.name -notin @('powershell', 'cloudflared') -or $record.pid -notmatch '^\d+$') {
-      throw 'Unexpected process record. Check .tmp/quick-tunnel/processes.json before restarting.'
+      throw '[程序清理] Unexpected process record. 請先核對 .tmp/quick-tunnel/processes.json 的 PID、名稱與啟動時間。'
     }
     $process = Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue
     if (!$process -or $process.ProcessName -ne $record.name -or
@@ -99,7 +110,7 @@ function Wait-ForPort([string]$HostName, [int]$Port, [int]$TimeoutSeconds = 30) 
     if (Test-Port $HostName $Port) { return }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
-  throw "Service did not start listening on ${HostName}:$Port within $TimeoutSeconds seconds."
+  throw "[前端] ${HostName}:$Port 在 $TimeoutSeconds 秒內未就緒。請查看 .tmp/quick-tunnel/web-server.log。"
 }
 
 function Read-MySqlPassword {
@@ -153,7 +164,7 @@ function Wait-ForApi([int]$Port, [int]$Timeout) {
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
-  throw "API did not pass the database health check within $Timeout seconds. Check the API terminal and stop any older API process."
+  throw "[主 API] 連接埠 $Port 在 $Timeout 秒內未通過 /healthz。請查看 API 視窗，核對 .env 的 MySQL 設定與 S14 版本。"
 }
 
 function Wait-ForExecution([int]$Port, [int]$Timeout) {
@@ -165,7 +176,7 @@ function Wait-ForExecution([int]$Port, [int]$Timeout) {
     } catch { }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
-  throw "Execution API did not pass the health check within $Timeout seconds. Check the execution API terminal and stop any older execution process."
+  throw "[執行服務] 連接埠 $Port 在 $Timeout 秒內未通過 /health。請查看執行服務視窗與資料庫連線狀態。"
 }
 
 function Read-TunnelLogContent([string[]]$LogPaths) {
@@ -190,26 +201,26 @@ function Wait-ForTunnelUrl(
     if ($match.Success) {
       Start-Sleep -Milliseconds 250
       if ($TunnelProcess.HasExited) {
-        throw "cloudflared exited with code $($TunnelProcess.ExitCode) immediately after producing a URL. Check $($LogPaths -join ', ')."
+        throw "[通道] 取得網址後 cloudflared 意外結束，代碼 $($TunnelProcess.ExitCode)。請查看 .tmp/quick-tunnel 日誌。"
       }
       return $match.Value
     }
     if ($content -match 'status(?:=|\s+)429|HTTP(?:/[0-9.]+)?\s+429|Too Many Requests') {
-      throw 'Cloudflare Quick Tunnel returned 429. This network is temporarily rate-limited; do not retry repeatedly. Wait, then try again.'
+      throw '[通道] Cloudflare 限流 (429)，請稍後再試，避免連續重啟。'
     }
     if ($TunnelProcess.HasExited) {
-      throw "cloudflared exited with code $($TunnelProcess.ExitCode) before producing a URL. Check $($LogPaths -join ', ')."
+      throw "[通道] cloudflared 未取得網址就結束，代碼 $($TunnelProcess.ExitCode)。請查看 .tmp/quick-tunnel 日誌。"
     }
     Start-Sleep -Milliseconds 500
   }
-  throw "Cloudflare Tunnel did not produce a URL within $Timeout seconds. Check $($LogPaths -join ', ')."
+  throw "[通道] $Timeout 秒內未取得網址，請檢查網路與 .tmp/quick-tunnel 日誌。"
 }
 
 function Wait-PublicEndpoint([string]$Url, [System.Diagnostics.Process]$Tunnel, [int]$Timeout) {
   $clock = [Diagnostics.Stopwatch]::StartNew()
   $last = ''
   do {
-    if ($Tunnel.HasExited) { throw "cloudflared exited ($($Tunnel.ExitCode)). Check .tmp/quick-tunnel." }
+    if ($Tunnel.HasExited) { throw "[HTTPS] cloudflared 已結束，代碼 $($Tunnel.ExitCode)。請查看 .tmp/quick-tunnel 日誌。" }
     $reason = 'unexpected homepage'
     foreach ($path in @('/', '/backend/healthz')) {
       $remaining = [Math]::Ceiling($Timeout - $clock.Elapsed.TotalSeconds)
@@ -235,12 +246,43 @@ function Wait-PublicEndpoint([string]$Url, [System.Diagnostics.Process]$Tunnel, 
         break
       }
     }
-    if ($reason -eq 'HTTP 429') { throw 'Cloudflare rate limit (429). Wait before retrying.' }
+    if ($reason -eq 'HTTP 429') { throw '[HTTPS] Cloudflare 限流 (429)，請稍後再試，避免連續重啟。' }
     $detail = "$path ($reason)"
     if ($detail -ne $last) { Write-Host "Waiting for public HTTPS $detail"; $last = $detail }
     Start-Sleep -Milliseconds 1500
   } while ($clock.Elapsed.TotalSeconds -lt $Timeout)
-  throw "Public HTTPS failed after $Timeout seconds at $last. Check DNS for $(([uri]$Url).Host), network and .tmp/quick-tunnel logs."
+  $hint = switch -Regex ($last) {
+    'DNS|NameResolution' { "請執行 Resolve-DnsName $(([uri]$Url).Host) 檢查新網址是否已生效。"; break }
+    'TrustFailure|SecureChannel' { '請檢查系統時間、憑證信任和 HTTPS 代理。'; break }
+    'HTTP 5' { '請確認 cloudflared 能連到 Vite，並檢查 .tmp/quick-tunnel 日誌。'; break }
+    '/backend/' { '請檢查 Vite 的 /backend 代理與主 API 健康狀態。'; break }
+    default { '請檢查網路、首頁及 .tmp/quick-tunnel 日誌。' }
+  }
+  throw "[HTTPS] $Timeout 秒內未就緒，最後檢查 $last。$hint"
+}
+
+function Test-TunnelSocket([string]$Url) {
+  $result = & node --use-system-ca (Join-Path $repoRoot 'scripts/cloudflare-wss.mjs') $Url
+  if ($LASTEXITCODE -eq 0 -and $result -eq 'PONG') { return 'PONG' }
+  if (!$result -or $result -eq 'PONG') { return 'PROBE_ERROR' }
+  return $result
+}
+
+function Wait-PublicSocket([string]$Url, [System.Diagnostics.Process]$Tunnel) {
+  for ($attempt = 1; $attempt -le 3; $attempt++) {
+    if ($Tunnel.HasExited) { throw '[WSS] cloudflared 已停止，請查看 .tmp/quick-tunnel 日誌。' }
+    $result = Test-TunnelSocket $Url
+    switch -Regex ($result) {
+      '^PONG$' { Write-Host '[WSS] 工作流程通知通道握手與 Ping/Pong 通過。'; return }
+      '^HTTP_429$' { throw '[WSS] Cloudflare 限流 (429)，請稍後再試。' }
+      '^HTTP_40[13]$' { throw "[WSS] $result 請核對執行服務允許的 Origin 與目前公開網址。" }
+      '^HTTP_(200|3\d\d|404)$' { throw "[WSS] $result 請檢查 Vite 的 run-events 路由及代理是否支援 WebSocket Upgrade。" }
+      'CERT|TLS|SSL' { throw "[WSS] $result 請檢查憑證信任及網路代理。" }
+      'PROBE_ERROR' { throw '[WSS] 檢查工具無法執行。請核對 Node.js 版本與專案依賴。' }
+    }
+    if ($attempt -lt 3) { Write-Host "[WSS] $result，準備重試 ($attempt/3)"; Start-Sleep -Milliseconds 1000 }
+  }
+  throw "[WSS] HTTPS 已通過，通知通道仍失敗 ($result)。請檢查執行服務與代理的 WebSocket 連線。"
 }
 
 if (!$StopOnly) {
@@ -249,15 +291,23 @@ if (!$StopOnly) {
 }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 # Prevent simultaneous launchers from stopping a session that is still starting.
-$startupLock = [System.IO.File]::Open((Join-Path $logDir 'startup.lock'), 'OpenOrCreate', 'Write', 'None')
+try {
+  $startupLock = [System.IO.File]::Open((Join-Path $logDir 'startup.lock'), 'OpenOrCreate', 'Write', 'None')
+} catch [System.IO.IOException] {
+  throw '[啟動鎖] 無法開啟 .tmp/quick-tunnel/startup.lock。請確認另一個啟動或關閉指令是否仍在執行。'
+}
 $ready = $false
 try {
 Stop-PreviousCloudflareSession
 if ($StopOnly) { Write-Host 'Project Cloudflare session stopped.'; return }
-if (Test-Port '127.0.0.1' $ApiPort) { throw "API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
-if (Test-Port '127.0.0.1' $ExecutionPort) { throw "Execution API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
-if (Test-Port '127.0.0.1' $WebPort) {
-  throw "Vite is already using 127.0.0.1:$WebPort. Stop it before Cloudflare mode so it can load the proxy environment."
+foreach ($service in @(
+  @{ Name = '主 API'; Port = $ApiPort },
+  @{ Name = '執行服務'; Port = $ExecutionPort },
+  @{ Name = 'Vite'; Port = $WebPort }
+)) {
+  if (Test-Port '127.0.0.1' $service.Port) {
+    throw "[$($service.Name)] 連接埠 $($service.Port) 已占用。請用 Get-NetTCPConnection -LocalPort $($service.Port) 檢查 OwningProcess，確認用途後再停止對應服務。"
+  }
 }
 $webServerLog = Join-Path $logDir 'web-server.log'
 $tunnelStdoutLog = Join-Path $logDir 'cloudflare-tunnel.stdout.log'
@@ -271,7 +321,7 @@ Remove-Item @($webServerLog, $tunnelStdoutLog, $tunnelStderrLog, $tunnelPidPath)
 Remove-Item $legacyTunnelLogs -Force -ErrorAction SilentlyContinue
 
 if (-not (Test-Port $MySqlHost $MySqlPort)) {
-  throw "MySQL is not listening on ${MySqlHost}:$MySqlPort. Start the MySQL Server first."
+  throw "[MySQL] 無法連線至 ${MySqlHost}:$MySqlPort。請確認本機 MySQL 服務已啟動，並核對主機與連接埠。"
 }
 
 $env:VITE_COLLAB_WS_URL = '/collab'
@@ -349,6 +399,8 @@ $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
 }
 
 Wait-PublicEndpoint $webUrl $tunnelProcess $PublicTimeoutSeconds
+Write-Host '[HTTPS] 首頁與主 API 健康檢查通過。'
+Wait-PublicSocket $webUrl $tunnelProcess
 $ready = $true
 Write-Host ("Quick Tunnel: {0}" -f $webUrl) -ForegroundColor Green
 

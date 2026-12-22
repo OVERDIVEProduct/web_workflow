@@ -138,6 +138,21 @@ Tunnelstore request failed
 
 ## 啟動失敗排查
 
+啟動時先檢查 HTTPS 首頁和主 API，再以相同公開 Origin 連線至 `/api/boards/cloudflare-probe/run-events`。WSS 檢查必須完成握手並收到相符的 Pong 才會顯示啟動成功。每次上限 5 秒，暫時性錯誤最多嘗試 3 次，共用同一條 Tunnel。
+
+檢查不傳送帳號 Cookie、不訂閱白板，也不會建立測試白板。登入後的 Yjs 同步及權限需另以兩個帳號驗證。
+
+| 提示 | 處理方式 |
+|---|---|
+| 程序清理或啟動鎖 | 確認前一次啟動已結束，檢查程序紀錄。不要直接關閉所有 Node 程序。 |
+| 連接埠已占用 | 依畫面提示查詢 OwningProcess，確認服務用途後再決定是否停止。 |
+| HTTPS 或 WSS 429 | 暫停申請新網址，等待限流解除。 |
+| WSS HTTP_403 | 核對執行服務的 Origin 白名單是否包含本次完整網址。 |
+| WSS HTTP_200 或 HTTP_404 | 檢查 Vite 的 run-events 代理及 WebSocket Upgrade 是否正確轉送。 |
+| HANDSHAKE_TIMEOUT 或 PONG_TIMEOUT | 前者未完成握手，後者已連線但未收到相符的心跳。檢查執行服務、網路及代理日誌。 |
+
+本機回歸可執行 `powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test-cloudflare.ps1` 和 `node --test scripts/cloudflare-wss.test.mjs`。兩者都不需要公開隧道。
+
 ### 顯示「等待首次同步」
 
 Cloudflare 模式請先檢查下方的 8787 API 健康狀態及瀏覽器的 WSS 連線。只有使用獨立 1234 WebSocket 服務時，才執行下列檢查。

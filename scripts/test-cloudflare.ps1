@@ -31,6 +31,26 @@ try {
   throw 'Expected rate limit'
 } catch { if ($_.Exception.Message -notmatch '429') { throw } }
 Assert-Check ($calls -eq 8) 'Retried rate limit'
+function Test-TunnelSocket {
+  $script:probes++
+  if ($scenario -eq 'recover' -and $probes -gt 1) { return 'PONG' }
+  return $scenario
+}
+$scenario = 'recover'
+$probes = 0
+Wait-PublicSocket 'https://example.invalid' $self
+Assert-Check ($probes -eq 2) 'WSS did not recover on retry'
+foreach ($scenario in 'HTTP_403','HTTP_429','HTTP_404','PONG_TIMEOUT') {
+  $probes = 0
+  try {
+    Wait-PublicSocket 'https://example.invalid' $self
+    throw 'Unexpected WSS success'
+  } catch {
+    if (!$_.Exception.Message.Contains($scenario.Replace('HTTP_429','429'))) { throw }
+  }
+  $expected = if ($scenario -eq 'PONG_TIMEOUT') { 3 } else { 1 }
+  Assert-Check ($probes -eq $expected) 'Incorrect retry count'
+}
 $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
 $listener.Start()
 try {
@@ -40,9 +60,21 @@ try {
 Assert-Check (!(Test-Port '127.0.0.1' $port)) 'Closed port detected as open'
 $processStatePath = [IO.Path]::GetTempFileName()
 try {
+  foreach ($empty in '[]', ' [ ] ') {
+    Set-Content -LiteralPath $processStatePath -Value $empty
+    Stop-PreviousCloudflareSession
+    Assert-Check (!(Test-Path -LiteralPath $processStatePath)) 'Empty session file retained'
+  }
+  Set-Content -LiteralPath $processStatePath -Value '{'
+  try {
+    Stop-PreviousCloudflareSession
+    throw 'Malformed JSON was accepted'
+  } catch { if ($_.Exception.Message -notmatch 'processes.json') { throw } }
   $startedProcesses = @()
   $child = Start-Process powershell.exe -ArgumentList '-NoProfile -Command Start-Sleep -Seconds 30' -WindowStyle Hidden -PassThru
   Save-StartedProcess $child
+  $startedProcesses += [pscustomobject]@{ pid = $child.Id; name = 'cloudflared'; startTime = 'stale' }
+  ConvertTo-Json -InputObject $startedProcesses -Compress | Set-Content $processStatePath
   $original = Get-Content $processStatePath -Raw
   $startedProcesses[0].startTime = 'stale'
   ConvertTo-Json -InputObject $startedProcesses | Set-Content $processStatePath
