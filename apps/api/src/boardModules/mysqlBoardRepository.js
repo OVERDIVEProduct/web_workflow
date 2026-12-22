@@ -67,6 +67,14 @@ export class MysqlBoardRepository {
     return result.affectedRows === 1;
   }
 
+  async updateBoardSettings(connection, boardId, name, description, priority) {
+    const [rows] = await connection.execute("SELECT metadata_json FROM boards WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [boardId]);
+    if (!rows.length) return false;
+    const metadata = typeof rows[0].metadata_json === 'string' ? JSON.parse(rows[0].metadata_json) : rows[0].metadata_json;
+    await connection.execute("UPDATE boards SET name = ?, metadata_json = ?, revision = revision + 1 WHERE id = ? AND deleted_at IS NULL", [name, JSON.stringify({ ...metadata, description, priority }), boardId]);
+    return true;
+  }
+
   async softDeleteBoard(connection, boardId) {
     const [result] = await connection.execute(
       "UPDATE boards SET deleted_at = CURRENT_TIMESTAMP, revision = revision + 1 WHERE id = ? AND deleted_at IS NULL", [boardId],
