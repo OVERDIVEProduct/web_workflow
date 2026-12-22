@@ -32,6 +32,8 @@ docker compose -f infra/compose.yaml exec gateway nginx -s reload
 
 ## 從外網連入
 
+Named Tunnel 固定網址模式另外使用 `compose.named-tunnel.yaml` 和 `named-tunnel.ps1`，沿用 Windows 本機 MySQL 3306，不建立 Docker MySQL；與本頁既有 Docker／ngrok 模式分開。首次設定與啟停見 [Named Tunnel 操作](../docs/NAMED_TUNNEL_WINDOWS.md)。
+
 首次註冊 ngrok、取得開發網域、儲存 Authtoken 及填寫 Google 登入名單，請依 `infra/ngrok-endpoint.example.yaml` 與 `infra/set-ngrok-token.ps1`；模式區分見 [根目錄 README](../README.md#4-本機服務對外連線)。
 
 - 已設定的主機可用 `powershell -ExecutionPolicy Bypass -File infra/start.ps1 -Ngrok` 啟動本機與外網服務。

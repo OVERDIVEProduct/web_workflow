@@ -1,0 +1,133 @@
+# Standalone configuration: never merge with compose.yaml or its MySQL service.
+name: overdrive-v2-named
+
+x-service: &service
+  restart: unless-stopped
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
+
+x-backend: &backend
+  <<: *service
+  build:
+    context: ..
+    dockerfile: infra/Dockerfile
+    target: backend
+  init: true
+  secrets:
+    - mysql_app_password
+  networks:
+    - default
+
+x-database: &database
+  # mysql2 defaults to the process timezone for DATETIME serialization.
+  # Match this deployment's Windows MySQL SYSTEM timezone (UTC+8).
+  TZ: Asia/Taipei
+  MYSQL_HOST: host.docker.internal
+  MYSQL_PORT: "3306"
+  MYSQL_DATABASE: ${NAMED_MYSQL_DATABASE:-overdrive}
+  MYSQL_USER: ${NAMED_MYSQL_USER:-overdrive_app}
+  MYSQL_PASSWORD_FILE: /run/secrets/mysql_app_password
+  # Explicit opt-in only for the trusted Docker Desktop-to-host connection.
+  MYSQL_ALLOW_PUBLIC_KEY_RETRIEVAL: "true"
+
+x-origin: &origin
+  GOOGLE_OAUTH_FRONTEND_URL: https://overdrive.dpdns.org
+  GOOGLE_COOKIE_SECURE: "true"
+  OVERDRIVE_BOARD_ALLOWED_ORIGINS: https://overdrive.dpdns.org
+
+services:
+  gateway:
+    <<: *service
+    build:
+      context: ..
+      dockerfile: infra/Dockerfile
+      target: gateway
+    ports:
+      - "127.0.0.1:8089:80"
+    volumes:
+      - ./nginx:/etc/nginx/conf.d:ro
+    networks:
+      - default
+      - tunnel
+    depends_on:
+      api:
+        condition: service_healthy
+      execution:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/backend/healthz"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  api:
+    <<: *backend
+    command: ["node", "apps/api/src/server.js"]
+    environment:
+      <<: [*database, *origin]
+      API_BIND_HOST: "0.0.0.0"
+      API_CORS_ORIGIN: https://overdrive.dpdns.org
+      GOOGLE_OAUTH_CLIENT_ID: ${NAMED_GOOGLE_OAUTH_CLIENT_ID:-}
+      GOOGLE_OAUTH_CLIENT_SECRET: ${NAMED_GOOGLE_OAUTH_CLIENT_SECRET:-}
+      GOOGLE_OAUTH_REDIRECT_URI: https://overdrive.dpdns.org/backend/auth/google/callback
+      PASSWORD_RESET_FRONTEND_URL: https://overdrive.dpdns.org/reset-password
+      SMTP_HOST: ${NAMED_SMTP_HOST:-}
+      SMTP_PORT: ${NAMED_SMTP_PORT:-587}
+      SMTP_SECURE: ${NAMED_SMTP_SECURE:-false}
+      SMTP_USER: ${NAMED_SMTP_USER:-}
+      SMTP_PASSWORD: ${NAMED_SMTP_PASSWORD:-}
+      SMTP_FROM: ${NAMED_SMTP_FROM:-}
+      # Stage checkout is enabled explicitly in secrets/named-tunnel/settings.env.
+      ECPAY_ENABLED: ${ECPAY_ENABLED:-false}
+      ECPAY_ENV: ${ECPAY_ENV:-stage}
+      ECPAY_MERCHANT_ID: ${ECPAY_MERCHANT_ID:-3002607}
+      ECPAY_HASH_KEY: ${ECPAY_HASH_KEY:-}
+      ECPAY_HASH_IV: ${ECPAY_HASH_IV:-}
+      ECPAY_RETURN_URL: https://overdrive.dpdns.org/backend/api/payments/ecpay/notify
+      APP_PUBLIC_URL: https://overdrive.dpdns.org
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8787/healthz').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  execution:
+    <<: *backend
+    command: ["node", "apps/api/src/executionServer.js"]
+    environment:
+      <<: [*database, *origin]
+      EXECUTION_BIND_HOST: "0.0.0.0"
+      EXECUTION_ALLOWED_ORIGINS: https://overdrive.dpdns.org
+      BOARD_RUN_MAX_BYTES: "32000000"
+      BOARD_RUN_TOTAL_BYTES: "128000000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r=>{if(!r.ok)process.exitCode=1}).catch(()=>{process.exitCode=1})"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+
+  cloudflared:
+    <<: *service
+    profiles: ["named-tunnel"]
+    image: cloudflare/cloudflared:latest
+    command: ["tunnel", "--no-autoupdate", "run", "--token-file", "/run/secrets/cloudflare_tunnel_token"]
+    secrets:
+      - cloudflare_tunnel_token
+    networks:
+      - tunnel
+    depends_on:
+      gateway:
+        condition: service_healthy
+
+secrets:
+  mysql_app_password:
+    file: ./secrets/named-tunnel/mysql-app.txt
+  cloudflare_tunnel_token:
+    file: ./secrets/named-tunnel/tunnel-token.txt
+
+networks:
+  default:
+  tunnel:

@@ -73,7 +73,9 @@ docker compose -f infra/compose.yaml --profile ngrok down
 - **ngrok**：將 `infra/ngrok-endpoint.example.yaml` 複製至 `infra/secrets/ngrok-endpoint.yaml`，設定自己的固定 HTTPS 網域與 Google 登入名單，再執行 `infra/set-ngrok-token.ps1`，最後用 `infra/start.ps1 -Ngrok` 啟動。詳見 [`infra/README.md`](infra/README.md#從外網連入)。
 - **Cloudflare Tunnel**：使用既有 `scripts/start-cloudflare.ps1`（或 `scripts/start-quick-tunnel.ps1`）與其參數。此模式由本機 Web／API／Execution 程序提供服務；外網 Origin、OAuth 回呼與 Cookie 安全設定需與實際 HTTPS 網域一致。不要把 tunnel 憑證或 API Key 寫入 Git。
 
-兩種外網方式都不會代替網站內的會員、白板 ACL 與 Execution API 權限檢查。未設定 SMTP 時，Google 登入的驗證信無法完成；未設定 ECPay stage 憑證時，不應宣稱金流端到端通過。
+- **Cloudflare Named Tunnel（新增）**：固定網址 `overdrive.dpdns.org` 使用獨立 `infra/compose.named-tunnel.yaml`，沿用本機 MySQL `3306`。先用 `npm run tunnel:setup` 設定憑證，`npm run dev:named` 驗證網站，再用 `npm run tunnel:connect` 接上固定網址；見 [Named Tunnel 操作](docs/NAMED_TUNNEL_WINDOWS.md)。既有 Local、ngrok、Quick Tunnel 保留。
+
+所有外網方式都不會代替網站內的會員、白板 ACL 與 Execution API 權限檢查。未設定 SMTP 時，Google 登入的驗證信無法完成；未設定 ECPay stage 憑證時，不應宣稱金流端到端通過。
 
 ## 驗收狀態
 
