@@ -1,0 +1,44 @@
+dialog.tour-layer {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  overflow: hidden;
+  overscroll-behavior: contain;
+  background: transparent;
+  box-shadow: none;
+}
+:root dialog.tour-layer::backdrop { background: transparent; }
+.tour-layer:has(.tour-ring[hidden]) { background: rgb(19 22 29 / 62%); }
+.tour-ring {
+  position: absolute;
+  border-radius: 10px;
+  outline: 2px solid #ffd439;
+  box-shadow: 0 0 0 200vmax rgb(19 22 29 / 62%);
+}
+.tour-card {
+  position: absolute;
+  box-sizing: border-box;
+  width: min(352px, 100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  padding: 18px;
+  overflow: auto;
+  color: #292929;
+  background: white;
+  border-radius: 14px;
+  box-shadow: 0 8px 32px #0003;
+}
+.tour-card strong { font-size: 12px; background: #ffdf63; border-radius: 12px; padding: 3px 9px; }
+.tour-card h2 { font-size: 18px; margin: 14px 0 6px; color: inherit; }
+.tour-card p { font-size: 14px; line-height: 1.6; margin: 0 0 18px; color: #505055; }
+.tour-card footer { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.tour-card button { font-size: 13px; padding: 8px; min-height: 34px; border-radius: 8px; }
+.tour-card button:first-child { margin-right: auto; }
+.tour-card button:not(.primary-button) { border: none; background: transparent; color: #444445; }
+.tour-card button:enabled:hover { background: #fff0ae; }
+.tour-card button:disabled { opacity: .4; }

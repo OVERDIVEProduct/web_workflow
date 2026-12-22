@@ -41,6 +41,9 @@ export class MysqlBoardRepository {
       "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json, owner_user_id) VALUES (?, ?, ?, ?, ?, ?)",
       [id, projectId, createdByUserId, name, JSON.stringify(metadata), projectId == null ? createdByUserId : null],
     );
+    if (createdByUserId) await connection.execute(
+      "UPDATE user_accounts SET onboarding_stage='editor' WHERE id=? AND onboarding_stage='waiting'", [createdByUserId],
+    );
     return { id, revision: 1 };
   }
 

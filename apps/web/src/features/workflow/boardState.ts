@@ -1,5 +1,6 @@
 // Pure board-mode and catalogue rules; browser notices never grant local access.
 export type Board = {
+  creationMode?: string;
   id: string; name: string; owner: 'demo' | 'self'; ownerName?: string;
   createdAt: number; updatedAt?: number; width?: number; height?: number;
   pixelRatio?: number; projectId?: string; directTeamId?: string; teamId?: string; teamName?: string; projectName?: string; isMine?: boolean; isDirectShare?: boolean; canMove?: boolean; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'editor' | 'viewer' | 'guest-editor' | 'guest-viewer';
@@ -37,6 +38,7 @@ export function normalizeServerBoard(row: Record<string, unknown>): Board {
   const team = row.teamId ?? directTeam;
   const flag = (key: string) => row[key] === true || row[key] === 1;
   return { id: row.id, name: row.name, owner: 'self', ownerName: row.accessRole === 'guest-editor' || row.accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server', isFavorite: flag('isFavorite'),
+    ...(typeof metadata?.creationMode === "string" ? { creationMode: metadata.creationMode } : {}),
     ...(isBoardAccessRole(row.accessRole) ? { accessRole: row.accessRole } : {}),
     createdAt: date(row.createdAt ?? row.created_at), updatedAt: date(row.updatedAt ?? row.updated_at),
     ...(typeof project === 'string' ? { projectId: project } : {}),
