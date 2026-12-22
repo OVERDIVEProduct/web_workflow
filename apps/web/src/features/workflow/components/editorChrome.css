@@ -581,6 +581,16 @@
 .editor-tool-card-top img { display: block; flex-shrink: 0; }
 .editor-tool-card-name { font-size: 18px; line-height: 24px; }
 .editor-tool-card-summary { font-size: 12px; font-family: var(--font-inter); font-weight: 200; line-height: 19.5px; letter-spacing: 0; }
+:root[data-theme="dark"] .editor-tool-panel { background: var(--surface-panel); color: var(--text-primary); }
+:root[data-theme="dark"] .editor-tool-heading h2 { color: var(--text-primary); }
+:root[data-theme="dark"] .editor-tool-heading p { color: var(--text-secondary); }
+:root[data-theme="dark"] .editor-tool-search { border-color: var(--border-control); background: var(--surface-input); }
+:root[data-theme="dark"] .editor-tool-search input { color: var(--text-primary); }
+:root[data-theme="dark"] .editor-tool-search input::placeholder { color: var(--text-placeholder); }
+:root[data-theme="dark"] .editor-tool-list { scrollbar-color: var(--border-control) var(--surface-panel); }
+:root[data-theme="dark"] .editor-tool-card { background: var(--surface-card); border-color: var(--border-subtle); color: var(--text-primary); }
+:root[data-theme="dark"] .editor-tool-card-name { color: var(--text-secondary); }
+:root[data-theme="dark"] .editor-tool-card-summary { color: var(--text-muted); }
 .editor-search-empty { margin: 0; font-size: 12px; color: #777; }
 .editor-dock {
   position: absolute; z-index: 5; bottom: 36px; left: 50%; transform: translateX(-50%);
@@ -608,6 +618,10 @@
 .editor-dock button[aria-controls="editor-template-catalog"][aria-expanded=true] img { filter: brightness(0) invert(1); }
 .editor-dock button:disabled { cursor: not-allowed; opacity: .45; }
 .editor-dock button img { flex-shrink: 0; display: block; }
+:root[data-theme="dark"] .app-shell-editor .topbar-title { color: var(--text-primary); }
+:root[data-theme="dark"] .editor-dock button:not([aria-pressed="true"]):not([aria-expanded="true"]) img { filter: brightness(0) invert(.78); }
+:root[data-theme="dark"] .editor-dock button:hover:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"]) img { filter: brightness(0) invert(1); }
+:root[data-theme="dark"] .editor-dock button:disabled img { filter: brightness(0) invert(.48); }
 .editor-dock-divider { width: 1px; height: 28px; flex-shrink: 0; background: #e8e8ed; margin: 0 5px; }
 .editor-canvas-controls:not(.config-open) { bottom: 96px !important; }
 .editor-canvas-minimap { bottom: 96px !important; width: 140px !important; height: 90px !important; }

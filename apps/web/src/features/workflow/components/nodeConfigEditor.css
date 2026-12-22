@@ -2,7 +2,7 @@
   position: fixed;
   inset: 0;
   z-index: 1300;
-  color-scheme: light;
+  color-scheme: light dark;
   background: var(--surface);
   color: var(--text-primary);
   font-family: inherit;
@@ -897,6 +897,59 @@
 .nce-viewer-context, .nce-viewer-stale { font-size: 11px; line-height: 1.45; margin: 3px 8px; padding: 4px 8px; flex-shrink: 0; overflow-wrap: anywhere; }
 .nce-viewer-context { color: #59677d; }
 .nce-viewer-stale { color: #86590a; background: #fff8e7; border: 1px solid #efdb9d; border-radius: 5px; }
+
+:root[data-theme="dark"] .nce-overlay,
+:root[data-theme="dark"] .nce-main,
+:root[data-theme="dark"] .nce-input,
+:root[data-theme="dark"] .nce-output,
+:root[data-theme="dark"] .nce-scroll,
+:root[data-theme="dark"] .ns-viewer {
+  background: var(--surface-panel);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .nce-columns { background: var(--bg-canvas); }
+:root[data-theme="dark"] .nce-description,
+:root[data-theme="dark"] .nce-rule,
+:root[data-theme="dark"] .ns-json,
+:root[data-theme="dark"] .ns-table-scroll,
+:root[data-theme="dark"] .ns-schema {
+  background: var(--surface-card);
+  border-color: var(--border-subtle);
+  color: var(--text-secondary);
+}
+:root[data-theme="dark"] .nce-control input,
+:root[data-theme="dark"] .nce-control select,
+:root[data-theme="dark"] .nce-control textarea,
+:root[data-theme="dark"] .nce-value input,
+:root[data-theme="dark"] .nce-value select,
+:root[data-theme="dark"] .nce-value textarea,
+:root[data-theme="dark"] .nce-run-select {
+  background: var(--surface-input);
+  border-color: var(--border-control);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .nce-control input::placeholder,
+:root[data-theme="dark"] .nce-control textarea::placeholder,
+:root[data-theme="dark"] .nce-value input::placeholder,
+:root[data-theme="dark"] .nce-value textarea::placeholder { color: var(--text-placeholder); }
+:root[data-theme="dark"] .nce-top,
+:root[data-theme="dark"] .nce-column-head,
+:root[data-theme="dark"] .nce-tabs,
+:root[data-theme="dark"] .nce-output-tabs,
+:root[data-theme="dark"] .ns-viewtabs,
+:root[data-theme="dark"] .ns-port { border-color: var(--border-subtle); }
+:root[data-theme="dark"] .nce-top {
+  background: var(--surface-panel);
+  color: var(--text-primary);
+}
+:root[data-theme="dark"] .nce-top .nce-back,
+:root[data-theme="dark"] .nce-title strong { color: var(--text-primary); }
+:root[data-theme="dark"] .nce-title span,
+:root[data-theme="dark"] .nce-top .nce-workflow-run-select { color: var(--text-secondary); }
+:root[data-theme="dark"] .nce-top .nce-workflow-run-select {
+  background: var(--surface-input);
+  border-color: var(--border-control);
+}
 
 /* S9 common parameter drop surface; native inputs remain editable otherwise. */
 .nce-parameter-mapping { min-width: 0; }
