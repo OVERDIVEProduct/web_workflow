@@ -127,7 +127,9 @@ try {
     const viewer=page.locator('.execution-data .dv-viewer').first();
     assert.ok(await viewer.locator('.dv-table').evaluate(el=>el.clientHeight>=30),'table body has visible height');
     await viewer.getByRole('button',{name:'下一頁',exact:true}).click();
-    assert.match(await viewer.locator('.ns-pagination').textContent(),/2 \/ 3/);
+    const pagination = viewer.locator('.ns-pagination');
+    assert.equal(await pagination.locator('.dv-page-input').inputValue(), '2');
+    assert.match(await pagination.textContent(), /\/ 3 · 26–50 \/ 65/);
     await viewer.getByRole('button',{name:'JSON',exact:true}).click();
     await viewer.locator('pre').waitFor();
     assert.ok(await viewer.locator('pre').evaluate(el=>el.clientHeight>=30),'JSON body has visible height');

@@ -9,7 +9,9 @@ param(
   [string]$MySqlUser = 'overdrive_app',
   [switch]$AnonymousDev,
   [string[]]$AnonymousAllowedClientIp = @(),
-  [int]$TimeoutSeconds = 30
+  [switch]$StopOnly,
+  [ValidateRange(1,600)][int]$PublicTimeoutSeconds = 90,
+  [ValidateRange(1,600)][int]$TimeoutSeconds = 30
 )
 
 $ErrorActionPreference = 'Stop'
@@ -42,14 +44,6 @@ function Require-Command([string]$Name) {
   }
 }
 
-function Assert-NoCloudflaredProcess {
-  $existing = @(Get-Process cloudflared -ErrorAction SilentlyContinue)
-  if ($existing.Count -gt 0) {
-    $ids = ($existing | ForEach-Object Id) -join ', '
-    throw "A cloudflared process is already running (PID: $ids). Stop it before starting a new Quick Tunnel."
-  }
-}
-
 function Save-StartedProcess([System.Diagnostics.Process]$Process) {
   $script:startedProcesses += [pscustomobject]@{
     pid = $Process.Id
@@ -61,7 +55,12 @@ function Save-StartedProcess([System.Diagnostics.Process]$Process) {
 
 function Stop-PreviousCloudflareSession {
   if (!(Test-Path -LiteralPath $processStatePath -PathType Leaf)) { return }
-  $previous = @(Get-Content -LiteralPath $processStatePath -Raw | ConvertFrom-Json)
+  $json = Get-Content -LiteralPath $processStatePath -Raw
+  if ($json -match '^\s*\[\s*\]\s*$') {
+    Remove-Item -LiteralPath $processStatePath
+    return
+  }
+  $previous = @($json | ConvertFrom-Json)
   foreach ($record in $previous) {
     if ($record.name -notin @('powershell', 'cloudflared') -or $record.pid -notmatch '^\d+$') {
       throw 'Unexpected process record. Check .tmp/quick-tunnel/processes.json before restarting.'
@@ -82,7 +81,16 @@ function Stop-PreviousCloudflareSession {
 }
 
 function Test-Port([string]$HostName, [int]$Port) {
-  return Test-NetConnection $HostName -Port $Port -InformationLevel Quiet -WarningAction SilentlyContinue
+  $client = [Net.Sockets.TcpClient]::new()
+  try {
+    $pending = $client.ConnectAsync($HostName, $Port)
+    if (!$pending.Wait(1500)) { return $false }
+    return $client.Connected
+  } catch {
+    $cause = $_.Exception.GetBaseException()
+    if ($cause.SocketErrorCode -eq 'ConnectionRefused') { return $false }
+    throw
+  } finally { $client.Dispose() }
 }
 
 function Wait-ForPort([string]$HostName, [int]$Port, [int]$TimeoutSeconds = 30) {
@@ -197,13 +205,55 @@ function Wait-ForTunnelUrl(
   throw "Cloudflare Tunnel did not produce a URL within $Timeout seconds. Check $($LogPaths -join ', ')."
 }
 
-Require-Command 'npm'
-Require-Command 'cloudflared'
+function Wait-PublicEndpoint([string]$Url, [System.Diagnostics.Process]$Tunnel, [int]$Timeout) {
+  $clock = [Diagnostics.Stopwatch]::StartNew()
+  $last = ''
+  do {
+    if ($Tunnel.HasExited) { throw "cloudflared exited ($($Tunnel.ExitCode)). Check .tmp/quick-tunnel." }
+    $reason = 'unexpected homepage'
+    foreach ($path in @('/', '/backend/healthz')) {
+      $remaining = [Math]::Ceiling($Timeout - $clock.Elapsed.TotalSeconds)
+      if ($remaining -le 0) { break }
+      try {
+        $response = Invoke-WebRequest -Uri ($Url + $path) -UseBasicParsing -MaximumRedirection 0 -TimeoutSec ([Math]::Min(5.0, $remaining)) -Headers @{'Cache-Control'='no-cache'}
+        if ($response.StatusCode -ne 200) { $reason = "HTTP $($response.StatusCode)"; break }
+        $body = $response.Content
+        if ($body -is [byte[]]) { $body = [Text.Encoding]::UTF8.GetString($body) }
+        if ($path -eq '/') {
+          if ($body -notmatch '/src/main\.tsx') { break }
+          $reason = 'unexpected API health response'
+        } else {
+          $health = $body | ConvertFrom-Json
+          if ($health.ok -eq $true -and $health.database -eq 'up' -and $health.schemaVersion -eq 'V4.2-S14') { return }
+        }
+      } catch {
+        $failure = $_.Exception
+        if ($failure.Response) { $reason = "HTTP $([int]$failure.Response.StatusCode)" }
+        elseif ($failure.Status -eq 'NameResolutionFailure') { $reason = 'DNS lookup failed' }
+        elseif ($failure.Status) { $reason = [string]$failure.Status }
+        else { $reason = $failure.GetBaseException().GetType().Name }
+        break
+      }
+    }
+    if ($reason -eq 'HTTP 429') { throw 'Cloudflare rate limit (429). Wait before retrying.' }
+    $detail = "$path ($reason)"
+    if ($detail -ne $last) { Write-Host "Waiting for public HTTPS $detail"; $last = $detail }
+    Start-Sleep -Milliseconds 1500
+  } while ($clock.Elapsed.TotalSeconds -lt $Timeout)
+  throw "Public HTTPS failed after $Timeout seconds at $last. Check DNS for $(([uri]$Url).Host), network and .tmp/quick-tunnel logs."
+}
+
+if (!$StopOnly) {
+  Require-Command 'npm.cmd'
+  Require-Command 'cloudflared'
+}
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 # Prevent simultaneous launchers from stopping a session that is still starting.
 $startupLock = [System.IO.File]::Open((Join-Path $logDir 'startup.lock'), 'OpenOrCreate', 'Write', 'None')
+$ready = $false
+try {
 Stop-PreviousCloudflareSession
-Assert-NoCloudflaredProcess
+if ($StopOnly) { Write-Host 'Project Cloudflare session stopped.'; return }
 if (Test-Port '127.0.0.1' $ApiPort) { throw "API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
 if (Test-Port '127.0.0.1' $ExecutionPort) { throw "Execution API is already running; stop it so the exact Cloudflare Origin allowlist can be applied." }
 if (Test-Port '127.0.0.1' $WebPort) {
@@ -229,14 +279,10 @@ $env:VITE_API_BASE_URL = '/backend'
 $env:OVERDRIVE_MAIN_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
 $env:OVERDRIVE_EXECUTION_API_PROXY_TARGET = "http://127.0.0.1:$ExecutionPort"
 
-$viteProcess = $null
-$tunnelProcess = $null
-$tunnelReady = $false
-try {
   Write-Host 'Starting the Vite frontend...' -ForegroundColor Cyan
   $env:PORT = $null
   $viteProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', ("npm run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog)
+    '-NoProfile', '-Command', ("npm.cmd run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog.Replace("'", "''"))
   ) -PassThru
   Save-StartedProcess $viteProcess
   Wait-ForPort '127.0.0.1' $WebPort $TimeoutSeconds
@@ -258,20 +304,6 @@ try {
     -Timeout $TimeoutSeconds
   $utf8WithoutBom = [System.Text.UTF8Encoding]::new($false)
   [System.IO.File]::WriteAllText($tunnelPidPath, [string]$tunnelProcess.Id, $utf8WithoutBom)
-  $tunnelReady = $true
-} finally {
-  if (-not $tunnelReady -and $null -ne $tunnelProcess -and -not $tunnelProcess.HasExited) {
-    Stop-Process -Id $tunnelProcess.Id -Force -ErrorAction SilentlyContinue
-    $tunnelProcess.WaitForExit(5000) | Out-Null
-  }
-  if (-not $tunnelReady -and $null -ne $viteProcess -and -not $viteProcess.HasExited) {
-    Start-Process -FilePath 'taskkill.exe' `
-      -ArgumentList @('/PID', [string]$viteProcess.Id, '/T', '/F') `
-      -WindowStyle Hidden `
-      -Wait | Out-Null
-    $viteProcess.WaitForExit(5000) | Out-Null
-  }
-}
 $wsUrl = (($webUrl -replace '^https://', 'wss://').TrimEnd('/')) + '/collab'
 $apiUrl = $webUrl.TrimEnd('/') + '/backend'
 
@@ -296,7 +328,7 @@ if ($AnonymousDev) {
 try {
 Write-Host 'Starting the API with the exact Cloudflare Origin allowlist...' -ForegroundColor Cyan
 $apiProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoExit', '-Command', 'npm run dev --workspace api'
+  '-NoProfile', '-Command', 'npm.cmd run dev --workspace api'
 ) -PassThru
 Save-StartedProcess $apiProcess
 $apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
@@ -304,7 +336,7 @@ $env:API_PORT = [string]$ExecutionPort
 $env:EXECUTION_ALLOWED_ORIGINS = $webUrl
 Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
 $executionProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoExit', '-Command', 'npm run dev:execution'
+  '-NoProfile', '-Command', 'npm.cmd run dev:execution'
 ) -PassThru
 Save-StartedProcess $executionProcess
 $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
@@ -316,6 +348,8 @@ $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
   $env:NODE_ENV = $previousNodeEnvironment
 }
 
+Wait-PublicEndpoint $webUrl $tunnelProcess $PublicTimeoutSeconds
+$ready = $true
 Write-Host ("Quick Tunnel: {0}" -f $webUrl) -ForegroundColor Green
 
 Write-Host ''
@@ -328,6 +362,10 @@ Write-Host "Execution:   $webUrl/api/public (proxied to local port $ExecutionPor
 Write-Host ("Database:    local {0}:{1}/{2}" -f $MySqlHost, $MySqlPort, $MySqlDatabase)
 Write-Host "Health check: $apiHealth"
 Write-Host "Execution health: $executionHealth"
-Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop with: Stop-Process -Id $($tunnelProcess.Id))"
+Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop all project services with npm.cmd run stop:cloudflare)"
 Write-Host 'Keep the Vite, API, execution API, and cloudflared processes running.' -ForegroundColor Yellow
-$startupLock.Dispose()
+} finally {
+  try {
+    if (!$ready -and $startedProcesses.Count -gt 0) { Stop-PreviousCloudflareSession }
+  } finally { $startupLock.Dispose() }
+}

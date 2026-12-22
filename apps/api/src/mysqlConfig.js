@@ -8,6 +8,15 @@ function booleanOption(env, name, fallback) {
   throw new Error(`${name} must be true or false`);
 }
 
+function integerOption(env, name, fallback, maximum) {
+  const value = env[name];
+  if (value === undefined || value === '') return fallback;
+  if (!/^\d+$/.test(value) || Number(value) < 1 || Number(value) > maximum) {
+    throw new Error(`${name} must be an integer from 1 to ${maximum}`);
+  }
+  return Number(value);
+}
+
 export function createMysqlPoolOptions(env = process.env) {
   const host = env.MYSQL_HOST ?? '127.0.0.1';
   const sslEnabled = booleanOption(env, 'MYSQL_SSL', Boolean(env.MYSQL_SSL_CA_FILE));
@@ -35,7 +44,9 @@ export function createMysqlPoolOptions(env = process.env) {
       ...(env.MYSQL_SSL_CA_FILE ? { ca: readFileSync(env.MYSQL_SSL_CA_FILE, 'utf8') } : {}),
     } : undefined,
     waitForConnections: true,
-    connectionLimit: 5,
+    connectionLimit: integerOption(env, 'MYSQL_POOL_LIMIT', 5, 50),
+    // mysql2 interprets zero as an unlimited queue.
+    queueLimit: integerOption(env, 'MYSQL_POOL_QUEUE_LIMIT', 25, 500),
     charset: 'utf8mb4',
   };
 }

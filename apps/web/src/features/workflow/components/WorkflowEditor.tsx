@@ -790,6 +790,10 @@ export default function WorkflowEditor({
     () => new Set(legacyEdges.map((edge) => edge.id)),
     [legacyEdges],
   );
+  const canvasEdges = useMemo(
+    () => legacyEdgeIds.size ? edges.filter((edge) => !legacyEdgeIds.has(edge.id)) : edges,
+    [edges, legacyEdgeIds],
+  );
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
   const editorRef = useRef<HTMLDivElement>(null);
@@ -4797,9 +4801,7 @@ export default function WorkflowEditor({
                 >
                   <ReactFlow<WorkflowNode, WorkflowEdge>
                     nodes={canvasNodes}
-                    edges={edges
-                      .filter((edge) => !legacyEdgeIds.has(edge.id))
-                      .map((edge) => {
+                    edges={run || sharedRun ? canvasEdges.map((edge) => {
                         if (
                           localTemplates &&
                           !executionGraph.edges.some(
@@ -4879,7 +4881,7 @@ export default function WorkflowEditor({
                             stroke: count ? "#16a34a" : "#9ca3af",
                           },
                         };
-                      })}
+                      }) : canvasEdges}
                     nodeTypes={nodeTypes}
                     edgeTypes={edgeTypes}
                     onInit={(instance) => {

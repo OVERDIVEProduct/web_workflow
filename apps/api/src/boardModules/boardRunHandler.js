@@ -118,7 +118,8 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
         previousRuns, runId, signal: controller.signal, beforeTask:stopDeletionWatch.check,
         fetchImpl:async(url,init)=>{if(stopDeletionWatch.check&&!await stopDeletionWatch.check())throw Error("白板執行權限已撤銷。");return publicHttpFetch(new URL(String(url)), init);},
         allowAnyHost: false, usePinnedData: true,
-        onEvent: run => runStore.update(runId, run, { ownedSnapshot: true }),
+        immutableEventNodes: true,
+        onEvent: run => runStore.update(runId, run, { ownedSnapshot: true, immutableNodes: true }),
       }).catch(error => runStore.fail(runId, error)).finally(() => { stopDeletionWatch(); runStore.finish(runId); });
       return json(res, 202, { runId, snapshotVersion });
     } catch (error) {

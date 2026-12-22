@@ -248,7 +248,8 @@ const server = createServer(withRequestDiagnostics(async (req, res) => {
         fetchImpl: publicFetch,
         allowAnyHost: publicRequest,
         usePinnedData: !publicRequest,
-        onEvent: run => runStore.update(id, run, { ownedSnapshot: true }),
+        immutableEventNodes: true,
+        onEvent: run => runStore.update(id, run, { ownedSnapshot: true, immutableNodes: true }),
       }).catch(error => runStore.fail(id, error)).finally(() => runStore.finish(id));
       return json(res, 202, { runId: id });
     } catch (e) {

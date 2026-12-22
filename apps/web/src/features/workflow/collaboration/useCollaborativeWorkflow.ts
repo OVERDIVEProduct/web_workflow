@@ -511,6 +511,7 @@ export function useCollaborativeWorkflow(
       updatePresence();
     };
     const onConnectionError = () => {
+      if (disposed) return;
       report("provider.error");
       resetConfirmation();
       setConnectionStatus("error");
@@ -519,6 +520,7 @@ export function useCollaborativeWorkflow(
     };
     let terminalClose = false;
     const onConnectionClose = (event: CloseEvent | null) => {
+      if (disposed) return;
       report("provider.close", {code:event?.code});
       if (!event && terminalClose) return;
       terminalClose = Boolean(event && event.code >= 4400 && event.code < 4500);
@@ -567,7 +569,8 @@ export function useCollaborativeWorkflow(
       bootstrapOfflineDocument();
     };
     let previouslyConnected = false;
-    provider.on("status", ({ status }: { status: string }) => {
+    const onStatus = ({ status }: { status: string }) => {
+      if (disposed) return;
       report("provider.status", {status});
       if(status==="connected"){if(previouslyConnected)report("provider.reconnected");previouslyConnected=true;}
       // y-websocket emits disconnected after connection-close. Do not erase
@@ -581,7 +584,8 @@ export function useCollaborativeWorkflow(
       else if (serverBoard) resetConfirmation();
       if (templateTest && status !== "connected") setReady(false);
       if (status === "error" || status === "disconnected") bootstrapOfflineDocument();
-    });
+    };
+    provider.on("status", onStatus);
     provider.on("connection-error", onConnectionError);
     provider.on("connection-close", onConnectionClose);
 
@@ -688,6 +692,7 @@ export function useCollaborativeWorkflow(
       provider.off("sync", onSync);
       provider.off("connection-error", onConnectionError);
       provider.off("connection-close", onConnectionClose);
+      provider.off("status", onStatus);
       doc.off("update", onDocUpdate);
       provider.destroy();
       undoManager.destroy();

@@ -172,7 +172,7 @@ runBoardTest("board-lock-tools", async (browser) => {
     "移動畫布",
     "新增留言",
     "預覽",
-    "Execute Workflow",
+    "執行工作流程",
     "匯出白板 JSON",
   ]) {
     await expect(button(label)).toBeEnabled();
@@ -370,7 +370,7 @@ runBoardTest("board-lock-tools", async (browser) => {
   // The editor distinguishes project/team grants from unscoped guest access.
   const project = { projectId: "test" };
   const cases = [
-    { role: "editor", scope: project, execute: true },
+    { role: "editor", scope: project, execute: true, sharing: true },
     { role: "viewer", scope: project, execute: false },
     { role: "guest-viewer", scope: project, execute: false },
     { role: "guest-editor", scope: project, execute: true },
@@ -398,12 +398,12 @@ runBoardTest("board-lock-tools", async (browser) => {
         },
       );
       async function checkHeader() {
-        await expect(button("Execute Workflow")).toBeEnabled({
+        await expect(button("執行工作流程")).toBeEnabled({
           enabled: execute,
         });
         if (sharing) await expect(button("分享")).toBeEnabled();
         else await expect(button("分享")).toHaveCount(0);
-        assert.equal(sharingRequested, role === "owner");
+        assert.equal(sharingRequested, role === "owner" || role === "editor");
       }
       await context.route(
         "**/api/boards/" + bid,

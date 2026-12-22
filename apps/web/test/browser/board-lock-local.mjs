@@ -22,8 +22,8 @@ export const localBoards = {
     if (!id.endsWith("/features/workflow/components/WorkflowEditor.tsx"))
       return;
     const mode =
-      'templateTest ? boardMode(workflowId, catalogueMetadata) : "server"';
-    if (!code.includes(mode))
+      /demoMode\s*\|\|\s*templateTest\s*\?\s*boardMode\(workflowId, catalogueMetadata\)\s*:\s*"server"/;
+    if (!mode.test(code))
       throw Error("Review local board fixture after editor mode change");
     return code.replace(mode, "boardMode(workflowId, catalogueMetadata)");
   },
