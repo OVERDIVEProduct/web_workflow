@@ -27,23 +27,25 @@ test('onboarding uses registered accounts, committed creations and monotonic tra
     assert.equal(await move('editor'), 'home');
     assert.equal(await onboarding(db, body.id, 'done'), null);
     const repo = new MysqlBoardRepository(db);
-    for (const action of ['home','create','editor']) {
-      await db.query('SAVEPOINT before_skip');
-      assert.equal(await move('skip'), 'skipped');
-      assert.equal(await move(action), 'skipped');
-      await db.query('ROLLBACK TO SAVEPOINT before_skip');
-      await move(action);
-      if (action === 'create') {
-        const create = () => repo.createBoard(db, {createdByUserId:body.id, projectId:null, name:'Test'});
-        await db.query('SAVEPOINT before_create');
-        await create();
-        await db.query('ROLLBACK TO SAVEPOINT before_create');
-        assert.equal(await move('read'), 'waiting');
-        await create();
-        assert.equal(await move('home'), 'editor');
-      }
-    }
-    assert.equal(await move('skip'), 'done');
+    await db.query('SAVEPOINT initial');
+    assert.equal(await move('skip_home'), 'home_skip_wait');
+    await repo.createBoard(db, {createdByUserId:body.id, projectId:null, name:'Test'});
+    assert.equal(await move('read'), 'skip_editor');
+    assert.equal(await move('skip_editor'), 'home_skip_no');
+    assert.equal(await move('editor'), 'home_skip_no');
+    await db.query('ROLLBACK TO SAVEPOINT initial');
+    assert.equal(await move('home'), 'create');
+    assert.equal(await move('create'), 'waiting');
+    await repo.createBoard(db, {createdByUserId:body.id, projectId:null, name:'Test'});
+    assert.equal(await move('read'), 'editor');
+    assert.equal(await move('skip_editor'), 'editor_skipped');
+    assert.equal(await move('read'), 'editor_skipped');
+    assert.equal((await onboarding(db, legacy, 'read')).stage, null);
+    await db.execute("UPDATE user_accounts SET onboarding_stage='skipped' WHERE id=?", [body.id]);
+    assert.equal(await move('skip_home'), 'skipped');
+    assert.equal(await move('read'), 'skipped');
+    await db.execute("UPDATE user_accounts SET onboarding_stage='done' WHERE id=?", [body.id]);
+    assert.equal(await move('skip_editor'), 'done');
   } finally {
     await db.rollback();
     await db.end();

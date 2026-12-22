@@ -118,7 +118,7 @@ export function Spotlight({ stage, steps, finish, pause }: Props) {
         <p>{step[2]}</p>
       </div>
       <footer>
-        <button type="button" onClick={() => finish(true)}>Skip 跳過全部</button>
+        <button type="button" onClick={() => finish(true)}>Skip 跳過此組導覽</button>
         <button type="button" disabled={!index} onClick={() => setIndex(index - 1)}>上一步</button>
         <button type="button" className="primary-button" autoFocus onClick={() => last ? finish(false) : setIndex(index + 1)}>{last ? '完成' : '下一步'}</button>
       </footer>

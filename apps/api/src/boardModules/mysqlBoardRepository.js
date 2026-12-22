@@ -42,7 +42,7 @@ export class MysqlBoardRepository {
       [id, projectId, createdByUserId, name, JSON.stringify(metadata), projectId == null ? createdByUserId : null],
     );
     if (createdByUserId) await connection.execute(
-      "UPDATE user_accounts SET onboarding_stage='editor' WHERE id=? AND onboarding_stage='waiting'", [createdByUserId],
+      "UPDATE user_accounts SET onboarding_stage=CASE onboarding_stage WHEN 'waiting' THEN 'editor' WHEN 'home_skip_wait' THEN 'skip_editor' END WHERE id=? AND onboarding_stage IN ('waiting','home_skip_wait')", [createdByUserId],
     );
     return { id, revision: 1 };
   }

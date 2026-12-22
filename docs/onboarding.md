@@ -44,7 +44,7 @@ GET / PUT `/api/account/onboarding?account=<登入帳號 ID>` 依 Cookie 驗證�
 1. 舊帳號進總覽應無導覽。用新 Email 註冊，進入總覽看 7 步。中途重整應從該階段第一步開始。完成後留在總覽，狀態從 home 變成 create。
 2. 自行開啟建立白板。按 Esc 暫停，再關閉並重開視窗。走完 5 步，確認名稱、模式不變且未自動建立，狀態為 waiting。選「範本選擇」後須輸入名稱、按下一步才進入範本清單。
 3. 建立 n8n 白板後等同步完成，查看編輯器與節點、執行按鈕。完成後狀態為 done。重新登入、跨瀏覽器確認不重播。用另一帳號驗收心智圖或流程圖，不應介紹 Execute Workflow。
-4. 用不同新帳號在各階段按 Skip，狀態為 skipped。重整與重新登入不再出現。中途離開不會自動 Skip。用邀請連結進入時不應跳轉，不應提前開啟後續階段。
+4. 首頁或建立白板導覽按 Skip 後，建立白板時不再顯示該組導覽，成功建立後仍會出現編輯器導覽。編輯器按 Skip 後不再顯示編輯器導覽，並保留首頁組完成或略過的紀錄。既有 skipped 維持全部略過，done 維持完成。狀態跨瀏覽器保存。中途離開不會自動 Skip。用邀請連結進入時不應跳轉。
 5. 調整視窗大小及工具列方向，確認高亮跟隨，結束後可正常編輯、留言、分享及預覽。只讀者不可編輯。
 
 瀏覽器自動測試使用專案現有 Playwright。於 apps/web 執行 `npm run dev -- --port 5195`，另一視窗在根目錄設定 CHROMIUM_PATH 指向本機 Chromium 或 Chrome，再執行 `node apps/web/test/browser/onboarding.browser.mjs`。測試使用模擬帳號 API 與協作傳輸。資料庫測試沿用 s14Database.mysql.test.js 隔離環境變數，執行 `node --test apps/api/test/onboarding.mysql.test.js`。

@@ -31,7 +31,7 @@ async function open(context, path = '/dashboard') {
     if (url.endsWith('/account/onboarding')) {
       if (req.method() === 'PUT') {
         if (failed) return route.fulfill({status:500,json:{}});
-        stage = {home:'create',create:'waiting',editor:'done',skip:'skipped'}[req.postDataJSON().action];
+        stage = {home:'create',create:'waiting',editor:stage === 'skip_editor' ? 'home_skip_done' : 'done',skip_home:'home_skip_wait',skip_editor:stage === 'skip_editor' ? 'home_skip_no' : 'editor_skipped'}[req.postDataJSON().action];
       }
       json = {stage};
     }
@@ -148,7 +148,7 @@ try {
   await retry.locator('.tour-card h2').getByText('白板清單').waitFor();
   failed = true;
   const warning = retry.waitForEvent('dialog');
-  const click = retry.getByText('Skip 跳過全部').click();
+  const click = retry.getByText('Skip 跳過此組導覽').click();
   const dialog = await warning;
   assert.match(dialog.message(), /無法確認/);
   await dialog.accept();
@@ -162,9 +162,9 @@ try {
   const a = await open(context), b = await open(context);
   await a.locator('.tour-card').waitFor();
   await b.locator('.tour-card').waitFor();
-  await a.getByText('Skip 跳過全部').click();
+  await a.getByText('Skip 跳過此組導覽').click();
   await b.locator('.tour-card').waitFor({state:'hidden'});
-  assert.equal(stage,'skipped');
+  assert.equal(stage,'home_skip_wait');
   for (const value of ['skipped',null]) {
     stage = value;
     const fresh = await open(await browser.newContext());

@@ -30,7 +30,7 @@ export function Onboarding({ account, stage, editable = false, n8n = false }: Pr
       const id = ++sequence;
       try {
         const saved = await request(account);
-        if (current && id === sequence && !saving.current) setActive(saved === stage);
+        if (current && id === sequence && !saving.current) setActive(saved === stage || (stage === 'editor' && saved === 'skip_editor'));
       } catch {
         if (current && id === sequence) setActive(false);
       }
@@ -53,7 +53,7 @@ export function Onboarding({ account, stage, editable = false, n8n = false }: Pr
     saving.current = true;
     if (skip) setActive(false);
     try {
-      await request(account, skip ? 'skip' : stage);
+      await request(account, skip ? (stage === 'editor' ? 'skip_editor' : 'skip_home') : stage);
       channel.current?.postMessage('refresh');
     } catch {
       window.alert('無法確認導覽進度已儲存，重新進入時可能再次顯示。');
