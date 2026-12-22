@@ -14,6 +14,8 @@ export class MysqlBoardRepository {
     let connection;
     try {
       connection = await this.pool.getConnection();
+      const waitMs = performance.now() - started;
+      if (waitMs > 250) diagnostic("database.pool_wait", { durationMs: waitMs }, "warn");
       await connection.beginTransaction();
       const value = await work(connection);
       await connection.commit();
@@ -21,7 +23,8 @@ export class MysqlBoardRepository {
       if(durationMs>1000)diagnostic("database.transaction_slow",{durationMs},"warn");
       return value;
     } catch (error) {
-      diagnostic("database.transaction_error",{code:error.code,status:error.status,durationMs:performance.now()-started},"warn");
+      diagnostic(connection ? "database.transaction_error" : "database.pool_acquire_error",
+        {code:error.code,status:error.status,durationMs:performance.now()-started},"warn");
       try { await connection?.rollback(); } catch { /* preserve the original transaction error */ }
       throw error;
     } finally {

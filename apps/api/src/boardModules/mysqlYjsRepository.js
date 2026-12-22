@@ -28,6 +28,9 @@ export class MysqlYjsRepository {
       "INSERT IGNORE INTO board_yjs_updates (board_id, update_hash, update_data) VALUES (?, ?, ?)",
       [boardId, hash, bytes],
     );
+    if (insertResult.affectedRows === 1 && Number.isSafeInteger(insertResult.insertId) && insertResult.insertId > 0) {
+      return { updateSeq: insertResult.insertId, duplicate: false };
+    }
     const [rows] = await connection.execute(
       "SELECT update_seq AS updateSeq FROM board_yjs_updates WHERE board_id = ? AND update_hash = ?",
       [boardId, hash],
@@ -78,7 +81,11 @@ export class MysqlYjsRepository {
     if (stateVector.byteLength > 4 * 1024 * 1024) throw new TypeError("Yjs state vector exceeds the 4 MB persistence limit.");
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError("Invalid snapshot revision.");
     if (!Number.isSafeInteger(throughUpdateSeq) || throughUpdateSeq < 0) throw new TypeError("Invalid Yjs update sequence.");
-    const current = await this.loadSnapshot(connection, boardId);
+    const [snapshots] = await connection.execute(
+      "SELECT revision, through_update_seq AS throughUpdateSeq FROM board_yjs_snapshots WHERE board_id = ?",
+      [boardId],
+    );
+    const current = snapshots[0];
     const revision = Number(current?.revision ?? 0);
     if (revision !== expectedRevision) {
       const error = new Error("Yjs snapshot revision conflict.");

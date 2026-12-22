@@ -18,9 +18,10 @@ export type BoardRunSummary = {
 
 // Execution API owns this short-lived state. Never put run data into the Yjs board.
 export function useBoardRunSummaries(base: string, boardId: string, enabled: boolean) {
-  const [runs, setRuns] = useState<BoardRunSummary[]>([]);
+  const [snapshot, setSnapshot] = useState<{ base: string; boardId: string; signature: string; runs: BoardRunSummary[] }>();
   useEffect(() => {
-    if (!enabled) { setRuns([]); return; }
+    setSnapshot(undefined);
+    if (!enabled) return;
     const controller = new AbortController();
     const poll = async () => {
       let delay = document.visibilityState === 'visible' ? 1200 : 5000;
@@ -30,21 +31,27 @@ export function useBoardRunSummaries(base: string, boardId: string, enabled: boo
         });
         if (controller.signal.aborted) return;
         if (response.status === 401 || response.status === 403 || response.status === 404) {
-          setRuns([]);
+          setSnapshot(undefined);
           return null;
         }
         if (!response.ok) throw Error(`HTTP ${response.status}`);
         const value = await readExecutionJson(response);
-        if (!controller.signal.aborted && Array.isArray(value.runs)) setRuns(value.runs);
+        if (!controller.signal.aborted && Array.isArray(value.runs)) {
+          const signature = JSON.stringify(value.runs);
+          setSnapshot(previous => previous?.base === base && previous.boardId === boardId && previous.signature === signature
+            ? previous : { base, boardId, signature, runs: value.runs });
+        }
       } catch {
         if (controller.signal.aborted) return;
-        setRuns([]);
+        setSnapshot(undefined);
         delay = -5000;
       }
       return delay;
     };
-    const stop = watchRunEvents({base, boardId, poll, onDenied: () => {controller.abort(); setRuns([]);}});
+    const stop = watchRunEvents({base, boardId, poll, onDenied: () => {controller.abort(); setSnapshot(undefined);}});
     return () => { controller.abort(); stop(); };
   }, [base, boardId, enabled]);
-  return runs;
+  return enabled && snapshot?.base === base && snapshot.boardId === boardId ? snapshot.runs : EMPTY_RUNS;
 }
+
+const EMPTY_RUNS: BoardRunSummary[] = [];

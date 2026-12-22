@@ -125,7 +125,7 @@ export class BoardCollaborationRooms {
   #deleted = new Set();
   #closed = false;
 
-  constructor(service, { snapshotInterval = SNAPSHOT_INTERVAL, onBroadcast = () => {} } = {}) {
+  constructor(service, { snapshotInterval = SNAPSHOT_INTERVAL, onBroadcast } = {}) {
     this.service = service;
     this.snapshotInterval = snapshotInterval;
     this.pipeline = createBoardYjsPersistencePipeline(service, {
@@ -137,8 +137,9 @@ export class BoardCollaborationRooms {
       },
       broadcast: async ({ boardId, update }) => {
         const room = this.#rooms.get(boardId);
-        onBroadcast({ boardId, update, graph: room ? graphFromDoc(room.doc) : null });
+        onBroadcast?.({ boardId, update, graph: room ? graphFromDoc(room.doc) : null });
         if (!room) return;
+        let viewerGraph;
         // Revalidate formal recipients before sending newly committed content. Existing
         // metadata events handle idle connections; this also covers dispatcher lag.
         for (const socket of [...room.connections]) {
@@ -148,7 +149,8 @@ export class BoardCollaborationRooms {
           }
           if (!room.connections.has(socket)) continue;
           if (socket.viewerDoc) {
-            socket.viewerDoc.transact(() => writeGraphToDoc(socket.viewerDoc, graphFromDoc(room.doc)));
+            viewerGraph ??= graphFromDoc(room.doc);
+            socket.viewerDoc.transact(() => writeGraphToDoc(socket.viewerDoc, viewerGraph));
           } else sendUpdate(socket, update);
         }
       },
@@ -182,7 +184,11 @@ export class BoardCollaborationRooms {
       if (this.#deleted.has(boardId)) throw Object.assign(new Error("Board was deleted."), { status: 404, code: "BOARD_NOT_FOUND" });
       const doc = new Y.Doc();
       if (recovery.snapshot?.stateUpdate) Y.applyUpdate(doc, new Uint8Array(recovery.snapshot.stateUpdate));
-      for (const row of recovery.updates) Y.applyUpdate(doc, new Uint8Array(row.updateData));
+      let replayBytes = 0;
+      for (const row of recovery.updates) {
+        Y.applyUpdate(doc, new Uint8Array(row.updateData));
+        replayBytes += row.updateData.byteLength;
+      }
       if (!recovery.snapshot && recovery.updates.length === 0) seedDoc(doc, graph);
       if (doc.store.pendingStructs || doc.store.pendingDs) {
         doc.destroy(); throw Object.assign(new Error("Incomplete durable Yjs history; restore from a verified backup before editing."), { code: "YJS_RECOVERY_INCOMPLETE", status: 409 });
@@ -205,8 +211,13 @@ export class BoardCollaborationRooms {
         },
         snapshotRevision: Number(recovery.snapshot?.revision ?? 0), updateSeq: Number(recovery.updates.at(-1)?.updateSeq ?? recovery.snapshot?.throughUpdateSeq ?? 0),
         boardRevision: Number(board.revision ?? 0),
-        updateCount: 0, tail: Promise.resolve(), awareness: new awarenessProtocol.Awareness(doc), clientOwners: new Map(),
+        updateCount: 0, updateBytes: 0, tail: Promise.resolve(), awareness: new awarenessProtocol.Awareness(doc), clientOwners: new Map(),
       };
+      diagnostic("yjs.recovered", {
+        boardId, updateCount: recovery.updates.length, updateBytes: replayBytes,
+        bytes: recovery.snapshot?.stateUpdate?.byteLength ?? 0,
+        snapshotThroughSeq: Number(recovery.snapshot?.throughUpdateSeq ?? 0),
+      });
       // The server is not a participant. Never advertise its internal Y.Doc ID.
       room.awareness.setLocalState(null);
       room.awareness.on("update", ({ added, updated, removed }, origin) => {
@@ -346,15 +357,31 @@ export class BoardCollaborationRooms {
         room.revisions = result.moduleRevisions;
         room.boardRevision = result.boardRevision;
         room.updateSeq = Math.max(room.updateSeq, Number(result.updateSeq));
-        room.updateCount += result.duplicate ? 0 : 1;
+        if (!result.duplicate) {
+          room.updateCount++;
+          room.updateBytes += update.byteLength;
+        }
         if (room.updateCount >= this.snapshotInterval) {
+          const metrics = {
+            boardId, updateCount: room.updateCount, updateBytes: room.updateBytes,
+            snapshotThroughSeq: room.updateSeq,
+          };
           try {
+            const stateUpdate = Y.encodeStateAsUpdate(room.doc);
             room.snapshotRevision = await this.service.saveYjsSnapshot(boardId, {
-              stateUpdate: Y.encodeStateAsUpdate(room.doc), stateVector: Y.encodeStateVector(room.doc),
+              stateUpdate, stateVector: Y.encodeStateVector(room.doc),
               expectedRevision: room.snapshotRevision, throughUpdateSeq: room.updateSeq,
             }, actor);
+            diagnostic("yjs.snapshot_saved", { ...metrics, bytes: stateUpdate.byteLength });
             room.updateCount = 0;
-          } catch (error) { diagnostic("database.snapshot_error",{boardId,code:error.code},"error"); console.error("[board-yjs-snapshot]", error); }
+            room.updateBytes = 0;
+          } catch (error) {
+            diagnostic("database.snapshot_error", {
+              boardId, updateCount: room.updateCount, updateBytes: room.updateBytes,
+              code: error.code,
+            }, "error");
+            console.error("[board-yjs-snapshot]", error);
+          }
         }
         return result;
     } catch (error) {

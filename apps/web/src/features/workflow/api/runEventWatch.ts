@@ -31,7 +31,7 @@ export function watchRunEvents(options: {
     busy = true;
     let delay: number | null | undefined;
     try { delay = await options.poll(); }
-    catch { delay = 5000; }
+    catch { delay = -5000; }
     finally { busy = false; }
     if (stopped) return;
     // null means the REST consumer reached a terminal condition or denied access.
@@ -88,5 +88,5 @@ export function watchRunEvents(options: {
   };
   void refresh();
   connect();
-  return stop;
+  return Object.assign(stop, { refresh });
 }

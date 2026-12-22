@@ -792,6 +792,8 @@
   width: max-content; max-width: calc(100% - 16px); overflow-wrap: anywhere; padding: 6px 10px; border-radius: 8px;
   border: 1px solid #a16207; background: #fff8e1; color: #854d0e; font-size: 12px;
 }
+/* Keep the top-left corner available for comment placement (4) and panels (8–9). */
+.editor-wrap:has(> .board-comment-placement, > .board-comment-panel) ~ .editor-durability-status { z-index: 3; }
 .editor-durability-status[data-saved="true"] { background: #ecfdf5; border-color: #86efac; color: #166534; }
 .editor-durability-status button { cursor: pointer; border: 1px solid currentColor; border-radius: 4px; padding: 3px 6px; color: inherit; background: transparent; }
 

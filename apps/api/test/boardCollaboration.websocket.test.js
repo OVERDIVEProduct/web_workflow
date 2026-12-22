@@ -108,6 +108,55 @@ function awarenessPacket(entries) { const data = encoding.createEncoder(); encod
     encoding.writeVarUint(data, clock);
     encoding.writeVarString(data, JSON.stringify(state));
 } const message = encoding.createEncoder(); encoding.writeVarUint(message, 1); encoding.writeVarUint8Array(message, encoding.toUint8Array(data)); return encoding.toUint8Array(message); }
+
+test('a cold room restores its saved snapshot and replays only the later journal', async () => {
+  const state = empty();
+  const actor = { userId: 'owner' };
+  const modules = () => ['canvas', 'workflow'].map(type => ({ type, revision: state.rev }));
+  const service = {
+    async loadCollaborationState() {
+      return {
+        board: { revision: state.rev }, graph: state.graph, modules: modules(), snapshot: state.snapshot,
+        updates: state.updates.filter(row => row.updateSeq > state.snapshot.throughUpdateSeq),
+      };
+    },
+    async persistCollaborativeUpdate(_id, update, envelopes) {
+      const canvas = envelopes[0].data;
+      state.graph = { nodes: canvas.objects, edges: canvas.connections, groups: canvas.groups };
+      const updateSeq = ++state.rev;
+      state.updates.push({ updateSeq, updateData: update });
+      return { updateSeq, boardRevision: updateSeq, moduleRevisions: { canvas: updateSeq, workflow: updateSeq } };
+    },
+    async saveYjsSnapshot(_id, { expectedRevision, ...snapshot }) {
+      assert.equal(expectedRevision, state.snapshot.revision);
+      state.snapshot = { ...snapshot, revision: expectedRevision + 1 };
+      return state.snapshot.revision;
+    },
+  };
+  const rooms = new BoardCollaborationRooms(service, { snapshotInterval: 2 });
+  const restarted = new BoardCollaborationRooms(service, { snapshotInterval: 2 });
+  const client = new Y.Doc();
+  try {
+    const room = await rooms.open(A, actor);
+    Y.applyUpdate(client, Y.encodeStateAsUpdate(room.doc));
+    for (const id of ['one', 'two', 'three']) {
+      const vector = Y.encodeStateVector(client);
+      note(client, id);
+      await rooms.submitUpdate(A, room, Y.encodeStateAsUpdate(client, vector), actor);
+    }
+    assert.equal(state.snapshot.throughUpdateSeq, 2);
+    assert.equal(state.updates.length, 3);
+    rooms.close();
+    const restored = await restarted.open(A, actor);
+    assert.equal(restored.updateSeq, 3);
+    assert.deepEqual([...restored.doc.getMap('nodes').keys()].sort(), ['one', 'three', 'two']);
+  } finally {
+    rooms.close();
+    restarted.close();
+    client.destroy();
+  }
+});
+
 async function harness() {
     const db = new Map([[A, empty()], [B, empty()]]);
     const revoked = new Set();
@@ -410,6 +459,29 @@ test('S14: forged comment author and edits to another author are rejected before
     assert.equal(g.receipts.some(r=>r.id===82)||g2.receipts.some(r=>r.id===83),false);
   } finally {await h.close();}
 });
+test('1, 3, 5 and 10 collaboration connections synchronize 100, 500 and 1000 objects', async () => {
+  const h = await harness();
+  try {
+    const owner = h.client('owner');
+    const peers = [owner];
+    let previousSize = 0;
+    for (const [connectionCount, objectCount] of [[1,100],[3,500],[5,1000],[10,1000]]) {
+      const started = performance.now();
+      while (peers.length < connectionCount) peers.push(h.client('viewer'));
+      await until(() => peers.every(peer => peer.provider.synced), 'matrix clients connected');
+      owner.doc.transact(() => {
+        for (let i=previousSize; i<objectCount; i++) note(owner.doc, `matrix-${i}`);
+        owner.doc.getMap('nodes').get('matrix-0').set('x', connectionCount * 10);
+      });
+      await until(() => h.db.get(A).graph.nodes.length === objectCount && peers.every(peer =>
+        peer.doc.getMap('nodes').size === objectCount && peer.doc.getMap('nodes').get('matrix-0').get('x') === connectionCount * 10), 'matrix durable graph and peer sync');
+      assert(peers.every(peer => peer.closed.length === 0));
+      console.log(`S18 matrix ${connectionCount} sockets / ${objectCount} objects: ${Math.round(performance.now()-started)} ms`);
+      previousSize = objectCount;
+    }
+  } finally { await h.close(); }
+});
+
 test('viewer sync uses graph-only state and drops only the viewer with a full send queue', async () => {
   const h = await harness();
   try {
@@ -452,26 +524,41 @@ test('S17 independent execution stream during actual Worker run and durable Yjs 
   await new Promise(r=>server.listen(0,'127.0.0.1',r));
   const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}/api/boards/${A}/run-events`,{headers:{origin}});
   const events=[];ws.on('message',m=>events.push(JSON.parse(m).type));ws.on('open',()=>ws.send(JSON.stringify({type:'subscribe'})));
+  let finishFetch;
+  const fetchGate = new Promise(resolve => { finishFetch = resolve; });
   try {
-    const owner=h.client('owner'), viewer=h.client('viewer');
-    await until(()=>owner.provider.synced&&viewer.provider.synced&&events.includes('run.ready'));
+    const owner=h.client('owner'), editor=h.client('guest1'), viewer=h.client('viewer');
+    await until(()=>[owner,editor,viewer].every(c=>c.provider.synced)&&events.includes('run.ready'));
+    note(owner.doc,'owner-drag');
+    note(editor.doc,'editor-drag');
+    await until(()=>[owner,editor,viewer].every(c=>c.doc.getMap('nodes').size===2));
+    let fetchStarted = false;
     const id=randomUUID(),controller=new AbortController();
     assert(store.begin({id,owner:{kind:'account',id:'owner',boardId:A},workflowId:A,controller}));
     const n=(id,type,config={})=>({id,type,data:{config}});
     const execution=runWorkflow({id:A,nodes:[n('t','manualTrigger'),n('h','httpRequest',{url:'https://httpbin.org/data'}),n('o','output')],
       edges:[{id:'e1',source:'t',target:'h',sourceHandle:'main'},{id:'e2',source:'h',target:'o',sourceHandle:'main'}]},
-      {runId:id,triggerId:'t',signal:controller.signal,fetchImpl:async()=>{await pause(120);return new Response(JSON.stringify({value:'x'.repeat(1000000)}),{headers:{'content-type':'application/json'}});},
+      {runId:id,triggerId:'t',signal:controller.signal,fetchImpl:async()=>{fetchStarted=true;await fetchGate;return new Response(JSON.stringify({value:'x'.repeat(1000000)}),{headers:{'content-type':'application/json'}});},
       onEvent:run=>store.update(id,run)}).finally(()=>store.finish(id));
-    note(owner.doc,'during-run');
-    await until(()=>viewer.doc.getMap('nodes').has('during-run')&&events.includes('run.invalidate'));
+    await until(()=>fetchStarted&&events.includes('run.invalidate'));
+    owner.doc.getMap('nodes').get('owner-drag').set('x', 80);
+    editor.doc.getMap('nodes').get('editor-drag').set('y', 90);
+    await until(()=>[owner,editor,viewer].every(({doc})=>{
+      const nodes=doc.getMap('nodes');
+      return nodes.get('owner-drag').get('x')===80&&nodes.get('editor-drag').get('y')===90;
+    }));
     ws.terminate(); // execution-only transport failure must not reset collaboration
     note(owner.doc,'after-run-stream-disconnect');
     await until(()=>viewer.doc.getMap('nodes').has('after-run-stream-disconnect'));
+    finishFetch();
     await execution;
     const result=store.getBoardRun(id,A,{kind:'account',id:'viewer',boardId:A}); assert.equal(result.status,'success',JSON.stringify(result).slice(0,1500));
-    assert.deepEqual(owner.closed,[]);assert.deepEqual(viewer.closed,[]);
-    assert.equal(h.db.get(A).graph.nodes.length,2);
-  } finally {ws.terminate();runEvents.close();await new Promise(r=>server.close(r));await h.close();}
+    for (const client of [owner,editor,viewer]) assert.deepEqual(client.closed,[]);
+    const positions = new Map(h.db.get(A).graph.nodes.map(node=>[node.id,node.position]));
+    assert.equal(positions.size,3);
+    assert.equal(positions.get('owner-drag').x,80);
+    assert.equal(positions.get('editor-drag').y,90);
+  } finally {finishFetch();ws.terminate();runEvents.close();await new Promise(r=>server.close(r));await h.close();}
 });
 
 }

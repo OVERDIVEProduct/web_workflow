@@ -130,3 +130,19 @@ test('board summaries prioritize active runs when the recent capacity is exhaust
   assert.deepEqual(store.boardSummaries('board-a', { limit: 1 }).map(r => r.id), ['active']);
   assert.deepEqual(store.boardSummaries('board-a', { limit: 0 }), []);
 });
+
+test('shared immutable node snapshots keep exact UTF-8 byte accounting and isolated reads', () => {
+  const store = new RunStore();
+  begin(store, 'immutable');
+  const node = { nodeId: 'first', status: 'success', inputItems: [{ json: { text: '中文', payload: 'x'.repeat(2048) } }] };
+  const snapshot = { nodes: [], edges: [], privateConfig: 'owner only' };
+  for (const status of ['running', 'success']) {
+    store.update('immutable', { status, nodeRuns: [node], snapshot }, { ownedSnapshot: true, immutableNodes: true });
+    const result = store.get('immutable', owner());
+    assert.equal(store.bytes, Buffer.byteLength(JSON.stringify(result)));
+    result.nodeRuns[0].inputItems[0].json.text = 'changed';
+    const peer = store.getBoardRun('immutable', 'board-a', owner('peer'));
+    assert.equal(peer.nodeRuns[0].inputItems[0].json.text, '中文');
+    assert.equal(peer.snapshot, undefined);
+  }
+});
