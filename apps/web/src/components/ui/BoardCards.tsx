@@ -1,11 +1,11 @@
-import { Link, useNavigate } from 'react-router';
+import { Link } from 'react-router';
 import { useState } from 'react';
 import { ROUTES } from '../../app/routes';
 import { deleteBoard, renameBoard, setBoardFavorite, type Board } from '../../features/workflow/boards';
 import FloatingMenu from './FloatingMenu';
 import BoardOwnershipDialog from '../../features/workflow/components/BoardOwnershipDialog';
 import BoardSharingDialog from '../../features/workflow/components/BoardSharingDialog';
-import { boardScope, canManageBoardSharing } from '../../features/workflow/boardState';
+import { canManageBoardSharing } from '../../features/workflow/boardState';
 import TeamDialog from '../../features/teams/TeamDialog';
 import BoardCardPreview from './BoardCardPreview';
 import { usePreferences } from '../../features/preferences/preferences';
@@ -13,7 +13,6 @@ import { t } from '../../features/preferences/translations';
 
 function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolean; allowOwnership:boolean }) {
   const { language } = usePreferences();
-  const navigate = useNavigate();
   const [deleting, setDeleting] = useState(false);
   const [moving,setMoving]=useState(false);
   const [renaming, setRenaming] = useState(false);
@@ -21,16 +20,17 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
   const [error, setError] = useState('');
   const path = ROUTES.workflow(board.id);
   const canShare = board.storage === 'server' && canManageBoardSharing(board.accessRole);
+  const canEditSettings = board.storage !== 'server' || canShare;
   const saved = board.storage === "server" ? board.updatedAt || board.createdAt : Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
   const date = saved ? new Date(saved).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
+  const teamName = board.teamName?.trim();
+  const projectName = board.projectName?.trim();
+  const affiliation = [teamName, projectName].filter((name): name is string => Boolean(name)).join(' / ');
   return <><article className="board-card">
     <BoardCardPreview board={board} list={list} />
     <div className="board-card-text">
       <h3><Link to={path}>{board.name}</Link></h3>
-      <small>{t(language, 'boardOwner', { name: board.ownerName || t(language, 'boardOwnerMe') })}</small>
-      <small>{t(language, board.storage === 'server' ? 'boardShared' : board.storage === 'local' ? 'boardLocalDraft' : 'boardDemo')}</small>
-      {allowOwnership && board.storage==='server' && <small>{t(language, boardScope(board) === 'personal' ? 'boardScopePersonal' : boardScope(board) === 'team' ? 'boardScopeTeam' : 'boardScopeProject', { team: board.teamName ?? board.directTeamId ?? t(language, 'boardScopeTeamFallback'), project: board.projectName ?? board.projectId ?? '' })}</small>}
-      <small>n8n</small>
+      {affiliation && <small>{affiliation}</small>}
     </div>
     <div className="board-details">
       <span>{list && <small>{t(language, 'boardRecentlyUpdated')}</small>}{date}</span>
@@ -43,10 +43,10 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
         <img width={34} height={34} src={`/images/navigation/board-favorite${board.isFavorite ? '-active' : ''}.svg`} alt="" />
       </button>
       <FloatingMenu label={t(language, 'boardMoreOptions', { name: board.name })} items={[
-        { label: t(language, 'boardOpen'), icon: 'edit', onSelect: () => navigate(path) },
+        { label: t(language, 'boardSettings'), icon: 'edit', onSelect: () => setRenaming(true) },
         ...(canShare ? [{ label: t(language, 'boardShareSettings'), icon: 'share' as const, onSelect: () => setSharing(true) }] : []),
-        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label:t(language, 'boardMove'),icon:'move' as const,onSelect:()=>setMoving(true)}] : []),
-        ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: t(language, 'boardRename'), icon: 'rename' as const, onSelect: () => setRenaming(true) }, { label: t(language, 'boardDelete'), icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
+        ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label: t(language, 'boardMove'), icon: 'move' as const, onSelect: () => setMoving(true) }] : []),
+        ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: t(language, 'boardDelete'), icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
       ]} />
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
@@ -57,10 +57,21 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
     onClose={() => setDeleting(false)} onSubmit={() => deleteBoard(board)}>
     <p>{t(language, 'deleteBoardPrompt', { name: board.name })}{board.storage === 'server' ? t(language, 'deleteSharedBoardInfo') : t(language, 'deleteLocalBoardInfo')}</p>
   </TeamDialog>}
-  {renaming && <TeamDialog title={t(language, 'renameBoardTitle')} action={t(language, 'saveName')}
-    onClose={() => setRenaming(false)} onSubmit={form => renameBoard(board, String(form.get('name') ?? ''))}>
+  {renaming && <TeamDialog title={t(language, 'boardSettings')} action={t(language, 'saveBoardSettings')} disabled={!canEditSettings}
+    onClose={() => setRenaming(false)} onSubmit={form => { if (canEditSettings) return renameBoard(board, String(form.get('name') ?? '')); }}>
     <label htmlFor={`board-name-${board.id}`}>{t(language, 'boardName')}</label>
-    <input id={`board-name-${board.id}`} name="name" className="field-control" defaultValue={board.name} required maxLength={80} autoFocus />
+    <input id={`board-name-${board.id}`} name="name" className="field-control" defaultValue={board.name} readOnly={!canEditSettings} required maxLength={80} autoFocus />
+    <label>{t(language, 'boardAffiliation')}</label>
+    <p className="notice">{affiliation || t(language, 'boardAffiliationUnset')}</p>
+    <label htmlFor={`board-description-${board.id}`}>{t(language, 'boardDescription')}</label>
+    <textarea id={`board-description-${board.id}`} className="field-control" rows={3} disabled placeholder={t(language, 'boardDescriptionUnavailable')} />
+    <label htmlFor={`board-priority-${board.id}`}>{t(language, 'priority')}</label>
+    <select id={`board-priority-${board.id}`} className="field-control" disabled defaultValue="">
+      <option value="">{t(language, 'boardPriorityUnavailable')}</option>
+      <option value="low">{t(language, 'priorityLow')}</option><option value="medium">{t(language, 'priorityMedium')}</option><option value="high">{t(language, 'priorityHigh')}</option>
+    </select>
+    <label>{t(language, 'boardCollaboration')}</label>
+    {canShare ? <button type="button" className="team-secondary" onClick={() => { setRenaming(false); setSharing(true); }}>{t(language, 'boardSharingPermissions')}</button> : <p className="notice">{t(language, 'boardSharingUnavailable')}</p>}
   </TeamDialog>}
   </>;
 }
