@@ -43,7 +43,7 @@ try {
   assert.equal(await hero.getByRole('link', { name: '立即體驗白板' }).getAttribute('href'), '/demo');
   assert.equal(await hero.getByRole('link', { name: '立即體驗白板' }).getAttribute('class'), 'button-link');
   assert.equal(await hero.getByRole('link', { name: '註冊開始使用' }).getAttribute('href'), '/register');
-  assert.equal(await hero.getByRole('link', { name: '前往工作區' }).getAttribute('href'), '/dashboard');
+  assert.equal(await hero.getByRole('link', { name: '前往工作區' }).count(), 0);
   await navbar.getByRole('link', { name: '登入', exact: true }).click();
   await page.locator('#registration-email').fill('member@example.test');
   await page.locator('#registration-password').fill('TestPassword1');
@@ -65,19 +65,23 @@ try {
   assert.equal(await navbar.getByRole('link', { name: '註冊', exact: true }).count(), 0);
   await page.reload();
   await page.getByRole('button', { name: '開啟使用者選單' }).waitFor();
+  await hero.getByRole('link', { name: '前往工作區' }).waitFor();
 
   session = 'guest';
   await page.reload();
   await navbar.getByRole('link', { name: '登入', exact: true }).waitFor();
+  assert.equal(await hero.getByRole('link', { name: '前往工作區' }).count(), 0);
   session = 'member';
   await page.reload();
   await page.getByRole('button', { name: '開啟使用者選單' }).click();
   await page.getByRole('menuitem', { name: '登出' }).click();
   await navbar.getByRole('link', { name: '登入', exact: true }).waitFor();
+  assert.equal(await hero.getByRole('link', { name: '前往工作區' }).count(), 0);
 
   session = 'offline';
   await page.reload();
   await page.getByRole('button', { name: '開啟使用者選單' }).waitFor();
+  assert.equal(await hero.getByRole('link', { name: '前往工作區' }).count(), 0);
   assert.equal(await page.getByText('暫時無法確認登入狀態').count(), 0);
   assert.equal(await navbar.getByRole('link', { name: '登入', exact: true }).count(), 0);
   await page.getByRole('button', { name: '開啟使用者選單' }).click();

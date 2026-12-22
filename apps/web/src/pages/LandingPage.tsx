@@ -1,5 +1,4 @@
 import { Link } from 'react-router';
-import { ArrowRight } from 'lucide-react';
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ROUTES } from '../app/routes';
 import BrandLogo from '../components/ui/BrandLogo';
@@ -116,7 +115,6 @@ export default function LandingPage() {
             {auth.status === 'guest' && <Link className="button-link" to={ROUTES.register}>註冊開始使用</Link>}
             {auth.status === 'member' && <Link className="button-link" to={ROUTES.dashboard}>前往工作區</Link>}
             {auth.status !== 'guest' && <a className="team-secondary" href="#features">探索產品特色</a>}
-            {auth.status === 'guest' && <Link className="public-workspace-link" to={ROUTES.dashboard}>前往工作區 <ArrowRight size={15} /></Link>}
           </div>
         </div>
         <HeroAnimation />
