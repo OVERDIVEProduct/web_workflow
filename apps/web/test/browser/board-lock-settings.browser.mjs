@@ -60,7 +60,7 @@ runBoardTest("board-lock-settings", async (browser) => {
   await page.locator(".nce-back").click();
   assert.deepEqual(await graph(), before);
   await expect(
-    page.getByText("Execute Workflow", { exact: true }),
+    page.getByText("執行工作流程", { exact: true }),
   ).toBeEnabled();
   await page.getByRole("button", { name: "預覽", exact: true }).click();
   await page.getByRole("button", { name: "退出展示" }).click();

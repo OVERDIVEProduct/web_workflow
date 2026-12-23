@@ -126,6 +126,14 @@
         "v42.s10.account-password-resets"
       ],
       "sha256": "0747acb9201f14a31170533c15a724962a06f81b93641482aa6e3a511e616fbe"
+    },
+    {
+      "id": "v42.s14.onboarding.v1",
+      "path": "migrations/014_onboarding.sql",
+      "dependsOn": [
+        "v42.s14.comment-notifications.v1"
+      ],
+      "sha256": "f3ab8d549c607bbdd0dcc6c49b49fbcff8decf90cab1948d124a7dcd5a2cbf89"
     }
   ]
 }

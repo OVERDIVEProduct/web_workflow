@@ -41,6 +41,8 @@ export class RunStore {
     this.records = new Map();
     this.bytes = 0;
     this.listeners = new Set();
+    this.immutableNodeSizes = new WeakMap();
+    this.immutableGraphSizes = new WeakMap();
   }
   subscribe(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
   notify(id, entry) {
@@ -59,6 +61,7 @@ export class RunStore {
   charge(bytes) { return Math.max(bytes, Math.min(1024, this.maxRunBytes)); }
   makeRoom(extraBytes = 0, extraRuns = 0, except) {
     this.prune();
+    if (this.records.size + extraRuns <= this.maxRuns && this.bytes + extraBytes <= this.maxBytes) return true;
     for (const [id, e] of [...this.records].sort((a,b) => (a[1].completedAt ?? Infinity) - (b[1].completedAt ?? Infinity))) {
       if (this.records.size + extraRuns <= this.maxRuns && this.bytes + extraBytes <= this.maxBytes) break;
       if (id !== except && e.completedAt !== null) this.remove(id);
@@ -88,10 +91,10 @@ export class RunStore {
     const entry = this.records.get(id);
     if (!entry || entry.owner.boardId !== boardId) return undefined;
     if (knownRevision === String(entry.revision)) return { id, unchanged: true, revision: entry.revision };
-    const result = structuredClone(entry.value);
     // The execution snapshot includes raw node configuration (including request credentials).
     // Peers need results, not the executor's configuration or reusable execution cache.
-    if (!sameOwner(entry.owner, principal)) delete result.snapshot;
+    const { snapshot, ...peerFields } = entry.value;
+    const result = structuredClone(sameOwner(entry.owner, principal) ? entry.value : peerFields);
     return { ...result, revision: entry.revision, executorName: entry.executorName || '協作者', cancelledByName: entry.cancelledByName };
   }
   cancelBoardRun(id, boardId, actorName) {
@@ -127,12 +130,34 @@ export class RunStore {
     }
     return result.reverse();
   }
-  update(id, event, { ownedSnapshot = false } = {}) {
+  update(id, event, { ownedSnapshot = false, immutableNodes = false } = {}) {
     const e = this.records.get(id); if (!e || e.completedAt !== null) return;
     let value = { ...event, id, workflowId: e.workflowId, createdAt: e.value.createdAt, snapshotVersion: e.value.snapshotVersion, targetNodeId: e.value.targetNodeId };
     if (event.status !== "running" && !terminalRun(event.status)) return;
     if (terminalRun(value.status)) value.finishedAt ??= new Date(this.now()).toISOString();
-    let bytes = this.charge(sizeOf(value));
+    const measure = ownedSnapshot && immutableNodes ? record => {
+      const nodes = record.nodeRuns ?? [];
+      const snapshot = record.snapshot;
+      let bytes = sizeOf({ ...record, snapshot: undefined, nodeRuns: [] }) + Math.max(0, nodes.length - 1);
+      if (snapshot !== undefined) {
+        let graphBytes = snapshot && typeof snapshot === 'object' ? this.immutableGraphSizes.get(snapshot) : undefined;
+        if (graphBytes === undefined) {
+          graphBytes = sizeOf(snapshot);
+          if (snapshot && typeof snapshot === 'object') this.immutableGraphSizes.set(snapshot, graphBytes);
+        }
+        bytes += Buffer.byteLength(',"snapshot":') + graphBytes;
+      }
+      for (const node of nodes) {
+        let nodeBytes = this.immutableNodeSizes.get(node);
+        if (nodeBytes === undefined) {
+          nodeBytes = sizeOf(node);
+          this.immutableNodeSizes.set(node, nodeBytes);
+        }
+        bytes += nodeBytes;
+      }
+      return bytes;
+    } : sizeOf;
+    let bytes = this.charge(measure(value));
     if (bytes > this.maxRunBytes || !this.makeRoom(bytes - e.bytes, 0, id)) {
       this.active.get(id)?.abort();
       value = { id, workflowId: e.workflowId, targetNodeId: e.value.targetNodeId, snapshotVersion: e.value.snapshotVersion, createdAt: e.value.createdAt, startedAt: e.value.startedAt, status: 'failed', errorCode: 'RUN_RESULT_LIMIT', error: '執行結果超過記憶體上限，已停止保留本次結果。', nodeRuns: [], finishedAt: new Date(this.now()).toISOString() };
@@ -140,9 +165,9 @@ export class RunStore {
     }
     if (terminalRun(value.status)) {
       value.finishedAt ??= new Date(this.now()).toISOString();
-      e.completedAt = this.now(); bytes = this.charge(sizeOf(value));
+      e.completedAt = this.now();
     }
-    if (value.status !== e.value.status) diagnostic("run.status", {runId:id,boardId:e.owner.boardId,status:value.status,bytes,durationMs:this.now()-Date.parse(value.createdAt)});
+    if (value.status !== e.value.status) diagnostic("run.status", {runId:id,boardId:e.owner.boardId,status:value.status,code:value.errorCode,bytes,durationMs:this.now()-Date.parse(value.createdAt)});
     const previous = e.value.nodeRuns ?? [];
     for (let i=diagnosticsEnabled?Math.max(0,previous.length-1):(value.nodeRuns??[]).length;i<(value.nodeRuns??[]).length;i++) {
       const node=value.nodeRuns[i];
@@ -161,7 +186,10 @@ export class RunStore {
     this.update(id, { ...e.value, status: this.active.get(id)?.signal.aborted ? 'cancelled' : 'failed', errorCode: this.active.get(id)?.signal.aborted ? "RUN_CANCELLED" : "RUN_FAILED", error: error instanceof Error ? error.message : String(error) });
   }
   cancel(id, owner) {
-    const run = this.get(id, owner); if (!run) return undefined;
+    this.prune();
+    const entry = this.records.get(id);
+    if (!sameOwner(entry?.owner, owner)) return undefined;
+    const run = entry.value;
     if (terminalRun(run.status)) return { cancelling: false, status: run.status };
     diagnostic("run.cancel_requested",{runId:id});
     this.active.get(id)?.abort(); return { cancelling: true, status: run.status };

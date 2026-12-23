@@ -1,3 +1,4 @@
+import { onboarding } from "./onboarding.js";
 import { withRequestDiagnostics, flushDiagnostics, diagnostic, observeServer, diagnosticsEnabled, recordClientEvent } from "./diagnostics/log.js";
 import { inbox } from "./commentNotifications.js";
 import { createMetadataFeed } from './metadataFeed.js';
@@ -644,6 +645,16 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
         email: rows[0].email,
         displayName: rows[0].display_name,
       });
+    }
+
+    if (url.pathname === "/api/account/onboarding" && ["GET", "PUT"].includes(req.method)) {
+      if (req.method === "PUT" && !boardOrigins.has(req.headers.origin)) return sendJson(res, 403, {});
+      res.setHeader("Cache-Control", "no-store");
+      const session = await getAccountSession(pool, req);
+      if (!session || session.id !== url.searchParams.get("account")) return sendJson(res, 401, {});
+      const action = req.method === "GET" ? "read" : (await readJson(req))?.action;
+      const result = await onboarding(pool, session.id, action);
+      return sendJson(res, result ? 200 : 400, result ?? {});
     }
 
     if (req.method === 'GET' && url.pathname === '/api/account/session') {

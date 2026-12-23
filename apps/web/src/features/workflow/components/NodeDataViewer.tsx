@@ -1,7 +1,7 @@
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import Checkbox from '../../../components/ui/Checkbox';
 import DataValue, { Highlight } from './data-viewer/DataValue';
-import { buildSchema, displayItems, displayValue, getFields, isContainer, readField, viewerSlice, typeName, type SchemaField, type ViewerItem } from './data-viewer/dataViewerUtils';
+import { buildSchema, displayItems, displayValue, getFields, isContainer, pageInfo, readField, searchItems, typeName, type SchemaField, type ViewerItem } from './data-viewer/dataViewerUtils';
 import { ConditionFieldMapping, type InputFieldReference } from '../nodes/shared/conditionFieldMapping';
 import { measureColumns, fitColumns } from './data-viewer/columnSizing';
 import './data-viewer/dataViewer.css';
@@ -77,19 +77,23 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
   const [hidden, setHidden] = useState<string[]>([]);
   const [settings, setSettings] = useState(false);
   const root = useRef<HTMLDivElement>(null);
+  const pageInput = useRef<HTMLInputElement>(null);
   const [available, setAvailable] = useState(0);
   useEffect(()=>{ const el=root.current; if(!el)return; const update=()=>setAvailable(Math.max(0,el.clientWidth-16)); update(); const observer=new ResizeObserver(update); observer.observe(el); return ()=>observer.disconnect(); },[]);
   useEffect(()=>{try {localStorage.setItem(prefKey,JSON.stringify({density,widths,view,pageSize}));}catch{/* preferences are optional */}},[prefKey,density,widths,view,pageSize]);
   const [columnLimit, setColumnLimit] = useState(40);
   const [feedback, setFeedback] = useState('');
   const fields = useMemo(() => getFields(items ?? []), [items]);
-  const { filtered, info, rows, schemaItems } = useMemo(() => viewerSlice(items ?? [], query, pageSize, page), [items, query, pageSize, page]);
+  const filtered = useMemo(() => searchItems(items ?? [], query), [items, query]);
+  const info = useMemo(() => pageInfo(filtered.length, pageSize, page), [filtered.length, pageSize, page]);
+  const rows = useMemo(() => filtered.slice(info.start, info.end), [filtered, info.start, info.end]);
+  useEffect(() => { if (pageInput.current) pageInput.current.value = String(info.current + 1); }, [info.current, info.pages, view]);
   const schema = useMemo(() => view === 'Schema'
-    ? buildSchema(schemaItems.map(item => item.json), 0, mappingEnabled)
-    : [], [schemaItems, view, mappingEnabled]);
+    ? buildSchema(filtered.slice(0, 200).map(item => item.json), 0, mappingEnabled)
+    : [], [filtered, view, mappingEnabled]);
   const columns = useMemo(()=>fields.filter(f=>!hidden.includes(f)).slice(0,columnLimit),[fields,hidden,columnLimit]);
   const sizes = useMemo(()=>measureColumns(columns,items??[],mappingEnabled),[columns,items,mappingEnabled]);
-  const fitted = fitColumns(sizes,available,widths);
+  const fitted = useMemo(() => fitColumns(sizes,available,widths), [sizes,available,widths]);
   const columnWidth = (f:string) => fitted[columns.indexOf(f)] ?? 100;
   const resetWidth = (f:string) => setWidths(old=>Object.fromEntries(Object.entries(old).filter(([k])=>k!==f)));
   async function copy(value: unknown) {
@@ -144,7 +148,19 @@ export default function NodeDataViewer({ items, emptyText, preferenceKey = 'defa
       />) : <p className="ns-empty">此 Item 為空物件。</p>}</div>}
       {view === 'Schema' ? <small className="ns-limit">結構預覽：最多前 200 個符合的 Items、每個陣列前 25 個元素、12 層。Table／JSON 使用相同分頁，完整資料可用「複製 JSON」。</small> : <div className="ns-pagination">
         <button type="button" disabled={info.current === 0} onClick={() => setPage(info.current - 1)}>上一頁</button>
-        <span>{info.current + 1} / {info.pages} · {info.start + 1}–{info.end} / {filtered.length}</span>
+        <span><input ref={pageInput} type="text" inputMode="numeric" aria-label="目前頁碼" title="輸入頁碼後按 Enter"
+          className="nce-field-control dv-page-input" defaultValue={info.current + 1}
+          onBlur={event => { event.currentTarget.value = String(info.current + 1); }}
+          onKeyDown={event => {
+            if (event.key !== 'Enter' || event.nativeEvent.isComposing) return;
+            event.preventDefault();
+            event.stopPropagation();
+            const value = event.currentTarget.value.trim();
+            const next = /^\d+$/.test(value) ? Number(value) : 0;
+            const valid = next >= 1 && next <= info.pages;
+            if (valid) setPage(next - 1);
+            event.currentTarget.value = String(valid ? next : info.current + 1);
+          }}/>{' / '}{info.pages} · {info.start + 1}–{info.end} / {filtered.length}</span>
         <button type="button" disabled={info.current + 1 >= info.pages} onClick={() => setPage(info.current + 1)}>下一頁</button>
         <select className="nce-field-control" aria-label="每頁筆數" value={pageSize} onChange={e => {setPageSize(Number(e.target.value)); setPage(0);}}>{[10,25,50,100].map(n => <option key={n} value={n}>{n} / 頁</option>)}</select>
       </div>}

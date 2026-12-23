@@ -78,6 +78,7 @@
 .dv-viewer .dv-child-label:hover .dv-copy,.dv-viewer .dv-child-label:focus-within .dv-copy { opacity:1; }
 .dv-viewer .ns-pagination { padding:5px; gap:4px; flex-shrink:0; }
 .dv-viewer .ns-pagination button { padding:3px 6px; }
+.dv-viewer .ns-pagination .dv-page-input { width:4ch; min-width:0; padding:2px; text-align:center; box-sizing:content-box; }
 .dv-viewer .dv-settings { flex-shrink:0; padding:6px 8px; font-size:11px; border-bottom:1px solid #e8e8e9; display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
 .dv-viewer .dv-settings .dv-settings-action {
   appearance: none;

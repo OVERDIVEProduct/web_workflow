@@ -19,3 +19,9 @@
 }
 .floating-menu button:hover, .floating-menu button:focus-visible { background: var(--surface-subtle); }
 .floating-menu button img { display: block; flex-shrink: 0; }
+:root[data-theme="dark"] .floating-menu button img { filter: brightness(0) invert(.72); }
+:root[data-theme="dark"] .floating-menu button:hover img,
+:root[data-theme="dark"] .floating-menu button:focus-visible img { filter: brightness(0) invert(1); }
+:root[data-theme="dark"] .floating-menu button img[src*="menu-trash"] { filter: brightness(0) saturate(100%) invert(55%) sepia(43%) saturate(1236%) hue-rotate(311deg) brightness(99%) contrast(91%); }
+:root[data-theme="dark"] .floating-menu button:hover img[src*="menu-trash"],
+:root[data-theme="dark"] .floating-menu button:focus-visible img[src*="menu-trash"] { filter: brightness(0) saturate(100%) invert(67%) sepia(33%) saturate(1160%) hue-rotate(311deg) brightness(102%) contrast(96%); }

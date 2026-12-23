@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { Profiler, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Outlet, BrowserRouter, Route, Routes, useParams } from "react-router";
 import WorkflowEditor from "../../src/features/workflow/components/WorkflowEditor";
@@ -17,13 +17,18 @@ function Layout() {
 function Board() {
   const { id, draftId } = useParams();
   const boardId = id ?? draftId;
+  const editor = boardId && <WorkflowEditor key={boardId} workflowId={boardId} demoMode={Boolean(draftId)} />;
   return (
     boardId && (
       <section
         className="workflow-page"
         style={{ height: "calc(100vh - 60px)" }}
       >
-        <WorkflowEditor key={boardId} workflowId={boardId} demoMode={Boolean(draftId)} />
+        {new URLSearchParams(location.search).has('profile')
+          ? <Profiler id="board" onRender={(_, phase, actualDuration) => {
+            window.dispatchEvent(new CustomEvent('board-fixture-commit', { detail: { phase, actualDuration } }));
+          }}>{editor}</Profiler>
+          : editor}
       </section>
     )
   );

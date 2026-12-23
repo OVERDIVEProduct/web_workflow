@@ -139,7 +139,7 @@ runBoardTest("board-lock", async (browser) => {
   await drag(mini.x + 55, mini.y + 46);
   assert.notDeepEqual(await transform(viewport), old);
   await expect(
-    page.getByText("Execute Workflow", { exact: true }),
+    page.getByText("執行工作流程", { exact: true }),
   ).toBeEnabled();
   await expect(page.getByRole("button", { name: "新增留言" })).toBeEnabled();
   assert.deepEqual(before, await graph());

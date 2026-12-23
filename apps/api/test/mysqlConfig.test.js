@@ -11,6 +11,13 @@ const { publicKey, privateKey } = generateKeyPairSync('rsa', { modulusLength: 20
 const publicKeyPem = publicKey.export({ type: 'spki', format: 'pem' });
 const password = 'local-test-password';
 
+test('pool keeps five connections by default and rejects unlimited queues', () => {
+  assert.equal(createMysqlPoolOptions({}).connectionLimit, 5);
+  assert.equal(createMysqlPoolOptions({}).queueLimit, 25);
+  assert.equal(createMysqlPoolOptions({ MYSQL_POOL_LIMIT: '2', MYSQL_POOL_QUEUE_LIMIT: '3' }).queueLimit, 3);
+  assert.throws(() => createMysqlPoolOptions({ MYSQL_POOL_QUEUE_LIMIT: '0' }), /MYSQL_POOL_QUEUE_LIMIT/);
+});
+
 function fullAuthentication(env) {
   const config = createMysqlPoolOptions({ MYSQL_PASSWORD: password, ...env });
   const authenticate = mysql.authPlugins.caching_sha2_password()({ connection: { config } });

@@ -1,3 +1,4 @@
+import { Onboarding } from "../../features/onboarding/Onboarding";
 import { boardPrincipal, boardSessionChanged, currentBoardSession, invalidateBoardSession } from "../../features/workflow/api/anonymousSession";
 import { createMetadataSubscription, metadataSocketUrl, metadataChanged, metadataNoPoll } from "../../features/workflow/api/metadataEvents";
 import { readTeamData, resetTeamData, refreshTeamData, teamStatus, teamDataChanged } from "../../features/teams/teamStore";
@@ -297,6 +298,7 @@ export default function AppLayout() {
                 key={to}
               >
                 <NavLink
+                  data-tour={key}
                   to={to}
                   aria-label={label}
                   title={label}
@@ -395,6 +397,9 @@ export default function AppLayout() {
           />}
         </main>
       </div>
+      {principal?.startsWith("member:") && !pendingTemplateId && (creating || pathname === ROUTES.dashboard) && (
+        <Onboarding key={principal + pathname + creating} account={principal.slice(7)} stage={creating ? "create" : "home"} />
+      )}
       {pendingTemplateId && <ResumedTemplatePurchase templateId={pendingTemplateId} onClose={() => setPendingTemplateId(undefined)} />}
       {creating && principal && (
         <CreateBoardDialog

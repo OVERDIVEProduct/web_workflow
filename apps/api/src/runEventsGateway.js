@@ -31,7 +31,11 @@ export function attachRunEventsGateway(server, {
         client.session = session;
       }
       if (clients.get(ws) !== client || ws.readyState !== WebSocket.OPEN) return;
-      if (initial) { client.ready = true; send(ws, 'run.ready'); }
+      if (initial) {
+        client.ready = true;
+        clearTimeout(client.subscribeTimeout);
+        send(ws, 'run.ready');
+      }
       else if (dirty) send(ws, 'run.invalidate');
       else send(ws, 'run.heartbeat');
     } catch {
@@ -76,8 +80,8 @@ export function attachRunEventsGateway(server, {
       const client = { request, boardId, alive: true, subscribed: false, ready: false };
       clients.set(ws, client);
       observeSocket(ws, 'run', boardId, request);
-      const timeout = setTimeout(() => { if (!client.ready) ws.terminate(); }, 10_000);
-      timeout.unref?.();
+      client.subscribeTimeout = setTimeout(() => { if (!client.ready) ws.terminate(); }, 10_000);
+      client.subscribeTimeout.unref?.();
       ws.on('pong', () => { client.alive = true; });
       ws.on('message', raw => {
         if (client.subscribed) return close(ws, 1008, 'Read-only stream');
@@ -93,7 +97,7 @@ export function attachRunEventsGateway(server, {
         void flush(ws, client);
       });
       ws.on('error', () => ws.terminate());
-      ws.once('close', () => { clearTimeout(timeout); clearTimeout(client.timer); clients.delete(ws); });
+      ws.once('close', () => { clearTimeout(client.subscribeTimeout); clearTimeout(client.timer); clients.delete(ws); });
     });
   }
   server.on('upgrade', upgrade);

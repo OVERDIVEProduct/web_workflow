@@ -4,7 +4,11 @@
 
 ## 架構
 
-S14 全新資料庫包含 30 張表、220 欄、48 個外鍵。移除 anonymous_sessions、board_guest_invites、board_guest_grants、board_access_settings、board_allowed_members、board_member_permissions、board_team_guest_invitations。保留其他正式資料表，並以 boards.access_mode 儲存團隊白板存取模式。MySQL 8.4 的隔離測試庫已通過結構檢查；既有使用者資料庫未執行 SQL。
+S14 全新資料庫包含 30 張表、221 欄、48 個外鍵。移除 anonymous_sessions、board_guest_invites、board_guest_grants、board_access_settings、board_allowed_members、board_member_permissions、board_team_guest_invitations。保留其他正式資料表，並以 boards.access_mode 儲存團隊白板存取模式。MySQL 8.4 的隔離測試庫已通過結構檢查；既有使用者資料庫未執行 SQL。
+
+## S14 新手導覽修訂版 014
+
+ERD 的 `user_accounts` 新增可空欄位 `onboarding_stage VARCHAR(16)`，表與外鍵關係不變。已完成 013 的本機庫請先備份，再依 [導覽升級與驗收](onboarding.md) 執行 014。不可直接執行 014 的 ALTER 檔，須由包裝程式核對契約及更新 Ledger。
 
 ## S14 留言通知修訂版 013
 
@@ -158,7 +162,7 @@ erDiagram
 | 稽核與事件 | `audit_logs`、`event_outbox`、`schema_migrations` | 操作紀錄、事件傳遞與資料庫版本 Ledger |
 | 互動 | `board_favorites`、`comments`、`board_comment_projection_state` | 收藏、留言及留言投影狀態 |
 
-完整 **211 欄**的名稱、資料型別、可空值、預設值、字元排序規則與來源 DDL，以 [`mysql/internal/schema/s14-contract.json`](../mysql/internal/schema/s14-contract.json) 的每張表 `columns` 欄位為準；同一檔案也列出主鍵、索引與 **45 個外鍵約束**。本頁 ERD 應與該契約一起閱讀，執行 `npm run db:check` 可檢查一致性。七張舊匿名／訪客表只可出現在歷史 Migration 或退場說明中，S14 全新 SQL 不會建立。
+完整 **221 欄**的名稱、資料型別、可空值、預設值、字元排序規則與來源 DDL，以 [`mysql/internal/schema/s14-contract.json`](../mysql/internal/schema/s14-contract.json) 的每張表 `columns` 欄位為準；同一檔案也列出主鍵、索引與 **48 個外鍵約束**。本頁 ERD 應與該契約一起閱讀，執行 `npm run db:check` 可檢查一致性。七張舊匿名／訪客表只可出現在歷史 Migration 或退場說明中，S14 全新 SQL 不會建立。
 
 ## 帳號、備份與還原
 

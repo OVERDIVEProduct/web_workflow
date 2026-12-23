@@ -8,6 +8,10 @@ test('diagnostics excludes arbitrary payload and hashes identifiers',()=>{
  const value=safeFields({boardId:'secret-board',token:'secret',url:'https://secret',status:'running',code:'ECONNREFUSED',bytes:10});
  assert.equal(value.boardId.length,16);assert.notEqual(value.boardId,'secret-board');assert.equal(value.token,undefined);assert.equal(value.url,undefined);assert.equal(value.bytes,10);
 });
+test('Yjs diagnostics retain numeric journal metrics without document contents', () => {
+ const value = safeFields({ updateCount: 100, updateBytes: 2031, snapshotThroughSeq: 140, stateUpdate: 'private' });
+ assert.deepEqual(value, { updateCount: 100, updateBytes: 2031, snapshotThroughSeq: 140 });
+});
 test('client event allowlist',()=>{assert.equal(recordClientEvent({event:'arbitrary'}),false);assert.equal(recordClientEvent({event:'provider.close',code:1006}),true);});
 import { maintain, status, clear } from '../src/diagnostics/storage.js';
 test('journal retention, segment and total limits',async()=>{const dir=mkdtempSync(join(tmpdir(),'overdrive-journal-'));try{const now=Date.now(),config={maxBytes:220,segmentBytes:100,retentionMs:1000};for(let i=0;i<20;i++)await maintain(dir,{time:now,event:'sample',i},config,now);await maintain(dir,undefined,config,now);const files=status(dir);assert.ok(files.reduce((n,f)=>n+f.bytes,0)<=220);assert.ok(files.every(f=>f.bytes<=100));await maintain(dir,undefined,config,now+1001);assert.equal(status(dir).reduce((n,f)=>n+f.bytes,0),0);assert.equal(await clear(dir),true);}finally{rmSync(dir,{recursive:true,force:true});}});
