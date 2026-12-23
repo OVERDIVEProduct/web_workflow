@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [int]$WebPort = 5173,
   [int]$ApiPort = 8787,
