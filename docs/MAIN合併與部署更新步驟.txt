@@ -1,0 +1,118 @@
+將 main 合併到部署分支，再更新 Named Tunnel 網站
+
+適用環境
+專案：C:\Users\user\Documents\Codex\board_v2\web_workflow
+部署分支：feature/cloudflare-named-tunnel
+部署方式：Docker Desktop + Cloudflare Named Tunnel
+網站：https://overdrive.dpdns.org
+
+指令在 PowerShell 執行，每一步成功才繼續。
+只複製指令本身，不要複製 PS 提示字元，也不要在指令尾端加反斜線。
+
+1. 進入專案，確認修改狀態
+
+cd C:\Users\user\Documents\Codex\board_v2\web_workflow
+git status
+
+有未提交的修改時，先確認內容，提交或暫存後再合併。
+
+2. 將最新 main 合併到部署分支
+
+git switch feature/cloudflare-named-tunnel
+git fetch origin
+git merge origin/main
+
+這會更新目前的部署分支，不會修改 main。
+如果顯示 Already up to date，代表已包含目前取得的 main 更新。
+
+3. 若出現衝突，先解決再繼續
+
+查看衝突檔案：
+git status
+
+在編輯器中比較兩邊內容，保留需要的功能，移除衝突標記並儲存。
+Current 是目前部署分支；Incoming 是合併進來的 origin/main。
+不要直接全部接受其中一邊，以免遺失另一邊的設定。
+
+例如 package.json 有衝突，修正後執行：
+git add package.json
+
+所有衝突檔案處理完成後執行：
+git merge --continue
+
+若開啟提交訊息編輯器，儲存並關閉以完成提交。
+沒有衝突時，不需要執行這一步。
+
+4. 安裝相依套件並檢查
+
+npm ci
+npm run check
+
+檢查失敗時，先處理錯誤再部署。
+
+5. 確認這次更新是否包含資料庫變更
+
+若沒有資料庫變更，可繼續下一步。
+若包含資料庫變更，依該次變更的專案文件操作：
+停止 API、Execution、協作及其他連到同一資料庫的寫入服務。
+確認目標主機、連接埠、資料庫名稱、MySQL 版本及版本紀錄。
+備份既有資料庫，並在隔離資料庫試還原及試更新。
+核對唯讀更新計畫，確認通過後才更新部署資料庫。
+遇到未知結構或未知版本時停止，不刪表或清庫。
+
+停止本專案 Named Tunnel 部署服務：
+powershell -ExecutionPolicy Bypass -File infra/named-tunnel.ps1 -Action Stop
+
+其他開發服務若使用同一資料庫，也必須停止。
+不要把 S14 全新初始化 SQL 當成既有資料庫的升級工具。
+014 onboarding 更新工具僅適用其文件指定的版本，不能當作每次部署的通用更新指令。
+
+資料庫操作文件：docs/DATABASE_ARCHITECTURE.md
+014 更新文件：docs/onboarding.md
+
+6. 推送部署分支
+
+git push origin feature/cloudflare-named-tunnel
+
+推送只會保存遠端分支，不會自動更新這個 Docker 部署。
+不要推送到 main。
+
+7. 重新建置並啟動部署
+
+先開啟 Docker Desktop，確認使用 Linux containers。
+
+npm run dev:named
+
+此指令使用目前 checkout 的程式碼重新建置 API、Execution、Gateway，
+唯讀核對資料庫後，停止 Named Tunnel 連接器並更新服務。
+固定網址在更新及本機驗證期間會暫時無法連線。
+若出現 Database preflight failed，先依資料庫錯誤處理，不要跳過檢查。
+
+8. 檢查本機服務
+
+Invoke-RestMethod 'http://127.0.0.1:8089/backend/healthz'
+
+預期 ok 為 True、database 為 up，schemaVersion 符合目前契約。
+可開啟 http://127.0.0.1:8089 檢查畫面。
+Google 登入需使用固定 HTTPS 網址測試。
+
+9. 接回固定網址並確認容器狀態
+
+npm run tunnel:connect
+npm run tunnel:status
+
+預期 API、Execution、Gateway 為 healthy，cloudflared 為 Up。
+cloudflared 為 Up 只代表程序執行中，還需確認外網實際可連線。
+
+10. 驗證網站
+
+開啟 https://overdrive.dpdns.org
+按 Ctrl + F5 重新載入。
+測試登入、白板載入與儲存、多人協作、Workflow 執行。
+資料庫備份及試還原庫先保留，待網站驗證完成後再安排整理。
+
+補充
+整個流程都在 feature/cloudflare-named-tunnel 分支進行，不會修改 Git main。
+部署資料庫若與其他環境共用，資料庫更新會影響那些環境；舊程式可能拒絕新契約。
+未來更換部署分支時，請替換上述 git switch 與 git push 的分支名稱。
+詳細部署說明：docs/NAMED_TUNNEL_WINDOWS.md

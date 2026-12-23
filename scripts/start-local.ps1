@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [int]$WebPort = 5173,
   [int]$ApiPort = 8787,
@@ -62,6 +62,9 @@ function Read-MySqlPassword {
 }
 
 function Get-MySqlPassword {
+  if (-not [string]::IsNullOrEmpty($env:MYSQL_PASSWORD)) {
+    return $env:MYSQL_PASSWORD
+  }
   $passwordFile = Join-Path $repoRoot 'infra\secrets\mysql-app.txt'
   if (Test-Path -LiteralPath $passwordFile -PathType Leaf) {
     return [System.IO.File]::ReadAllText($passwordFile).TrimEnd("`r", "`n")

@@ -1,0 +1,19 @@
+專案技術架構
+
+程式語言：TypeScript、JavaScript、SQL；HTML／CSS 為頁面結構與樣式
+前端框架與函式庫：React、React Flow（@xyflow/react）
+前端建置工具：Vite
+畫布技術：Canvas
+後端執行環境：Node.js
+後端框架：目前使用 Node.js 原生 HTTP 模組
+資料庫：MySQL；Docker 設定使用 8.4
+資料庫連線套件：mysql2
+即時協作：WebSocket、Yjs
+會員與安全：OAuth 2.0、scrypt、Cookie Session
+郵件服務：SMTP
+外部服務串接：ECPay、HTTP API
+介面設計工具：Figma
+版本管理：Git、GitHub
+容器與部署：Docker（補充）、Docker Compose
+網頁伺服器：Nginx（補充）
+網域與對外連線：DigitalPlat、Cloudflare／Cloudflare Tunnel
