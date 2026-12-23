@@ -87,7 +87,6 @@ export default function WorkflowsPage() {
               <option value="mine">{t(language, 'myBoards')}</option>
               <option value="shared">{t(language, 'sharedWithMe')}</option>
               <option value="favorites">{t(language, 'favorites')}</option>
-              <option value="favorites">{t(language, 'favorites')}</option>
             </select>
 
           {scope==='project'&&<select className="field-control" aria-label={t(language, 'filterTeam')} value={teamId} onChange={e=>{setTeamId(e.target.value);setProjectId('');setPage(1);}}><option value="">{t(language, 'allTeams')}</option>{teams.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select>}
