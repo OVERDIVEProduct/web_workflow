@@ -13,8 +13,7 @@ const home: Step[] = [
 ];
 const create: Step[] = [
   ['.board-form input[name="name"]', '白板名稱', '輸入白板名稱，方便日後管理與辨識。'],
-  ['.board-form .dimension-grid', '長度、寬度、像素', '可以設定白板尺寸，也可以保留空白使用自由畫布。'],
-  ['.board-form .mode-grid', '白板模式', '依照需求選擇可用的模式。標示即將推出的模式尚未開放。'],
+  ['.board-form .mode-grid', '白板模式', '依照需求選擇可用的模式。'],
   ['[data-tour="templates"]', '範本選擇', '輸入名稱、選取「範本選擇」後，按「下一步」即可瀏覽內建範本。'],
   ['.board-form button[type="submit"]', '建立白板', '完成設定後，點擊建立即可進入白板編輯器。使用範本時，請先選好範本。'],
 ];
