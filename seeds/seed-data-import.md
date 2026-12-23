@@ -1,16 +1,18 @@
 # 測試假資料匯入與驗證
 
+> 若 Windows PowerShell 因執行原則封鎖 `npm.ps1`，可將下列指令的 `npm` 改為 `npm.cmd`，例如 `npm.cmd --version`。
+
 適用於 MySQL 8.4、S14 修訂 015。只想更新資料庫的人請看[組員操作手冊](../docs/DATABASE_MIGRATION_GUIDE.md)。Seed 只加入測試資料，不改資料表結構、不寄信、不呼叫金流。
 
 ## 組員既有本機開發庫（可用 3306）
 
 **快捷指令只連到 `127.0.0.1:3306/overdrive`**，不會跟著 `.env` 切換到其他埠。只用於自己管理且允許加入假資料的開發庫。禁止連到轉送埠、正式庫或共用庫。
 
-1. 在專案根目錄的 PowerShell 執行 `npm.cmd run db:status:local`。核對埠、完整 UUID 及「已是目前版本」。若需更新，先依[更新步驟](../docs/DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)處理，並[備份](../docs/DATABASE_MIGRATION_GUIDE.md#備份與失敗復原)要保留的資料。
+1. 在專案根目錄的 PowerShell 執行 `npm run db:status:local`。核對埠、完整 UUID 及「已是目前版本」。若需更新，先依[更新步驟](../docs/DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)處理，並[備份](../docs/DATABASE_MIGRATION_GUIDE.md#備份與失敗復原)要保留的資料。
 2. 在一般 PowerShell 執行下方指令。若根目錄 `.env` 明確設定 `MYSQL_HOST=127.0.0.1`、`MYSQL_DATABASE=overdrive`、`MYSQL_PORT=3306`（或省略埠），且有 `MYSQL_USER` 和 `MYSQL_PASSWORD`，腳本會讀取帳密，否則會詢問本機 MySQL 帳密。
 
 ```powershell
-npm.cmd run db:seed:local
+npm run db:seed:local
 ```
 
 3. 畫面出現 `S14 verified` 時，再次核對 UUID。確定是你的個人開發庫才輸入 `y`。直接按 Enter 會取消。接著輸入**測試會員的登入密碼**，8～32 字元，含大寫、小寫英文字母及數字。請勿沿用 MySQL 密碼。
@@ -20,7 +22,7 @@ npm.cmd run db:seed:local
 ### 公鑰與重跑
 
 - 第一次無法讀取 MySQL 公鑰時，腳本會先詢問是否允許一次 Windows 管理員提示。僅複製公鑰的程序需要提權。確認來自同一實例後才同意，成功後會沿用 `.tmp/s14-seed-public-key.pem`。
-- 自訂安裝路徑或更換實例時，先以 Workbench 核對 `SELECT @@server_uuid, @@datadir, @@caching_sha2_password_public_key_path;`。相對路徑以該實例的資料目錄為準。可用 `npm.cmd run db:seed:local -- -PublicKeyPath "已確認的公鑰完整路徑"` 指定可讀的公鑰。不要複製私鑰。
+- 自訂安裝路徑或更換實例時，先以 Workbench 核對 `SELECT @@server_uuid, @@datadir, @@caching_sha2_password_public_key_path;`。相對路徑以該實例的資料目錄為準。可用 `npm run db:seed:local -- -PublicKeyPath "已確認的公鑰完整路徑"` 指定可讀的公鑰。不要複製私鑰。
 - 既有測試資料以固定 ID 沿用。重跑請輸入原本的測試登入密碼，不會重設舊密碼、改名或還原已操作的邀請。若曾經接受邀請、修改權限或工作流程，初始狀態檢查可能失敗。先核對現況，不要清庫或重設。
 - 匯入前請先確認下列 Email 沒有被其他會員使用。若同一 Email 的顯示名稱與預期的測試帳號不符，匯入會停止。保留該帳號，改到隔離實例測試。
 
@@ -50,7 +52,7 @@ npm.cmd run db:seed:local
 | `MYSQL_SEED_SERVER_UUID`、`MYSQL_SEED_SERVER_PUBLIC_KEY_PATH` | 已核對的完整 UUID、同一實例的公鑰路徑。 |
 | `MYSQL_SEED_USER`、`MYSQL_SEED_PASSWORD`、`SEED_TEST_PASSWORD` | MySQL 帳號、MySQL 密碼及測試會員密碼。密碼透過本機秘密管理工具或隱藏輸入提供。 |
 
-確認後執行 `npm.cmd run db:seed`，成功再執行 `npm.cmd run db:seed:check`，完成後關閉該終端。檢查包含結構、外鍵數、帳號與白板數、部分權限和範例工作流程。有提供測試密碼時另驗證 Alice 登入。`db:seed:reset` 有刪除及級聯影響，只能用於可拋棄的隔離庫，不能用來修復個人開發庫。
+確認後執行 `npm run db:seed`，成功再執行 `npm run db:seed:check`，完成後關閉該終端。檢查包含結構、外鍵數、帳號與白板數、部分權限和範例工作流程。有提供測試密碼時另驗證 Alice 登入。`db:seed:reset` 有刪除及級聯影響，只能用於可拋棄的隔離庫，不能用來修復個人開發庫。
 
 ## 白板與資料表對照
 

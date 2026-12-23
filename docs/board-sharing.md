@@ -4,7 +4,7 @@
 
 ## 開始前
 
-- [全新安裝](DATABASE_MIGRATION_GUIDE.md#全新安裝)已包含修訂 015。既有個人開發庫先執行 `npm.cmd run db:status:local`。若有待更新項目，依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)核對實例、停寫並執行 `npm.cmd run db:update`。
+- [全新安裝](DATABASE_MIGRATION_GUIDE.md#全新安裝)已包含修訂 015。既有個人開發庫先執行 `npm run db:status:local`。若有待更新項目，依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)核對實例、停寫並執行 `npm run db:update`。
 - 從主線 014 升級到 015 時，工具會補上分享通知表 `notifications` 和申請表 `board_access_requests`。已套用舊 S22 分享版 014 的人只補新手導覽欄位，保留原本的通知與申請。不要自行重跑 014 或 015。
 
 ## 分享白板

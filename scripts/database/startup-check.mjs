@@ -10,7 +10,7 @@ import { schemaVersion } from '../../apps/api/src/schemaContract.js';
 const guide = '操作說明請見 docs/DATABASE_MIGRATION_GUIDE.md';
 const empty = '請先確認目標、讀取權限與資料庫名稱。只有確認是全新空庫，才依 docs/DATABASE_ARCHITECTURE.md 初始化。';
 const stop = (...lines) => ({ ok:false, message:['[資料庫] 已停止啟動，未變更資料庫。', ...lines, guide].join('\n') });
-const status = 'npm.cmd run db:status:local';
+const status = 'npm run db:status:local';
 
 // Only display known version labels and names. Never echo driver errors, SQL,
 // DDL, column defaults, credentials or arbitrary values from the ledger.
@@ -56,11 +56,11 @@ export function startupMessage(plan, command) {
     '   '+status,
     '2. 僅限本人個人開發庫且顯示待更新時繼續。停止 API、Worker、協作服務與其他寫入，關閉 Workbench。',
     '3. 手動執行更新。核對後輸入 UUID 最後 6 碼，完成專案外備份及還原演練後，再輸入 y 確認。',
-    '   npm.cmd run db:update',
+    '   npm run db:update',
     '4. 再次檢查狀態，確認已是目前版本。',
     '   '+status,
     '5. 重新啟動專案。',
-    '   npm.cmd run '+retry);
+    '   npm run '+retry);
 }
 
 export function startupError(error) {

@@ -11,7 +11,7 @@ $repoRoot = Split-Path -Parent $PSScriptRoot
 $mysqlRoot = Join-Path $repoRoot 'mysql'
 
 if ($Mode -ne 'Fresh') {
-  Write-Host '已有資料請先執行 npm.cmd run db:status:local。確認本人個人開發庫及停寫後，再執行 npm.cmd run db:update。' -ForegroundColor Yellow
+  Write-Host '已有資料請先執行 npm run db:status:local。確認本人個人開發庫及停寫後，再執行 npm run db:update。' -ForegroundColor Yellow
   if ($Mode -eq 'Upgrade') { return }
 }
 

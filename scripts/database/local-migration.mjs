@@ -8,7 +8,7 @@ import mysql from 'mysql2/promise';
 import { createMysqlPoolOptions } from '../../apps/api/src/mysqlConfig.js';
 import { runLocal } from './local-upgrade.mjs';
 
-const help = '請在專案根目錄執行 npm.cmd run db:status:local（唯讀）。確認個人開發庫並停寫後，執行 npm.cmd run db:update。';
+const help = '請在專案根目錄執行 npm run db:status:local（唯讀）。確認個人開發庫並停寫後，執行 npm run db:update。';
 const envFile = new URL('../../.env',import.meta.url);
 
 export function localSettings(file={},shell={}) {

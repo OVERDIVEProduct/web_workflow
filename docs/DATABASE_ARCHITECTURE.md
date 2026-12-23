@@ -15,7 +15,7 @@ S14 使用 `boards.access_mode` 儲存團隊白板存取模式。七張已退場
 
 ## 既有 S14 個人開發庫
 
-先用 `npm.cmd run db:status:local` 唯讀檢查。下表列出每個來源的**下一步**，同一次 `npm.cmd run db:update` 會依計畫逐版完成。不可只憑表數或 014 編號選擇 SQL。
+先用 `npm run db:status:local` 唯讀檢查。下表列出每個來源的**下一步**，同一次 `npm run db:update` 會依計畫逐版完成。不可只憑表數或 014 編號選擇 SQL。
 
 | 來源 | 異動 | 結果 |
 |---|---|---|
@@ -40,7 +40,7 @@ S14 使用 `boards.access_mode` 儲存團隊白板存取模式。七張已退場
 
 ## 歷史檔案與版本管理
 
-S04～S13 的舊契約與安裝器已退場，歷史內容可從 Git 追溯。保留已發布的 SQL、註解、ID 及校驗碼，不重播歷史 Migration 或其他手寫 SQL。新增修訂依[版本登記規格](../mysql/internal/README.md)維護契約、清單及本頁 ERD，再執行 `npm.cmd run db:generate` 產生全新 SQL。`npm.cmd run db:check` 核對這些專案檔案，不連線個人庫。
+S04～S13 的舊契約與安裝器已退場，歷史內容可從 Git 追溯。保留已發布的 SQL、註解、ID 及校驗碼，不重播歷史 Migration 或其他手寫 SQL。新增修訂依[版本登記規格](../mysql/internal/README.md)維護契約、清單及本頁 ERD，再執行 `npm run db:generate` 產生全新 SQL。`npm run db:check` 核對這些專案檔案，不連線個人庫。
 
 ## S14 實體關聯
 

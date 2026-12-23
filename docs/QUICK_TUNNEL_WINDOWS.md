@@ -1,5 +1,7 @@
 # Windows 啟動與 Cloudflare 測試
 
+> 若 Windows PowerShell 因執行原則封鎖 `npm.ps1`，可將下列指令的 `npm` 改為 `npm.cmd`，例如 `npm.cmd --version`。
+
 本文件說明 Windows 上的本機模式與 Cloudflare Quick Tunnel 測試模式。兩者都是開發／驗收用途，不代表正式部署。
 
 ## 事前準備
@@ -18,7 +20,7 @@ cloudflared --version
 Test-NetConnection 127.0.0.1 -Port 3306
 ```
 
-只有[全新空庫](DATABASE_MIGRATION_GUIDE.md#全新安裝)才匯入初始化 SQL。已有資料時，先執行 `npm.cmd run db:status:local`。若顯示待更新且確定是支援的個人開發庫，先停寫，再依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)執行 `npm.cmd run db:update`、複查並重新啟動。版本未知或目標不符時請停止。
+只有[全新空庫](DATABASE_MIGRATION_GUIDE.md#全新安裝)才匯入初始化 SQL。已有資料時，先執行 `npm run db:status:local`。若顯示待更新且確定是支援的個人開發庫，先停寫，再依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)執行 `npm run db:update`、複查並重新啟動。版本未知或目標不符時請停止。
 
 ## 統一啟動入口
 
@@ -27,7 +29,7 @@ Cloudflare 模式會先比對專案 .env 的 MySQL 主機、埠、資料庫與�
 ### 本機模式
 
 ```powershell
-npm.cmd run dev:local
+npm run dev:local
 ```
 
 等同於：
@@ -49,7 +51,7 @@ powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1
 ### Cloudflare 模式
 
 ```powershell
-npm.cmd run dev:cloudflare
+npm run dev:cloudflare
 ```
 
 等同於：
@@ -74,10 +76,10 @@ https://<generated-name>.trycloudflare.com/
 
 ## 切換模式
 
-重新執行 `npm.cmd run dev:cloudflare` 會在檢查通過後關閉本專案上次記錄且 PID、名稱及啟動時間相符的程序，重新取得網址。若其他服務佔用 5173、8787、3001，請先確認用途。資料庫檢查失敗時既有通道仍保留，若要停寫，請從專案根目錄執行下列獨立停止指令。
+重新執行 `npm run dev:cloudflare` 會在檢查通過後關閉本專案上次記錄且 PID、名稱及啟動時間相符的程序，重新取得網址。若其他服務佔用 5173、8787、3001，請先確認用途。資料庫檢查失敗時既有通道仍保留，若要停寫，請從專案根目錄執行下列獨立停止指令。
 
 ```powershell
-npm.cmd run stop:cloudflare
+npm run stop:cloudflare
 ```
 
 舊的相容入口仍可使用：
@@ -131,7 +133,7 @@ Tunnelstore request failed
 
 ### 跨電腦
 
-1. 主機執行 `npm.cmd run dev:cloudflare`。
+1. 主機執行 `npm run dev:cloudflare`。
 2. 將腳本輸出的 `Frontend` URL 分享給測試者。
 3. 所有人進入相同的 `/workflows/demo`。
 4. 驗證節點、連線與在線人數同步。

@@ -1,6 +1,8 @@
 # 組員資料庫操作手冊
 
-適用於 Windows、MySQL 8.4 及 S14 修訂 015。npm 指令都在有 `package.json` 的專案根目錄用 PowerShell 執行。首次下載先執行 `npm.cmd ci`，依 [README](../README.md#1-windows-本機開發)設定本機 `.env`。
+> 若 Windows PowerShell 因執行原則封鎖 `npm.ps1`，可將下列指令的 `npm` 改為 `npm.cmd`，例如 `npm.cmd --version`。
+
+適用於 Windows、MySQL 8.4 及 S14 修訂 015。npm 指令都在有 `package.json` 的專案根目錄用 PowerShell 執行。首次下載先執行 `npm ci`，依 [README](../README.md#1-windows-本機開發)設定本機 `.env`。
 
 | 你要做什麼 | 從哪裡開始 |
 | --- | --- |
@@ -15,14 +17,14 @@
 ## 全新安裝
 
 1. 在 Workbench 選擇已確認的本機 MySQL 8.4 實例。使用有權查看完整結構的維護帳號，確認 `overdrive` 尚未建立或完全空白。看不到表也可能是權限不足，有疑慮請停下。
-2. 執行 `npm.cmd run db:open-workbench -- -Mode Fresh` 或在 Workbench 開啟 [S14 全新資料庫初始化.sql](../mysql/S14_全新資料庫初始化.sql)。指令**只開檔**。該檔固定使用 `overdrive`，先再次核對連線，再完整執行一次。毋須另跑 013、014、015。
-3. 確認已配置只供網站使用的應用帳號，預設為 `overdrive_app`。初始化檔不會建立這個登入帳號。用該帳號執行 `npm.cmd run db:status:local`，確認「已是目前版本」後再執行 `npm.cmd run dev:local`。
+2. 執行 `npm run db:open-workbench -- -Mode Fresh` 或在 Workbench 開啟 [S14 全新資料庫初始化.sql](../mysql/S14_全新資料庫初始化.sql)。指令**只開檔**。該檔固定使用 `overdrive`，先再次核對連線，再完整執行一次。毋須另跑 013、014、015。
+3. 確認已配置只供網站使用的應用帳號，預設為 `overdrive_app`。初始化檔不會建立這個登入帳號。用該帳號執行 `npm run db:status:local`，確認「已是目前版本」後再執行 `npm run dev:local`。
 
 若初始化中斷，先保存錯誤和現有結構，由維護者判斷。不要自行清庫或重跑腳本。帶 `--target` 的 `db:init` 僅供[獨立測試環境](../mysql/internal/README.md#隔離工具)。
 
 ## 啟動時出現資料庫提示
 
-在專案根目錄執行 `npm.cmd run dev:local` 或 `npm.cmd run dev:cloudflare` 時，腳本會先唯讀檢查版本紀錄、校驗碼、資料表、欄位、索引及約束，不會自動升級或建立備份。`db:status:local` 另檢查外鍵資料和異動影響，`db:update` 備份與套用時再核對原始列的筆數及內容。
+在專案根目錄執行 `npm run dev:local` 或 `npm run dev:cloudflare` 時，腳本會先唯讀檢查版本紀錄、校驗碼、資料表、欄位、索引及約束，不會自動升級或建立備份。`db:status:local` 另檢查外鍵資料和異動影響，`db:update` 備份與套用時再核對原始列的筆數及內容。
 
 | 終端機顯示 | 請這樣做 |
 |---|---|
@@ -32,7 +34,7 @@
 | 找不到資料庫或看不到資料表 | 先確認實例和讀取權限。只有確認全新空庫時才依[安裝說明](#全新安裝)初始化。 |
 | 程式較舊、校驗碼未知、結構不符、部分升級或實例不符 | 保留原資料與備份，核對 Git 分支及實例，將不含機密的提示交給維護者。不要改版本紀錄、刪表、降版或重新匯入。 |
 
-檢查失敗時，不會啟動新服務或替換既有 Cloudflare 工作階段。要停寫時，可先用 `npm.cmd run stop:cloudflare` 關閉本專案的通道及相關服務。更新後請先複查，再用原來的啟動指令重試。若使用自訂埠，請讓根目錄 `.env` 與所有指令的 `MYSQL_PORT` 一致。
+檢查失敗時，不會啟動新服務或替換既有 Cloudflare 工作階段。要停寫時，可先用 `npm run stop:cloudflare` 關閉本專案的通道及相關服務。更新後請先複查，再用原來的啟動指令重試。若使用自訂埠，請讓根目錄 `.env` 與所有指令的 `MYSQL_PORT` 一致。
 
 ## 檢查與更新個人開發庫
 
@@ -41,7 +43,7 @@
 **第二步，查詢狀態。**
 
 ```powershell
-npm.cmd run db:status:local
+npm run db:status:local
 ```
 
 這個指令唯讀，不建立資料表、備份或寫入版本紀錄。可在已確認的本機 Workbench 連線選取 `overdrive`，用下列查詢比對完整 UUID、主機、實例埠、庫名及版本。UUID 只能識別實例，無法證明是否共用。
@@ -64,21 +66,21 @@ SELECT @@server_uuid, @@hostname, @@port, DATABASE(), VERSION();
 **第三步，僅在顯示「待更新」且沒有目標警告時繼續。** 停止 API、Worker、協作服務、排程，關閉 Workbench 和其他使用這個庫的連線。MySQL 服務本身保持開啟。確認磁碟可容納備份及另一套 MySQL 資料目錄。有權限問題請看[維護帳號設定](#連線權限與限制)。
 
 ```powershell
-npm.cmd run db:update
+npm run db:update
 ```
 
 1. 核對完整 UUID、版本、異動與風險後，輸入畫面中 UUID 的最後 6 碼，同意備份和演練。中風險會再要求輸入 `review`。直接按 Enter 即取消。
 2. 工具在專案外備份，再以獨立資料目錄與隨機埠啟動暫存 MySQL 8.4。還原備份、核對原資料並逐版演練。這時原庫尚未套用升級。
 3. 演練通過後才詢問是否更新原庫。輸入 `y` 才會再次檢查目標、計畫、資料及備份並依序套用。取消會保留已產生的備份。沒有強制執行或跳過演練的參數。
 
-**第四步，複查後重啟。** 若剛才使用維護帳號，請回到使用應用帳號的終端。再執行 `npm.cmd run db:status:local`，確認同一個 UUID 且「已是目前版本」。用原本的 `npm.cmd run dev:local` 或 `npm.cmd run dev:cloudflare` 重啟。核對原有白板、[分享權限與申請](board-sharing.md)、[留言通知](comment-notifications.md)及[導覽進度](onboarding.md)。
+**第四步，複查後重啟。** 若剛才使用維護帳號，請回到使用應用帳號的終端。再執行 `npm run db:status:local`，確認同一個 UUID 且「已是目前版本」。用原本的 `npm run dev:local` 或 `npm run dev:cloudflare` 重啟。核對原有白板、[分享權限與申請](board-sharing.md)、[留言通知](comment-notifications.md)及[導覽進度](onboarding.md)。
 
 ## 匯入假資料
 
 需要測試帳號才執行。Windows 快捷指令**固定連到 `127.0.0.1:3306/overdrive`**。若剛才查的是其他埠，請勿執行。先備份要保留的資料，確認是可加入測試資料的個人開發庫。
 
 ```powershell
-npm.cmd run db:seed:local
+npm run db:seed:local
 ```
 
 依提示核對實例、同意匯入並輸入測試登入密碼。工具會自動接著檢查，預期 `accounts` 和 `boards` 各為 5。重跑不會重設舊密碼。實際帳號請看 `loginEmails`。公鑰、舊版帳號及檢查失敗處理見[假資料匯入手冊](../seeds/seed-data-import.md)。
@@ -91,7 +93,7 @@ npm.cmd run db:seed:local
 - 升級用本人本機的維護帳號。工具核對直接授權，包含讀取整庫、查看事件及觸發器、建立表與外鍵、更新版本、建立與執行及清理程序。新增導覽欄位另需 ALTER。無法核對角色間接授權時會停止。不要擴大網站帳號權限。
 - 若網站帳號權限不足，另開一個未設定 `MYSQL_PASSWORD` 或 `MYSQL_PASSWORD_FILE` 的 PowerShell，在專案根目錄執行 `$env:MYSQL_USER = Read-Host '本機維護帳號'`。指定與 `.env` 不同的帳號後，重新查狀態並按提示隱藏輸入密碼。完成後關閉該視窗，不將維護帳號寫入網站的 `.env`。
 - 具名鎖 `overdrive:schema` 可阻擋同時執行的升級。工具也會拒絕其他可見的同庫連線。MySQL 帳號可能只看得到自己的連線，具名鎖無法阻擋一般寫入，仍須全程停寫。資料校驗會掃描所有原始列，大庫請安排維護時間。
-- `npm.cmd run db:update` 不加參數時執行本機安全升級。舊的 `db:migrate:local` 仍可使用。帶 `--target` 的 `db:update` 保留舊有隔離環境參數與非 3306 埠限制，不用於個人庫增量升級。`db:check` 不帶目標時只檢查專案檔案。
+- `npm run db:update` 不加參數時執行本機安全升級。舊的 `db:migrate:local` 仍可使用。帶 `--target` 的 `db:update` 保留舊有隔離環境參數與非 3306 埠限制，不用於個人庫增量升級。`db:check` 不帶目標時只檢查專案檔案。
 
 ## 備份與失敗復原
 
@@ -109,7 +111,7 @@ npm.cmd run db:seed:local
 ### 更新失敗怎麼辦
 
 - 備份、還原或演練失敗時，原庫不套用 Migration。先核對工具版本、TLS、帳號、磁碟空間與結構。缺少成功紀錄的 SQL 檔不能當作已驗證的備份。
-- 已開始套用時遇到錯誤，**保持停寫**。MySQL 的結構變更可能已部分提交。先執行 `npm.cmd run db:status:local`，記錄中斷步驟、程序殘留及失敗原因。工具若未明示支援續作，不自行補欄、手改版本或重跑 SQL。
+- 已開始套用時遇到錯誤，**保持停寫**。MySQL 的結構變更可能已部分提交。先執行 `npm run db:status:local`，記錄中斷步驟、程序殘留及失敗原因。工具若未明示支援續作，不自行補欄、手改版本或重跑 SQL。
 
 ### 維護者還原演練
 
@@ -143,11 +145,11 @@ npm.cmd run db:seed:local
 3. 執行下列檢查。`db:generate` 只更新全新安裝 SQL，不會自動產生 Migration、變更實例或替你修改 ERD。隔離測試會自行建立全新暫存實例，不讀取現有開發庫。
 
 ```powershell
-npm.cmd run db:generate
-npm.cmd run db:check
-npm.cmd run check
-npm.cmd run test:db:migration
-npm.cmd run test:db:migration:mysql
+npm run db:generate
+npm run db:check
+npm run check
+npm run test:db:migration
+npm run test:db:migration:mysql
 ```
 
 ### PR 檢查清單

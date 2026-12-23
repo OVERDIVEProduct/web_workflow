@@ -108,7 +108,7 @@ test('013 → 014 → 015 checks identity, lock, pending clients, final cancella
     assert.match(old.message,/013（30 張表）/);
     assert.match(old.message,/notifications/);
     assert.match(old.message,/board_access_requests/);
-    assert.match(old.message,/npm.cmd run dev:cloudflare/);
+    assert.match(old.message,/npm run dev:cloudflare/);
     assert.doesNotMatch(old.message,/修訂 013|dev:local/);
     const mismatch=await preflight({...ctx,uuid:randomUUID()});
     assert.equal(mismatch.ok,false);
@@ -154,7 +154,7 @@ test('main 014 preserves tour progress while installing only sharing tables', {s
     await db.query("UPDATE user_accounts SET onboarding_stage='skip_editor'");
     assert.deepEqual((await plan()).steps.map(s=>s.revision),['015']);
     const preview=await preflight(ctx,'dev:cloudflare');
-    assert.match(preview.message,/014（30 張表）[\s\S]*修訂 015[\s\S]*npm.cmd run db:update/);
+    assert.match(preview.message,/014（30 張表）[\s\S]*修訂 015[\s\S]*npm run db:update/);
     assert.doesNotMatch(preview.message,/修訂 014|onboarding_stage/);
     assert.equal(await run('migrate'),'applied');
     const [[account]]=await db.query('SELECT onboarding_stage FROM user_accounts');

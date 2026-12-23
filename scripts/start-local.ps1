@@ -95,7 +95,7 @@ function Wait-ForExecution([int]$Port, [int]$TimeoutSeconds = 30) {
   throw "Execution API did not pass the health check within $TimeoutSeconds seconds. Check the execution API terminal and stop any older execution process."
 }
 
-Require-Command 'npm'
+$npmCommand = & (Join-Path $repoRoot 'scripts\resolve-npm.ps1')
 Require-Command 'node'
 if ($AnonymousDev) { throw 'S14 已移除資料庫匿名開發模式；請使用 /demo 範例白板。' }
 New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot '.tmp\dev') | Out-Null
@@ -152,7 +152,7 @@ if (-not $apiAlreadyRunning) {
 
   Write-Host 'Starting API and checking the database connection...' -ForegroundColor Cyan
   Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', 'npm run dev --workspace api'
+    '-NoExit', '-Command', "$npmCommand run dev --workspace api"
   ) | Out-Null
   $apiHealth = Wait-ForApi $ApiPort
   $env:MYSQL_PASSWORD = $null
@@ -169,7 +169,7 @@ if (-not (Test-Port '127.0.0.1' $ExecutionPort)) {
   $env:EXECUTION_ALLOWED_ORIGINS = "http://127.0.0.1:$WebPort,http://localhost:$WebPort"
   try {
     Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-      '-NoExit', '-Command', 'npm run dev:execution'
+      '-NoExit', '-Command', "$npmCommand run dev:execution"
     ) | Out-Null
   } finally {
     $env:MYSQL_PASSWORD = $null
@@ -190,7 +190,7 @@ if (-not (Test-Port '127.0.0.1' $WebPort)) {
   Write-Host 'Starting the Vite frontend...' -ForegroundColor Cyan
   $env:PORT = $null
   Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoExit', '-Command', "npm run dev --workspace web -- --port $WebPort"
+    '-NoExit', '-Command', "$npmCommand run dev --workspace web -- --port $WebPort"
   ) | Out-Null
 }
 

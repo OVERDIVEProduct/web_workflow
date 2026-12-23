@@ -80,6 +80,7 @@ test('S13: deployment manifests use the single schema installer and exact shared
   assert.doesNotMatch(startup, /\$env:API_CORS_ORIGIN\s*=\s*['"]\*['"]/);
   assert.match(startup, /GOOGLE_OAUTH_REDIRECT_URI = "\$localApiUrl\/auth\/google\/callback"/);
   assert.match(startup, /\$env:EXECUTION_ALLOWED_ORIGINS = "http:\/\/127\.0\.0\.1:\$WebPort,http:\/\/localhost:\$WebPort"/);
-  assert.match(startup, /npm run dev --workspace web -- --port \$WebPort/);
+  assert.match(startup, /\$npmCommand = & .*resolve-npm\.ps1/);
+  assert.match(startup, /\$npmCommand run dev --workspace web -- --port \$WebPort/);
   assert.match(nginx, /client_max_body_size 8256k;/);
 });

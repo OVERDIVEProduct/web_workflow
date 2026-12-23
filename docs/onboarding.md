@@ -2,7 +2,7 @@
 
 ## 本機資料庫
 
-已有個人開發庫時，先在專案根目錄執行 `npm.cmd run db:status:local`。確認實例和待更新項目、停止所有寫入後，再依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)執行 `npm.cmd run db:update`。全新空庫依[初始化步驟](DATABASE_MIGRATION_GUIDE.md#全新安裝)一次安裝到 015。
+已有個人開發庫時，先在專案根目錄執行 `npm run db:status:local`。確認實例和待更新項目、停止所有寫入後，再依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)執行 `npm run db:update`。全新空庫依[初始化步驟](DATABASE_MIGRATION_GUIDE.md#全新安裝)一次安裝到 015。
 
 新手導覽沿用已發布的 014，新增可空的 `user_accounts.onboarding_stage`。從主線 014 升級到 015 保留導覽進度。舊 S22 分享版 014 只補導覽欄位。若欄位已建立但版本紀錄中斷，只有工具核對完整結構並顯示「僅補登版本」時才能依提示續作。勿手動執行 ALTER。
 

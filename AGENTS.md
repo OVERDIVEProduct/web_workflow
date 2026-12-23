@@ -16,16 +16,16 @@
 
 1. 先比對主線和分支的 `mysql/internal/migrations.json`、現行 Schema Contract 及實際讀寫程式。表、欄位、索引、外鍵與約束的新增、修改、改名、移除都要列出相依功能、資料影響與復原方式。
 2. 在 `mysql/migrations/` 新增獨立 Migration，登記唯一版號、ID、依賴和 SQL 的 SHA-256。已發布檔案、ID 和校驗碼不可改寫。遇到編號衝突，保留已發布版，調整未發布版並驗證已套用舊分支的來源。
-3. 所有支援的個人開發庫升級都走 `npm.cmd run db:update`。在 `localUpgrades` 登記前後契約校驗碼、新增表、受影響表的完整舊定義及明確的改名映射。禁止只依表數判斷、用差異自動產生 DDL 或另設功能專用更新入口。
+3. 所有支援的個人開發庫升級都走 `npm run db:update`。在 `localUpgrades` 登記前後契約校驗碼、新增表、受影響表的完整舊定義及明確的改名映射。禁止只依表數判斷、用差異自動產生 DDL 或另設功能專用更新入口。
 4. 檢查既有資料的 NULL、長度、精度、範圍、唯一性、孤兒列及級聯影響。需要轉換時先保留來源，分階段回填、核對並切換讀寫。破壞性異動、未知結構或需人工身分映射時停止，另案審核，不放寬工具的拒絕條件。
-5. 同步更新 `mysql/internal/schema/s14-contract.json`、ERD、讀寫程式、Seed 相容性、測試及操作與復原說明。`npm.cmd run db:generate` 只產生全新初始化 SQL，不手改產物。
+5. 同步更新 `mysql/internal/schema/s14-contract.json`、ERD、讀寫程式、Seed 相容性、測試及操作與復原說明。`npm run db:generate` 只產生全新初始化 SQL，不手改產物。
 
 ### 組員操作與驗收
 
-- 新建空庫才用 `mysql/S14_全新資料庫初始化.sql`。S04～S13 已退場，不重播歷史 SQL。個人開發庫先用 `npm.cmd run db:status:local` 唯讀檢查。`db:check` 不帶參數只檢查專案檔案。
-- 只在本人核對主機、埠、庫名與 UUID，確認為支援的個人庫並停寫後，才可手動執行 `npm.cmd run db:update`。套用前必須完成專案外備份、獨立還原演練及本人再次確認。完成後複查狀態。中斷時維持停寫、保留備份，不清庫、刪卷、手改版本或用 Seed 重設。
+- 新建空庫才用 `mysql/S14_全新資料庫初始化.sql`。S04～S13 已退場，不重播歷史 SQL。個人開發庫先用 `npm run db:status:local` 唯讀檢查。`db:check` 不帶參數只檢查專案檔案。
+- 只在本人核對主機、埠、庫名與 UUID，確認為支援的個人庫並停寫後，才可手動執行 `npm run db:update`。套用前必須完成專案外備份、獨立還原演練及本人再次確認。完成後複查狀態。中斷時維持停寫、保留備份，不清庫、刪卷、手改版本或用 Seed 重設。
 - 不在安裝、啟動、Seed 或 CI 自動更新使用者的資料庫。測試只用隔離實例，不連正式或共用庫。不得提交密碼、憑證、`.env`、備份、還原紀錄、日誌或真實資料。
-- 結構變更須執行 `npm.cmd run db:generate`、`npm.cmd run db:check`、`npm.cmd run check`、`npm.cmd run test:db:migration`、`npm.cmd run test:db:migration:mysql` 及相關隔離驗收。覆蓋全新安裝、各支援來源、重跑、中斷復原與舊資料比對。PR 列出來源與目標、風險、組員步驟、復原方法、實測結果及未驗證項目。
+- 結構變更須執行 `npm run db:generate`、`npm run db:check`、`npm run check`、`npm run test:db:migration`、`npm run test:db:migration:mysql` 及相關隔離驗收。覆蓋全新安裝、各支援來源、重跑、中斷復原與舊資料比對。PR 列出來源與目標、風險、組員步驟、復原方法、實測結果及未驗證項目。
 
 ### 資料庫啟動檢查與錯誤提示
 

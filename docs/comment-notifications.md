@@ -2,7 +2,7 @@
 
 ## 本機更新
 
-本分支包含 013 留言通知、014 新手導覽及 015 分享與存取申請。請先執行 `npm.cmd run db:status:local`，只有顯示待更新時才依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)核對個人開發庫、停寫並執行 `npm.cmd run db:update`。勿手動重跑 013。
+本分支包含 013 留言通知、014 新手導覽及 015 分享與存取申請。請先執行 `npm run db:status:local`，只有顯示待更新時才依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)核對個人開發庫、停寫並執行 `npm run db:update`。勿手動重跑 013。
 
 013 新增 `comment_notifications` 和 PRIMARY、uq_comment_event、ix_inbox、ix_unread 等索引，更新單筆契約校驗碼與時間。舊留言和 Yjs 歷史保持不變，不補發舊事件。若中斷且殘留 `overdrive_s14_notifications_013`，維持停寫，由維護者核對程序與備份。
 

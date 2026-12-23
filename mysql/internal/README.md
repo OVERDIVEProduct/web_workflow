@@ -27,7 +27,7 @@
 
 1. 保存上版定義，再更新契約內的 `ddl`、`columns`、`indexes`、`foreignKeys` 及 `checks`。核對相關 API、權限、前端、匯入匯出與 [Seed](../../seeds/seed-data-import.md)。[差異檢查](../../scripts/database/schema-diff.mjs)僅供判斷風險，不能直接產生更新 SQL。
 2. 同步維護 [ERD](../../docs/DATABASE_ARCHITECTURE.md#s14-實體關聯)、主鍵表及[來源版本表](../../docs/DATABASE_MIGRATION_GUIDE.md#開發者如何提交結構異動)。`db:check` 會比對 ERD 的表名、父子表與外鍵名稱，關聯的可空性與筆數要另核對欄位及唯一索引。
-3. 執行 `npm.cmd run db:generate`。它會先驗證清單及 ERD，再產生[全新安裝 SQL](../S14_全新資料庫初始化.sql)。Migration、清單、契約與文件都需要自行維護。執行[團隊檢查與隔離測試](../../AGENTS.md#組員操作與驗收)，確認原始列、二進位資料、改名映射、外鍵及重跑結果。
+3. 執行 `npm run db:generate`。它會先驗證清單及 ERD，再產生[全新安裝 SQL](../S14_全新資料庫初始化.sql)。Migration、清單、契約與文件都需要自行維護。執行[團隊檢查與隔離測試](../../AGENTS.md#組員操作與驗收)，確認原始列、二進位資料、改名映射、外鍵及重跑結果。
 4. [本機套用程式](../../scripts/database/local-upgrade.mjs)逐版比對原欄位內容及筆數。新增表應為空。若需要回填、刪除或重建，先規劃可獨立驗證的分階段移轉，保留原始資料與復原方法。不要為了讓比對通過而略過資料校驗。
 
 ## 隔離工具
@@ -38,4 +38,4 @@
 | --- | --- |
 | `db:setup`、`db:init` | 指定目標而不帶 `--apply` 時只列計畫。初始化需核對計畫 ID、`--confirm`、`--writers-stopped` 及專案外的 `--journal`。中斷續作只適用同一實例、同一契約且沒有業務資料的受支援狀態。 |
 | `db:backup`、`db:verify` | 備份指定專案外的新檔案、停寫及確認目標。若要驗證還原，需另備已還原的 `overdrive_restore_*`，再用 `--backup` 和 `--restore` 核對。 |
-| `db:update -- --target=…` | 保留原有隔離模式，無法用來升級組員的個人庫。個人庫依手冊使用不帶參數的 `npm.cmd run db:update`。 |
+| `db:update -- --target=…` | 保留原有隔離模式，無法用來升級組員的個人庫。個人庫依手冊使用不帶參數的 `npm run db:update`。 |

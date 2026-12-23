@@ -288,7 +288,7 @@ function Wait-PublicSocket([string]$Url, [System.Diagnostics.Process]$Tunnel) {
 }
 
 if (!$StopOnly) {
-  Require-Command 'npm.cmd'
+  $npmCommand = & (Join-Path $repoRoot 'scripts\resolve-npm.ps1')
   Require-Command 'node'
 }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
@@ -347,7 +347,7 @@ $env:OVERDRIVE_EXECUTION_API_PROXY_TARGET = "http://127.0.0.1:$ExecutionPort"
   Write-Host 'Starting the Vite frontend...' -ForegroundColor Cyan
   $env:PORT = $null
   $viteProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoProfile', '-Command', ("npm.cmd run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog.Replace("'", "''"))
+    '-NoProfile', '-Command', ("$npmCommand run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog.Replace("'", "''"))
   ) -PassThru
   Save-StartedProcess $viteProcess
   Wait-ForPort '127.0.0.1' $WebPort $TimeoutSeconds
@@ -390,7 +390,7 @@ if ($AnonymousDev) {
 try {
 Write-Host 'Starting the API with the exact Cloudflare Origin allowlist...' -ForegroundColor Cyan
 $apiProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoProfile', '-Command', 'npm.cmd run dev --workspace api'
+  '-NoProfile', '-Command', "$npmCommand run dev --workspace api"
 ) -PassThru
 Save-StartedProcess $apiProcess
 $apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
@@ -398,7 +398,7 @@ $env:API_PORT = [string]$ExecutionPort
 $env:EXECUTION_ALLOWED_ORIGINS = $webUrl
 Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
 $executionProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoProfile', '-Command', 'npm.cmd run dev:execution'
+  '-NoProfile', '-Command', "$npmCommand run dev:execution"
 ) -PassThru
 Save-StartedProcess $executionProcess
 $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
@@ -428,7 +428,7 @@ Write-Host "Execution:   $webUrl/api/public (proxied to local port $ExecutionPor
 Write-Host ("Database:    local {0}:{1}/{2}" -f $MySqlHost, $MySqlPort, $MySqlDatabase)
 Write-Host "Health check: $apiHealth"
 Write-Host "Execution health: $executionHealth"
-Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop all project services with npm.cmd run stop:cloudflare)"
+Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop all project services with npm run stop:cloudflare)"
 Write-Host 'Keep the Vite, API, execution API, and cloudflared processes running.' -ForegroundColor Yellow
 } finally {
   try {

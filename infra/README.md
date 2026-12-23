@@ -16,7 +16,7 @@ docker compose -f infra/compose.yaml logs --tail 100 gateway api execution colla
 
 **已有容器資料時**，先按[備份和還原](#備份和還原)保存資料並核對 [S14 架構](../docs/DATABASE_ARCHITECTURE.md)。若版本不符，交由維護者在另一個環境演練。不要刪除資料卷或重匯初始化檔。
 
-主機 3307 映射到容器 3306 時，只可在確認是本人開發庫且連線設定指向該映射埠後，用 `npm.cmd run db:status:local` 唯讀檢查。`db:update` 會拒絕這種映射。`db:seed:local` 固定使用主機的 3306，可能連到另一個實例，勿用於此容器。
+主機 3307 映射到容器 3306 時，只可在確認是本人開發庫且連線設定指向該映射埠後，用 `npm run db:status:local` 唯讀檢查。`db:update` 會拒絕這種映射。`db:seed:local` 固定使用主機的 3306，可能連到另一個實例，勿用於此容器。
 
 密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
 
