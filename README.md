@@ -1,82 +1,208 @@
-# OVERDRIVE
+# OVERDRIVE－視覺化工作流程與多人協作白板平台
 
-OVERDRIVE 是 React 工作流程編輯器，提供正式會員白板、團隊與專案、MySQL 保存、工作流程執行，以及 WebSocket／Yjs 協作。公開 `/demo` 使用限期記憶體房間與瀏覽器 IndexedDB 備份，不使用正式會員白板資料表。
+![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&labelColor=555555)
+![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&labelColor=555555)
+![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&labelColor=555555)
+![Node.js](https://img.shields.io/badge/Node.js-24-339933?style=flat-square&labelColor=555555)
+![MySQL](https://img.shields.io/badge/MySQL-8.4-4479A1?style=flat-square&labelColor=555555)
+![React Flow](https://img.shields.io/badge/React_Flow-Whiteboard-DB2777?style=flat-square&labelColor=555555)
+![Yjs](https://img.shields.io/badge/Yjs-Realtime-D97706?style=flat-square&labelColor=555555)
+![Docker](https://img.shields.io/badge/Docker-Compose-2496ED?style=flat-square&labelColor=555555)
+![Nginx](https://img.shields.io/badge/Nginx-Proxy-009639?style=flat-square&labelColor=555555)
+![Cloudflare](https://img.shields.io/badge/Cloudflare-Named_Tunnels-F38020?style=flat-square&labelColor=555555)
 
-## 專案結構
+## OVERDRIVE 專案簡介
 
-| 目錄 | 用途 |
-| --- | --- |
-| `apps/web` | React／Vite 網站與白板編輯器 |
-| `apps/api` | Main API、正式協作入口、範例房間及 Execution API |
-| `apps/collaboration` | 保留的獨立 y-websocket 服務；正式 `/collab` 由 Main API 驗證權限 |
-| `apps/worker`、`packages/shared` | 工作流程引擎與共用型別／規則 |
-| `mysql`、`scripts/database` | S14 SQL、Schema Contract、歷史 Migration 與資料庫指令 |
-| `infra` | Docker Compose、Nginx、備份及外網入口 |
+**OVERDRIVE 結合線上白板、視覺化工作流程與多人即時協作，讓個人與團隊在同一個空間中整理想法、規劃專案，並將資料處理步驟串成可執行的流程。**
 
-## S14 全新資料庫
+- **身為「規劃的人」**：整理想法、寫筆記、畫流程圖，一定要在好幾個工具之間切來切去嗎？
+- **身為「處理資料的人」**：每天都要查資料、篩選、整理，能不能直接在白板上一起搞定？
+- **身為「團隊的一員」**：能不能一邊看白板、一邊討論工作流程，不用一直切換畫面？
 
-全新安裝使用 MySQL 8.4 與 [`S14 初始化 SQL`](mysql/S14_全新資料庫初始化.sql)，結構為 **29 張表、211 個欄位、45 個外鍵約束**。七張舊匿名／訪客表已退場；既有舊庫不會自動升級，也不可直接套用全新初始化檔。欄位型別、可空值、預設值與索引以 [`s14-contract.json`](mysql/internal/schema/s14-contract.json) 為準；資料表關係與用途見[資料庫架構](docs/DATABASE_ARCHITECTURE.md)。
+從一張白板開始，把想法、資料與多人協作連接起來，讓團隊一起往前。
 
-S04～S13 的執行期契約與升級工具已退出現行專案。已發布 Migration 的 SQL 原文與校驗清單仍保留於 `mysql/migrations/`、`mysql/internal/migrations.json`，供版本追溯；不作為 S14 新庫安裝命令。
+> 放置首頁、白板編輯器與工作流程執行畫面的展示圖片，圖片待補。
 
-```powershell
-npm run db:check
-npm run check
-npm run build
-```
+---
 
-資料庫帳號請依最小權限建立：應用程式帳號只存取 `overdrive`，管理員帳號只用於初始化、備份及還原。Docker `infra/start.ps1` 會在 `infra/secrets/` 建立獨立的應用程式與 root 密碼檔，兩者不進 Git。不要把正式密碼放入 `.env.example`、`VITE_` 變數或瀏覽器程式碼。備份與隔離還原方式見 [`infra/README.md`](infra/README.md#備份和還原)。
+## 環境需求
 
-## 1. Windows 本機開發
+- **Node.js 24**
+- **npm**：使用 npm Workspaces 管理套件。
+- **MySQL 8.4**：使用 S14 Schema Contract 初始化資料庫。
+- **PowerShell**：執行 Windows 本機開發與部署腳本。
+- **Docker Desktop 與 Docker Compose**：使用容器部署時需要。
 
-安裝 Node.js、npm、MySQL 8.4，並先準備**隔離且已初始化的 S14 資料庫**。複製 `.env.example` 為本機 `.env`，填入自己的 MySQL 連線及需要的 OAuth／SMTP 設定。`scripts/start-local.ps1` 會檢查連線並啟動 Web、Main API、Execution API；獨立 Collaboration 可另啟動。腳本會使用本機 `.env` 或互動讀取資料庫密碼，不需更動正式資料庫。
+### 選用服務
 
-```powershell
-npm ci
-powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1 -WebPort 5173 -ApiPort 8787 -ExecutionPort 3001 -MySqlPort 3307
-# 如需獨立 Collaboration 服務，在另一個 PowerShell 視窗執行：
-npm run dev:collab
-```
+- **Google OAuth**：啟用 Google 登入。
+- **SMTP**：寄送驗證郵件。
+- **綠界（ECPay）測試環境**：測試付費範本購買流程。
+- **DigtalPlat + Cloudflare Named Tunnels**：提供本機服務的外網入口。
 
-網站預設 `http://127.0.0.1:5173`；Main API 為 `8787`、Execution API 為 `3001`。Vite 透過 `/backend`、`/collab`、`/demo-collab`、`/api` 代理；改埠時需同步設定 `OVERDRIVE_MAIN_API_PROXY_TARGET` 與 `OVERDRIVE_EXECUTION_API_PROXY_TARGET`。本機 PowerShell 視窗中按 `Ctrl+C` 關閉各服務。完整參數見腳本的 `param` 區塊。
+---
 
-## 2. 正式版本建置
+## 技術架構
 
-```powershell
-npm ci
-npm run check
-npm run build
-```
+### 前端技術
 
-產物位於 `apps/web/dist`。Build 不會部署網站，也不會初始化或修改正式資料庫。後端需要 Main API、Execution API 與 MySQL；正式協作 WS 由 Main API 的 `/collab` 提供，範例 WS 由 `/demo-collab` 提供。
+- **程式語言**：TypeScript、JavaScript、HTML、CSS。
+- **前端框架**：React 19。
+- **建置工具**：Vite 8。
+- **路由管理**：React Router。
+- **白板與流程編輯**：React Flow。
+- **Markdown 顯示**：React Markdown、Remark GFM。
+- **圖示**：Lucide React 與專案 SVG 資產。
 
-## 3. Docker 本機部署
+### 後端技術
 
-先啟動 Docker Desktop 的 Linux 容器引擎，在**全新 Compose 資料卷**上執行：
+- **執行環境**：Node.js。
+- **Main API**：處理會員、團隊、專案、白板及權限。
+- **Execution API**：接收工作流程執行請求，呼叫流程引擎。
+- **Workflow Engine**：負責流程圖驗證、節點執行及結果處理。
+- **資料庫驅動**：mysql2，負責 MySQL 連線池管理、SQL 查詢與資料交易。
+- **服務日誌**：Pino。
 
-```powershell
-powershell -ExecutionPolicy Bypass -File infra/start.ps1
-docker compose -f infra/compose.yaml ps
-Invoke-RestMethod 'http://127.0.0.1:8088/backend/healthz'
-```
+### 即時協作與資料保存
 
-網站入口為 `http://127.0.0.1:8088`、MySQL Workbench 預設連 `127.0.0.1:3307`。Compose 啟動 gateway、Main API、Execution API、獨立 Collaboration、MySQL；gateway 將正式與範例協作 WS 都代理至 Main API。全新 MySQL 資料卷只載入 S14 SQL；已有資料卷須先核對結構及備份，不要刪卷來繞過版本錯誤。
+- **即時通訊**：WebSocket。
+- **協作資料同步**：Yjs。
+- **主要資料庫**：MySQL 8.4。
+- **正式白板保存**：MySQL 中的白板、工作流程及 Yjs 資料。
+- **體驗白板備份**：瀏覽器 IndexedDB。
 
-```powershell
-docker compose -f infra/compose.yaml --profile ngrok down
-```
+### 部署與版本控制
 
-`down` 保留資料卷；請勿加入 `--volumes`，除非明確要銷毀該隔離環境。更多健康檢查、服務日誌、備份與還原指令見 [`infra/README.md`](infra/README.md)。
+- **容器化**：Docker、Docker Compose。
+- **靜態網站與反向代理**：Nginx。
+- **外網入口**：DigtalPlat + Cloudflare Named Tunnels。
+- **版本控制**：Git。
 
-## 4. 本機服務對外連線
+---
 
-- **ngrok**：將 `infra/ngrok-endpoint.example.yaml` 複製至 `infra/secrets/ngrok-endpoint.yaml`，設定自己的固定 HTTPS 網域與 Google 登入名單，再執行 `infra/set-ngrok-token.ps1`，最後用 `infra/start.ps1 -Ngrok` 啟動。詳見 [`infra/README.md`](infra/README.md#從外網連入)。
-- **Cloudflare Tunnel**：使用既有 `scripts/start-cloudflare.ps1`（或 `scripts/start-quick-tunnel.ps1`）與其參數。此模式由本機 Web／API／Execution 程序提供服務；外網 Origin、OAuth 回呼與 Cookie 安全設定需與實際 HTTPS 網域一致。不要把 tunnel 憑證或 API Key 寫入 Git。
+## 專案成員
 
-- **Cloudflare Named Tunnel（新增）**：固定網址 `overdrive.dpdns.org` 使用獨立 `infra/compose.named-tunnel.yaml`，沿用本機 MySQL `3306`。先用 `npm run tunnel:setup` 設定憑證，`npm run dev:named` 驗證網站，再用 `npm run tunnel:connect` 接上固定網址；見 [Named Tunnel 操作](docs/NAMED_TUNNEL_WINDOWS.md)。既有 Local、ngrok、Quick Tunnel 保留。
+| 成員名稱 | GitHub | 負責內容 |
+| --- | --- | --- |
+| 待補 | 待補 | 待補 |
+| 待補 | 待補 | 待補 |
+| 待補 | 待補 | 待補 |
+| 待補 | 待補 | 待補 |
 
-所有外網方式都不會代替網站內的會員、白板 ACL 與 Execution API 權限檢查。未設定 SMTP 時，Google 登入的驗證信無法完成；未設定 ECPay stage 憑證時，不應宣稱金流端到端通過。
+---
 
-## 驗收狀態
+## OVERDRIVE 使用方式
 
-S14/S15 程式及自動化測試結果、隔離 MySQL 證據與尚待手動操作的項目，分別記錄在 [`S14_IMPLEMENTATION_REVIEW.md`](docs/S14_IMPLEMENTATION_REVIEW.md) 和 [`S15_RELEASE_REVIEW.md`](docs/S15_RELEASE_REVIEW.md)。
+1. **註冊並登入帳號**：進入自己的工作空間。
+2. **建立白板**：依需求建立個人、團隊或專案白板。
+3. **整理想法**：加入便利貼、文字、形狀、連線與工作流程，或從範本開始。
+4. **邀請成員協作**：共同編輯、留下討論，持續完善內容。
+
+也可以先透過範例白板體驗操作，再開始建立自己的內容。
+
+---
+
+## OVERDRIVE 提供
+
+### 核心功能
+
+- **自由白板**：透過便利貼、文字、形狀與連線，將零散想法整理成清楚的畫面。
+- **視覺化工作流程**：使用節點串接資料取得、條件判斷、篩選及整理步驟。
+- **多人即時協作**：讓團隊成員在同一張白板上共同編輯。
+- **團隊與專案管理**：依工作內容分類白板，集中管理協作資源。
+- **白板權限管理**：依成員角色設定存取與操作權限。
+- **留言與通知**：針對白板內容展開討論，追蹤相關留言。
+- **範本套用**：從既有架構開始，減少重複排版與規劃時間。
+- **匯入與匯出**：保存白板內容，方便後續搬移與使用。
+
+### 解決的痛點
+
+- **工具分散，整合不易**：將想法、筆記與流程圖整合於同一張白板，減少跨工具切換與資訊整理的負擔。
+- **資料處理與視覺規劃脫節**：將資料查詢、篩選與整理流程融入白板，讓資料與規劃內容相互連結。
+- **協作討論缺乏共同視角**：在同一張白板上呈現規劃內容與工作流程，支援團隊同步編輯與討論。
+
+### 適合的使用情境
+
+- 腦力激盪與想法整理。
+- 專案規劃與工作討論。
+- 流程圖與資訊架構設計。
+- 團隊會議紀錄。
+- 資料處理流程的規劃與說明。
+
+---
+
+## 工作流程介紹
+
+**將一連串操作轉成看得見的步驟，從取得資料到整理結果，都能在白板上規劃與執行。**
+
+### 功能特色
+
+- **拖拉建立**：放置節點並連接流程，呈現處理順序。
+- **取得資料**：透過 HTTP 請求串接外部資料來源。
+- **條件分流**：依設定條件，讓資料進入不同處理路徑。
+- **資料整理**：調整欄位、篩選內容、排序及限制筆數。
+- **結果檢視**：逐步查看節點輸入、輸出與執行狀態。
+- **問題追蹤**：透過錯誤訊息與節點結果，找出需要調整的步驟。
+
+### 使用流程
+
+1. **設定起點**：加入手動啟動節點。
+2. **加入資料來源**：設定要取得的資料。
+3. **安排處理步驟**：加入欄位編輯、條件判斷或篩選等操作。
+4. **連接節點**：確認資料流向與執行順序。
+5. **執行流程**：在執行面板查看結果。
+6. **調整設定**：依輸出內容修正條件與參數。
+
+---
+
+## 多人協作介紹
+
+### 一起編輯與討論
+
+- **即時同步**：在同一張白板中共同編輯內容。
+- **留言討論**：針對白板內容留下問題、建議與補充。
+- **留言通知**：掌握與自己相關的討論更新。
+- **成員權限**：依協作需求管理白板的存取與操作範圍。
+
+### 團隊協作流程
+
+1. **建立團隊**：集中管理參與協作的成員。
+2. **建立專案**：依任務或主題分類工作。
+3. **建立白板**：將規劃、討論與流程放入對應專案。
+4. **邀請成員**：設定適合的存取與操作權限。
+5. **共同完成內容**：在白板上編輯、討論與查看流程結果。
+
+---
+
+## 範本與內容管理
+
+### 從範本開始
+
+使用既有範本建立內容架構，再依需求調整文字、樣式與配置，減少從空白畫面開始的準備時間。
+
+### 個人化管理
+
+- **收藏白板**：快速找到常用內容。
+- **個人資料設定**：管理帳號顯示資訊。
+- **白板匯入與匯出**：搬移或保存內容。
+- **訂單查詢**：查看範本購買紀錄與訂單明細。
+
+> 付費範本購買流程目前使用綠界（ECPay）測試環境，正式開放資訊待補。
+
+---
+
+## 範例體驗
+
+**透過範例白板，先認識 OVERDRIVE 的編輯方式。**
+
+1. 進入範例白板。
+2. 嘗試新增便利貼、文字與形狀。
+3. 使用連線整理物件關係。
+4. 放置工作流程節點並設定參數。
+5. 執行流程，查看資料處理結果。
+
+範例房間為臨時體驗空間，內容保存方式與正式會員白板不同；需要持續管理的工作內容，請使用會員白板。
+
+---
+
+### OVERDRIVE｜把想法放在一起 讓團隊一起往前
