@@ -70,7 +70,6 @@ export default function AccountMenu({ account, unavailable = false, onRetry, onS
         <Link to={ROUTES.login} className="topbar-account-card topbar-account-switch" role="menuitem" onClick={() => setOpen(false)}><span>{t(language, 'switchAccount')}</span></Link>
         {(member || account) && <button type="button" className="topbar-account-card" role="menuitem" onClick={() => void signOut()}>{t(language, 'logout')}</button>}
         {logoutError && <p role="alert">{logoutError}</p>}
-        <div className="topbar-account-card topbar-account-card-placeholder" aria-hidden="true" />
       </>}
     </div>}
   </div>;
