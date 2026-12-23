@@ -330,9 +330,13 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .board-card-content-preview { position: absolute; inset: 0; opacity: 0; pointer-events: none; }
 .board-card-content-preview[data-ready=true] { opacity: 1; }
 .board-card-text { min-width: 0; overflow-wrap: anywhere; }
-.board-card h3 { font-size: 18px; line-height: 24px; margin: 0 0 3px; }
+.board-card h3 { min-width: 0; overflow: hidden; font-size: 18px; line-height: 24px; margin: 0 0 3px; white-space: nowrap; text-overflow: ellipsis; }
 .board-card small, .board-card time { font-size: 12px; line-height: 17px; }
 .board-card small { color: #616874; }
+.board-card-description { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; min-height: 34px; overflow: hidden; margin: 2px 0 0; color: #616874; font-size: 12px; line-height: 17px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.board-card-meta-row { min-width: 0; height: 17px; margin-top: 3px; }
+.board-card-meta-row .board-card-affiliation { display: block; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-card-text { flex: 1 0 auto; }
 .board-grid-list .board-card { flex-direction: row; align-items: center; min-height: 100px; gap: 16px; border-radius: 8px; }
 .board-grid-list .board-preview { height: 72px; width: 72px; flex-shrink: 0; }
 .board-card { position: relative; }
@@ -347,7 +351,9 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .board-actions { z-index: 1; }
 .board-pagination { display: flex; justify-content: center; align-items: center; gap: 16px; margin-top: 24px; }
 .board-card-text small + small { margin-inline-start: 12px; color: var(--text-primary); }
-.board-details { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 12px; }
+.board-details { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-width: 0; margin-top: auto; font-size: 12px; }
+.board-details > span:first-child { min-width: 0; }
+.board-details > .priority-badge { flex: 0 0 auto; margin-inline-start: auto; }
 .board-details small { display: block; }
 .visibility-badge { display: inline-flex; align-items: center; padding: 2px 10px; border: 0; border-radius: 8px; background: var(--surface-active); color: var(--text-primary); font-size: 16px; font-weight: 500; line-height: 24px; white-space: nowrap; }
 .visibility-badge[data-privacy="Public"] { background: #faf3bd; }

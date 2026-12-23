@@ -164,7 +164,9 @@ export async function handleBoardApiRequest({ req, res, pathname, pool, service,
     const boardId = decodeURIComponent(match[1]);
     if (req.method === "PATCH") {
       const body = await readJson(req, 16 * 1024);
-      const result = await service.renameBoard(boardId, body.name, actor);
+      const result = Object.hasOwn(body, 'description') || Object.hasOwn(body, 'priority')
+        ? await service.updateBoardSettings(boardId, body, actor)
+        : await service.renameBoard(boardId, body.name, actor);
       json(res, 200, result); return true;
     }
     if (req.method === "DELETE") {
