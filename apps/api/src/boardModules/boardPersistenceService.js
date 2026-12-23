@@ -162,6 +162,23 @@ export class BoardPersistenceService {
     });
   }
 
+  async updateBoardSettings(boardId, input, rawActor) {
+    if (!isBoardId(boardId)) throw invalidBoardId();
+    const actor = requireActor(rawActor);
+    if (actor.anonymousGuest) throw forbidden();
+    const name = typeof input?.name === 'string' ? input.name.trim() : '';
+    const description = typeof input?.description === 'string' ? input.description : null;
+    const priority = input?.priority ?? null;
+    if (!name || name.length > 120 || description === null || description.length > 400 || ![null, 'high', 'medium', 'low'].includes(priority)) throw new BoardPersistenceError('INVALID_BOARD_SETTINGS', 'Board settings are invalid.');
+    return this.repository.transaction(async connection => {
+      const board = await this.repository.lockBoard(connection, boardId);
+      if (!board) throw new BoardPersistenceError('BOARD_NOT_FOUND', 'Board was not found.', 404);
+      if (typeof actor.authorizeBoard !== 'function' || !(await actor.authorizeBoard(connection, boardId, 'board:edit'))) throw forbidden();
+      await this.repository.updateBoardSettings(connection, boardId, name, description, priority);
+      return { id: boardId, name, description, priority, revision: Number(board.revision) + 1 };
+    });
+  }
+
   async deleteBoard(boardId, rawActor) {
     if (!isBoardId(boardId)) throw invalidBoardId();
     const actor = requireActor(rawActor);

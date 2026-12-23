@@ -14,6 +14,8 @@ export class MysqlBoardRepository {
     let connection;
     try {
       connection = await this.pool.getConnection();
+      const waitMs = performance.now() - started;
+      if (waitMs > 250) diagnostic("database.pool_wait", { durationMs: waitMs }, "warn");
       await connection.beginTransaction();
       const value = await work(connection);
       await connection.commit();
@@ -21,7 +23,8 @@ export class MysqlBoardRepository {
       if(durationMs>1000)diagnostic("database.transaction_slow",{durationMs},"warn");
       return value;
     } catch (error) {
-      diagnostic("database.transaction_error",{code:error.code,status:error.status,durationMs:performance.now()-started},"warn");
+      diagnostic(connection ? "database.transaction_error" : "database.pool_acquire_error",
+        {code:error.code,status:error.status,durationMs:performance.now()-started},"warn");
       try { await connection?.rollback(); } catch { /* preserve the original transaction error */ }
       throw error;
     } finally {
@@ -40,6 +43,9 @@ export class MysqlBoardRepository {
     await connection.execute(
       "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json, owner_user_id) VALUES (?, ?, ?, ?, ?, ?)",
       [id, projectId, createdByUserId, name, JSON.stringify(metadata), projectId == null ? createdByUserId : null],
+    );
+    if (createdByUserId) await connection.execute(
+      "UPDATE user_accounts SET onboarding_stage=CASE onboarding_stage WHEN 'waiting' THEN 'editor' WHEN 'home_skip_wait' THEN 'skip_editor' END WHERE id=? AND onboarding_stage IN ('waiting','home_skip_wait')", [createdByUserId],
     );
     return { id, revision: 1 };
   }
@@ -62,6 +68,14 @@ export class MysqlBoardRepository {
       "UPDATE boards SET name = ?, revision = revision + 1 WHERE id = ? AND deleted_at IS NULL", [name, boardId],
     );
     return result.affectedRows === 1;
+  }
+
+  async updateBoardSettings(connection, boardId, name, description, priority) {
+    const [rows] = await connection.execute("SELECT metadata_json FROM boards WHERE id = ? AND deleted_at IS NULL FOR UPDATE", [boardId]);
+    if (!rows.length) return false;
+    const metadata = typeof rows[0].metadata_json === 'string' ? JSON.parse(rows[0].metadata_json) : rows[0].metadata_json;
+    await connection.execute("UPDATE boards SET name = ?, metadata_json = ?, revision = revision + 1 WHERE id = ? AND deleted_at IS NULL", [name, JSON.stringify({ ...metadata, description, priority }), boardId]);
+    return true;
   }
 
   async softDeleteBoard(connection, boardId) {

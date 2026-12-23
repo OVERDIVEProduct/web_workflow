@@ -158,6 +158,18 @@ export async function renameBoard(board: Board, name: string) {
   localStorage.setItem(scopedKey(namesKey), JSON.stringify({ ...names(), [board.id]: normalizedName })); emit();
 }
 
+export async function updateBoardSettings(board: Board, name: string, description: string, priority: Board['priority']) {
+  const normalizedName = name.trim();
+  if (!normalizedName || normalizedName.length > 120 || description.length > 400 || ![null, undefined, 'high', 'medium', 'low'].includes(priority)) throw new Error('白板設定格式無效。');
+  if (boardMode(board.id, board) === 'server') {
+    const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(board.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: normalizedName, description, priority: priority ?? null }) });
+    const result = await response.json().catch(() => null) as { error?: string } | null;
+    if (!response.ok) throw new Error(result?.error || '無法儲存白板設定。');
+    server.upsert({ ...board, name: normalizedName, description, priority: priority ?? null, updatedAt: Date.now(), storage: 'server' }); pending = null; notifyServerMutation(); return;
+  }
+  saveBoard({ ...board, name: normalizedName, description, priority: priority ?? null });
+}
+
 export type OwnershipTarget = { kind: 'personal' } | { kind: 'project'; teamId: string; projectId: string };
 export type OwnershipPreview = { token: string; canMove: boolean; conflicts: Array<{email:string;reason:string}>; retained: {allowed:number;overrides:number;invites:number}; notice: string; target: OwnershipTarget & {teamName?:string;projectName?:string}; };
 async function ownershipRequest(boardId:string,target:OwnershipTarget,token?:string):Promise<OwnershipPreview> {

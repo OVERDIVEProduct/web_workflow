@@ -49,8 +49,8 @@ function fixture({ role = '編輯者', override, mode = '團隊成員皆可存�
 }
 const headers = { cookie: 'overdrive_account_session=s01-test', origin, 'content-type': 'application/json' };
 
-test('S01 sharing endpoints deny ordinary members and guests, not merely the UI', async () => {
-  for (const options of [{ role:'檢視者' }, { role:'編輯者' }, { role:'檢視者', override:'編輯者' }, { role:null, guest:'編輯者' }]) {
+test('S01 sharing endpoints deny viewers and guest editors, not merely the UI', async () => {
+  for (const options of [{ role:'檢視者' }, { role:'編輯者', override:'檢視者' }, { role:null, guest:'檢視者' }, { role:null, guest:'編輯者' }]) {
     const {pool,writes} = fixture(options);
     await serve((req,res) => handleBoardSharingRequest({req,res,pathname:new URL(req.url,'http://local').pathname,pool,allowedOrigins:new Set([origin])}), async base => {
       for (const [path,method,body] of [['sharing','GET'],['sharing','PUT',{accessMode:'團隊成員皆可存取',memberPermissions:[{email,permission:'編輯者'}]}],['guests','POST',{email:'other@example.invalid',permission:'編輯者'}],['guests/invite-1','PUT',{permission:'檢視者'}],['guests/invite-1','DELETE']]) {

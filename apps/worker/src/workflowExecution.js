@@ -20,6 +20,7 @@ export async function runWorkflow(graph, {
   usePinnedData = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
   onEvent,
+  immutableEventNodes = false,
   beforeTask,
   runId = randomUUID(),
 } = {}) {
@@ -49,8 +50,22 @@ export async function runWorkflow(graph, {
     error: null,
   };
   // Scheduler can mark a terminal status before final timestamps/error codes are set.
+  // Only the internal RunStore consumer opts into sharing snapshots between events.
+  const completedSnapshots = immutableEventNodes && onEvent ? new WeakMap() : null;
+  const eventGraph = completedSnapshots ? clone(snapshot) : undefined;
   const notify = (final = false) => {
-    if (onEvent && (final || run.status === "running")) onEvent(clone(run));
+    if (!onEvent || (!final && run.status !== "running")) return;
+    if (!completedSnapshots) { onEvent(clone(run)); return; }
+    const { nodeRuns, snapshot: _snapshot, ...metadata } = run;
+    onEvent({ ...clone(metadata), snapshot: eventGraph, nodeRuns: nodeRuns.map(node => {
+      if (node.status === "running") return clone(node);
+      let snapshot = completedSnapshots.get(node);
+      if (!snapshot) {
+        snapshot = clone(node);
+        completedSnapshots.set(node, snapshot);
+      }
+      return snapshot;
+    }) });
   };
   notify();
   const execution = createExecutionScope(signal, timeoutMs);

@@ -1,7 +1,7 @@
 import { Link } from 'react-router';
 import { useState } from 'react';
 import { ROUTES } from '../../app/routes';
-import { deleteBoard, renameBoard, setBoardFavorite, type Board } from '../../features/workflow/boards';
+import { deleteBoard, updateBoardSettings, setBoardFavorite, type Board } from '../../features/workflow/boards';
 import FloatingMenu from './FloatingMenu';
 import BoardOwnershipDialog from '../../features/workflow/components/BoardOwnershipDialog';
 import BoardSharingDialog from '../../features/workflow/components/BoardSharingDialog';
@@ -30,10 +30,14 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
     <BoardCardPreview board={board} list={list} />
     <div className="board-card-text">
       <h3><Link to={path}>{board.name}</Link></h3>
-      {affiliation && <small>{affiliation}</small>}
+      <p className="board-card-description">{board.description?.trim() ?? ''}</p>
+      <div className="board-card-meta-row">
+        {affiliation && <small className="board-card-affiliation">{affiliation}</small>}
+      </div>
     </div>
     <div className="board-details">
       <span>{list && <small>{t(language, 'boardRecentlyUpdated')}</small>}{date}</span>
+      {board.priority && <span className={`privacy-badge priority-badge priority-${board.priority}`}>{t(language, board.priority === 'high' ? 'priorityHigh' : board.priority === 'medium' ? 'priorityMedium' : 'priorityLow')}</span>}
       {board.owner === 'demo' && <span className="board-visibility visibility-badge" data-privacy="Public">{t(language, 'boardPublic')}</span>}
     </div>
     <div className="board-actions">
@@ -52,22 +56,23 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
     {error && <p className="notice" role="alert">{error}</p>}
   </article>
   {canShare && sharing && <BoardSharingDialog boardId={board.id} boardName={board.name} onClose={() => setSharing(false)} />}
-  {moving && <BoardOwnershipDialog board={board} onClose={()=>setMoving(false)}/>}
+  {moving && <BoardOwnershipDialog board={board} onClose={()=>{setMoving(false); void import('../../features/workflow/boards').then(({refreshBoardsFromServer})=>refreshBoardsFromServer(true).catch(()=>{}));}}/>}
   {deleting && <TeamDialog title={t(language, 'deleteBoardTitle')} action={t(language, 'confirmDelete')} danger
     onClose={() => setDeleting(false)} onSubmit={() => deleteBoard(board)}>
     <p>{t(language, 'deleteBoardPrompt', { name: board.name })}{board.storage === 'server' ? t(language, 'deleteSharedBoardInfo') : t(language, 'deleteLocalBoardInfo')}</p>
   </TeamDialog>}
   {renaming && <TeamDialog title={t(language, 'boardSettings')} action={t(language, 'saveBoardSettings')} disabled={!canEditSettings}
-    onClose={() => setRenaming(false)} onSubmit={form => { if (canEditSettings) return renameBoard(board, String(form.get('name') ?? '')); }}>
+    onClose={() => setRenaming(false)} onSubmit={form => { if (canEditSettings) return updateBoardSettings(board, String(form.get('name') ?? ''), String(form.get('description') ?? ''), (String(form.get('priority') ?? '') || null) as Board['priority']); }}>
     <label htmlFor={`board-name-${board.id}`}>{t(language, 'boardName')}</label>
     <input id={`board-name-${board.id}`} name="name" className="field-control" defaultValue={board.name} readOnly={!canEditSettings} required maxLength={80} autoFocus />
     <label>{t(language, 'boardAffiliation')}</label>
     <p className="notice">{affiliation || t(language, 'boardAffiliationUnset')}</p>
+    {allowOwnership && board.storage === 'server' && board.canMove && <button type="button" className="team-secondary" onClick={() => { setRenaming(false); setMoving(true); }}>{t(language, 'boardMove')}</button>}
     <label htmlFor={`board-description-${board.id}`}>{t(language, 'boardDescription')}</label>
-    <textarea id={`board-description-${board.id}`} className="field-control" rows={3} disabled placeholder={t(language, 'boardDescriptionUnavailable')} />
+    <textarea id={`board-description-${board.id}`} name="description" className="field-control" rows={3} maxLength={400} defaultValue={board.description ?? ''} readOnly={!canEditSettings} />
     <label htmlFor={`board-priority-${board.id}`}>{t(language, 'priority')}</label>
-    <select id={`board-priority-${board.id}`} className="field-control" disabled defaultValue="">
-      <option value="">{t(language, 'boardPriorityUnavailable')}</option>
+    <select id={`board-priority-${board.id}`} name="priority" className="field-control" disabled={!canEditSettings} defaultValue={board.priority ?? ''}>
+      <option value="">{t(language, 'noLabel')}</option>
       <option value="low">{t(language, 'priorityLow')}</option><option value="medium">{t(language, 'priorityMedium')}</option><option value="high">{t(language, 'priorityHigh')}</option>
     </select>
     <label>{t(language, 'boardCollaboration')}</label>

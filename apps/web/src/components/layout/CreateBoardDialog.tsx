@@ -139,7 +139,7 @@ export default function CreateBoardDialog({
     try {
       if (projectId && !canProject) throw Error("目前無法確認正式專案建立能力；請確認登入及伺服器狀態。");
       if (!canServer) throw Error("請先登入正式會員，並確認伺服器連線。未建立任何本機白板。");
-      const result = await createBoardOnServer({ projectId, name, metadata: { settings: values }, graph });
+      const result = await createBoardOnServer({ projectId, name, metadata: { settings: values, creationMode: mode }, graph });
       const board: Board = {
         id: result.boardId,
         name,
@@ -236,7 +236,7 @@ export default function CreateBoardDialog({
               <legend>{t(language, "boardMode")}</legend>
               <div className="mode-grid">
                 {modes.map((item) => (
-                  <label key={item} className="mode-option">
+                  <label key={item} className="mode-option" data-tour={item === "範本選擇" ? "templates" : undefined}>
                     <input
                       type="radio"
                       name="mode"

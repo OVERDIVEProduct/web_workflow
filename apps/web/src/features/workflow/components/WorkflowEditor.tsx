@@ -1,3 +1,4 @@
+import { Onboarding } from "../../onboarding/Onboarding";
 import { watchRunEvents } from "../api/runEventWatch";
 import BoardPreviewDialog from "../preview/BoardPreviewDialog";
 import CollaboratorCursor from "./CollaboratorCursor";
@@ -789,6 +790,10 @@ export default function WorkflowEditor({
   const legacyEdgeIds = useMemo(
     () => new Set(legacyEdges.map((edge) => edge.id)),
     [legacyEdges],
+  );
+  const canvasEdges = useMemo(
+    () => legacyEdgeIds.size ? edges.filter((edge) => !legacyEdgeIds.has(edge.id)) : edges,
+    [edges, legacyEdgeIds],
   );
   const nodesRef = useRef(nodes);
   const edgesRef = useRef(edges);
@@ -4797,9 +4802,7 @@ export default function WorkflowEditor({
                 >
                   <ReactFlow<WorkflowNode, WorkflowEdge>
                     nodes={canvasNodes}
-                    edges={edges
-                      .filter((edge) => !legacyEdgeIds.has(edge.id))
-                      .map((edge) => {
+                    edges={run || sharedRun ? canvasEdges.map((edge) => {
                         if (
                           localTemplates &&
                           !executionGraph.edges.some(
@@ -4879,7 +4882,7 @@ export default function WorkflowEditor({
                             stroke: count ? "#16a34a" : "#9ca3af",
                           },
                         };
-                      })}
+                      }) : canvasEdges}
                     nodeTypes={nodeTypes}
                     edgeTypes={edgeTypes}
                     onInit={(instance) => {
@@ -6127,6 +6130,12 @@ export default function WorkflowEditor({
                     下載目前畫面 JSON 備份
                   </button>
                 )}
+                {ready && collab.connected && !previewOpen && !canvasError && !boardAccessError &&
+                  !collab.snapshotError && boardAccess === "authorized" && memberSession?.kind === "member" &&
+                  commentPrincipal && authorizedMetadata?.id === workflowId && (
+                    <Onboarding key={commentPrincipal + workflowId} account={commentPrincipal} stage="editor"
+                      editable={canEditBoard} n8n={authorizedMetadata.creationMode === "n8n"} />
+                  )}
                 {canvasError && (
                   <div className="editor-canvas-error" role="alert">
                     {canvasError}

@@ -15,22 +15,21 @@ test("engine facade preserves validation and planning exports", () => {
 
 test("workflow and node-step cancellation use the shared execution scope", async () => {
   const controller = new AbortController();
-  const pendingFetch = (_url, { signal }) => new Promise((_resolve, reject) => {
+  const abortDuringFetch = controller => (_url, { signal }) => new Promise((_resolve, reject) => {
     signal.addEventListener("abort", () => reject(new Error("transport aborted")), { once: true });
+    queueMicrotask(() => controller.abort());
   });
   const document = graph(
     [node("trigger", "manualTrigger"), node("request", "httpRequest", { url: "https://httpbin.org/delay/5" })],
     [edge("trigger", "request")],
   );
-  const runPromise = runWorkflow(document, { triggerId: "trigger", fetchImpl: pendingFetch, signal: controller.signal });
-  setTimeout(() => controller.abort(), 10);
+  const runPromise = runWorkflow(document, { triggerId: "trigger", fetchImpl: abortDuringFetch(controller), signal: controller.signal });
   const run = await runPromise;
   assert.equal(run.status, "cancelled");
   assert.equal(run.nodeRuns.at(-1).status, "cancelled");
 
   const stepController = new AbortController();
-  const stepPromise = runNodeStep(node("request", "httpRequest", { url: "https://httpbin.org/delay/5" }), [{ json: {} }], { fetchImpl: pendingFetch, signal: stepController.signal });
-  setTimeout(() => stepController.abort(), 10);
+  const stepPromise = runNodeStep(node("request", "httpRequest", { url: "https://httpbin.org/delay/5" }), [{ json: {} }], { fetchImpl: abortDuringFetch(stepController), signal: stepController.signal });
   const step = await stepPromise;
   assert.equal(step.status, "cancelled");
   assert.equal(step.outputItemsByPort && Object.keys(step.outputItemsByPort).length, 0);

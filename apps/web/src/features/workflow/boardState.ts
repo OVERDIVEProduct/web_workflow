@@ -1,9 +1,11 @@
 // Pure board-mode and catalogue rules; browser notices never grant local access.
 export type Board = {
+  creationMode?: string;
   id: string; name: string; owner: 'demo' | 'self'; ownerName?: string;
   createdAt: number; updatedAt?: number; width?: number; height?: number;
   pixelRatio?: number; projectId?: string; directTeamId?: string; teamId?: string; teamName?: string; projectName?: string; isMine?: boolean; isDirectShare?: boolean; canMove?: boolean; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'editor' | 'viewer' | 'guest-editor' | 'guest-viewer';
   isFavorite?: boolean;
+  description?: string; priority?: 'high' | 'medium' | 'low' | null;
 };
 const boardAccessRoles: readonly NonNullable<Board['accessRole']>[] = ['owner', 'editor', 'viewer', 'guest-editor', 'guest-viewer'];
 function isBoardAccessRole(value: unknown): value is NonNullable<Board['accessRole']> {
@@ -29,14 +31,18 @@ export function mayUseComments(access: 'loading' | 'authorized' | 'local' | 'den
 export function normalizeServerBoard(row: Record<string, unknown>): Board {
   if (typeof row.id !== 'string' || !row.id || row.id === 'demo' || typeof row.name !== 'string') throw new Error('伺服器白板資料格式無效。');
   const raw = row.metadata ?? row.metadata_json ?? {};
-  const metadata = typeof raw === 'string' ? JSON.parse(raw) : raw;
-  const settings = metadata && typeof metadata === 'object' ? (metadata as { settings?: Record<string, unknown> }).settings ?? {} : {};
+  let parsed: unknown = raw;
+  if (typeof raw === 'string') { try { parsed = JSON.parse(raw); } catch { parsed = {}; } }
+  const metadata = parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed as Record<string, unknown> : {};
+  const rawSettings = metadata.settings;
+  const settings = rawSettings && typeof rawSettings === 'object' && !Array.isArray(rawSettings) ? rawSettings as Record<string, unknown> : {};
   const date = (value: unknown) => { const time = new Date(String(value ?? '')).getTime(); return Number.isFinite(time) ? time : 0; };
   const project = row.projectId ?? row.project_id;
   const directTeam = row.directTeamId ?? row.direct_team_id;
   const team = row.teamId ?? directTeam;
   const flag = (key: string) => row[key] === true || row[key] === 1;
   return { id: row.id, name: row.name, owner: 'self', ownerName: row.accessRole === 'guest-editor' || row.accessRole === 'guest-viewer' ? '受邀共用白板' : '伺服器白板', storage: 'server', isFavorite: flag('isFavorite'),
+    ...(typeof metadata?.creationMode === "string" ? { creationMode: metadata.creationMode } : {}),
     ...(isBoardAccessRole(row.accessRole) ? { accessRole: row.accessRole } : {}),
     createdAt: date(row.createdAt ?? row.created_at), updatedAt: date(row.updatedAt ?? row.updated_at),
     ...(typeof project === 'string' ? { projectId: project } : {}),
@@ -45,6 +51,8 @@ export function normalizeServerBoard(row: Record<string, unknown>): Board {
     ...(typeof row.teamName === 'string' ? { teamName: row.teamName } : {}),
     ...(typeof row.projectName === 'string' ? { projectName: row.projectName } : {}),
     isMine: flag('isMine'), isDirectShare: flag('isDirectShare'), canMove: flag('canMove'),
+    ...(typeof metadata.description === 'string' && metadata.description ? { description: metadata.description } : {}),
+    ...(metadata.priority === 'high' || metadata.priority === 'medium' || metadata.priority === 'low' ? { priority: metadata.priority } : {}),
     ...Object.fromEntries(['width', 'height', 'pixelRatio'].filter(key => typeof settings[key] === 'number' && Number.isFinite(settings[key])).map(key => [key, settings[key]])),
   };
 }

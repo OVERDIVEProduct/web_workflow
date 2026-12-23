@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import NodeConfigEditor from '../../src/features/workflow/components/NodeConfigEditor';
+import NodeDataViewer from '../../src/features/workflow/components/NodeDataViewer';
 import { newConditionConfig } from '../../src/features/workflow/nodes/shared/typedConditionForm';
 import { getNodeDefinition } from "../../src/features/workflow/nodes/registry";
 import type { WorkflowNode, WorkflowNodeKind } from '../../src/features/workflow/types/workflow';
@@ -45,4 +46,7 @@ function Fixture() {
       }}/>
   </>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+const pagination = new URLSearchParams(location.search).get('scenario') === 'pagination';
+createRoot(document.getElementById('root')!).render(pagination
+  ? <NodeDataViewer items={Array.from({length: 60}, (_, index) => ({json: {station: 'Station ' + (index + 1)}}))} emptyText="No data"/>
+  : <Fixture/>);

@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { monitorEventLoopDelay } from 'node:perf_hooks';
+import { monitorEventLoopDelay, PerformanceObserver } from 'node:perf_hooks';
 import { randomUUID, createHash } from 'node:crypto';
 import { createJournalQueue } from './queue.js';
 const root=fileURLToPath(new URL('../../../../',import.meta.url));
@@ -20,7 +20,7 @@ const requestKey=Symbol('diagnostic request');
 export function withRequestDiagnostics(handler){
  return (req,res)=>enabled?context.run({requestId:req[requestKey]},()=>handler(req,res)):handler(req,res);
 }
-const fields=new Set(['durationMs','bytes','count','code','status','cpuPercent','rss','heapUsed','eventLoopMs','bufferedBytes','connections','method','kind','boardId','runId','connectionId','nodeId','requestId','firstTime','lastTime','maxDurationMs','pingMs','syncCount','syncBytes','updateCount','updateBytes','reconnects','viaProxy','viaCloudflare']);
+const fields=new Set(['durationMs','bytes','count','code','status','cpuPercent','rss','heapUsed','eventLoopMs','eventLoopP99Ms','gcCount','gcMs','bufferedBytes','connections','method','kind','boardId','runId','connectionId','nodeId','requestId','firstTime','lastTime','maxDurationMs','pingMs','syncCount','syncBytes','updateCount','updateBytes','snapshotThroughSeq','reconnects','viaProxy','viaCloudflare']);
 const enums=new Set(['queued','running','success','failed','cancelled','connected','disconnected','connecting','GET','POST','PUT','PATCH','DELETE','OPTIONS','HEAD','board','demo','local','run','sync','offline','online','hidden','visible','reused','error']);
 export function safeFields(input={}) {
  const out={};
@@ -68,11 +68,16 @@ export function observeServer(server){
  if(!enabled)return;
  const lag=monitorEventLoopDelay({resolution:20});lag.enable();
  let cpu=process.cpuUsage(), last=performance.now(), requests=0,duration=0,max=0;
+ let gcCount=0,gcMs=0;
+ const gc=new PerformanceObserver(list=>{
+  for(const entry of list.getEntries()){gcCount++;gcMs+=entry.duration;}
+ });
+ gc.observe({entryTypes:['gc']});
  const timer=setInterval(()=>{
   const now=performance.now(), delta=process.cpuUsage(cpu),memory=process.memoryUsage(),eventLoopMs=lag.max/1e6;
-  diagnostic('system.performance',{cpuPercent:(delta.user+delta.system)/(now-last)/10,rss:memory.rss,heapUsed:memory.heapUsed,eventLoopMs},eventLoopMs>250?'warn':'info');
+  diagnostic('system.performance',{cpuPercent:(delta.user+delta.system)/(now-last)/10,rss:memory.rss,heapUsed:memory.heapUsed,eventLoopMs,eventLoopP99Ms:lag.percentile(99)/1e6,gcCount,gcMs},eventLoopMs>250?'warn':'info');
   diagnostic('api.summary',{count:requests,durationMs:duration,maxDurationMs:max});
-  requests=0;duration=0;max=0;cpu=process.cpuUsage();last=now;lag.reset();
+  requests=0;duration=0;max=0;gcCount=0;gcMs=0;cpu=process.cpuUsage();last=now;lag.reset();
  },5000);timer.unref();
  server.prependListener('request',(req,res)=>{
   const start=performance.now(),requestId=randomUUID();req[requestKey]=requestId;
@@ -85,7 +90,7 @@ export function observeServer(server){
   });
   res.once('close',()=>{if(!res.writableFinished)diagnostic('api.aborted',{...meta,durationMs:performance.now()-start},'warn');});
  });
- server.once('close',()=>{clearInterval(timer);lag.disable();diagnostic('system.closed');});
+ server.once('close',()=>{clearInterval(timer);lag.disable();gc.disconnect();diagnostic('system.closed');});
  server.once('listening',()=>diagnostic('system.listening'));
 }
 export function observeSocket(ws,kind,boardId,request){
