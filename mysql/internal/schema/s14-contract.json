@@ -3568,6 +3568,291 @@
         }
       ],
       "checks": []
+    },
+    {
+      "name": "notifications",
+      "source": "mysql/migrations/014_sharing_notifications.sql",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS notifications (\n  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,\n  recipient_id CHAR(36) NOT NULL,\n  event_kind VARCHAR(48) NOT NULL,\n  resource_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  event_key VARCHAR(128) NOT NULL,\n  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  read_at TIMESTAMP(3) NULL DEFAULT NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_notification_event (recipient_id, event_kind, event_key),\n  KEY ix_notifications_page (recipient_id, id),\n  KEY ix_notifications_unread (recipient_id, read_at, id),\n  CONSTRAINT fk_notifications_user FOREIGN KEY (recipient_id) REFERENCES user_accounts(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "BIGINT UNSIGNED NOT NULL AUTO_INCREMENT",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": "auto_increment"
+        },
+        {
+          "name": "recipient_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "event_kind",
+          "definition": "VARCHAR(48) NOT NULL",
+          "type": "varchar(48)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "resource_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "event_key",
+          "definition": "VARCHAR(128) NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)",
+          "type": "timestamp(3)",
+          "nullable": false,
+          "collation": null,
+          "default": "current_timestamp(3)",
+          "extra": ""
+        },
+        {
+          "name": "read_at",
+          "definition": "TIMESTAMP(3) NULL DEFAULT NULL",
+          "type": "timestamp(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_notification_event",
+          "unique": true,
+          "columns": [
+            "recipient_id",
+            "event_kind",
+            "event_key"
+          ]
+        },
+        {
+          "name": "ix_notifications_page",
+          "unique": false,
+          "columns": [
+            "recipient_id",
+            "id"
+          ]
+        },
+        {
+          "name": "ix_notifications_unread",
+          "unique": false,
+          "columns": [
+            "recipient_id",
+            "read_at",
+            "id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_notifications_user",
+          "columns": [
+            "recipient_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
+    },
+    {
+      "name": "board_access_requests",
+      "source": "mysql/migrations/014_sharing_notifications.sql",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS board_access_requests (\n  id CHAR(36) NOT NULL,\n  board_id VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  user_id CHAR(36) NOT NULL,\n  role VARCHAR(16) NOT NULL,\n  reason VARCHAR(400) NOT NULL,\n  status VARCHAR(16) NOT NULL,\n  pending_slot TINYINT UNSIGNED NULL,\n  created_at TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),\n  responded_at TIMESTAMP(3) NULL DEFAULT NULL,\n  reviewer_id CHAR(36) NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_request_pending (board_id, user_id, pending_slot),\n  KEY ix_request_queue (board_id, status, created_at),\n  KEY ix_request_rate (user_id, created_at),\n  KEY ix_request_reviewer (reviewer_id),\n  CONSTRAINT fk_request_board FOREIGN KEY (board_id) REFERENCES boards(id) ON DELETE CASCADE,\n  CONSTRAINT fk_request_user FOREIGN KEY (user_id) REFERENCES user_accounts(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "board_id",
+          "definition": "VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(128)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "user_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "role",
+          "definition": "VARCHAR(16) NOT NULL",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "reason",
+          "definition": "VARCHAR(400) NOT NULL",
+          "type": "varchar(400)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "definition": "VARCHAR(16) NOT NULL",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "pending_slot",
+          "definition": "TINYINT UNSIGNED NULL",
+          "type": "tinyint unsigned",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3)",
+          "type": "timestamp(3)",
+          "nullable": false,
+          "collation": null,
+          "default": "current_timestamp(3)",
+          "extra": ""
+        },
+        {
+          "name": "responded_at",
+          "definition": "TIMESTAMP(3) NULL DEFAULT NULL",
+          "type": "timestamp(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "reviewer_id",
+          "definition": "CHAR(36) NULL",
+          "type": "char(36)",
+          "nullable": true,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_request_pending",
+          "unique": true,
+          "columns": [
+            "board_id",
+            "user_id",
+            "pending_slot"
+          ]
+        },
+        {
+          "name": "ix_request_queue",
+          "unique": false,
+          "columns": [
+            "board_id",
+            "status",
+            "created_at"
+          ]
+        },
+        {
+          "name": "ix_request_rate",
+          "unique": false,
+          "columns": [
+            "user_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "ix_request_reviewer",
+          "unique": false,
+          "columns": [
+            "reviewer_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_request_board",
+          "columns": [
+            "board_id"
+          ],
+          "table": "boards",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        },
+        {
+          "name": "fk_request_user",
+          "columns": [
+            "user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        }
+      ],
+      "checks": []
     }
   ]
 }

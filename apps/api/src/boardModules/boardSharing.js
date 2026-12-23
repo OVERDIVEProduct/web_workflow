@@ -1,16 +1,23 @@
 import { readJsonBody } from '../readJsonBody.js';
 import { getAccountSession } from '../accountSessions.js';
-import { allowsLocalUnverifiedInvitation } from './memberAccessPolicy.js';
 import { createBoardShareRepository } from './boardShareRepository.js';
 
 const reply=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return true;};
-export function allowsUnverifiedBoardInvitation(env,req){
-  return allowsLocalUnverifiedInvitation(env, req, 'OVERDRIVE_UNVERIFIED_BOARD_INVITE_DEV');
+const rates=new Map();
+function overLimit(userId,kind) {
+  const now=Date.now();
+  for(const [key,slot] of rates)if(slot.until<=now)rates.delete(key);
+  const key=userId+':'+kind;
+  if(!rates.has(key)){
+    if(rates.size>=5000)return true;
+    rates.set(key,{until:now+60000,count:0});
+  }
+  return ++rates.get(key).count>(kind==='member-search'?30:12);
 }
 // Preserve existing URL family for the original Dialog and inbox; no redeemable token route.
-export async function handleBoardSharingRequest({req,res,pathname,pool,allowedOrigins=new Set(),rooms,journal,repository=createBoardShareRepository(pool,{allowUnverifiedInvitation:allowsUnverifiedBoardInvitation(process.env,req),checkSession:db=>getAccountSession(db,req),journal})}){
+export async function handleBoardSharingRequest({req,res,pathname,pool,allowedOrigins=new Set(),rooms,journal,repository=createBoardShareRepository(pool,{checkSession:db=>getAccountSession(db,req),journal})}){
   const inbox=pathname.match(/^\/api\/board-guest-invitations(?:\/([^/]+)\/(accept|reject))?$/);
-  const board=pathname.match(/^\/api\/boards\/([^/]+)\/(sharing|guests)(?:\/([^/]+))?$/);
+  const board=pathname.match(/^\/api\/boards\/([^/]+)\/(sharing|guests|member-search|access-requests)(?:\/([^/]+))?$/);
   if(!inbox&&!board)return false;
   try{
     const actor=await getAccountSession(pool,req);if(!actor)return reply(res,401,{error:'請先登入。'});
@@ -24,14 +31,26 @@ export async function handleBoardSharingRequest({req,res,pathname,pool,allowedOr
     let result,status=200,boardId;
     if(inbox){
       if(!inbox[1]&&method==='GET')return reply(res,200,{accountId:actor.id,invitations:await repository.inbox(actor)});
-      if(inbox[1]&&method==='POST'){result=await repository.respond(actor,decodeURIComponent(inbox[1]),inbox[2]==='accept');boardId=result.boardId;}
+      if(inbox[1]&&method==='POST'){result=await repository.respond(actor,decodeURIComponent(inbox[1]),inbox[2]==='accept',body.expectedRole);boardId=result.boardId;}
     }else{
       boardId=decodeURIComponent(board[1]);const kind=board[2],id=board[3]&&decodeURIComponent(board[3]);
+      if(kind==='member-search'&&!id&&method==='POST'){
+        if(overLimit(actor.id,kind))return reply(res,429,{error:'查詢過於頻繁，請稍後再試。'});
+        result=await repository.search(actor,boardId,body.term);
+      }
+      if(kind==='access-requests'){
+        if(!id&&method==='GET')result=await repository.own(actor,boardId);
+        if(!id&&method==='POST'){
+          if(overLimit(actor.id,kind))return reply(res,429,{error:'申請過於頻繁，請稍後再試。'});
+          result=await repository.submit(actor,boardId,body);status=201;
+        }
+        if(id&&method==='POST')result=await repository.decide(actor,boardId,id,body.decision);
+      }
       if(kind==='sharing'&&!id&&method==='GET')return reply(res,200,{accountId:actor.id,...await repository.sharing(actor,boardId)});
       if(kind==='sharing'&&!id&&method==='PUT')result=await repository.updateRules(actor,boardId,body);
       if(kind==='guests'&&!id&&method==='POST'){result=await repository.invite(actor,boardId,body);status=201;}
       // Mutation uses an immutable invitation ID, never an email address that can be reassigned.
-      if(kind==='guests'&&['PUT','DELETE'].includes(method))result=await repository.change(actor,boardId,id??body.invitationId,body.permission,method==='DELETE');
+      if(kind==='guests'&&['PUT','DELETE'].includes(method))result=await repository.change(actor,boardId,id??body.invitationId,body.permission,method==='DELETE',body.expectedStatus);
     }
     if(!result)return reply(res,405,{error:'Method not allowed'});
     // After commit only. Existing local recheck; cross-process invalidation is S09.

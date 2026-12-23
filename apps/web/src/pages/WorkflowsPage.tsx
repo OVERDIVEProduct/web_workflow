@@ -1,6 +1,9 @@
+import { useConfirmAction } from '../components/ui/ConfirmAction';
 import { metadataChanged } from '../features/workflow/api/metadataEvents';
+import { sharingFailure, sharingSuccess } from '../features/workflow/sharingFeedback';
 import { useEffect, useState } from 'react';
-import { useOutletContext, useSearchParams } from 'react-router';
+import { ROUTES } from '../app/routes';
+import { useNavigate, useOutletContext, useSearchParams } from 'react-router';
 import PageTitle from '../components/ui/PageTitle';
 import { filterBoardList, type BoardScope } from '../features/workflow/boardState';
 import BoardCards from '../components/ui/BoardCards';
@@ -14,7 +17,10 @@ import { t } from '../features/preferences/translations';
 
 export default function WorkflowsPage() {
   const { language } = usePreferences();
-  const { boards, boardListError, boardListLoading, openCreate } = useOutletContext<WorkspaceContext>();
+  const {confirm,confirmation}=useConfirmAction();
+  const { boards, boardListError, boardListLoading, openCreate, onInvitationAccepted } = useOutletContext<WorkspaceContext>();
+  const navigate=useNavigate();
+  const [message,setMessage]=useState('');
   const [params] = useSearchParams();
   const [scope,setScope]=useState<'all'|BoardScope>('all');
   const [teamId,setTeamId]=useState(''); const [projectId,setProjectId]=useState('');
@@ -29,9 +35,25 @@ export default function WorkflowsPage() {
   useEffect(()=>{const changed=()=>{setPrincipal(getRegisteredAccountId());};window.addEventListener(accountChanged,changed);window.addEventListener('storage',changed);return()=>{window.removeEventListener(accountChanged,changed);window.removeEventListener('storage',changed);};},[]);
   useEffect(()=>{let live=true,epoch=0;setInvitations([]);const refresh=()=>{const number=++epoch;if(principal)void fetchBoardGuestInvitations(principal).then(v=>{if(live&&number===epoch&&getRegisteredAccountId()===principal)setInvitations(v);}).catch(()=>{if(live&&number===epoch)setInvitations([]);});};refresh();window.addEventListener('focus',refresh);window.addEventListener(metadataChanged,refresh);return()=>{live=false;window.removeEventListener('focus',refresh);window.removeEventListener(metadataChanged,refresh);};},[principal]);
   async function respond(id: string, action: 'accept' | 'reject') {
+    if(invitationBusy)return;
     setInvitationBusy(true); setInvitationError('');
-    try { await respondBoardGuestInvitation(id, action,principal??''); if (action === 'accept') { window.location.reload(); return; } setInvitations(await fetchBoardGuestInvitations(principal??undefined)); }
-    catch (issue) { setInvitationError(issue instanceof Error ? issue.message : t(language, 'invitationProcessFailed')); }
+    const invitation=invitations.find(item=>item.id===id);
+    setMessage('');
+    try {
+      if(!invitation||!principal)throw new Error('邀請已失效，請重新確認。');
+      const result=await respondBoardGuestInvitation(id,action,principal,invitation.permission);
+      if(getRegisteredAccountId()!==principal)return;
+      setInvitations(current=>current.filter(i=>i.id!==id));
+      window.dispatchEvent(new Event(metadataChanged));
+      if (action === 'accept') {
+        onInvitationAccepted(result.boardId);
+        navigate(ROUTES.workflow(result.boardId));
+      } else setMessage(sharingSuccess('decline', language));
+    } catch(issue) {
+      if (getRegisteredAccountId() !== principal) return;
+      setInvitationError(sharingFailure(action === 'accept' ? 'accept' : 'decline', issue, language));
+      window.dispatchEvent(new Event(metadataChanged));
+    }
     finally { setInvitationBusy(false); }
   }
   const query = params.get('q')?.trim().toLocaleLowerCase() ?? '';
@@ -49,7 +71,21 @@ export default function WorkflowsPage() {
     <PageTitle title={t(language, 'navBoards')} actions={<button type="button" className="primary-button" onClick={openCreate}>{t(language, 'createNewBoard')}</button>} />
     {boardListLoading && <p className="notice" role="status">{t(language, 'loadingBoardList')}</p>}
     {boardListError && <p className="notice" role="status">{boardListError}{t(language, 'boardListUnconfirmedDetailed')}</p>}
-    {principal===getRegisteredAccountId() && invitations.length > 0 && <section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title"><h2 id="board-guest-invitations-title">{t(language, 'boardInvitations')}</h2>{invitations.map(invite => <article key={invite.id}><div><strong>{invite.boardName}</strong><p>{invite.email} · {invite.permission} · {invite.expiresAt?`${t(language, 'expiresAt')} ${new Date(invite.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW')}`:t(language, 'neverExpires')}</p></div><div><button type="button" className="primary-button" disabled={invitationBusy} onClick={() => void respond(invite.id, 'accept')}>{t(language, 'accept')}</button><button type="button" className="team-secondary" disabled={invitationBusy} onClick={() => void respond(invite.id, 'reject')}>{t(language, 'reject')}</button></div></article>)}{invitationError && <p className="notice" role="alert">{invitationError}</p>}</section>}
+    {confirmation}
+    {invitationError&&<p role="alert">{invitationError}</p>}
+    {message&&<p role="status">{message}</p>}
+    {principal===getRegisteredAccountId() && invitations.length>0&&<section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title">
+      <h2 id="board-guest-invitations-title">{t(language,'boardInvitations')}</h2>
+      {invitations.map(i=><article key={i.id}>
+        {i.avatar&&<img alt="" src={i.avatar}/>}
+        <div><strong>{i.inviterName} {language==='en'?'invited you to':'邀請你加入'}「{i.boardName}」</strong>
+          <p>{i.projectName&&i.projectName+" · "}{i.permission} · {language==='en'?'Sent':'邀請時間'} {new Date(i.createdAt).toLocaleString()} · {i.expiresAt?t(language,'expiresAt')+' '+new Date(i.expiresAt).toLocaleString():t(language,'neverExpires')}</p>
+        </div>
+        <div><button className="primary-button" disabled={invitationBusy} onClick={()=>void respond(i.id,'accept')}>{language==='en'?'Accept and open board':'接受並開啟白板'}</button>
+          <button className="team-secondary" disabled={invitationBusy} onClick={()=>confirm({title:t(language,'reject')+'？',detail:i.inviterName+' · '+i.boardName+' · '+i.email,label:t(language,'reject'),execute:()=>void respond(i.id,'reject')})}>{t(language,'reject')}</button>
+        </div>
+      </article>)}
+    </section>}
     <section aria-labelledby="boards-heading">
       <div className="section-heading">
         <h2 id="boards-heading">{query ? t(language, 'searchResults') : t(language, 'recentBoards')}</h2>

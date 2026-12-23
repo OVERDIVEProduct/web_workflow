@@ -1,5 +1,6 @@
 import { onboarding } from "./onboarding.js";
 import { withRequestDiagnostics, flushDiagnostics, diagnostic, observeServer, diagnosticsEnabled, recordClientEvent } from "./diagnostics/log.js";
+import { notificationInbox } from './sharingNotifications.js';
 import { inbox } from "./commentNotifications.js";
 import { createMetadataFeed } from './metadataFeed.js';
 import { attachDemoRooms } from './demoRooms.js';
@@ -243,6 +244,22 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
     }
     if (await demoRooms.handleHttp(req, res, url)) return;
     if (await handlePayments(req, res, url)) return;
+    if (url.pathname === "/api/notifications") {
+      const post = req.method === "POST";
+      if (!post && req.method !== "GET") return sendJson(res,405,{});
+      if (post && !boardOrigins.has(req.headers.origin)) return sendJson(res,403,{});
+      const session = await getAccountSession(pool,req);
+      const params=url.searchParams;
+      if (!session || session.id !== params.get('account')) return sendJson(res,401,{});
+      const read=post?params.get('read'):null, filter=params.get('filter')||'all';
+      const board=params.get('board'), before=params.get('before'), commentBefore=params.get('commentBefore');
+      if (!['all','unread','comments','permissions','invitations','requests'].includes(filter)
+        || (post && read!=='all' && !/^[cn][1-9][0-9]{0,19}$/.test(read))
+        || [before,commentBefore].some(id=>id&&!/^[1-9][0-9]{0,19}$/.test(id)) || board?.length>128) return sendJson(res,400,{});
+      const result=await boardPersistence.repository.transaction(db=>notificationInbox(db,session,
+        {read,filter,board,before,commentBefore,countOnly:!post&&params.has('count')}));
+      return sendJson(res,result?200:404,result??{});
+    }
     if (url.pathname === "/api/comment-notifications") {
       const post = req.method === "POST";
       if (!post && req.method !== "GET") return sendJson(res, 405, {});
@@ -307,7 +324,7 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       return sendJson(res, 200, { ok: true });
     }
     if (isLegacyGuestRoute(url.pathname))
-      return sendJson(res, 410, { error: "匿名白板邀請已停用，請使用正式會員邀請。" });
+      return sendJson(res, 410, { error: "匿名白板邀請已停用，請改用「分享」邀請會員。" });
     if (
       boardAclAdapter.supportsPersonalBoards === true &&
       url.pathname.startsWith("/api/boards") &&

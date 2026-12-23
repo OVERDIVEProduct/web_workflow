@@ -16,6 +16,7 @@ test('S10 board audience uses actual read eligibility plus valid inbox, preserve
    if(sql.startsWith('SELECT i.invited_user_id')){assert.match(sql,/i\.expires_at>CURRENT_TIMESTAMP/);assert.match(sql,/i\.email_snapshot=LOWER/);return [[{user_id:'pending'}]];}
    if(sql.includes('FROM board_invitations'))return [[{invited_user_id:'expired'},{invited_user_id:'pending'}]];
    if(sql.startsWith('SELECT id,email'))return [args.map(id=>({id,email:'private-'+id+'@invalid.example'}))];
+   if(sql.startsWith('INSERT INTO notifications')){assert.deepEqual(args.slice(0,3),['allowed','permission.removed','b']);return [{affectedRows:1}];}
    if(sql.startsWith('SELECT version'))return [[{version:schemaVersion}]];
    if(sql.startsWith('INSERT INTO audit_logs')){audits.push(JSON.parse(args[5]));return [{affectedRows:1}];}
    if(sql.startsWith('INSERT INTO event_outbox')){outbox.push(JSON.parse(args[0]));return [{affectedRows:1}];}

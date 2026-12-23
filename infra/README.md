@@ -12,7 +12,13 @@ docker compose -f infra/compose.yaml ps
 docker compose -f infra/compose.yaml logs --tail 100 gateway api execution collaboration mysql
 ```
 
-首次啟動會建立本機密碼檔和兩個資料卷，並在空 MySQL 資料卷只執行 `mysql/S14_全新資料庫初始化.sql`（28 表）。既有舊版資料卷不會自動升級；應先備份並核對 [S14 資料庫架構](../docs/DATABASE_ARCHITECTURE.md)，不可刪除資料卷來解決版本錯誤。密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
+首次啟動會建立本機密碼檔和兩個資料卷。全新 MySQL 資料卷只執行 [S14 初始化 SQL](../mysql/S14_全新資料庫初始化.sql)，直接建立修訂 015 的 32 張表。既有資料卷不會自動升級。
+
+**已有容器資料時**，先按[備份和還原](#備份和還原)保存資料並核對 [S14 架構](../docs/DATABASE_ARCHITECTURE.md)。若版本不符，交由維護者在另一個環境演練。不要刪除資料卷或重匯初始化檔。
+
+主機 3307 映射到容器 3306 時，只可在確認是本人開發庫且連線設定指向該映射埠後，用 `npm.cmd run db:status:local` 唯讀檢查。`db:update` 會拒絕這種映射。`db:seed:local` 固定使用主機的 3306，可能連到另一個實例，勿用於此容器。
+
+密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
 
 | 網站路徑 | 服務 |
 | --- | --- |
@@ -79,7 +85,7 @@ Invoke-RestMethod 'http://127.0.0.1:8088/backend/healthz'
 
 ## 備份和還原
 
-下列指令會短暫停止 Docker 版網頁入口與協作服務，產生 MySQL 的文字 SQL 和協作資料的壓縮檔，然後恢復服務。
+以下僅適用於本專案的 Docker Compose。原生 Windows 個人開發庫請看[組員備份與復原步驟](../docs/DATABASE_MIGRATION_GUIDE.md#備份與失敗復原)。下列指令會短暫停止 Docker 版網頁入口與協作服務，產生 MySQL 的文字 SQL 和協作資料的壓縮檔，然後恢復服務。
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File infra/backup.ps1
@@ -116,4 +122,4 @@ Remove-Item Env:OVERDRIVE_WEB_PORT, Env:OVERDRIVE_MYSQL_PORT
 
 ### 舊 Windows MySQL 資料
 
-先以 Workbench **Data Export** 備份完整舊 `overdrive` schema。S14 目標是全新資料庫，沒有已驗收的舊庫自動遷移路徑；不要直接匯入或覆寫 S14 已初始化的資料庫。
+先以 Workbench **Data Export** 備份完整舊 `overdrive` schema。此處指容器內的全新 S14 資料庫，容器舊庫不支援本機工具自動遷移；不要直接匯入或覆寫 S14 已初始化的資料庫。

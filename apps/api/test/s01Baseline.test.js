@@ -39,7 +39,7 @@ function fixture({ role = '編輯者', override, mode = '團隊成員皆可存�
       if (sql.includes('FROM board_members i JOIN boards b')) return [exists && guest ? [{ ...board, guestPermission: guest }] : []];
       if (sql.includes("SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules")) return [allowed || override ? [{ permission: override, isAllowed: Number(allowed) }] : []];
       if (sql.includes('SELECT role AS permission FROM board_members')) return [guest ? [{ permission: guest }] : []];
-      if (sql.includes('FROM board_member_rules r JOIN') || sql.includes('SELECT m.user_id AS userId,LOWER(u.email) AS email,m.role FROM team_members') || sql.includes('FROM board_invitations i JOIN')) return [[]];
+      if (sql.includes('FROM board_member_rules r JOIN') || sql.includes('FROM team_members m JOIN user_accounts') || sql.includes('FROM board_access_requests') || sql.includes('FROM board_invitations i JOIN')) return [[]];
       if (/^\s*(INSERT|DELETE|UPDATE)\b/i.test(sql)) { writes.push({ sql, params }); return [{ affectedRows: 1 }]; }
       throw new Error(`Unexpected SQL: ${sql}`);
     },
@@ -80,6 +80,8 @@ test('S01 team list uses effective role, deduplicates guest/member overlap and d
     [{role:'檢視者',override:'編輯者',guest:'檢視者'}, 'editor'],
     [{role:'檢視者',creator:true}, 'owner'],
     [{role:'編輯者',mode:'僅限指定成員',guest:'編輯者'}, null],
+    [{role:'檢視者',mode:'僅限指定成員',override:'編輯者',allowed:false}, null],
+    [{role:'檢視者',mode:'僅限指定成員',override:'編輯者',allowed:true}, 'editor'],
     [{role:null,guest:'編輯者'}, 'guest-editor'],
     [{role:null,guest:'檢視者'}, 'guest-viewer'],
   ]) {

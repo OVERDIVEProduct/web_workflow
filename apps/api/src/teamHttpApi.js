@@ -1,13 +1,8 @@
 import { getAccountSession } from './accountSessions.js';
 import { readJsonBody } from './readJsonBody.js';
-import { allowsLocalUnverifiedInvitation } from './boardModules/memberAccessPolicy.js';
 import { createTeamRepository } from './teamRepository.js';
 const reply=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return true;};
-// This exception never changes account verification evidence, and is not available through a public tunnel.
-export function allowsUnverifiedTeamInvitation(env,req) {
-  return allowsLocalUnverifiedInvitation(env, req, 'OVERDRIVE_UNVERIFIED_TEAM_INVITE_DEV');
-}
-export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,journal,repository=createTeamRepository(pool,{allowUnverifiedInvitation:allowsUnverifiedTeamInvitation(process.env,req),journal})}) {
+export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,journal,repository=createTeamRepository(pool,{journal})}) {
   const team=pathname.match(/^\/api\/teams(?:\/([^/]+)(?:\/(members|invitations)(?:\/([^/]+))?)?)?$/);
   const inbox=pathname.match(/^\/api\/team-invitations(?:\/([^/]+)\/(accept|reject))?$/);
   if(!team&&!inbox)return false;

@@ -41,7 +41,7 @@ runBoardTest("board-lock-execute", async (browser) => {
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   const [response] = await Promise.all([
     page.waitForResponse("**/boards/" + board + "/runs"),
-    page.getByText("Execute Workflow", { exact: true }).click(),
+    page.getByText("執行工作流程", { exact: true }).click(),
   ]);
   assert(response.ok(), JSON.stringify((await response.text()).slice(0, 200)));
   const run = (await response.json()).runId;

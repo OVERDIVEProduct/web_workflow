@@ -144,8 +144,17 @@ export class BoardCollaborationRooms {
         // metadata events handle idle connections; this also covers dispatcher lag.
         for (const socket of [...room.connections]) {
           if(socket.boardActor?.revalidateReads&&this.service.repository?.transaction){
-            try{if(!await this.service.repository.transaction(db=>socket.boardActor.authorizeBoard(db,boardId,socket.boardCanEdit ? "board:edit" : "board:read")))throw Error("Access revoked");}
-            catch{this.#disconnect(room,socket,4403,"Board access revoked or unverifiable");continue;}
+            try {
+              const allowed=await this.service.repository.transaction(db =>
+                socket.boardActor.authorizeBoard(db,boardId,socket.boardCanEdit ? "board:edit" : "board:read"));
+              if (!allowed) {
+                this.#disconnect(room,socket,4403,"Board access changed");
+                continue;
+              }
+            } catch {
+              this.#disconnect(room,socket,1011,"Board access check unavailable");
+              continue;
+            }
           }
           if (!room.connections.has(socket)) continue;
           if (socket.viewerDoc) {
@@ -456,10 +465,16 @@ export class BoardCollaborationRooms {
       // The common ACL decides effective access, including any surviving inheritance.
       try {
         if(this.service.repository?.transaction&&actor?.authorizeBoard){
-          if(!await this.service.repository.transaction(db=>actor.authorizeBoard(db,boardId,"board:read")))throw Error("Access revoked");
+          const edit=await this.service.repository.transaction(async db=>{
+            if(!await actor.authorizeBoard(db,boardId,"board:read"))return null;
+            return Boolean(await actor.authorizeBoard(db,boardId,"board:edit"));
+          });
+          if(edit===null)this.#disconnect(room,socket,4403,"Board access revoked");
+          else if(typeof socket.boardCanEdit==='boolean'&&edit!==socket.boardCanEdit)
+            this.#disconnect(room,socket,4410,"Role changed; reconnect");
         }else await this.service.loadBoard(boardId,actor);
       }
-      catch { this.#disconnect(room,socket,4403,"Board access revoked or unverifiable"); }
+      catch { this.#disconnect(room,socket,1011,"Board access check unavailable"); }
     }
   }
 

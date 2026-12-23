@@ -71,11 +71,11 @@ export async function applySchema(db, plan) {
   await assertForeignKeyData(db);
 }
 
-export async function assertForeignKeyData(db) {
+export async function assertForeignKeyData(db, contract = schemaContract) {
   const [tables] = await db.query("SELECT TABLE_NAME AS name FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE='BASE TABLE'");
   const present = new Set(tables.map(t => t.name));
   const violations = [];
-  for (const t of schemaContract.tables.filter(t => present.has(t.name))) {
+  for (const t of contract.tables.filter(t => present.has(t.name))) {
     for (const fk of t.foreignKeys.filter(f => present.has(f.table))) {
       const assigned = fk.columns.map(column => 'child.' + ident(column) + ' IS NOT NULL').join(' AND ');
       const joined = fk.columns.map((column,i) => 'parent.' + ident(fk.refColumns[i]) + '=child.' + ident(column)).join(' AND ');

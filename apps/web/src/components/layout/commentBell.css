@@ -13,3 +13,7 @@
 .notice-body img { border-radius: 50%; }
 .comment-inbox footer { font-size: 12px; }
 .comment-inbox p { text-align: center; padding: 18px; }
+
+.notice-tabs { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px; }
+.notice-tabs button { padding: 5px 8px; border-radius: 8px; }
+.notice-tabs button[aria-pressed=true] { background: var(--accent); color: var(--text-primary); }

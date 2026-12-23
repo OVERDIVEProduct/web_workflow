@@ -219,6 +219,9 @@ runBoardTest("board-lock-live", async (browser) => {
   await b.reload();
   await expect(lock(b)).toHaveAttribute("aria-pressed", "false");
   await expect(b.locator(".react-flow__node")).toHaveCount(2);
+  const changed=a.getByRole("dialog",{name:"你的權限已變更"});
+  await expect(changed).toContainText("目前只能查看白板內容");
+  await changed.getByRole("button",{name:"我知道了"}).click();
   console.log("PASS viewer transition, reload");
   await lock(a).click();
   await button(b, "範本").click();
@@ -260,12 +263,12 @@ runBoardTest("board-lock-live", async (browser) => {
       const page = await client(guest);
       await lock(page).click();
       await expect(button(page, "新增便條紙")).toBeDisabled();
-      await expect(button(page, "Execute Workflow")).toBeEnabled({
+      await expect(button(page, "執行工作流程")).toBeEnabled({
         enabled: index === 0,
       });
       await lock(page).click();
       await expect(lock(page)).toHaveAttribute("aria-pressed", "false");
-      await expect(button(page, "Execute Workflow")).toBeEnabled({
+      await expect(button(page, "執行工作流程")).toBeEnabled({
         enabled: index === 0,
       });
       if (index === 0) {

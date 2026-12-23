@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createBoardShareRepository,boardInvitationDays } from '../src/boardModules/boardShareRepository.js';
-import { handleBoardSharingRequest,allowsUnverifiedBoardInvitation } from '../src/boardModules/boardSharing.js';
+import { handleBoardSharingRequest } from '../src/boardModules/boardSharing.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { hashSessionToken } from '../src/accountSessions.js';
 const owner={id:'owner-id',email:'owner@invalid.example'}, recipient={id:'recipient-id',email:'recipient@invalid.example'}, other={id:'other-id',email:'other@invalid.example'};
@@ -10,7 +10,7 @@ const boardId='board-a', origin='http://localhost:5173';
 const inviteInput={email:recipient.email,permission:'檢視者'};
 // Strict SQL protocol fixture. Records calls, checks identity/locking parameters, rolls back
 // its own model on injected failure. Not a SQL engine, nor evidence of real DB isolation.
-function fixture({scope='personal',verified=true,allowDev=false,recipientRole=null,unknown=false,ambiguous=false,sessionChanged=false,failGrant=false,journal}={}){
+function fixture({scope='personal',verified=true,recipientRole=null,unknown=false,ambiguous=false,sessionChanged=false,failGrant=false,journal}={}){
   const org=scope!=='personal',project=scope==='project';
   const accounts=[{...owner,verified:1},{...recipient,verified:verified?1:0},{...other,verified:1}];
   let state={invites:[],grants:[],rules:[]};let now=100000000;const events=[],writes=[],reads=[];
@@ -21,6 +21,15 @@ function fixture({scope='personal',verified=true,allowDev=false,recipientRole=nu
   const pool={async getConnection(){let snap;return {async beginTransaction(){events.push('begin');snap=structuredClone(state);},async commit(){events.push('commit');},async rollback(){events.push('rollback');state=snap;},release(){events.push('release');},execute:pool.execute};},async execute(sql,a=[]){
     const read=r=>[r];const write=()=>{writes.push([sql,a]);return [{affectedRows:1}];};
     reads.push([sql,a]);
+    if(sql.includes('FROM JSON_TABLE(')){
+      assert.equal(a[0],'團隊成員皆可存取');
+      return read(JSON.parse(a[1]).flatMap(([board,userId],i)=>{
+        if (board!==boardId)return [];
+        const rule=state.rules.find(r=>r[0]===board&&r[1]===userId);
+        const grant=state.grants.find(g=>g.board_id===board&&g.user_id===userId&&active(g));
+        return [{...context(userId),pos:i+1,userId,isAllowed:rule?.[2],permission:rule?.[3],directPermission:grant?.role}];
+      }));
+    }
     if(sql.startsWith('SELECT id,project_id,direct_team_id FROM boards')){assert.match(sql,/FOR UPDATE/);events.push('board-lock');return read(a[0]===boardId?[{id:boardId,project_id:project?'project-a':null,direct_team_id:scope==='team'?'team-a':null}]:[]);}
     if(sql.startsWith('SELECT id,team_id FROM projects')){events.push('project-lock');return read([{id:'project-a',team_id:'team-a'}]);}
     if(sql.startsWith('SELECT id FROM teams')){events.push('team-lock');return read([{id:'team-a'}]);}
@@ -30,6 +39,7 @@ function fixture({scope='personal',verified=true,allowDev=false,recipientRole=nu
     if(sql.includes('FROM boards b')&&sql.includes('AS creatorId'))return read(a.at(-1)===boardId?[context(a[1])]:[]);
     if(sql.startsWith('SELECT role_override AS permission'))return read(state.rules.filter(r=>r[0]===a[0]&&r[1]===a[1]).map(r=>({isAllowed:r[2],permission:r[3]})));
     if(sql.startsWith('SELECT role AS permission FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)).map(g=>({permission:g.role})));
+    if(sql.includes('FROM board_access_requests'))return read([]);
     if(sql.startsWith('SELECT id,email FROM user_accounts')){assert.match(sql,/FOR UPDATE/);const m=accounts.filter(x=>x.email===a[0]);return read(unknown?[]:ambiguous?[...m,...m]:m);}
     if(sql.startsWith('SELECT u.id,u.email,')){assert.match(sql,/attempts<5/);assert.match(sql,/LOWER\(v.email\)=LOWER\(u.email\)/);return read(accounts.filter(x=>x.id===a[0]));}
     if(sql.startsWith('SELECT 1 FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)));
@@ -53,7 +63,7 @@ function fixture({scope='personal',verified=true,allowDev=false,recipientRole=nu
     if(sql.startsWith('INSERT INTO board_member_rules')){state.rules.push(a);return write();}
     throw Error(`Unexpected SQL: ${sql}`);
   }};
-  return {repo:createBoardShareRepository(pool,{allowUnverifiedInvitation:allowDev,journal,checkSession:sessionChanged?async()=>other:undefined}),pool,accounts,events,writes,reads,get state(){return state;},advance:days=>{now+=days*86400000;}};
+  return {repo:createBoardShareRepository(pool,{journal,checkSession:sessionChanged?async()=>other:undefined}),pool,accounts,events,writes,reads,get state(){return state;},advance:days=>{now+=days*86400000;}};
 }
 test('S08 five invite durations; default 24h and forever NULL, no invalid option',async()=>{
   for(const [value,days] of [[undefined,1],['24h',1],['3d',3],['7d',7],['30d',30],['forever',null]]){
@@ -76,12 +86,20 @@ test('S08 acceptance checks ID + email + state + ownership, grant survives invit
   await f.repo.respond(recipient,id,true);assert.deepEqual(f.state.grants,[{board_id:boardId,user_id:recipient.id,source_invitation_id:id,role:'檢視者',revoked_at:null}]);assert.equal(f.state.invites[0].status,'已接受');assert.equal(f.state.invites[0].verification_deferred_at,null);
   await assert.rejects(f.repo.respond(recipient,id,true),{status:404});f.advance(30);assert.equal((await f.repo.sharing(owner,boardId)).guests[0].status,'已接受');await assert.rejects(f.repo.invite(owner,boardId,inviteInput),{status:409});
 });
-test('S08 development deferred verification is explicit, audit timestamp is recorded, no member verification write',async()=>{
-  for(const allowDev of [false,true]){const f=fixture({verified:false,allowDev});const {id}=await f.repo.invite(owner,boardId,inviteInput);if(!allowDev){await assert.rejects(f.repo.respond(recipient,id,true),{status:403});assert.equal(f.state.grants.length,0);}else{await f.repo.respond(recipient,id,true);assert.ok(f.state.invites[0].verification_deferred_at);assert.equal(f.state.grants.length,1);}assert.ok(!f.writes.some(([s])=>/UPDATE user_accounts|UPDATE account_login_verifications/.test(s)));}
-  const env={NODE_ENV:'development',API_BIND_HOST:'127.0.0.1',OVERDRIVE_UNVERIFIED_BOARD_INVITE_DEV:'1'},req={headers:{host:'localhost:8787',origin},socket:{remoteAddress:'127.0.0.1'}};
-  assert.equal(allowsUnverifiedBoardInvitation(env,{...req,headers:{host:req.headers.host}}),false);
-  assert.equal(allowsUnverifiedBoardInvitation(env,req),true);for(const change of [{NODE_ENV:'production'},{API_BIND_HOST:'0.0.0.0'},{OVERDRIVE_UNVERIFIED_BOARD_INVITE_DEV:'0'}])assert.equal(allowsUnverifiedBoardInvitation({...env,...change},req),false);
-  assert.equal(allowsUnverifiedBoardInvitation({NODE_ENV:'development',OVERDRIVE_UNVERIFIED_TEAM_INVITE_DEV:'1'},req),false);for(const headers of [{...req.headers,'x-forwarded-for':'127.0.0.1'},{...req.headers,'ngrok-skip-browser-warning':'x'},{...req.headers,origin:'https://public.invalid'},{...req.headers,host:'public.invalid'}])assert.equal(allowsUnverifiedBoardInvitation(env,{...req,headers}),false);
+test('S22 account-bound invitation checks ID and current role without manufacturing verification',async()=>{
+  const f=fixture({verified:false});
+  const {id}=await f.repo.invite(owner,boardId,inviteInput);
+  await assert.rejects(f.repo.respond(other,id,true),{status:404});
+  await assert.rejects(f.repo.respond(recipient,id,true,'編輯者'),{status:409});
+  assert.equal(f.state.grants.length,0);
+  await f.repo.respond(recipient,id,true);
+  assert.ok(f.state.invites[0].verification_deferred_at);
+  assert.ok(f.writes.every(x=>!String(x.sql??x).includes('user_accounts')));
+});
+test('S22 non-selected member override is discarded on restricted boards',async()=>{
+  const f=fixture({scope:'project',recipientRole:'檢視者'});
+  await f.repo.updateRules(owner,boardId,{accessMode:'僅限指定成員',allowedMemberIds:[],memberPermissions:[{userId:recipient.id,permission:'編輯者'}]});
+  assert.deepEqual(f.state.rules,[[boardId,owner.id,1,null]]);
 });
 test('S08 transaction rolls back accepted state on grant failure',async()=>{const f=fixture({failGrant:true});const {id}=await f.repo.invite(owner,boardId,inviteInput);await assert.rejects(f.repo.respond(recipient,id,true),/injected write failure/);assert.equal(f.state.invites[0].status,'待接受');assert.equal(f.state.grants.length,0);assert.ok(f.events.includes('rollback'));});
 test('S08 reject/cancel never grant, role change and revoke target immutable current grant; stale invite cannot alter regrant',async()=>{
