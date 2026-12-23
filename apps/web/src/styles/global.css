@@ -817,9 +817,11 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
   flex: 1;
   border-top: 1px solid var(--input-border-hover);
 }
-.registration-alternatives > div { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.registration-alternatives > div { display: grid; grid-column: 1 / -1; grid-template-columns: 1fr; gap: 8px; }
 .registration-alternatives button {
-  min-height: 36px;
+  width: 100%;
+  min-height: 37px;
+  box-sizing: border-box;
   border: 1px solid var(--input-border-hover);
   border-radius: 8px;
   color: var(--text-primary);
