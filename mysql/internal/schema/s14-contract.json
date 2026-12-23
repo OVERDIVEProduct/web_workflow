@@ -5,7 +5,7 @@
       "name": "user_accounts",
       "source": "mysql/建立註冊帳號資料表.sql:3",
       "collation": "utf8mb4_bin",
-      "ddl": "CREATE TABLE IF NOT EXISTS user_accounts (\n  id CHAR(36) NOT NULL,\n  email VARCHAR(254) NOT NULL,\n  display_name VARCHAR(40) NOT NULL,\n  password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_verified_at DATETIME NULL,\n  avatar_data MEDIUMBLOB NULL,\n  avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_user_accounts_email (email),\n  UNIQUE KEY uq_user_accounts_google_sub (google_sub)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS user_accounts (\n  id CHAR(36) NOT NULL,\n  email VARCHAR(254) NOT NULL,\n  display_name VARCHAR(40) NOT NULL,\n  password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_verified_at DATETIME NULL,\n  avatar_data MEDIUMBLOB NULL,\n  avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  onboarding_stage VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_user_accounts_email (email),\n  UNIQUE KEY uq_user_accounts_google_sub (google_sub)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
       "columns": [
         {
           "name": "id",
@@ -86,6 +86,15 @@
           "nullable": false,
           "collation": null,
           "default": "CURRENT_TIMESTAMP",
+          "extra": ""
+        },
+        {
+          "name": "onboarding_stage",
+          "definition": "VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL",
+          "type": "varchar(16)",
+          "nullable": true,
+          "collation": "ascii_bin",
+          "default": null,
           "extra": ""
         }
       ],

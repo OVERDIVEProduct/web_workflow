@@ -114,7 +114,7 @@ export async function registerAccount(pool, body) {
     const passwordHash = await createPasswordHash(password);
     const id = randomUUID();
     await pool.execute(
-      'INSERT INTO user_accounts (id, email, display_name, password_hash) VALUES (?, ?, ?, ?)',
+      'INSERT INTO user_accounts (id, email, display_name, password_hash, onboarding_stage) VALUES (?, ?, ?, ?, \'home\')',
       [id, email, displayName, passwordHash],
     );
     return { status: 201, body: { id, email, displayName } };
@@ -217,7 +217,7 @@ export async function upsertGoogleAccount(pool, { googleSub, email: rawEmail, di
       } else {
         account = { id: randomUUID() };
         await connection.execute(
-          'INSERT INTO user_accounts (id, email, display_name, password_hash, google_sub) VALUES (?, ?, ?, NULL, ?)',
+          'INSERT INTO user_accounts (id, email, display_name, password_hash, google_sub, onboarding_stage) VALUES (?, ?, ?, NULL, ?, \'home\')',
           [account.id, email, displayName, googleSub],
         );
       }

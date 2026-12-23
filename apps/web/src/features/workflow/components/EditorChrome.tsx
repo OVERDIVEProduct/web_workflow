@@ -178,7 +178,7 @@ export function EditorToolbar({
           <img src={`${toolbarAssets}/${icon}.svg`} width={24} height={24} alt="" />
         </button>
       ))}
-      <button type="button" title={t(language, "comment")} aria-label={t(language, "comment")}
+      <button data-tour="comment" type="button" title={t(language, "comment")} aria-label={t(language, "comment")}
         aria-pressed={commentMode} disabled={!onStartComment} onClick={onStartComment}>
         <img src={`${toolbarAssets}/comment.svg`} width={24} height={24} alt="" />
       </button>
@@ -186,6 +186,7 @@ export function EditorToolbar({
       <button
         type="button"
         className="editor-dock-wide"
+        data-tour="catalog"
         disabled={!onToggleTemplatePanel}
         title={onToggleTemplatePanel ? t(language, "template") : t(language, "templateUnavailable")}
         aria-label={onToggleTemplatePanel ? t(language, "template") : t(language, "templateUnavailable")}

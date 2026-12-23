@@ -1,3 +1,4 @@
+import { Onboarding } from "../../onboarding/Onboarding";
 import { watchRunEvents } from "../api/runEventWatch";
 import BoardPreviewDialog from "../preview/BoardPreviewDialog";
 import CollaboratorCursor from "./CollaboratorCursor";
@@ -6129,6 +6130,12 @@ export default function WorkflowEditor({
                     下載目前畫面 JSON 備份
                   </button>
                 )}
+                {ready && collab.connected && !previewOpen && !canvasError && !boardAccessError &&
+                  !collab.snapshotError && boardAccess === "authorized" && memberSession?.kind === "member" &&
+                  commentPrincipal && authorizedMetadata?.id === workflowId && (
+                    <Onboarding key={commentPrincipal + workflowId} account={commentPrincipal} stage="editor"
+                      editable={canEditBoard} n8n={authorizedMetadata.creationMode === "n8n"} />
+                  )}
                 {canvasError && (
                   <div className="editor-canvas-error" role="alert">
                     {canvasError}
