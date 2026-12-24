@@ -1,3 +1,4 @@
+import { checkBoardName } from '../resourceNames.js';
 import { isDeepStrictEqual } from "node:util";
 import { assertExpectedVersion, validateExpectedVersion } from "./executionSnapshot.js";
 import { createHash, randomUUID } from "node:crypto";
@@ -156,10 +157,11 @@ export class BoardPersistenceService {
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
       if (typeof actor.authorizeBoard !== "function" || !(await actor.authorizeBoard(connection, boardId, "board:edit"))) throw forbidden();
       const before=actor.anonymousDev?null:await this.journal?.capture(connection,'board',boardId);
+      if (!board.direct_team_id) await checkBoardName(connection, board.project_id, board.owner_user_id, normalized, board.id);
       await this.repository.renameBoard(connection, boardId, normalized);
       await this.recordMetadata(connection,actor,boardId,'board.renamed',before,{nameChanged:true});
       return { id: boardId, name: normalized, revision: Number(board.revision) + 1 };
-    });
+    }, { nameWrite: true });
   }
 
   async updateBoardSettings(boardId, input, rawActor) {
@@ -174,9 +176,10 @@ export class BoardPersistenceService {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError('BOARD_NOT_FOUND', 'Board was not found.', 404);
       if (typeof actor.authorizeBoard !== 'function' || !(await actor.authorizeBoard(connection, boardId, 'board:edit'))) throw forbidden();
+      if (!board.direct_team_id) await checkBoardName(connection, board.project_id, board.owner_user_id, name, board.id);
       await this.repository.updateBoardSettings(connection, boardId, name, description, priority);
       return { id: boardId, name, description, priority, revision: Number(board.revision) + 1 };
-    });
+    }, { nameWrite: true });
   }
 
   async deleteBoard(boardId, rawActor) {
@@ -252,7 +255,7 @@ export class BoardPersistenceService {
       if (this.activateCommentProjection) await this.#activateNewBoard(connection, id);
       await this.recordMetadata(connection,actor,id,'board.imported',null);
       return { board: { ...board, id, project_id: targetProjectId, name: imported.board.name }, boardId: id, moduleRevisions };
-    });
+    }, { nameWrite: true });
   }
 
   async createBoard(input, rawActor) {
@@ -287,7 +290,7 @@ export class BoardPersistenceService {
       }
       await this.recordMetadata(connection,actor,id,'board.created',null);
       return { ...board, project_id: targetProjectId, revision: input.workflow ? 2 : 1 };
-    });
+    }, { nameWrite: true });
   }
 
   async createReactFlowBoard(input, rawActor) {
@@ -345,7 +348,7 @@ export class BoardPersistenceService {
       }
       await this.recordMetadata(connection,actor,id,'board.created',null);
       return { board: { ...board, id, project_id: targetProjectId, name }, boardId: id, moduleRevisions };
-    });
+    }, { nameWrite: true });
   }
 
   async loadBoard(boardId, rawActor) {

@@ -1,3 +1,4 @@
+import { checkNameResponse } from '../../resourceNames.ts';
 import { fetchBoard } from "./anonymousSession.ts";
 import type { WorkflowDocument } from "../types/workflow";
 import type { BoardExportDocument } from "./boardTransfer";
@@ -22,7 +23,8 @@ export async function createBoardOnServer(input: {
     body: JSON.stringify(input),
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: unknown } | null;
+    const body = await response.json().catch(() => null) as { error?: unknown; code?: string } | null;
+    checkNameResponse(body);
     const reason = body?.error;
     const message = response.status === 401 ? "登入已失效，請重新登入後再建立白板。"
       : response.status === 403 && reason === "來源未授權。" ? "目前網站網址未獲伺服器授權，請從正式網站入口開啟後重試。"
@@ -88,6 +90,7 @@ export async function importBoardJsonToServer(targetProjectId: string | undefine
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetProjectId: targetProjectId ?? null, document }),
   });
+  if (!response.ok) checkNameResponse(await response.json().catch(() => null));
   if (!response.ok) throw new Error("伺服器匯入失敗（HTTP " + response.status + "）；沒有建立不完整白板。");
   const result = await response.json();
   if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new Error("伺服器匯入回應缺少有效 Board ID；請重新整理清單確認結果，不要直接重試。");
