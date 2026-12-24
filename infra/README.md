@@ -1,5 +1,7 @@
 # Docker 部署與資料管理
 
+登入／註冊 API 預設啟用帳號與來源 IP 頻率限制。Compose 僅信任私有 `gateway` DNS；8081 必須只供 ngrok／Cloudflare Tunnel 使用，不可公開映射。部署要求及驗收見 [API 安全設定](../apps/api/README.md#登入與註冊安全--authentication-security)。
+
 OVERDRIVE 使用獨立的 `overdrive` Compose 專案。Docker 版的網站與 MySQL 僅綁定本機，分別使用 `8088` 和 `3307`。Windows 開發模式可使用 `5173`，但應指向已確認為 S14 的隔離資料庫；不得把正式舊庫當成測試庫。
 
 以下 PowerShell 指令都從專案根目錄執行。

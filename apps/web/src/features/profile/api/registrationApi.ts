@@ -44,6 +44,12 @@ export function getRegisteredAccountDetails(): { displayName: string; email: str
 
 type Credentials = { email: string; password: string; rememberMe?: boolean };
 
+export class AuthRequestError extends Error {
+  constructor(public code: 'AUTH_RATE_LIMITED' | 'AUTH_BUSY' | 'AUTH_INVALID_REQUEST', public retryAfter = 0) {
+    super(code);
+  }
+}
+
 async function submitAccount(path: string, account: Credentials & { displayName?: string }) {
   const revision = advanceAccountSessionRevision();
   const response = await fetch(`${apiBaseUrl}${path}`, {
@@ -52,7 +58,15 @@ async function submitAccount(path: string, account: Credentials & { displayName?
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(account),
   });
-  const payload = await response.json().catch(() => null) as { id?: string; displayName?: string; email?: string; error?: string } | null;
+  const payload = await response.json().catch(() => null) as { id?: string; displayName?: string; email?: string; error?: string; code?: string; retryAfter?: number } | null;
+  if (response.status === 429) {
+    const header = response.headers.get('Retry-After');
+    const headerSeconds = header ? (/^\d+$/.test(header) ? Number(header) : (Date.parse(header) - Date.now()) / 1000) : NaN;
+    const seconds = Number.isFinite(headerSeconds) ? headerSeconds : payload?.retryAfter;
+    throw new AuthRequestError(payload?.code === 'AUTH_BUSY' ? 'AUTH_BUSY' : 'AUTH_RATE_LIMITED',
+      typeof seconds === 'number' && Number.isFinite(seconds) ? Math.max(1, Math.min(86400, Math.ceil(seconds))) : 60);
+  }
+  if (payload?.code === 'AUTH_INVALID_REQUEST') throw new AuthRequestError('AUTH_INVALID_REQUEST');
   if (!response.ok || typeof payload?.displayName !== 'string') {
     throw new Error(payload?.error ?? '目前無法使用帳號服務，請稍後再試。');
   }

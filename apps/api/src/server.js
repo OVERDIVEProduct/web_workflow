@@ -14,6 +14,7 @@ import { handleTeamRequest } from "./teamHttpApi.js";
 import { handleTeamProjectAccessRequest } from "./teamProjectAccess.js";
 import { handleBoardSharingRequest } from "./boardModules/boardSharing.js";
 import http from "node:http";
+import { createAuthProtection, setAuthRetryHeaders } from './security/authProtection.js';
 import {
   createHash,
   createHmac,
@@ -105,6 +106,7 @@ const boardOrigins = new Set(
       : []),
   ].filter(Boolean),
 );
+const protectAuth = createAuthProtection();
 function setCorsHeaders(req, res) {
   const requestOrigin = req.headers.origin;
   const allowOrigin =
@@ -114,6 +116,7 @@ function setCorsHeaders(req, res) {
     res.setHeader("Access-Control-Allow-Origin", allowOrigin);
     res.setHeader("Vary", "Origin");
     res.setHeader("Access-Control-Allow-Credentials", "true");
+    res.setHeader("Access-Control-Expose-Headers", "Retry-After");
   }
   res.setHeader(
     "Access-Control-Allow-Headers",
@@ -832,17 +835,12 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       req.method === "POST" &&
       ["/api/register", "/api/account/verify"].includes(url.pathname)
     ) {
-      let body;
-      try {
-        body = await readJson(req, 4096);
-      } catch {
-        return sendJson(res, 400, {
-          error: "註冊資料格式無效或超過大小上限。",
-        });
-      }
       const action =
         url.pathname === "/api/register" ? registerAccount : verifyAccount;
-      const result = await action(pool, body);
+      const { body, result } = await protectAuth(req,
+        url.pathname === '/api/register' ? 'register' : 'login',
+        () => readJson(req, 4096), input => action(pool, input));
+      setAuthRetryHeaders(res, result);
       if (result.status < 300 && result.body.id) {
         const previousSession = await getAccountSession(pool, req);
         if (previousSession) {

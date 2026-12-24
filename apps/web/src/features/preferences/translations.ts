@@ -1,5 +1,10 @@
 export const translations = {
   "zh-TW": {
+    authLoginRetry: "登入嘗試次數過多，請於 {seconds} 秒後再試。",
+    authRegisterRetry: "註冊嘗試次數過多，請於 {seconds} 秒後再試。",
+    authBusyRetry: "帳號服務忙碌中，請於 {seconds} 秒後再試。",
+    authInvalidRequest: "帳號資料格式無效或超過大小上限，請檢查後再試。",
+    authRetryReady: "現在可以重新嘗試。",
     accountSessionChanged: "登入狀態已變更，請重新操作。",
     landingCheckingAuth: "正在確認登入狀態",
     landingLoading: "載入中…",
@@ -546,6 +551,11 @@ export const translations = {
     logoutFailed: "登出失敗。",
   },
   en: {
+    authLoginRetry: "Too many sign-in attempts. Try again in {seconds} seconds.",
+    authRegisterRetry: "Too many registration attempts. Try again in {seconds} seconds.",
+    authBusyRetry: "The account service is busy. Try again in {seconds} seconds.",
+    authInvalidRequest: "Account details are invalid or too large. Check them and try again.",
+    authRetryReady: "You can try again now.",
     accountSessionChanged: "Your sign-in status has changed. Please try again.",
     landingCheckingAuth: "Checking sign-in status",
     landingLoading: "Loading…",

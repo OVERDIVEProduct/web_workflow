@@ -1,5 +1,7 @@
 # OVERDRIVE－視覺化工作流程與多人協作白板平台
 
+登入／註冊頻率限制、可信代理與安全事件設定，請見 [API 安全設定](apps/api/README.md#登入與註冊安全--authentication-security)。
+
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&labelColor=555555)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&labelColor=555555)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&labelColor=555555)

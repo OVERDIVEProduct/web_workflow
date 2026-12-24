@@ -106,7 +106,7 @@ export async function registerAccount(pool, body) {
     return { status: 400, body: { error: passwordError } };
   }
   if (passwordChecksInProgress >= 4) {
-    return { status: 429, body: { error: '目前註冊人數較多，請稍後再試。' } };
+    return { status: 429, body: { code: 'AUTH_BUSY', retryAfter: 1 } };
   }
 
   passwordChecksInProgress += 1;
@@ -137,7 +137,7 @@ export async function verifyAccount(pool, body) {
     return denied;
   }
   if (passwordChecksInProgress >= 4) {
-    return { status: 429, body: { error: '帳號驗證忙碌中，請稍後再試。' } };
+    return { status: 429, body: { code: 'AUTH_BUSY', retryAfter: 1 } };
   }
 
   passwordChecksInProgress += 1;

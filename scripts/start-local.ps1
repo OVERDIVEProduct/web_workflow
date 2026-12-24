@@ -102,6 +102,10 @@ New-Item -ItemType Directory -Force -Path (Join-Path $repoRoot '.tmp\dev') | Out
 Read-EnvFile (Join-Path $repoRoot '.env')
 Read-EnvFile (Join-Path $repoRoot '.env.local')
 
+# Only the loopback Vite ingress may supply the overwritten client-IP header.
+if (!$env:AUTH_TRUSTED_PROXIES) { $env:AUTH_TRUSTED_PROXIES = '127.0.0.1,::1' }
+$env:OVERDRIVE_CLOUDFLARE_INGRESS = '0'
+
 try {
 if (!$PSBoundParameters.ContainsKey('MySqlPort') -and $env:MYSQL_PORT) { $MySqlPort = $env:MYSQL_PORT }
 if (($env:MYSQL_HOST -and $env:MYSQL_HOST -cne $MySqlHost) -or

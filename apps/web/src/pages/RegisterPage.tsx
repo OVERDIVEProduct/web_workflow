@@ -4,7 +4,9 @@ import { safeOrderReturn } from '../features/payments/orderPresentation';
 import { Eye, EyeOff } from 'lucide-react';
 import { ROUTES } from '../app/routes';
 import BrandLogo from '../components/ui/BrandLogo';
-import { completeGoogleSignIn, createAccount, getGoogleVerification, verifyGoogleCode, verifyRegisteredAccount } from '../features/profile/api/registrationApi';
+import { AuthRequestError, completeGoogleSignIn, createAccount, getGoogleVerification, verifyGoogleCode, verifyRegisteredAccount } from '../features/profile/api/registrationApi';
+import { usePreferences } from '../features/preferences/preferences';
+import { t } from '../features/preferences/translations';
 import { apiBaseUrl } from '../features/profile/api/apiBase';
 import { paidTemplate } from '../../../../packages/shared/src/templateAccess.js';
 
@@ -34,6 +36,18 @@ function getRegistrationPasswordError(password: string) {
 
 export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
   const navigate = useNavigate();
+  const { language } = usePreferences();
+  const operation = signIn ? 'login' : 'register';
+  const [authFailure, setAuthFailure] = useState<AuthRequestError | null>(null);
+  const [cooldowns, setCooldowns] = useState({ login: 0, register: 0 });
+  const [clock, setClock] = useState(Date.now());
+  const remaining = Math.max(0, Math.ceil((cooldowns[operation] - clock) / 1000));
+  useEffect(() => {
+    if (!remaining) return;
+    const timer = window.setInterval(() => setClock(Date.now()), 250);
+    return () => window.clearInterval(timer);
+  }, [remaining]);
+  useEffect(() => { setError(''); setAuthFailure(null); setClock(Date.now()); }, [signIn]);
   const [orderReturn] = useState(() => {
     try { return safeOrderReturn(new URLSearchParams(location.search).get('returnTo')) ?? safeOrderReturn(sessionStorage.getItem('overdrive:orders-return')); }
     catch { return null; }
@@ -84,6 +98,8 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (pending || Date.now() < cooldowns[operation]) return;
+    setAuthFailure(null);
     const form = event.currentTarget;
     const fields = new FormData(form);
     setError('');
@@ -110,7 +126,11 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
       form.reset();
       setSuccess(true);
     } catch (failure) {
-      setError(failure instanceof TypeError ? '無法連線到註冊服務，請稍後再試。' :
+      if (failure instanceof AuthRequestError) {
+        setAuthFailure(failure);
+        setClock(Date.now());
+        setCooldowns(current => ({ ...current, [operation]: Date.now() + failure.retryAfter * 1000 }));
+      } else setError(failure instanceof TypeError ? '無法連線到註冊服務，請稍後再試。' :
         failure instanceof Error ? failure.message : '註冊失敗，請稍後再試。');
     } finally {
       setPending(false);
@@ -193,7 +213,11 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
             </div>}
             {error && <p className="registration-error" role="alert">{error}</p>}
             <button className={`primary-button ${signIn ? 'registration-action-login' : 'registration-action-register'}`}
-              type="submit" disabled={pending}>{pending ? '處理中…' : signIn ? '登入' : '註冊'}</button>
+              type="submit" disabled={pending || remaining > 0}>{pending ? '處理中…' : signIn ? '登入' : '註冊'}</button>
+            {(authFailure || remaining > 0) && <p className="registration-error" role="status" aria-live="polite">
+              {remaining > 0 ? t(language, authFailure?.code === 'AUTH_BUSY' ? 'authBusyRetry' : signIn ? 'authLoginRetry' : 'authRegisterRetry', { seconds: remaining })
+                : t(language, authFailure?.code === 'AUTH_INVALID_REQUEST' ? 'authInvalidRequest' : 'authRetryReady')}
+            </p>}
           </form>
           <div className="registration-alternatives">
             <Link className={`registration-switch ${signIn ? 'registration-action-register' : 'registration-action-login'}`}

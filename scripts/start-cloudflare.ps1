@@ -319,6 +319,8 @@ if (!$StopOnly) {
 }
 Stop-PreviousCloudflareSession
 if ($StopOnly) { Write-Host 'Project Cloudflare session stopped.'; return }
+if (!$env:AUTH_TRUSTED_PROXIES) { $env:AUTH_TRUSTED_PROXIES = '127.0.0.1,::1' }
+$env:OVERDRIVE_CLOUDFLARE_INGRESS = '1'
 foreach ($service in @(
   @{ Name = '主 API'; Port = $ApiPort },
   @{ Name = '執行服務'; Port = $ExecutionPort },
