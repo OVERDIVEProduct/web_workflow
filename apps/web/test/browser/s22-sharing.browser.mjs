@@ -151,10 +151,45 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   await Promise.all([a.goto(url), b.goto(url), c.goto(origin + '/workflows'), d.goto(origin + '/workflows')]);
   await btn(a, '分享').click();
   const dialog = a.locator('.board-sharing-dialog');
-  const search = dialog.getByRole('textbox', { name: '搜尋會員' });
-  await btn(dialog, '邀請會員').waitFor();
-  await search.fill('查無此姓名');
-  await dialog.getByText('找不到符合的會員，請輸入完整姓名或 Email。').waitFor();
+  const address = dialog.getByRole('textbox', { name: '邀請會員' });
+  const submit = btn(dialog, '發送邀請');
+  const controls = dialog.locator('.share-invite select');
+  const registered = dialog.getByText('此 Email 已註冊。', { exact: true });
+  const unregistered = dialog.getByText('此 Email 尚未註冊，請對方先完成註冊。', { exact: true });
+  const E = 'none@example.com';
+  const registration = base + '/email-registration';
+  const checkUrl = origin + '/backend/api/' + registration;
+  const guestsUrl = origin + '/backend/api/' + base + '/guests';
+  const checks = [], creates = [];
+  const monitor = request => {
+    if (/\/(email-registration|member-search)\b/.test(request.url())) checks.push({ request, at: Date.now() });
+    if (request.url() === guestsUrl && request.method() === 'POST') creates.push(request);
+  };
+  a.on('request', monitor);
+  await address.waitFor();
+  assert.equal(await address.getAttribute('placeholder'), '請輸入完整 Email');
+  assert.equal(await controls.first().inputValue(), viewer);
+  assert.equal(await controls.last().inputValue(), '24h');
+  assert.deepEqual(await controls.last().locator('option').evaluateAll(opts => opts.map(o => o.value)),
+    ['24h','3d','7d','30d','forever']);
+  for (const invalid of ['', C.name[0], C.name, 'ming', 'ming@', 'ming@gmail', 'ming@gmail.']) {
+    await address.fill(invalid);
+    await address.blur();
+    await wait(700);
+    assert.ok(await submit.isDisabled());
+    assert.equal(await unregistered.count() + await registered.count(), 0);
+    assert.equal(await dialog.locator('.share-match').count(), 0);
+  }
+  await dialog.getByText('請輸入有效的 Email。').waitFor();
+  assert.equal(checks.length, 0);
+  await address.fill(C.email);
+  await btn(dialog, '關閉').click();
+  await wait(750);
+  assert.equal(checks.length, 0);
+  await btn(a, '分享').click();
+  assert.equal(await address.inputValue(), '');
+  console.log('PASS blank, name, partial email and close before debounce: 0 requests');
+  await address.fill(C.name);
   // Reading the same session in a second tab must not dismiss an in-progress share.
   const anotherTab = await A.context.newPage();
   try {
@@ -162,26 +197,100 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
     await anotherTab.goto(origin + '/teams');
     await btn(anotherTab, '產品設計團隊更多選項').waitFor();
     assert.ok(await dialog.isVisible(), 'Loading the same account in another tab closed the sharing dialog');
-    assert.equal(await search.inputValue(), '查無此姓名');
+    assert.equal(await address.inputValue(), C.name);
   } finally {
     await anotherTab.close();
   }
   console.log('PASS same-account tab keeps the sharing dialog and draft open');
-  await search.fill('none@example.com');
-  await dialog.getByText('此 Email 尚未註冊。').waitFor();
-  assert.ok(await btn(dialog, '請對方先完成註冊').isDisabled());
-  await search.fill(B.name);
-  await dialog.getByText('團隊成員 · 直接設定').waitFor();
-  await btn(dialog, '設定權限').waitFor();
-  await search.fill(C.name);
-  await dialog.getByText('非團隊成員 · 站內邀請').waitFor();
-  await btn(dialog, '發送邀請').waitFor();
-  await dialog.locator('.share-search select').first().selectOption(editor);
-  await btn(dialog, '發送邀請').click();
+  const check = async (email, exists) => {
+    const count = checks.length;
+    const [res] = await Promise.all([a.waitForResponse(checkUrl), address.fill(email)]);
+    assert.equal(res.request().method(), 'POST');
+    assert.deepEqual(res.request().postDataJSON(), { expectedAccountId: A.id, email: email.trim().toLowerCase() });
+    assert.deepEqual(await res.json(), { accountId: A.id, registered: exists });
+    await (exists ? registered : unregistered).waitFor();
+    assert.equal(checks.length, count + 1);
+  };
+  await address.fill(C.email);
+  await address.fill(D.email);
+  const stopTyping = Date.now();
+  await check(E, false);
+  assert.equal(checks.length, 1);
+  const elapsed = checks[0].at - stopTyping;
+  assert.ok(elapsed >= 550, 'lookup started before debounce');
+  assert.ok(await submit.isDisabled());
+  console.log('PASS rapid C/D/E typing: 1 lookup after', elapsed, 'ms');
+  // Release an old positive result only after the current negative result is visible.
+  let releaseOld;
+  const old = new Promise(resolve => { releaseOld = resolve; });
+  await a.route(checkUrl, async route => {
+    await old;
+    await route.fulfill({ json: { registered: true, accountId: A.id } });
+  }, { times: 1 });
+  try {
+    await Promise.all([a.waitForRequest(checkUrl), address.fill(C.email)]);
+    assert.ok(await submit.isDisabled());
+    assert.equal(await unregistered.count(), 0);
+    await address.fill(D.email);
+    await check(E, false);
+  } finally {
+    releaseOld();
+  }
+  await wait(700);
+  assert.ok(await unregistered.isVisible());
+  assert.ok(await submit.isDisabled());
+  assert.equal(checks.length, 3);
+  await a.route(checkUrl, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
+  await address.fill(C.email);
+  await dialog.getByText('暫時無法確認會員資格，請稍後再試。').waitFor();
+  assert.ok(await submit.isDisabled());
+  assert.equal(await unregistered.count(), 0);
+  await btn(dialog, '重新確認').click();
+  await registered.waitFor();
+  assert.ok(await submit.isEnabled());
+  await address.fill('ming@');
+  assert.ok(await submit.isDisabled());
+  assert.equal(await registered.count(), 0);
+  assert.equal((await share()).guests.length, 0);
+  console.log('PASS stale response, 503, retry, immediate invalidation and no grants');
+  await check('  ' + C.email.toUpperCase() + '  ', true);
+  assert.equal(await dialog.getByText(C.name).count(), 0);
+  assert.ok(!(await dialog.innerHTML()).includes(C.id));
+  assert.equal(await dialog.locator('.share-match, .share-invite img').count(), 0);
+  const confirmed = checks.length;
+  await controls.first().selectOption(editor);
+  await controls.last().selectOption('3d');
+  await a.evaluate(() => window.dispatchEvent(new Event('overdrive:metadata-invalidated')));
+  await wait(750);
+  assert.equal(checks.length, confirmed);
+  assert.ok(checks.every(({ request }) => request.url() === checkUrl));
+  assert.equal(creates.length, 0);
+  console.log('PASS registration responses contain no target profile. Role, duration and refresh: 0 extra lookups');
+  await submit.evaluate(button => { button.click(); button.click(); });
   await feedback(dialog, '已發送邀請');
   await dialog.getByText(C.email, { exact: true }).waitFor();
-  await search.fill(C.name);
-  await btn(dialog, '更新邀請權限').waitFor();
+  assert.equal(creates.length, 1);
+  assert.deepEqual(creates[0].postDataJSON(), { expectedAccountId: A.id, email: C.email, permission: editor, duration: '3d' });
+  assert.equal(await address.inputValue(), '');
+  assert.equal(await registered.count(), 0);
+  const guestC = dialog.locator('.share-row').filter({ hasText: C.email });
+  await btn(guestC, '撤銷邀請').waitFor();
+  assert.equal(await guestC.locator('select').inputValue(), editor);
+  await check(C.email, true);
+  a.off('request', monitor);
+  await controls.first().selectOption(viewer);
+  await submit.click();
+  await feedback(dialog, '已發送邀請，正在等待對方接受。', 'alert');
+  assert.equal(await address.inputValue(), C.email);
+  assert.equal(await guestC.locator('select').inputValue(), editor);
+  for (const [email, reason] of [[A.email, '不能邀請自己。'], [B.email, '此會員已是團隊成員，請至成員名單設定權限。']]) {
+    await address.fill(email);
+    await registered.waitFor();
+    await submit.click();
+    await feedback(dialog, reason, 'alert');
+  }
+  await role(B, 'editor');
+  await address.clear();
   const invite = (await C.call('board-guest-invitations')).invitations[0];
   assert.equal(invite.inviterName, A.name);
   assert.equal(invite.permission, editor);
@@ -194,7 +303,9 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   pass('14');
   await send(A.email, [400]);
   pass('15');
-  await send('none@example.com', [400, 404]);
+  await send(E, [400, 404]);
+  await send(B.email, [409]);
+  assert.deepEqual((await share()).guests.map(g => g.id), [invite.id]);
   pass('16');
   const modify = (id, permission) => A.call(base + '/guests/' + id, permission ? 'PUT' : 'DELETE', { permission });
   const respond = (x, id, action = 'accept', body = {}, expected) =>
@@ -238,16 +349,20 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   await feedback(c, '已接受邀請');
   assert.equal(await c.evaluate(() => window.__stillHere), true);
   await role(C, 'guest-editor');
-  await btn(dialog, '更新權限').waitFor();
-  await search.clear();
+  await btn(guestC, '移除權限').waitFor();
+  assert.equal(await guestC.locator('select').inputValue(), editor);
+  await send(C.email, [409]);
   pass('03', '10');
   await A.call(base + '/guests/' + invite.id, 'DELETE', { expectedStatus: '待接受' }, [409]);
   await role(C, 'guest-editor');
   await C.call(base + '/sharing', 'GET', {}, [403]);
-  await D.call(base + '/member-search', 'POST', { term: C.email }, [403]);
+  await C.call(registration, 'POST', { email: D.email }, [403]);
+  await D.call(registration, 'POST', { email: C.email }, [403]);
   pass('35', '36');
   await btn(b, '分享').waitFor();
-  await rules(true, viewer);
+  const roleB = dialog.locator('.share-row').filter({ hasText: B.email }).locator('select');
+  await roleB.selectOption(viewer);
+  await feedback(dialog, '已儲存變更');
   await b.getByText('你的權限已變更', { exact: true }).waitFor();
   await pic(b, 'downgrade');
   await btn(b, '我知道了').click();
@@ -256,7 +371,8 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   await B.call(base + '/sharing', 'GET', {}, [403]);
   assert.equal(await btn(b, '分享').count(), 0);
   pass('17');
-  await rules(true, editor);
+  await roleB.selectOption(editor);
+  await feedback(dialog, '已儲存變更');
   await b.getByText('你已取得編輯權限').waitFor();
   await btn(b, '我知道了').click();
   await btn(b, '分享').waitFor();
@@ -640,6 +756,42 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   assert.equal(await d.locator('.react-flow').count(), 0);
   assert.ok([403,404].includes((await result(D)).status()));
   console.log('PASS no restored board or run access on re-login after final revocation');
+
+  // Existing grants are changed from their rows only, never by entering an email again.
+  await guestC.locator('select').selectOption(viewer);
+  await feedback(dialog, '已更新權限');
+  await c.getByText('你的權限已變更', { exact: true }).waitFor();
+  await btn(c, '我知道了').click();
+  await role(C, 'guest-viewer');
+  await btn(guestC, '移除權限').click();
+  await btn(dialog.getByRole('dialog'), '移除權限').click();
+  await feedback(dialog, '已移除直接授權');
+  await c.getByText('你已無法存取此白板', { exact: true }).waitFor();
+  await role(C);
+  assert.ok((await status(C)).includes('permission.viewer'));
+  console.log('PASS guest role downgrade and revocation from existing member row');
+
+  const personal = (await A.call('boards', 'POST', { name: '未分類分享測試', graph })).boardId;
+  const personalUrl = origin + '/workflows/' + personal;
+  await a.goto(personalUrl);
+  await btn(a, '分享').click();
+  await address.fill(D.email);
+  await registered.waitFor();
+  await controls.first().selectOption(viewer);
+  await submit.click();
+  await feedback(dialog, '已發送邀請');
+  await btn(dialog, '關閉').click();
+  await btn(a, '分享').click();
+  await dialog.getByText(D.email, { exact: true }).waitFor();
+  assert.equal(await address.inputValue(), '');
+  assert.equal(await registered.count(), 0);
+  await d.goto(origin + '/workflows');
+  await btn(d, '接受並開啟白板').click();
+  await d.waitForURL(personalUrl);
+  await btn(d, '唯讀 · 申請編輯權限').waitFor();
+  assert.equal(await btn(d, '儲存（Ctrl+S）').count(), 0);
+  assert.equal((await D.call('boards/' + personal + '/access')).accessRole, 'guest-viewer');
+  console.log('PASS uncategorized board invitation survives reopening, accepted with read-only access');
 
   // A real account switch in another tab must still clear the old manager's UI.
   const switched = await browser.newContext({ storageState: await A.context.storageState() });

@@ -30,14 +30,15 @@ export type BoardSharing = {
     }
   >;
 };
-async function request<T>(path: string, method = 'GET', body: object = {}, expected?: string): Promise<T> {
+async function request<T>(path: string, method = 'GET', body: object = {}, expected?: string, signal?: AbortSignal): Promise<T> {
   const id = getRegisteredAccountId();
   if (!id || (expected && id !== expected)) throw new Error('會員工作階段已變更，請重新整理。');
+  const timeout = AbortSignal.timeout(12000);
   const response = await fetch(`${apiBaseUrl}${path}`, {
     credentials: 'include',
     cache: 'no-store',
     method,
-    signal: AbortSignal.timeout(12000),
+    signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
     ...(method === 'GET'
       ? {}
       : {
@@ -71,15 +72,33 @@ export async function updateBoardSharing(
 ) {
   await request(path(id, 'sharing'), 'PUT', body, expected);
 }
+// Match the registration form. Never send a name or a partial address to the server.
+export function invitationEmail(value: string) {
+  const email = value.trim().toLowerCase();
+  const local = email.split('@', 1)[0];
+  if (email.length > 254 || local.length > 64 || local.startsWith('.') || local.endsWith('.') || local.includes('..'))
+    return '';
+  return /^[a-z0-9._%+-]+@(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,}$/.test(email) ? email : '';
+}
+export async function checkBoardRegistration(id: string, value: string, expected: string, signal: AbortSignal) {
+  const email = invitationEmail(value);
+  if (!email) throw new Error('請輸入有效的 Email。');
+  const { registered } = await request<{ registered: boolean }>(
+    path(id, 'email-registration'), 'POST', { email }, expected, signal,
+  );
+  if (typeof registered !== 'boolean') throw new Error('暫時無法確認會員資格，請稍後再試。');
+  return registered;
+}
 export async function inviteBoardGuest(
   id: string,
-  email: string,
+  value: string,
   permission: Permission,
   duration: BoardInviteDuration,
   expected: string,
-  userId?: string,
 ) {
-  await request(path(id, 'guests'), 'POST', { email, permission, duration, userId }, expected);
+  const email = invitationEmail(value);
+  if (!email) throw new Error('請輸入有效的 Email。');
+  await request(path(id, 'guests'), 'POST', { email, permission, duration }, expected);
 }
 export async function updateBoardGuest(
   id: string,
@@ -138,8 +157,6 @@ export async function respondBoardGuestInvitation(
   );
 }
 
-export const searchMembers = (id: string, term: string, account: string) =>
-  request<{ users: Member[] }>(path(id, 'member-search'), 'POST', { term }, account);
 export const myRequest = (id: string, account: string) =>
   request<{ request: { id: string; permission: Permission } | null; invitationId: string | null }>(
     path(id, 'access-requests'),
