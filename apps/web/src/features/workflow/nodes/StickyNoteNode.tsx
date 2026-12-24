@@ -1,3 +1,5 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { Handle, NodeResizeControl, Position, useInternalNode, useNodeConnections, type NodeProps } from "@xyflow/react";
 import { useStickyNoteActions } from "./StickyNoteActions";
@@ -25,6 +27,7 @@ export default function StickyNoteNode({
   selected,
   isConnectable,
 }: NodeProps<WorkflowNode>) {
+  const { language } = usePreferences();
   const { finishText, commitText, canEdit, canResize, canResizeShape, resizeShape, stopCapture, onEditingChange, readOnly } = useStickyNoteActions();
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
@@ -63,7 +66,7 @@ export default function StickyNoteNode({
       className={`annotation-port ${geometry ? "template-annotation-port " : ""}${portClass(side) ?? ""}${connectedHandles.has(handleId) ? " connected" : ""}`}
       isConnectable={enabled} isConnectableStart={enabled && type === "source"} isConnectableEnd={enabled && type === "target"}
       tabIndex={enabled && type === "source" ? 0 : -1}
-      aria-label={`${({ left: "左", right: "右", top: "上", bottom: "下" } as const)[side]}側${type === "source" ? "起點" : "終點"}連接點`} />;
+      aria-label={t(language, "editorSideConnectionType", { side: ({ left: t(language, "editorLeft"), right: t(language, "editorRight"), top: t(language, "editorTop"), bottom: t(language, "editorBottom") } as const)[side], type: type === "source" ? t(language, "editorStart") : t(language, "editorEnd") })} />;
   };
   const composing = useRef(false);
   const original = useRef(data.label);
@@ -73,20 +76,24 @@ export default function StickyNoteNode({
   const [textFull, setTextFull] = useState(false);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const noteRef = useRef<HTMLDivElement>(null);
-  const displayText = data.label || (shape || geometry || readOnly ? "" : "雙擊輸入內容...");
+  const displayText = data.label || (geometry || readOnly || shape ? "" : kind === "text" ? t(language, "editorEnterText") : t(language, "editorStickyPlaceholder"));
   const content = <MarkdownText text={displayText} bullets={appearance.bullets} />;
   const textBounds = useShapeTextBounds({
     root: noteRef, index: kind === "shape" ? shapeIndex : undefined,
     width: geometry?.width ?? Math.max(minimumShapeSize, width ?? defaultShapeSize),
     height: geometry?.height ?? height ?? minimumHeight ?? defaultShapeSize,
-    fixedSize: Boolean(geometry), editing, content: editing ? draft : displayText,
+    fixedSize: Boolean(geometry), editing, content: editing ? draft : data.label,
     fontFamily: appearance.fontFamily, fontSize: appearance.fontSize, bold: appearance.bold,
     bullets: appearance.bullets,
     link: appearance.link, strokeWidth: appearance.borderWidth ?? 1,
     templatePadding,
   });
   const wrapText = (body: ReactNode) => shape || geometry
-    ? <div className="shape-text-region nowheel" style={textBounds.regionStyle}>{body}</div>
+    ? <div className="shape-text-region nowheel" style={textBounds.regionStyle}>
+        {body}
+        {shape && !geometry && !editing && !readOnly && !data.label && !appearance.link &&
+          <span className="shape-placeholder"><span>{t(language, "editorShape")}</span></span>}
+      </div>
     : body;
 
   useEffect(() => {
@@ -167,12 +174,12 @@ export default function StickyNoteNode({
     const input = inputRef.current;
     if (!editing || !input) return false;
     if (composing.current) {
-      window.alert("輸入法仍在組字，請先完成選字再鎖定。");
+      window.alert(t(language, "editorFinishComposition"));
       input.focus({ preventScroll: true });
       return false;
     }
     if ((canEdit && !canEdit(id)) || commitText(id, input.value, original.current) === false) {
-      window.alert("文字尚未儲存，請確認白板權限、連線或協作者的修改。可先複製輸入內容。");
+      window.alert(t(language, "editorTextSaveError"));
       return false;
     }
     setEditing(false);
@@ -217,7 +224,7 @@ export default function StickyNoteNode({
           inputRef.current?.focus();
         }
       }}
-      title={readOnly ? "唯讀" : editing ? (geometry ? "Enter 完成編輯" : "Ctrl+Enter 完成編輯") : kind === "sticky" ? "雙擊編輯便條紙（支援 Markdown）" : "雙擊編輯文字（支援 Markdown）"}
+      title={readOnly ? t(language, "editorReadOnly") : editing ? (geometry ? t(language, "editorEnterToFinish") : t(language, "editorCtrlEnterToFinish")) : kind === "sticky" ? t(language, "editorStickyEditHint") : t(language, "editorTextEditHint")}
     >
       {kind === "sticky" && <StickyNotePaper backgroundColor={appearance.backgroundColor} />}
       {shape && <svg className="annotation-geometry" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
@@ -227,7 +234,7 @@ export default function StickyNoteNode({
       {wrapText(editing ? (
         <textarea
           ref={inputRef}
-          aria-label={kind === "sticky" ? "便條紙內容（Markdown）" : kind === "shape" ? "形狀文字內容（Markdown）" : "文字內容（Markdown）"}
+          aria-label={kind === "sticky" ? t(language, "editorStickyNoteContentMarkdown") : kind === "shape" ? t(language, "editorShapeTextMarkdown") : t(language, "editorTextContentMarkdown")}
           className="sticky-note-input nodrag nopan nowheel"
           value={draft}
           aria-describedby={shape && textFull ? `shape-text-limit-${id}` : undefined}
@@ -276,17 +283,17 @@ export default function StickyNoteNode({
               finish();
             }
           }}
-          placeholder={shape ? "" : "請輸入內容文字"}
+          placeholder={shape ? "" : t(language, "editorTypeHere")}
         />
       ) : (
         <div className={`sticky-note-text${height === undefined ? "" : " nowheel"}`}>
           {content}
           {appearance.link && /^https?:\/\//i.test(appearance.link) &&
-            <a className="nodrag nopan" href={appearance.link} target="_blank" rel="noopener noreferrer">開啟連結</a>}
+            <a className="nodrag nopan" href={appearance.link} target="_blank" rel="noopener noreferrer">{t(language, "editorOpenLink")}</a>}
         </div>
       ))}
       {shape && editing && textFull && <div id={`shape-text-limit-${id}`} className="shape-text-limit" role="status">
-        文字空間不足，請放大形狀或減少文字。
+        {t(language, "editorEnlargeTheShapeOrShortenTheText")}
       </div>}
       {annotationSides.map(side => renderPort("source", side))}
       {resizableShape && selected && canResize && canResizeShape !== false && !editing && !data.templateGrouped &&

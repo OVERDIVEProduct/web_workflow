@@ -1,3 +1,5 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import type { AnnotationStyle } from "./AnnotationPanel";
@@ -11,6 +13,7 @@ export default function StickyNoteDragPreview({ style, disabled, getDropTarget, 
   getDropTarget: (point: Point) => StickyNoteDropTarget | undefined;
   onCreate: (target: StickyNoteDropTarget, style: AnnotationStyle) => void;
 }) {
+  const { language } = usePreferences();
   const [ghost, setGhost] = useState<{ point: Point; style: AnnotationStyle; zoom: number; valid: boolean }>();
   const [holding, setHolding] = useState(false);
   const cleanup = useRef<(() => void) | undefined>(undefined);
@@ -78,11 +81,11 @@ export default function StickyNoteDragPreview({ style, disabled, getDropTarget, 
     textAlign: value.textAlign ?? "left", opacity: value.opacity ?? 1,
   });
   const paper = (value: AnnotationStyle) => <StickyNotePaper backgroundColor={value.backgroundColor ?? "#FFF2A8"} />;
-  return <section className="sticky-drag-source" aria-label="新增便利貼">
-    <button type="button" className="sticky-note annotation-sticky sticky-drag-card" aria-label="拖曳便利貼到白板" title="拖曳便利貼到白板"
+  return <section className="sticky-drag-source" aria-label={t(language, "editorAddStickyNote")}>
+    <button type="button" className="sticky-note annotation-sticky sticky-drag-card" aria-label={t(language, "editorDragAStickyNoteOntoTheBoard")} title={t(language, "editorDragAStickyNoteOntoTheBoard")}
       data-hold={holding} disabled={disabled} style={paint(style)} onPointerDown={start}>
       {paper(style)}
-      <span>拖曳到白板</span>
+      <span>{t(language, "editorDragToBoard")}</span>
     </button>
     {ghost && createPortal(<div className="sticky-note annotation-sticky sticky-drag-ghost" aria-hidden="true" data-valid={ghost.valid} data-hold="true"
       style={{ position: "fixed", left: ghost.point.x, top: ghost.point.y, width: 160 * ghost.zoom, height: 160 * ghost.zoom,
