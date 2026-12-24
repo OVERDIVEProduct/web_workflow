@@ -1,6 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { exportBoardJson, parseBoardJson, remapImportedGraph } from "../src/features/workflow/api/boardTransfer.ts";
+import { BoardTransferError, transferFailure } from "../src/features/workflow/api/boardTransferFeedback.ts";
+import { t as translate } from "../src/features/preferences/translations.ts";
 const graph = {
   nodes: [
     { id: "canvas-1", type: "stickyNote", position: { x: 10, y: 20 }, data: { label: "便條", config: { shape: "rectangle" } } },
@@ -13,6 +15,29 @@ const graph = {
   ],
   groups: [{ id: "group-1", name: "測試群組", nodeIds: ["node-1", "node-2"], edgeIds: ["edge-workflow"] }],
 };
+test("S23 validation errors have safe Chinese and English messages without file values", () => {
+  const base = exportBoardJson({boardName:'test',graph:{nodes:[],edges:[],groups:[]}});
+  const cases = [
+    ['{','transferInvalidJson'],
+    [JSON.stringify({...base, format:'other'}),'transferInvalidFormat'],
+    [JSON.stringify({...base, schemaVersion:99}),'transferUnsupportedVersion'],
+    [JSON.stringify({...base, modules:{...base.modules, privateToken:{version:1,data:'do-not-display'}}}),'transferUnsupportedModule'],
+    [JSON.stringify({...base, password:'do-not-display'}),'transferInvalidDocument'],
+  ];
+  for(const [text,key] of cases){
+    assert.throws(()=>parseBoardJson(text), error=>{
+      assert.ok(error instanceof BoardTransferError);
+      assert.equal(error.key,key);
+      for(const lang of ['zh-TW','en']){
+        const message=translate(lang,error.key);
+        assert.ok(!message.includes('do-not-display') && !message.includes('privateToken'));
+        if(lang==='en')assert.doesNotMatch(message,/[\u4e00-\u9fff]/);
+      }
+      return true;
+    });
+  }
+  assert.equal(transferFailure(new Error('SQL private stack'), 'transferFileReadFailed').key,'transferFileReadFailed');
+});
 test("V4.2 export and parse preserve module data, groups, connections and cross-module references", () => {
   const out = exportBoardJson({ boardName: "測試白板", graph });
   assert.equal(out.format, "overdrive.board");

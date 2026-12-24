@@ -77,6 +77,7 @@ import {
 } from "../../profile/api/registrationApi";
 import { usePreferences } from "../../preferences/preferences";
 import { t } from "../../preferences/translations";
+import { BoardTransferError } from "../api/boardTransferFeedback";
 import {
   useCallback,
   useEffect,
@@ -5848,9 +5849,7 @@ function WorkflowEditorContent({
                           ? (includePinnedData) => {
                               if (!isDurablySaved()) {
                                 requestConfirmation();
-                                throw Error(
-                                  "MySQL 尚未確認目前編輯，請等待儲存完成後匯出。",
-                                );
+                                throw new BoardTransferError('transferSavePending');
                               }
                               return exportBoardJsonFromServer(
                                 workflowId,
@@ -5861,13 +5860,11 @@ function WorkflowEditorContent({
                       }
                       onClose={() => setTransferMode(null)}
                       onImport={async (data: ParsedBoardImport) => {
-                        if (!mayWrite()) throw Error("白板目前無法匯入。");
+                        if (!mayWrite()) throw new BoardTransferError('transferPermissionChanged');
                         if (serverImportAvailable) {
                           if (!isDurablySaved()) {
                             requestConfirmation();
-                            throw Error(
-                              "目前白板尚未確認儲存；請先確認或匯出備份再匯入新白板。",
-                            );
+                            throw new BoardTransferError('transferSavePending');
                           }
                           const document = exportBoardJson({
                             boardName: data.board.name,
@@ -5895,7 +5892,7 @@ function WorkflowEditorContent({
                           try {
                             localStorage.setItem(
                               "overdrive:board-import-notice:" + id,
-                              "匯入完成：伺服器已建立新白板；新 Yjs 狀態已初始化。",
+                              "transferImportServerComplete",
                             );
                           } catch {
                             /* confirmed server import is not undone by a failed notice */
@@ -5908,7 +5905,7 @@ function WorkflowEditorContent({
                           boardAccess !== "local" &&
                           authorizedMetadata?.accessRole !== "guest-editor"
                         )
-                          throw new Error("尚未取得白板權限，不能匯入。");
+                          throw new BoardTransferError('transferPermissionChanged');
                         if (
                           isLocalDraft &&
                           !(await localPersistence.flush({
@@ -5918,10 +5915,8 @@ function WorkflowEditorContent({
                             groups: groupsRef.current,
                           }))
                         )
-                          throw Error(
-                            "本機原始白板尚未儲存成功，請先備份或重試。",
-                          );
-                        if (!mayWrite()) throw Error("匯入操作已失效。");
+                          throw new BoardTransferError('transferSavePending');
+                        if (!mayWrite()) throw new BoardTransferError('transferPermissionChanged');
                         const id =
                           (demoMode ? "demo-draft-" : "local-") +
                           crypto.randomUUID();
@@ -5948,7 +5943,7 @@ function WorkflowEditorContent({
                             ...data.board.settings,
                           },
                           imported,
-                          "匯入完成：目前為本機白板草稿；未寫入 MySQL，不與其他裝置同步。",
+                          "transferImportLocalComplete",
                         );
                         setTransferMode(null);
                         navigate("/workflows/" + encodeURIComponent(id));
@@ -5957,7 +5952,10 @@ function WorkflowEditorContent({
                   )}
                 {localImportNotice && (
                   <div className="board-import-local-notice" role="status">
-                    {localImportNotice}
+                    {localImportNotice === 'transferImportServerComplete' || localImportNotice === '匯入完成：伺服器已建立新白板；新 Yjs 狀態已初始化。'
+                      ? t(language, 'transferImportServerComplete')
+                      : localImportNotice === 'transferImportLocalComplete' || localImportNotice === '匯入完成：目前為本機白板草稿；未寫入 MySQL，不與其他裝置同步。'
+                        ? t(language, 'transferImportLocalComplete') : localImportNotice}
                     <button
                       type="button"
                       onClick={() => {
@@ -5967,7 +5965,7 @@ function WorkflowEditorContent({
                         setLocalImportNotice("");
                       }}
                     >
-                      知道了
+                      {t(language, 'transferDismiss')}
                     </button>
                   </div>
                 )}

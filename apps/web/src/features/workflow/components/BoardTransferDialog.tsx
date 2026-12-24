@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect, useRef, useState, type RefObject } fro
 import { exportBoardJson, MAX_BOARD_JSON_BYTES, parseBoardJson, serializeBoardDownload, type BoardExportDocument, type BoardSettings, type ParsedBoardImport, type TransferGraph } from "../api/boardTransfer";
 import { usePreferences } from '../../preferences/preferences';
 import { t } from '../../preferences/translations';
+import { BoardTransferError, transferFailure } from '../api/boardTransferFeedback';
 
 const ImportBoardPreview = lazy(() => import('../preview/ImportBoardPreview'));
 
@@ -22,46 +23,88 @@ export default function BoardTransferDialog({ mayImport, submitting, mode, board
   const { language } = usePreferences();
   const [includePins, setIncludePins] = useState(false);
   const [parsed, setParsed] = useState<ParsedBoardImport>();
-  const [error, setError] = useState("");
-  const [message, setMessage] = useState("");
+  const [error, setError] = useState<BoardTransferError>();
+  const [message, setMessage] = useState(false);
+  const [reading, setReading] = useState(false);
+  const [completed, setCompleted] = useState(false);
+  const [needsReview, setNeedsReview] = useState(false);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
   const fileSequence = useRef(0);
-  useLayoutEffect(() => () => { ++fileSequence.current; }, [mayImport, mode]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const mounted = useRef(true);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; ++fileSequence.current; };
+  }, []);
   async function chooseFile(file?: File) {
-    if (!mayImport() || inFlight.current) return;
+    if (!mayImport() || inFlight.current || needsReview || completed) return;
     const sequence = ++fileSequence.current;
-    setError(""); setMessage(""); setParsed(undefined);
+    setError(undefined); setMessage(false); setParsed(undefined); setReading(false);
     if (!file) return;
-    if (file.size > MAX_BOARD_JSON_BYTES) { setError(t(language, 'fileTooLarge')); return; }
+    if (file.size > MAX_BOARD_JSON_BYTES) {
+      setError(new BoardTransferError('transferImportTooLarge'));
+      if (fileInput.current) fileInput.current.value = '';
+      return;
+    }
+    setReading(true);
     try {
       const text = await file.text();
       if (sequence !== fileSequence.current || !mayImport()) return;
       setParsed(parseBoardJson(text));
     }
-    catch (cause) { if (sequence === fileSequence.current) setError(cause instanceof Error ? cause.message : t(language, 'boardJsonReadFailed')); }
+    catch (cause) {
+      if (sequence === fileSequence.current) {
+        setError(transferFailure(cause, 'transferFileReadFailed'));
+        if (fileInput.current) fileInput.current.value = '';
+      }
+    }
+    finally { if (sequence === fileSequence.current) setReading(false); }
   }
   async function download() {
     if (inFlight.current) return;
     inFlight.current = true;
-    setBusy(true); setError(""); setMessage("");
+    setBusy(true); setError(undefined); setMessage(false);
+    let url: string | undefined;
     try {
       const payload = onExport ? await onExport(includePins) : exportBoardJson({ boardName, graph, settings, includePinnedData: includePins });
-      const blob = new Blob([serializeBoardDownload(payload)], { type: "application/json;charset=utf-8" });
-      const url = URL.createObjectURL(blob);
+      if (!mounted.current) return;
+      const text = serializeBoardDownload(payload);
+      if (onExport) {
+        try { parseBoardJson(text); } catch { throw new BoardTransferError('transferInvalidExport'); }
+      }
+      const blob = new Blob([text], { type: "application/json;charset=utf-8" });
+      url = URL.createObjectURL(blob);
       const anchor = document.createElement("a"); anchor.href = url;
       anchor.download = boardName.replace(/[\\/:*?"<>|]+/g, "-") + ".board.json";
-      anchor.click(); window.setTimeout(() => URL.revokeObjectURL(url), 1000); setMessage(t(language, 'boardJsonDownloaded'));
-    } catch (cause) { setError(cause instanceof Error ? cause.message : t(language, 'exportFailed')); } finally { inFlight.current = false; setBusy(false); }
+      anchor.click(); setMessage(true);
+    } catch (cause) {
+      if (mounted.current) setError(transferFailure(cause, 'transferDownloadFailed'));
+    } finally {
+      if (url) { const downloadUrl = url; window.setTimeout(() => URL.revokeObjectURL(downloadUrl), 1000); }
+      inFlight.current = false;
+      if (mounted.current) setBusy(false);
+    }
   }
   async function importBoard() {
-    if (!parsed || inFlight.current || !mayImport() || submitting.current) return;
+    if (!parsed || reading || inFlight.current || !mayImport() || submitting.current || needsReview || completed) return;
     submitting.current = true;
     inFlight.current = true;
-    setBusy(true); setError("");
-    try { await onImport(parsed); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : t(language, 'importFailedNoBoardCreated')); setBusy(false); inFlight.current = false; }
-    finally { submitting.current = false; }
+    setBusy(true); setError(undefined);
+    try {
+      await onImport(parsed);
+      if (mounted.current) setCompleted(true);
+    } catch (cause) {
+      if (mounted.current) {
+        const failure = transferFailure(cause, serverImportAvailable ? 'transferImportUnconfirmed' : 'transferLocalImportFailed');
+        setError(failure);
+        if (failure.key === 'transferImportUnconfirmed' || (serverImportAvailable && failure.key === 'transferSessionExpired')) setNeedsReview(true);
+      }
+    } finally {
+      submitting.current = false;
+      inFlight.current = false;
+      if (mounted.current) setBusy(false);
+    }
   }
   return <div className="board-transfer-backdrop" role="presentation" onMouseDown={event => { if (!busy && event.target === event.currentTarget) onClose(); }}>
     <section className={`board-transfer-dialog${mode === "import" ? " board-transfer-dialog-import" : ""}${mode === "import" && parsed ? " board-transfer-dialog-preview" : ""}`} role="dialog" aria-modal="true" aria-labelledby="board-transfer-title">
@@ -69,16 +112,17 @@ export default function BoardTransferDialog({ mayImport, submitting, mode, board
         <button type="button" className="board-transfer-close" onClick={onClose} disabled={busy} aria-label={t(language, 'close')}>×</button></header>
       {mode === "export" ? <>
         <p>{t(language, 'boardJsonExportDescription')}</p>
-        <label className="board-transfer-check"><input type="checkbox" checked={includePins} onChange={event => setIncludePins(event.target.checked)} />{t(language, 'exportPinData')}</label>
+        <label className="board-transfer-check"><input type="checkbox" disabled={busy} checked={includePins} onChange={event => setIncludePins(event.target.checked)} />{t(language, 'exportPinData')}</label>
         <p className="board-transfer-note">{t(language, 'boardJsonExportExclusions')}{serverExportAvailable && ` ${t(language, 'serverExportVersionNotice')}`}</p>
       </> : <>
         <p>{t(language, 'boardJsonImportDescription')}</p>
-        <label className="board-transfer-file">{t(language, 'chooseJsonFile')}<input type="file" accept=".json,application/json" disabled={busy} onChange={event => void chooseFile(event.target.files?.[0])} /></label>
+        <label className="board-transfer-file">{t(language, 'chooseJsonFile')}<input ref={fileInput} type="file" accept=".json,application/json" disabled={busy || needsReview || completed} onChange={event => void chooseFile(event.currentTarget.files?.[0])} /></label>
+        {reading && <p role="status">{t(language, 'transferReadingFile')}</p>}
         {parsed && <div className="board-transfer-preview" aria-live="polite">
-          <div className="board-transfer-visual" role="region" aria-label={language === "en" ? "Imported board visual preview" : "匯入白板圖像預覽"}>
-            <Suspense fallback={<p role="status">{language === "en" ? "Loading board preview…" : "正在載入白板預覽…"}</p>}><ImportBoardPreview graph={parsed.graph} /></Suspense>
+          <div className="board-transfer-visual" role="region" aria-label={t(language, 'transferPreviewLabel')}>
+            <Suspense fallback={<p role="status">{t(language, 'transferPreviewLoading')}</p>}><ImportBoardPreview key={fileSequence.current} graph={parsed.graph} /></Suspense>
           </div>
-          <div className="board-transfer-summary" role="region" aria-label={language === "en" ? "Imported board information" : "匯入白板文字資訊"} tabIndex={0}>
+          <div className="board-transfer-summary" role="region" aria-label={t(language, 'transferSummaryLabel')} tabIndex={0}>
           <strong>{t(language, 'importPreview', { name: parsed.board.name })}</strong>
           <span>{t(language, 'canvasObjectCount', { count: parsed.counts.canvasObjects })}</span><span>{t(language, 'workflowNodeCount', { count: parsed.counts.workflowNodes })}</span>
           <span>{t(language, 'edgeGroupCount', { edges: parsed.counts.edges, groups: parsed.counts.groups })}</span>
@@ -88,11 +132,12 @@ export default function BoardTransferDialog({ mayImport, submitting, mode, board
           </div>
         </div>}
       </>}
-      {error && <p className="board-transfer-error" role="alert">{error}</p>}
-      {message && <p className="board-transfer-success" role="status">{message}</p>}
+      {error && <p className="board-transfer-error" role="alert">{t(language, error.key)}</p>}
+      {message && <p className="board-transfer-success" role="status">{t(language, 'boardJsonDownloaded')}</p>}
+      {completed && <p className="board-transfer-success" role="status">{t(language, serverImportAvailable ? 'transferImportServerComplete' : 'transferImportLocalComplete')}</p>}
       <footer className="board-transfer-actions">
-        {mode === "export" && <button type="button" className="board-transfer-primary" disabled={busy} onClick={() => void download()}>{t(language, serverExportAvailable ? 'exportServerVersion' : 'downloadCurrentJson')}</button>}
-        {mode === "import" && <button type="button" className="board-transfer-primary" disabled={!parsed || busy} onClick={importBoard}>{busy ? t(language, 'creating') : t(language, 'createNewBoard')}</button>}
+        {mode === "export" && <button type="button" className="board-transfer-primary" disabled={busy} onClick={() => void download()}>{t(language, busy ? 'transferExporting' : serverExportAvailable ? 'exportServerVersion' : 'downloadCurrentJson')}</button>}
+        {mode === "import" && <button type="button" className="board-transfer-primary" disabled={!parsed || busy || reading || needsReview || completed || !mayImport()} onClick={importBoard}>{busy ? t(language, 'creating') : t(language, 'createNewBoard')}</button>}
         <button type="button" className="board-transfer-secondary" disabled={busy} onClick={onClose}>{t(language, 'close')}</button>
       </footer>
     </section>
