@@ -2,6 +2,7 @@ import { checkNameResponse } from '../../resourceNames.ts';
 import { fetchBoard } from "./anonymousSession.ts";
 import type { WorkflowDocument } from "../types/workflow";
 import type { BoardExportDocument } from "./boardTransfer";
+import { BoardTransferError, transferResponseError } from "./boardTransferFeedback.ts";
 import { normalizeServerBoard, type Board } from "../boardState.ts";
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "/backend").replace(/\/$/, "");
@@ -81,19 +82,37 @@ export async function saveWorkflowDocument(document: WorkflowDocument, moduleRev
 
 export async function exportBoardJsonFromServer(id: string, includePinnedData: boolean): Promise<BoardExportDocument> {
   const query = includePinnedData ? "?includePinnedData=true" : "";
-  const response = await fetchBoard(apiBaseUrl + "/api/boards/" + encodeURIComponent(id) + "/export" + query, { credentials: "include" });
-  if (!response.ok) throw new Error("伺服器匯出失敗（HTTP " + response.status + "）；沒有下載未確認的資料。");
-  return await response.json() as BoardExportDocument;
+  let response: Response;
+  try {
+    response = await fetchBoard(apiBaseUrl + "/api/boards/" + encodeURIComponent(id) + "/export" + query, { credentials: "include", cache: "no-store", signal: AbortSignal.timeout(30000) });
+  } catch (cause) {
+    if ((cause as { status?: number })?.status === 401) throw new BoardTransferError('transferSessionExpired');
+    throw new BoardTransferError('transferExportFailed');
+  }
+  if (!response.ok) throw transferResponseError(response.status, 'export');
+  try { return await response.json() as BoardExportDocument; }
+  catch { throw new BoardTransferError('transferInvalidExport'); }
 }
 export async function importBoardJsonToServer(targetProjectId: string | undefined, document: BoardExportDocument): Promise<{ boardId: string; board?: { project_id?: string | null } }> {
-  const response = await fetchBoard(apiBaseUrl + "/api/boards/import", {
-    method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ targetProjectId: targetProjectId ?? null, document }),
-  });
-  if (!response.ok) checkNameResponse(await response.json().catch(() => null));
-  if (!response.ok) throw new Error("伺服器匯入失敗（HTTP " + response.status + "）；沒有建立不完整白板。");
-  const result = await response.json();
-  if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new Error("伺服器匯入回應缺少有效 Board ID；請重新整理清單確認結果，不要直接重試。");
+  let response: Response;
+  try {
+    response = await fetchBoard(apiBaseUrl + "/api/boards/import", {
+      method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ targetProjectId: targetProjectId ?? null, document }), signal: AbortSignal.timeout(30000),
+    });
+  } catch (cause) {
+    if ((cause as { status?: number })?.status === 401) throw new BoardTransferError('transferSessionExpired');
+    throw new BoardTransferError('transferImportUnconfirmed');
+  }
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (body?.code === 'DUPLICATE_RESOURCE_NAME') {
+      throw new BoardTransferError('duplicateResourceName');
+    }
+    throw transferResponseError(response.status, 'import');
+  }
+  const result = await response.json().catch(() => null);
+  if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new BoardTransferError('transferImportUnconfirmed');
   return result;
 }
 
