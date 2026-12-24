@@ -1,3 +1,5 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import type { TemplateGroup, WorkflowEdge, WorkflowNode } from "../types/workflow";
 
@@ -10,17 +12,18 @@ export default function TemplateGroupPanel({ beforeLock, group, nodes, edges, re
   onRename: (name: string, expected: string) => boolean;
   onUngroup: () => void;
 }) {
+  const { language } = usePreferences();
   const [draft, setDraft] = useState<{ original: string; value: string }>();
   const composing = useRef(false);
   function commitName() {
     if (composing.current) {
-      window.alert("請完成群組名稱組字。");
+      window.alert(t(language, "editorFinishTypingTheGroupName"));
       return false;
     }
     if (!draft) return true;
     const name = draft.value.trim();
     if (!name || (name !== draft.original && !onRename(name, draft.original))) {
-      window.alert(name ? "群組已變更或無法編輯，請複製名稱並確認最新資料。" : "群組名稱不可空白。");
+      window.alert(name ? t(language, "editorGroupEditConflict") : t(language, "editorEnterAGroupName"));
       return false;
     }
     setDraft(undefined);
@@ -30,10 +33,10 @@ export default function TemplateGroupPanel({ beforeLock, group, nodes, edges, re
   const shapes = nodes.filter(node => node.data.config?.kind === "shape").length;
   const text = nodes.filter(node => node.data.config?.kind === "text").length;
   return (
-    <aside className="editor-tool-panel annotation-panel template-group-panel" aria-label="群組設定">
-      <h2>群組設定</h2>
+    <aside className="editor-tool-panel annotation-panel template-group-panel" aria-label={t(language, "editorGroupSettings")}>
+      <h2>{t(language, "editorGroupSettings")}</h2>
       <label>
-        群組名稱
+        {t(language, "editorGroupName")}
         <input
           readOnly={readOnly}
           type="text"
@@ -49,13 +52,13 @@ export default function TemplateGroupPanel({ beforeLock, group, nodes, edges, re
         />
       </label>
       <dl>
-        <div><dt>圖形</dt><dd>{shapes}</dd></div>
-        <div><dt>文字</dt><dd>{text}</dd></div>
-        <div><dt>便利貼</dt><dd>{nodes.length - shapes - text}</dd></div>
-        <div><dt>連接線</dt><dd>{edges.length}</dd></div>
+        <div><dt>{t(language, "shape")}</dt><dd>{shapes}</dd></div>
+        <div><dt>{t(language, "text")}</dt><dd>{text}</dd></div>
+        <div><dt>{t(language, "boardModeStickyNotes")}</dt><dd>{nodes.length - shapes - text}</dd></div>
+        <div><dt>{t(language, "editorConnections")}</dt><dd>{edges.length}</dd></div>
       </dl>
-      <button type="button" className="primary-button" disabled={readOnly} onClick={onUngroup}>解除群組</button>
-      <p>解除後可個別編輯物件與連接線。</p>
+      <button type="button" className="primary-button" disabled={readOnly} onClick={onUngroup}>{t(language, "editorUngroup")}</button>
+      <p>{t(language, "editorUngroupHint")}</p>
     </aside>
   );
 }

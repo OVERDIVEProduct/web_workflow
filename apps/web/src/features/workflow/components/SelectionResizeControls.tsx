@@ -1,10 +1,12 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useEffect, useRef, type RefObject } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { annotationSelectionBounds, selectionTextFits, transformAnnotationSelection } from "../annotationSelection";
 import type { WorkflowNode, WorkflowEdge } from "../types/workflow";
 
 const directions = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
-const labels = ["左上", "上", "右上", "右", "右下", "下", "左下", "左"];
+const labels = ["editorTopLeft", "editorTop", "editorTopRight", "editorRight", "editorBottomRight", "editorBottom", "editorBottomLeft", "editorLeft"] as const;
 
 export default function SelectionResizeControls(props: {
   nodes: WorkflowNode[]; edges: WorkflowEdge[]; canvas: RefObject<HTMLDivElement | null>;
@@ -12,6 +14,7 @@ export default function SelectionResizeControls(props: {
   canStart: () => boolean; stopCapture: () => void;
   onChange: (nodes: WorkflowNode[], edges: WorkflowEdge[], resizing: boolean) => void;
 }) {
+  const { language } = usePreferences();
   const { screenToFlowPosition } = useReactFlow();
   const { zoom } = useViewport();
   const latest = useRef(props);
@@ -25,7 +28,7 @@ export default function SelectionResizeControls(props: {
     width: bounds.width, height: bounds.height }}>
     {props.enabled && directions.map((direction, index) => <button type="button" key={direction}
       className="template-group-handle nodrag nopan nokey" data-direction={direction}
-      aria-label={`調整所選物件尺寸（${labels[index]}）`} title="拖曳縮放全部所選物件；Shift 等比例；Esc 取消"
+      aria-label={t(language, "editorResizeKindDirection", { kind: t(language, "editorSelection"), direction: t(language, labels[index]) })} title={t(language, "editorResizeSelectionHint")}
       style={{ transform: `translate(-50%, -50%) scale(${1 / zoom})` }}
       onClick={event => event.stopPropagation()} onDoubleClick={event => event.stopPropagation()}
       onMouseDown={event => event.stopPropagation()}
