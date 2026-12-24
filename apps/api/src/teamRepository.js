@@ -1,3 +1,4 @@
+import { checkName, prepareNameWrite } from './resourceNames.js';
 import { randomUUID } from 'node:crypto';
 import { projectAccess } from "./projectAccess.js";
 
@@ -29,9 +30,9 @@ export function invitationDays(value='7d') {
   return teamInvitationDays[value];
 }
 export function createTeamRepository(pool, {journal}={}) {
-  async function transaction(work) {
+  async function transaction(work, nameWrite=false) {
     const db=await pool.getConnection();
-    try { await db.beginTransaction(); const result=await work(db); await db.commit(); return result; }
+    try { if(nameWrite) await prepareNameWrite(db); await db.beginTransaction(); const result=await work(db); await db.commit(); return result; }
     catch(error) { await db.rollback(); throw error; }
     finally { db.release(); }
   }
@@ -89,14 +90,15 @@ export function createTeamRepository(pool, {journal}={}) {
     if(!Array.isArray(invitations)||invitations.length>50||invitations.some(i=>!i||typeof i!=='object')) fail(400,'邀請清單無效（最多 50 筆）。');
     const id=randomUUID();
     return transaction(async db=>{
+      await checkName(db,'team',actor.id,name);
       await db.execute('INSERT INTO teams(id,name,owner_email,owner_user_id) VALUES (?,?,?,?)',[id,name,normalizeTeamEmail(actor.email),actor.id]);
       await db.execute('INSERT INTO team_members(team_id,email,role,user_id) VALUES (?,?,?,?)',[id,normalizeTeamEmail(actor.email),'擁有者',actor.id]);
       for(const item of invitations) await invite(db,id,actor,item);
       await record(db,actor,id,'team.created',null);
       return {id};
-    });
+    },true);
   }
-  async function update(actor,id,input) {const name=nameValue(input.name);return transaction(async db=>{await access(db,id,actor,true);const before=await capture(db,id);await db.execute('UPDATE teams SET name=? WHERE id=?',[name,id]);await record(db,actor,id,'team.updated',before,{nameChanged:true});return {ok:true};});}
+  async function update(actor,id,input) {const name=nameValue(input.name);return transaction(async db=>{const team=await access(db,id,actor,true);await checkName(db,'team',team.owner_user_id,name,id);const before=await capture(db,id);await db.execute('UPDATE teams SET name=? WHERE id=?',[name,id]);await record(db,actor,id,'team.updated',before,{nameChanged:true});return {ok:true};},true);}
   async function remove(actor,id) {return transaction(async db=>{
     await access(db,id,actor,true,true);
     if(await one(db,'SELECT id FROM projects WHERE team_id=? LIMIT 1 FOR UPDATE',[id])) fail(409,'此團隊仍有專案，不能刪除。');

@@ -151,6 +151,7 @@ export const translations = {
     sortAZ: "名稱 A–Z",
     sortZA: "名稱 Z–A",
     teamView: "團隊檢視方式",
+    duplicateResourceName: "此名稱已存在，請使用其他名稱",
     nameRequired: "請輸入名稱。",
     projectOwnerMustBeTeamMember: "專案擁有者必須是所屬團隊成員。",
     legacyTeamProjectsWarning:
@@ -688,6 +689,7 @@ export const translations = {
     sortAZ: "Name A–Z",
     sortZA: "Name Z–A",
     teamView: "Team view",
+    duplicateResourceName: "This name already exists. Please use a different name.",
     nameRequired: "Enter a name.",
     projectOwnerMustBeTeamMember:
       "The project owner must be a member of the selected team.",
