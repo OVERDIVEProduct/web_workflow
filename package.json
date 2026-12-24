@@ -26,6 +26,8 @@
     "db:migrate:local": "node scripts/database/local-migration.mjs migrate",
     "test:db:migration": "node --test apps/api/test/localMigration.test.js",
     "test:db:migration:mysql": "node --test apps/api/test/localMigration.mysql.test.js",
+    "test:password-reset": "node --test apps/api/test/passwordReset.test.js apps/api/test/passwordResetSmtp.test.js",
+    "test:password-reset:mysql": "node --test apps/api/test/passwordReset.mysql.test.js",
     "db:setup": "node scripts/database/db.mjs setup",
     "db:init": "node scripts/database/db.mjs init",
     "db:update": "node scripts/database/db.mjs update",

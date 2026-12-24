@@ -15,6 +15,9 @@ import { handleTeamProjectAccessRequest } from "./teamProjectAccess.js";
 import { handleBoardSharingRequest } from "./boardModules/boardSharing.js";
 import http from "node:http";
 import { createAuthProtection, setAuthRetryHeaders } from './security/authProtection.js';
+import { createClientIpResolver } from './security/clientIp.js';
+import { readPasswordResetConfig } from './security/passwordReset.js';
+import { createPasswordResetRequestHandler } from './security/passwordResetHttp.js';
 import {
   createHash,
   createHmac,
@@ -34,7 +37,6 @@ import {
 } from "./accountSessions.js";
 import {
   registerAccount,
-  requestPasswordReset,
   resetAccountPassword,
   updateAccountPassword,
   upsertGoogleAccount,
@@ -64,6 +66,8 @@ const googleClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET ?? "";
 const googleRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI ?? "";
 const googleFrontendUrl = process.env.GOOGLE_OAUTH_FRONTEND_URL ?? "";
 const passwordResetFrontendUrl = process.env.PASSWORD_RESET_FRONTEND_URL ?? "http://127.0.0.1:5173/reset-password";
+const passwordResetConfig = readPasswordResetConfig();
+const resolvePasswordResetIp = createClientIpResolver(process.env.AUTH_TRUSTED_PROXIES, { trustedHosts: process.env.AUTH_TRUSTED_PROXY_HOSTS });
 const googleCookieSecure = process.env.GOOGLE_COOKIE_SECURE === "true";
 const verificationCodeTtlMs = 10 * 60_000;
 const verificationCodeMaxAttempts = 5;
@@ -74,6 +78,13 @@ const googleOauth = new OAuth2Client(
   googleRedirectUri,
 );
 const pool = mysql.createPool(createMysqlPoolOptions());
+const handlePasswordResetRequest = createPasswordResetRequestHandler({
+  pool, config: passwordResetConfig, resolveIp: resolvePasswordResetIp, configured: isEmailConfigured,
+  readJson, sendJson,
+  send: delivery => sendPasswordResetEmail({ to: delivery.email,
+    resetUrl: `${passwordResetFrontendUrl}?token=${encodeURIComponent(delivery.token)}`, expiresMinutes: 15 }),
+  record: event => console.info(JSON.stringify(event)),
+});
 const paymentConfig = readPaymentConfig();
 const paymentStore = new MysqlPaymentStore(pool);
 const handlePayments = createPaymentHandler({
@@ -690,24 +701,7 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
     }
 
     if (req.method === 'POST' && url.pathname === '/api/account/password-reset/request') {
-      if (!isEmailConfigured()) return sendJson(res, 503, { error: '目前尚未設定寄信服務，請聯絡管理員。' });
-      let body;
-      try { body = await readJson(req, 2048); } catch { return sendJson(res, 400, { error: 'Email 格式無效。' }); }
-      const result = await requestPasswordReset(pool, body);
-      if (result.delivery) {
-        try {
-          await sendPasswordResetEmail({
-            to: result.delivery.email,
-            resetUrl: `${passwordResetFrontendUrl}?token=${encodeURIComponent(result.delivery.token)}`,
-            expiresMinutes: 15,
-          });
-        } catch (error) {
-          await pool.execute('DELETE FROM account_password_resets WHERE user_account_id = ?', [result.delivery.accountId]);
-          console.error('Password reset email failed:', error);
-          return sendJson(res, 503, { error: '目前無法寄送重設信件，請稍後再試。' });
-        }
-      }
-      return sendJson(res, result.status, result.body);
+      return handlePasswordResetRequest(req, res);
     }
 
     if (req.method === 'POST' && url.pathname === '/api/account/password-reset/complete') {

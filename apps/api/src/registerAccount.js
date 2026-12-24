@@ -1,5 +1,6 @@
 import { createHash, randomBytes, randomUUID, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
+import { reservePasswordReset, readPasswordResetConfig } from './security/passwordReset.js';
 
 const deriveKey = promisify(scrypt);
 const scryptOptions = { N: 32768, r: 8, p: 3, maxmem: 64 * 1024 * 1024 };
@@ -40,22 +41,9 @@ function hashResetToken(token) {
   return createHash('sha256').update(token, 'utf8').digest();
 }
 
-export async function requestPasswordReset(pool, body) {
+export async function requestPasswordReset(pool, body, { ip = 'unknown', config = readPasswordResetConfig() } = {}) {
   const email = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
-  const accepted = { status: 202, body: { ok: true } };
-  if (!isValidEmail(email)) return accepted;
-
-  const [rows] = await pool.execute('SELECT id, email FROM user_accounts WHERE email = ?', [email]);
-  const account = rows[0];
-  if (!account) return accepted;
-
-  const token = randomBytes(32).toString('base64url');
-  await pool.execute('DELETE FROM account_password_resets WHERE user_account_id = ?', [account.id]);
-  await pool.execute(
-    'INSERT INTO account_password_resets (id, user_account_id, token_hash, expires_at) VALUES (?, ?, ?, ?)',
-    [randomUUID(), account.id, hashResetToken(token), new Date(Date.now() + 15 * 60_000)],
-  );
-  return { ...accepted, delivery: { accountId: account.id, email: account.email, token } };
+  return reservePasswordReset(pool, isValidEmail(email) ? email : null, ip, config);
 }
 
 export async function resetAccountPassword(pool, body) {
@@ -67,6 +55,13 @@ export async function resetAccountPassword(pool, body) {
   const connection = await pool.getConnection();
   try {
     await connection.beginTransaction();
+    // Find the owner without locking, then use account -> token order in both flows.
+    const [owners] = await connection.execute('SELECT user_account_id FROM account_password_resets WHERE token_hash = ?', [hashResetToken(token)]);
+    if (!owners[0]) {
+      await connection.rollback();
+      return { status: 400, body: { error: '重設連結無效或已失效。' } };
+    }
+    await connection.execute('SELECT id FROM user_accounts WHERE id = ? FOR UPDATE', [owners[0].user_account_id]);
     const [rows] = await connection.execute(
       'SELECT id, user_account_id FROM account_password_resets WHERE token_hash = ? AND consumed_at IS NULL AND expires_at > CURRENT_TIMESTAMP FOR UPDATE',
       [hashResetToken(token)],

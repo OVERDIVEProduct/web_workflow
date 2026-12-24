@@ -142,6 +142,14 @@
         "v42.s14.onboarding.v1"
       ],
       "sha256": "40d6869efb856a8ac957e7df546ad82a19894d292aa5f7fae906214848e14350"
+    },
+    {
+      "id": "v42.s14.password-reset-protection.v1",
+      "path": "migrations/016_password_reset_protection.sql",
+      "dependsOn": [
+        "v42.s14.sharing-notifications.v2"
+      ],
+      "sha256": "e448fa99164f708ab008d29a504a14e9de8d935cf18a1208469a4d082d7568fc"
     }
   ],
   "localUpgrades": [
@@ -286,6 +294,113 @@
         "board_access_requests"
       ],
       "legacySharingChecksum": "0051e05bbf3020ddd8cb7db71c846f8641eb985015b521c51d1379f19870c4b7"
+    },
+    {
+      "id": "v42.s14.password-reset-protection.v1",
+      "from": "293476c3839d42ee893c1b3974d166d60fb12e231bc1e93bbc1990dc3d33cf1e",
+      "to": "e90f5def9c082d21a159206ed236bd65a014c054c32c39b5309bf93a4fb15259",
+      "addedTables": [
+        "account_password_reset_quotas"
+      ],
+      "previousTables": [
+        {
+          "position": 28,
+          "table": {
+            "name": "account_password_resets",
+            "collation": "utf8mb4_bin",
+            "ddl": "CREATE TABLE IF NOT EXISTS account_password_resets (\n  id CHAR(36) NOT NULL,\n  user_account_id CHAR(36) NOT NULL,\n  token_hash BINARY(32) NOT NULL,\n  expires_at DATETIME NOT NULL,\n  consumed_at DATETIME NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_password_resets_token (token_hash),\n  KEY ix_password_resets_user_expiry (user_account_id, expires_at),\n  CONSTRAINT fk_password_resets_user FOREIGN KEY (user_account_id) REFERENCES user_accounts(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+            "columns": [
+              {
+                "name": "id",
+                "type": "char(36)",
+                "nullable": false,
+                "default": null,
+                "collation": "utf8mb4_bin",
+                "extra": ""
+              },
+              {
+                "name": "user_account_id",
+                "type": "char(36)",
+                "nullable": false,
+                "default": null,
+                "collation": "utf8mb4_bin",
+                "extra": ""
+              },
+              {
+                "name": "token_hash",
+                "type": "binary(32)",
+                "nullable": false,
+                "default": null,
+                "collation": null,
+                "extra": ""
+              },
+              {
+                "name": "expires_at",
+                "type": "datetime",
+                "nullable": false,
+                "default": null,
+                "collation": null,
+                "extra": ""
+              },
+              {
+                "name": "consumed_at",
+                "type": "datetime",
+                "nullable": true,
+                "default": null,
+                "collation": null,
+                "extra": ""
+              },
+              {
+                "name": "created_at",
+                "type": "timestamp",
+                "nullable": false,
+                "default": "CURRENT_TIMESTAMP",
+                "collation": null,
+                "extra": ""
+              }
+            ],
+            "indexes": [
+              {
+                "name": "PRIMARY",
+                "unique": true,
+                "columns": [
+                  "id"
+                ]
+              },
+              {
+                "name": "uq_password_resets_token",
+                "unique": true,
+                "columns": [
+                  "token_hash"
+                ]
+              },
+              {
+                "name": "ix_password_resets_user_expiry",
+                "unique": false,
+                "columns": [
+                  "user_account_id",
+                  "expires_at"
+                ]
+              }
+            ],
+            "foreignKeys": [
+              {
+                "name": "fk_password_resets_user",
+                "table": "user_accounts",
+                "delete": "CASCADE",
+                "columns": [
+                  "user_account_id"
+                ],
+                "refColumns": [
+                  "id"
+                ]
+              }
+            ],
+            "checks": [],
+            "source": "mysql/migrations/012_account_password_resets.sql"
+          }
+        }
+      ]
     }
   ]
 }

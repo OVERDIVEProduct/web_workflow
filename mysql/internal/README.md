@@ -1,6 +1,6 @@
 # MySQL 內部維護區
 
-本頁供修改資料庫結構的人使用。組員安裝、更新、備份與還原請看[操作手冊](../../docs/DATABASE_MIGRATION_GUIDE.md)。目前目標是 `V4.2-S14` 修訂 015。全新安裝與已登記來源升級完成後，必須符合相同的 [Schema Contract](schema/s14-contract.json)。
+本頁供修改資料庫結構的人使用。組員安裝、更新、備份與還原請看[操作手冊](../../docs/DATABASE_MIGRATION_GUIDE.md)。目前目標是 `V4.2-S14` 修訂 016。全新安裝與已登記來源升級完成後，必須符合相同的 [Schema Contract](schema/s14-contract.json)。
 
 ## Migration 版本管理
 
@@ -11,6 +11,8 @@
 | [013](../migrations/013_comment_notifications.sql) | `v42.s14.comment-notifications.v1` | `v42.s10.account-password-resets` | `comment_notifications` |
 | [014](../migrations/014_onboarding.sql) | `v42.s14.onboarding.v1` | `v42.s14.comment-notifications.v1` | `user_accounts.onboarding_stage` |
 | [015](../migrations/015_sharing_notifications.sql) | `v42.s14.sharing-notifications.v2` | `v42.s14.onboarding.v1` | `notifications`、`board_access_requests` |
+
+016：`v42.s14.password-reset-protection.v1`，依賴 `v42.s14.sharing-notifications.v2`，新增 `account_password_reset_quotas` 及兩個可空寄送欄位。前後契約、完整舊 token 表定義登記於清單；不改寫既有 SQL。操作與復原見[密碼重設防濫用](../../docs/password-reset-protection.md)。
 
 **區分兩種校驗碼。** [清單驗證器](../../scripts/database/migration-manifest.mjs)只把 SQL 的 CRLF 轉成 LF，再計算整份檔案的 SHA-256，連註解也納入。契約則由 [`checksumFor`](../../apps/api/src/schemaContract.js)依 `version` 與移除各表 `source` 後的 `tables` 計算。`schema_migrations` 只保留一筆版本、契約校驗碼與套用時間，不能填入 SQL 檔案的 SHA-256。
 

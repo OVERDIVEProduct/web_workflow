@@ -1,6 +1,6 @@
 # OVERDRIVE S14 資料庫架構與操作
 
-**MySQL 8.4 · V4.2-S14 修訂 015 · 32 張表 · 238 個欄位 · 51 個外鍵**。組員請先依[資料庫操作手冊](DATABASE_MIGRATION_GUIDE.md)選擇全新安裝或更新既有資料。此頁說明架構與版本辨識，部署驗收另計。
+**MySQL 8.4 · V4.2-S14 修訂 016 · 33 張表 · 248 個欄位 · 51 個外鍵**。組員請先依[資料庫操作手冊](DATABASE_MIGRATION_GUIDE.md)選擇全新安裝或更新既有資料。此頁說明架構與版本辨識，部署驗收另計。
 
 ## 架構
 
@@ -8,8 +8,8 @@
 | --- | --- |
 | [Schema Contract](../mysql/internal/schema/s14-contract.json) | 定義目前目標結構。API 與執行服務共用[契約檢查](../apps/api/src/schemaContract.js)。 |
 | [Migration 清單](../mysql/internal/migrations.json) | `migrations` 記錄各 SQL 檔案的身分與依賴。`localUpgrades` 登記支援的 S14 來源及變更。 |
-| `schema_migrations` | 每個資料庫僅一列，記錄 `version`、契約 `checksum` 與 `applied_at`。修訂 013、014、015 的版本字串同為 `V4.2-S14`，工具另核對完整校驗碼與實際結構。 |
-| [初始化 SQL](../mysql/S14_全新資料庫初始化.sql) | 依目前契約產生，直接安裝完整 015。全新庫不需再逐檔執行 013～015。 |
+| `schema_migrations` | 每個資料庫僅一列，記錄 `version`、契約 `checksum` 與 `applied_at`。修訂 013～016 的版本字串同為 `V4.2-S14`，工具另核對完整校驗碼與實際結構。 |
+| [初始化 SQL](../mysql/S14_全新資料庫初始化.sql) | 依目前契約產生，直接安裝完整 016。全新庫不需再逐檔執行 013～016。 |
 
 S14 使用 `boards.access_mode` 儲存團隊白板存取模式。七張已退場的匿名／訪客表為 `anonymous_sessions`、`board_guest_invites`、`board_guest_grants`、`board_access_settings`、`board_allowed_members`、`board_member_permissions` 及 `board_team_guest_invitations`。
 
@@ -23,7 +23,8 @@ S14 使用 `boards.access_mode` 儲存團隊白板存取模式。七張已退場
 | S14 留言通知版，30 表 | 014 新增 `user_accounts.onboarding_stage` | 30 表，再套用 015 |
 | S14 新手導覽版，30 表 | 015 新增 `notifications` 和 `board_access_requests` | 32 表 |
 | 舊 S22 014，32 表 | 只補新手導覽欄位並核對版本 | 保留分享及通知資料 |
-| S14 修訂 015，32 表 | 僅驗證 | 無需變更 |
+| S14 修訂 015，32 表 | 016 新增重設配額與寄送狀態 | 33 表 |
+| S14 修訂 016，33 表 | 僅驗證 | 無需變更 |
 
 ### 013～015 如何保留資料
 
@@ -52,6 +53,7 @@ erDiagram
   account_sessions
   account_login_verifications
   account_password_resets
+  account_password_reset_quotas
   members
   teams
   team_members
@@ -139,6 +141,7 @@ erDiagram
 | account_sessions | token_hash | 1 |
 | account_login_verifications | id | 1 |
 | account_password_resets | id | 1 |
+| account_password_reset_quotas | scope, subject_hash | 0 |
 | members | id | 0 |
 | teams | id | 1 |
 | team_members | team_id, email | 2 |
@@ -172,7 +175,7 @@ erDiagram
 
 | 類別 | 資料表 | 用途 |
 | --- | --- | --- |
-| 帳號與工作階段 | `user_accounts`、`account_sessions`、`account_login_verifications`、`account_password_resets`、`members` | 註冊資料、登入憑證雜湊、驗證、密碼重設權杖與既有會員相容欄位 |
+| 帳號與工作階段 | `user_accounts`、`account_sessions`、`account_login_verifications`、`account_password_resets`、`account_password_reset_quotas`、`members` | 註冊資料、登入憑證雜湊、驗證、密碼重設權杖、重設配額與既有會員相容欄位 |
 | 團隊與專案 | `teams`、`team_members`、`team_invitations`、`projects`、`project_members` | 成員角色、邀請與專案歸屬 |
 | 白板與協作 | `boards`、`board_modules`、`workflows`、`board_yjs_snapshots`、`board_yjs_updates` | 白板歸屬、畫布內容、工作流程及正式 Yjs 保存 |
 | 通知與申請 | `comment_notifications`、`notifications`、`board_access_requests` | 留言與分享事件各自保存，讀取時合併並重查權限 |
@@ -190,3 +193,7 @@ erDiagram
 Docker Compose 使用 `overdrive_app` 存取 `overdrive`，其密碼來自不進 Git 的 `infra/secrets/mysql-app.txt`；root 密碼由 `infra/secrets/mysql-root.txt` 提供，僅用於初始化與維護。應用程式、Execution API 不使用 root 帳號。只為指定的 `overdrive` schema 授權，不把密碼寫入 `VITE_` 前綴的前端環境變數。
 
 備份以 `powershell -ExecutionPolicy Bypass -File infra/backup.ps1` 執行，產物位於 `infra/backups/<UTC 時間>/`，含 MySQL SQL 與獨立 Collaboration 資料卷封存。還原應先使用新的 Compose 專案名稱與獨立連接埠演練，核對同版 S14 結構與資料後才考慮正式還原；詳見 [`infra/README.md`](../infra/README.md#備份和還原)。不得將舊版備份直接覆寫 S14 庫，也不得用刪除資料卷處理版本不符。
+
+## 016 密碼重設防濫用
+
+所有已支援來源再依序升級到 016。新增獨立 `account_password_reset_quotas`（複合主鍵 `scope + subject_hash`，無帳號外鍵，讓不存在的 Email 也能計次），並在 `account_password_resets` 新增可空的 `delivery_status`、`delivery_updated_at`。舊 token 雜湊、到期及使用狀態不變；NULL 代表舊資料，不能推定寄送成功。共 33 表、248 欄、51 外鍵。詳細政策、資料影響及復原見[密碼重設防濫用](password-reset-protection.md)。

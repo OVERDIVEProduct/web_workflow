@@ -112,8 +112,22 @@ export function verifyRegisteredAccount(account: Credentials) {
   return submitAccount('/api/account/verify', account);
 }
 
-export function requestPasswordReset(email: string) {
-  return accountRequest<{ ok: true }>('/api/account/password-reset/request', 'POST', { email });
+export class PasswordResetRequestError extends Error {
+  constructor(public code: 'limited' | 'invalid' | 'unavailable', public retryAfter = 0) { super(code); }
+}
+
+export async function requestPasswordReset(email: string) {
+  const response = await fetch(`${apiBaseUrl}/api/account/password-reset/request`, {
+    method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email }),
+  });
+  const payload = await response.json().catch(() => null) as { ok?: boolean; retryAfter?: number } | null;
+  if (response.status === 429) {
+    const header = response.headers.get('Retry-After');
+    const seconds = header && /^\d+$/.test(header) ? Number(header) : payload?.retryAfter;
+    throw new PasswordResetRequestError('limited', typeof seconds === 'number' && Number.isFinite(seconds) ? Math.max(1, Math.min(86400, Math.ceil(seconds))) : 60);
+  }
+  if (response.status === 400) throw new PasswordResetRequestError('invalid');
+  if (!response.ok || payload?.ok !== true) throw new PasswordResetRequestError('unavailable');
 }
 
 export function completePasswordReset(token: string, newPassword: string) {
