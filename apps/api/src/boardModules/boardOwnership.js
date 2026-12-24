@@ -1,3 +1,4 @@
+import { checkBoardName } from '../resourceNames.js';
 import { createHash } from 'node:crypto';
 import { rejectUntrustedOrigin } from '../security/requestOrigin.js';
 import { getAccountSession } from '../accountSessions.js';
@@ -88,12 +89,13 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
     if(!commit)return {...review,token,canMove:conflicts.length===0};
     if(conflicts.length)fail(409,'BOARD_MOVE_CONFLICT','既有分享權限不符合目標位置；請先處理衝突後重新預覽。');
     if(input.token!==token)fail(409,'BOARD_MOVE_PREVIEW_STALE','歸屬或分享設定已變更，請重新預覽。');
+    await checkBoardName(db,target.projectId,session.id,board.name,board.id);
     const before=await journal?.capture(db,'board',boardId);
     const result=await rows(db,'UPDATE boards SET owner_user_id=?,direct_team_id=?,project_id=?,revision=revision+1 WHERE id=? AND deleted_at IS NULL',[target.kind==='personal'?session.id:null,target.kind==='team'?target.teamId:null,target.projectId,boardId]);
     if(result.affectedRows!==1)fail(409,'BOARD_SCOPE_CHANGED','白板已變更，請重新整理。');
     await journal?.append(db,{actor:session,action:'board.ownership.changed',type:'board',id:boardId,before});
     return {ok:true,id:boardId,...review};
-  });
+  }, { nameWrite: commit });
 }
 export async function handleBoardOwnershipRequest({req,res,pathname,pool,repository,acl,allowedOrigins,rooms,journal}){
   const match=pathname.match(/^\/api\/boards\/([^/]+)\/ownership(\/preview)?$/);

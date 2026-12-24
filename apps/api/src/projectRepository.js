@@ -1,3 +1,4 @@
+import { checkName, prepareNameWrite } from './resourceNames.js';
 import {randomUUID} from 'node:crypto';
 import {projectAccess,readProjectContext,isTeamManager,isEditor} from './projectAccess.js';
 import {normalizeTeamEmail} from './teamRepository.js';
@@ -13,7 +14,7 @@ function values(input) {
 export function createProjectRepository(pool,{journal}={}) {
  const capture=(db,id,affected)=>journal?.capture(db,'project',id,affected);
  const record=(db,actor,id,action,before,detail)=>journal?.append(db,{actor,action,type:'project',id,before,detail});
- async function tx(work){const db=await pool.getConnection();try{await db.beginTransaction();const result=await work(db);await db.commit();return result;}catch(e){await db.rollback();throw e;}finally{db.release();}}
+ async function tx(work, nameWrite=false){const db=await pool.getConnection();try{if(nameWrite) await prepareNameWrite(db); await db.beginTransaction();const result=await work(db);await db.commit();return result;}catch(e){await db.rollback();throw e;}finally{db.release();}}
  async function lockTeams(db,ids){for(const id of [...new Set(ids)].sort()){if(!await one(db,'SELECT id FROM teams WHERE id=? FOR UPDATE',[id]))fail(404,'找不到團隊。');}}
  async function teamWrite(db,id,actor){const row=await one(db,'SELECT t.owner_user_id AS ownerId, m.role FROM teams t LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=? WHERE t.id=?',[actor.id,id]);if(!row||!(row.ownerId===actor.id||isTeamManager(row.role)||isEditor(row.role)))fail(403,'沒有建立或移動專案的團隊權限。');return row;}
  async function resolveOwner(db,teamId,email){if(!email)return null;const found=await rows(db,'SELECT u.id FROM team_members m JOIN user_accounts u ON u.id=m.user_id WHERE m.team_id=? AND LOWER(u.email)=?',[teamId,email]);if(found.length!==1)fail(400,'專案擁有者必須是所屬團隊成員。');return found[0].id;}
@@ -30,10 +31,11 @@ export function createProjectRepository(pool,{journal}={}) {
    let owner=await resolveOwner(db,v.teamId,v.ownerEmail);
    if(!owner&&v.privacy==='Private'&&team.ownerId!==actor.id)owner=actor.id;
    const id=randomUUID();
+   await checkName(db,'project',v.teamId,v.name);
    await db.execute('INSERT INTO projects(id,team_id,name,description,priority,owner_user_id,visibility) VALUES (?,?,?,?,?,?,?)',[id,v.teamId,v.name,v.description,v.priority,owner,v.privacy]);
    await record(db,actor,id,'project.created',null);
    return {id};
-  });
+  },true);
  }
  async function update(actor,id,input) {
   const v=values(input);
@@ -49,13 +51,29 @@ export function createProjectRepository(pool,{journal}={}) {
    let owner=await resolveOwner(db,v.teamId,v.ownerEmail);
    if(!p.teamMember&&(p.projectOwnerId!==owner||p.projectVisibility!==v.privacy))fail(403,'外部成員不可變更專案擁有者或隱私設定。');
    if(!owner&&p.projectVisibility!==v.privacy&&v.privacy==='Private'&&teamOwnerId!==actor.id)owner=actor.id;
+   await checkName(db,'project',v.teamId,v.name,id);
    const before=await capture(db,id,p.projectVisibility!==v.privacy||p.projectOwnerId!==owner?'scope':undefined);
    await db.execute('UPDATE projects SET team_id=?,name=?,description=?,priority=?,owner_user_id=?,visibility=? WHERE id=?',[v.teamId,v.name,v.description,v.priority,owner,v.privacy,id]);
    await record(db,actor,id,'project.updated',before,{metadataChanged:true});
    return {ok:true};
-  });
+  },true);
  }
- async function remove(actor,id){return tx(async db=>{await mutateContext(db,id,actor);if(await one(db,'SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE',[id]))fail(409,'專案仍有白板（含軟刪除），不可刪除。');const before=await capture(db,id);await db.execute('DELETE FROM projects WHERE id=?',[id]);await record(db,actor,id,'project.deleted',before);return {ok:true};});}
+ async function remove(actor,id){return tx(async db=>{
+  await mutateContext(db,id,actor);
+  if(await one(db,'SELECT id FROM boards WHERE project_id=? AND deleted_at IS NULL LIMIT 1 FOR UPDATE',[id]))fail(409,'專案仍有未刪除白板，不可刪除。');
+  const deletedBoards=await rows(db,'SELECT id FROM boards WHERE project_id=? AND deleted_at IS NOT NULL ORDER BY id FOR UPDATE',[id]);
+  const before=await capture(db,id);
+  for(const {id:boardId} of deletedBoards){
+   // workflows and comments restrict board deletion; remove replies before roots because comments self-reference roots.
+   await db.execute('DELETE FROM workflows WHERE board_id=?',[boardId]);
+   await db.execute('DELETE FROM comments WHERE board_id=? AND comment_id<>thread_id',[boardId]);
+   await db.execute('DELETE FROM comments WHERE board_id=? AND comment_id=thread_id',[boardId]);
+   await db.execute('DELETE FROM boards WHERE id=? AND project_id=? AND deleted_at IS NOT NULL',[boardId,id]);
+  }
+  await db.execute('DELETE FROM projects WHERE id=?',[id]);
+  await record(db,actor,id,'project.deleted',before);
+  return {ok:true};
+ });}
  async function members(actor,id){const p=await context(pool,id,actor,true);if(!p.teamMember)fail(403,'外部協作者不能管理專案成員。');const data=await shape(pool,p);return [...data.authorizedMemberEmails.map(email=>({email,role:data.authorizedMemberRoles[email],source:'team'})),...data.externalMembers.map(m=>({...m,source:'external'}))];}
  async function replaceMembers(actor,id,input){if(!Array.isArray(input.members)||input.members.length>200)fail(400,'成員清單無效（最多 200 筆）。');return tx(async db=>{const p=await mutateContext(db,id,actor);if(!p.teamMember)fail(403,'外部編輯者不能修改專案授權。');const targets=[];const changed=[];const seen=new Set();for(const item of input.members){const email=normalizeTeamEmail(item?.email);if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!roles.has(item?.role))fail(400,'專案成員格式錯誤。');const found=await rows(db,`SELECT u.id,tm.user_id AS teamUserId FROM user_accounts u LEFT JOIN team_members tm ON tm.team_id=? AND tm.user_id=u.id WHERE LOWER(u.email)=?`,[p.teamId,email]);if(found.length!==1)fail(400,found.length?'無法確認會員身分，請確認 Email 是否正確。':'此 Email 尚未註冊，請對方先完成註冊。');const u=found[0];if(seen.has(u.id))fail(400,'專案成員重複。');seen.add(u.id);const existing=await one(db,'SELECT source,role FROM project_members WHERE project_id=? AND user_id=?',[id,u.id]);const source=existing?.source==='external'?'external':u.teamUserId?'team':'external';if(existing?.role!==item.role||existing?.source!==source)changed.push(u.id);targets.push({id:u.id,source,role:item.role});}const current=await rows(db,"SELECT pm.user_id FROM project_members pm LEFT JOIN team_members tm ON tm.team_id=? AND tm.user_id=pm.user_id WHERE pm.project_id=? AND (pm.source='external' OR tm.user_id IS NOT NULL)",[p.teamId,id]);
    const removed=current.filter(old=>!seen.has(old.user_id));

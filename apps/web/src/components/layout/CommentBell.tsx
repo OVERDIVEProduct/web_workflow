@@ -6,38 +6,40 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { ROUTES } from '../../app/routes';
 import BoardSharingDialog from '../../features/workflow/components/BoardSharingDialog';
+import { usePreferences } from '../../features/preferences/preferences';
+import { t, type TranslationKey } from '../../features/preferences/translations';
 import './commentBell.css';
 
 const tabs = {
-  all: '全部',
-  unread: '未讀',
-  invitations: '邀請',
-  permissions: '權限異動',
-  requests: '存取申請',
-  comments: '留言',
-};
+  "all": "noticeAll",
+  "unread": "noticeUnread",
+  "invitations": "noticeInvitations",
+  "permissions": "noticePermissions",
+  "requests": "noticeRequests",
+  "comments": "noticeComments"
+} as const;
 const labels = {
-  'board.invited': '收到白板邀請',
-  'team.invited': '收到團隊邀請',
-  'board.accepted': '白板邀請已接受',
-  'team.accepted': '團隊邀請已接受',
-  'board.rejected': '白板邀請已拒絕',
-  'team.rejected': '團隊邀請已拒絕',
-  'board.revoked': '白板邀請已撤銷',
-  'team.revoked': '團隊邀請已撤銷',
-  'board.expired': '白板邀請已過期',
-  'team.expired': '團隊邀請已過期',
-  'permission.editor': '你已取得編輯權限',
-  'permission.viewer': '你的權限已變更為檢視者',
-  'permission.removed': '你已無法存取此白板',
-  'request.created': '收到白板存取申請',
-  'request.approved': '存取申請已核准',
-  'request.rejected': '存取申請已拒絕',
-  created: '新增了留言',
-  reply: '回覆了留言',
-  resolved: '已解決留言',
-  reopened: '重新開啟留言',
-};
+  "board.invited": "noticeBoardInvited",
+  "team.invited": "noticeTeamInvited",
+  "board.accepted": "noticeBoardAccepted",
+  "team.accepted": "noticeTeamAccepted",
+  "board.rejected": "noticeBoardRejected",
+  "team.rejected": "noticeTeamRejected",
+  "board.revoked": "noticeBoardRevoked",
+  "team.revoked": "noticeTeamRevoked",
+  "board.expired": "noticeBoardExpired",
+  "team.expired": "noticeTeamExpired",
+  "permission.editor": "noticePermissionEditor",
+  "permission.viewer": "noticePermissionViewer",
+  "permission.removed": "noticePermissionRemoved",
+  "request.created": "noticeRequestCreated",
+  "request.approved": "noticeRequestApproved",
+  "request.rejected": "noticeRequestRejected",
+  "created": "noticeCommentCreated",
+  "reply": "noticeCommentReply",
+  "resolved": "noticeCommentResolved",
+  "reopened": "noticeCommentReopened"
+} as const;
 type Notice = {
   id: string;
   resourceId?: string;
@@ -57,6 +59,7 @@ type Page = { items: Notice[]; unread: number; more?: boolean };
 const base = (import.meta.env.VITE_API_BASE_URL || '/backend').replace(/\/$/, '');
 
 export function CommentBell({ account }: { account: string }) {
+  const { language } = usePreferences();
   const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -91,7 +94,7 @@ export function CommentBell({ account }: { account: string }) {
         cache: 'no-store',
         signal: AbortSignal.timeout(10000),
       });
-      if (!response.ok) throw Error(response.status === 401 ? '請重新登入' : '通知已失效或無法存取');
+      if (!response.ok) throw Error(response.status === 401 ? 'login' : 'unavailable');
       const data: Page = await response.json();
       if (ticket !== request.current) return;
       if (read) channel.current?.postMessage('read');
@@ -101,7 +104,7 @@ export function CommentBell({ account }: { account: string }) {
       if (target) {
         if (target.kind === 'request.created') {
           if (!target.resourceId || !target.requestId) {
-            setError('你目前無法審核這張白板的存取申請。');
+            setError('review');
             return;
           }
           setOpen(false);
@@ -117,9 +120,7 @@ export function CommentBell({ account }: { account: string }) {
     } catch (e) {
       if (ticket !== request.current) return;
       setPage(undefined);
-      setError(
-        e instanceof Error && e.message.startsWith('請') ? e.message : '無法讀取通知，請確認權限或稍後重試',
-      );
+      setError(e instanceof Error && e.message === 'login' ? 'login' : 'error');
     } finally {
       if (read) {
         pending.current = false;
@@ -201,7 +202,7 @@ export function CommentBell({ account }: { account: string }) {
     >
       <button
         className="icon-control"
-        aria-label={`通知中心，${unread} 則未讀`}
+        aria-label={t(language, 'noticeUnreadLabel', { count: unread })}
         aria-expanded={open}
         disabled={busy}
         onClick={() => {
@@ -226,9 +227,9 @@ export function CommentBell({ account }: { account: string }) {
         document.body,
       )}
       {open && (
-        <section aria-label="通知中心" className="comment-inbox">
+        <section aria-label={t(language, 'noticeCenter')} className="comment-inbox">
           <header>
-            通知中心
+            {t(language, 'noticeCenter')}
             {board && (
               <button
                 disabled={busy}
@@ -237,11 +238,11 @@ export function CommentBell({ account }: { account: string }) {
                   setBoard('');
                 }}
               >
-                所有白板
+                {t(language, 'noticeAllBoards')}
               </button>
             )}
             <button disabled={busy || !unread} onClick={() => refresh('all')}>
-              全部標為已讀
+              {t(language, 'noticeMarkAll')}
             </button>
           </header>
           <div className="notice-tabs">
@@ -256,16 +257,16 @@ export function CommentBell({ account }: { account: string }) {
                   setFilter(key);
                 }}
               >
-                {text}
+                {t(language, text)}
               </button>
             ))}
           </div>
           {error ? (
-            <p role="alert">{error}</p>
+            <p role="alert">{t(language, error === 'login' ? 'noticeLogin' : error === 'review' ? 'noticeReviewError' : 'noticeError')}</p>
           ) : !page || !loaded ? (
-            <p>讀取中…</p>
+            <p>{t(language, 'noticeLoading')}</p>
           ) : (
-            !page.items.length && <p>目前沒有通知</p>
+            !page.items.length && <p>{t(language, 'noticeEmpty')}</p>
           )}
           {loaded &&
             page?.items.map((item) => (
@@ -275,17 +276,17 @@ export function CommentBell({ account }: { account: string }) {
                   <span>
                     <strong>
                       {!item.isRead && '● '}
-                      {item.actor} {labels[item.kind]}
+                      {t(language, (labels[item.kind] ?? 'noticeUnknown') as TranslationKey, { actor: item.actor ?? '' })}
                     </strong>
                     <span>
                       {item.boardName}
-                      {item.threadId && (item.resolved ? ' · 已解決' : ' · 未解決')}
+                      {item.threadId && ` · ${t(language, item.resolved ? 'commentResolved' : 'commentUnresolved')}`}
                     </span>
                     <span>{item.summary}</span>
                   </span>
                 </button>
                 <footer>
-                  <time>{new Date(Number(item.created)).toLocaleString('zh-TW')}</time>
+                  <time>{new Date(Number(item.created)).toLocaleString(language)}</time>
                   {item.boardId && !board && (
                     <button
                       disabled={busy}
@@ -294,12 +295,12 @@ export function CommentBell({ account }: { account: string }) {
                         setBoard(item.boardId);
                       }}
                     >
-                      只看此白板
+                      {t(language, 'noticeThisBoard')}
                     </button>
                   )}
                   {!item.isRead && (
                     <button disabled={busy} onClick={() => refresh(item.id)}>
-                      標為已讀
+                      {t(language, 'noticeMarkRead')}
                     </button>
                   )}
                 </footer>
@@ -308,7 +309,7 @@ export function CommentBell({ account }: { account: string }) {
           <footer>
             {!!history.length && (
               <button disabled={busy} onClick={() => setHistory(history.slice(0, -1))}>
-                上一頁
+                {t(language, 'previousPage')}
               </button>
             )}
             {loaded && page?.more && (
@@ -332,7 +333,7 @@ export function CommentBell({ account }: { account: string }) {
                   ])
                 }
               >
-                下一頁
+                {t(language, 'nextPage')}
               </button>
             )}
           </footer>

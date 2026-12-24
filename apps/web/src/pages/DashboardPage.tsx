@@ -49,6 +49,7 @@ export default function DashboardPage() {
         </div>
         <BoardCards
           list={list}
+          allowOwnership={boards.some(board => board.canMove)}
           boards={[...boards]
             .map((board, index) => ({ board, index }))
             .sort((a, b) => Number(b.board.isFavorite === true) - Number(a.board.isFavorite === true) || (b.board.updatedAt || b.board.createdAt) - (a.board.updatedAt || a.board.createdAt) || a.index - b.index)

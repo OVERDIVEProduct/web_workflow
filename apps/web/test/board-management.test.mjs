@@ -147,13 +147,37 @@ test('S3 actual server import/create/GET/export: imports are new server boards, 
   assert.equal((await createBoardOnServer({name:'Create',graph})).boardId,'board-new-created');
   respond=()=>json({},404); assert.equal(await fetchWorkflowDocument(id),null);
   respond=()=>json({},403); await assert.rejects(fetchWorkflowDocument(id),/403/);
-  respond=()=>json({},503); await assert.rejects(createBoardOnServer({name:'fail'}),/503/); await assert.rejects(importBoardJsonToServer(undefined,{}),/503/);
+  respond=()=>json({},503); await assert.rejects(createBoardOnServer({name:'fail'}),/503/); await assert.rejects(importBoardJsonToServer(undefined,{}),{key:'transferImportUnconfirmed'});
 });
 
 test('S3 actual list: confirmed write remains successful when browser cache is full', () => {
   failKey='overdrive:known-server-board-ids';
   try { saveBoard(remote('board-server-commit','Committed')); assert.ok(ids().includes('board-server-commit')); }
   finally { failKey=undefined; }
+});
+
+test('S23 transfer errors distinguish rejection from an unconfirmed import without leaking server messages', async () => {
+  respond = () => json({ code: 'DUPLICATE_RESOURCE_NAME' }, 409);
+  await assert.rejects(importBoardJsonToServer(undefined, {}), { key: 'duplicateResourceName' });
+
+  const cases = [[401,'transferSessionExpired'],[403,'transferNotAllowed'],[404,'transferNotFound'],
+    [409,'transferConflict'],[413,'transferImportTooLarge'],[429,'transferRateLimited'],
+    [400,'transferImportRejected'],[422,'transferImportRejected'],[500,'transferImportUnconfirmed'],[503,'transferImportUnconfirmed']];
+  for(const [status,key] of cases){
+    respond=()=>json({error:'SQL driver credentials and private data'},status);
+    await assert.rejects(importBoardJsonToServer(undefined,{}),{key});
+    assert.ok(calls.at(-1).options.signal instanceof AbortSignal);
+  }
+  for(const value of [{},null,{boardId:'local-wrong'}]){
+    respond=()=>json(value);
+    await assert.rejects(importBoardJsonToServer(undefined,{}),{key:'transferImportUnconfirmed'});
+  }
+  respond=()=>new Response('<html>proxy failed</html>',{status:200});
+  await assert.rejects(importBoardJsonToServer(undefined,{}),{key:'transferImportUnconfirmed'});
+  await assert.rejects(exportBoardJsonFromServer('board-test',false),{key:'transferInvalidExport'});
+  respond=()=>{throw new TypeError('connection lost with private information');};
+  await assert.rejects(importBoardJsonToServer(undefined,{}),{key:'transferImportUnconfirmed'});
+  await assert.rejects(exportBoardJsonFromServer('board-test',false),{key:'transferExportFailed'});
 });
 
 // S01: temporary errors preserve confirmed catalogue; authorization failures do not.

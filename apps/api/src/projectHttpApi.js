@@ -16,5 +16,5 @@ export async function handleProjectRequest({req,res,pool,pathname,allowedOrigins
  if(kind==='members'&&method==='GET')return reply(res,200,{accountId:actor.id,members:await repository.members(actor,id)});
  if(kind==='members'&&method==='PUT')return reply(res,200,await repository.replaceMembers(actor,id,body));
  return reply(res,405,{error:'Method not allowed'});
- }catch(e){const status=Number.isInteger(e.status)?e.status:e.code==='ER_DUP_ENTRY'||e.code==='ER_ROW_IS_REFERENCED_2'?409:e instanceof URIError?400:500;return reply(res,status,{error:e.status?e.message:status===409?'資料衝突，請重新整理。':'專案服務暫時無法使用。'});}
+ }catch(e){const status=Number.isInteger(e.status)?e.status:e.code==='ER_DUP_ENTRY'||e.code==='ER_ROW_IS_REFERENCED_2'?409:e instanceof URIError?400:500;return reply(res,status,{code:e.code==='DUPLICATE_RESOURCE_NAME'?e.code:undefined,error:e.status?e.message:status===409?'資料衝突，請重新整理。':'專案服務暫時無法使用。'});}
 }

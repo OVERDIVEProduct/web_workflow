@@ -53,7 +53,7 @@ export default function ProjectBoardsPage() {
     <p className="notice team-preview-note">{t(language, 'projectBoardsServerNotice')}</p>
     {boardListLoading && <p className="notice" role="status">{t(language, 'loadingBoardList')}</p>}
     {boardListError && <p className="notice" role="status">{boardListError}{t(language, 'boardListUnconfirmed')}</p>}
-    <BoardCards boards={pageBoards} />
+    <BoardCards boards={pageBoards} allowOwnership={pageBoards.some(board => board.canMove)} />
     {projectBoards.length > PROJECT_BOARDS_PAGE_SIZE && <footer className="team-pagination project-boards-pagination">
       <span>{t(language, 'pageOf', { page: currentPage, pageCount: totalPages })}</span>
       <nav aria-label={t(language, 'boardPagination')} className="team-pagination-controls">

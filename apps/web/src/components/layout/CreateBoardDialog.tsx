@@ -1,10 +1,11 @@
+import { validateBoardName } from '../../features/resourceNames';
 import { LockKeyhole } from "lucide-react";
 import { getBoardSession, boardPrincipal, type BoardSession } from "../../features/workflow/api/anonymousSession";
 import TemplateUnlockDialog from '../../features/payments/TemplateUnlockDialog';
 import { useTemplateAccess } from '../../features/payments/useTemplateAccess';
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { saveBoard, type Board } from "../../features/workflow/boards";
+import { getFormalBoards, saveBoard, type Board } from "../../features/workflow/boards";
 import { boardTemplates } from "../../features/workflow/templates/catalog";
 import { instantiateTemplate, ungroupTemplateNodes } from "../../features/workflow/templates/instantiate";
 import { TemplateCards } from "../../features/workflow/templates/TemplateCards";
@@ -115,6 +116,7 @@ export default function CreateBoardDialog({
     try {
       if (projectId && !canProject) throw Error("目前無法確認正式專案建立能力；請確認登入及伺服器狀態。");
       if (!canServer) throw Error("請先登入，並確認伺服器連線。未建立任何本機白板。");
+      validateBoardName(getFormalBoards(), name, projectId);
       const result = await createBoardOnServer({ projectId, name, metadata: { settings: values, creationMode: mode }, graph });
       const board: Board = {
         id: result.boardId,
