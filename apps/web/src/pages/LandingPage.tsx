@@ -1,36 +1,40 @@
 import { Link } from 'react-router';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
 import { ROUTES } from '../app/routes';
 import BrandLogo from '../components/ui/BrandLogo';
 import AccountMenu from '../components/layout/AccountMenu';
-import { loadCurrentAccount, type AccountProfile } from '../features/profile/api/registrationApi';
+import { loadCurrentAccount } from '../features/profile/api/registrationApi';
+import { useAccountSession } from '../features/profile/accountSessionStore';
 import HeroAnimation from '../components/landing/HeroAnimation';
 import ProductFeatures from '../components/landing/ProductFeatures';
 import LandingFaq from '../components/landing/LandingFaq';
 import LandingTemplates from '../components/landing/LandingTemplates';
 import LandingFooter from '../components/landing/LandingFooter';
+import { usePreferences } from '../features/preferences/preferences';
+import { t } from '../features/preferences/translations';
 
-type AuthState = { status: 'loading' | 'unavailable' } | { status: 'guest' } | { status: 'member'; profile: AccountProfile };
+function ActionSlot({ labels, children }: { labels: string[]; children?: ReactNode }) {
+  return <div className="public-action-slot">
+    {labels.map(label => <span key={label} className="button-link public-action-measure" aria-hidden="true">{label}</span>)}
+    {children}
+  </div>;
+}
+
+// Revalidation preserves confirmed UI; API responses publish to the shared store.
+const refresh = () => { void loadCurrentAccount().catch(() => { /* The store exposes unavailable and retry. */ }); };
 
 export default function LandingPage() {
-  const [auth, setAuth] = useState<AuthState>({ status: 'loading' });
-  const requestId = useRef(0);
-  const refresh = useCallback(async () => {
-    const request = ++requestId.current;
-    setAuth({ status: 'loading' });
-    try {
-      const profile = await loadCurrentAccount();
-      if (request === requestId.current) setAuth(profile ? { status: 'member', profile } : { status: 'guest' });
-    } catch {
-      if (request === requestId.current) setAuth({ status: 'unavailable' });
-    }
-  }, []);
+  const { language } = usePreferences();
+  const auth = useAccountSession();
+  const confirmed = auth.status === 'member' || auth.status === 'guest';
   useEffect(() => {
-    void refresh();
-    const onVisible = () => { if (document.visibilityState === 'visible') void refresh(); };
+    refresh();
+    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
     document.addEventListener('visibilitychange', onVisible);
-    return () => { requestId.current++; document.removeEventListener('visibilitychange', onVisible); };
-  }, [refresh]);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+    };
+  }, []);
 
   const navbar = useRef<HTMLElement>(null);
   const brandSlot = useRef<HTMLDivElement>(null);
@@ -96,12 +100,12 @@ export default function LandingPage() {
       <nav aria-label="官網導覽">
         <a href="#features">產品特色</a><a href="#templates">白板範本</a><a href="#faq">常見問題</a>
       </nav>
-      <div className="team-toolbar">
-        {auth.status === 'loading' && <span role="status" aria-label="正在確認登入狀態">載入中…</span>}
+      <div className="team-toolbar public-auth-actions">
+        {auth.status === 'loading' && <span className="public-auth-loading" role="status" aria-label={t(language, 'landingCheckingAuth')}>{t(language, 'landingLoading')}</span>}
         {auth.status === 'unavailable' && <AccountMenu unavailable onRetry={() => void refresh()} />}
-        {auth.status === 'guest' && <><Link className="team-secondary public-auth-login" to={ROUTES.login}>登入</Link>
-          <Link className="button-link public-auth-register" to={ROUTES.register}>註冊</Link></>}
-        {auth.status === 'member' && <AccountMenu account={auth.profile} onSignedOut={() => { requestId.current++; setAuth({ status: 'guest' }); }} />}
+        {auth.status === 'guest' && <><Link className="team-secondary public-auth-login" to={ROUTES.login}>{t(language, 'landingLogin')}</Link>
+          <Link className="button-link public-auth-register" to={ROUTES.register}>{t(language, 'landingRegister')}</Link></>}
+        {auth.status === 'member' && <AccountMenu account={auth.profile} onSignedOut={() => { /* Logout already updates the shared session. */ }} />}
       </div>
     </header>
     <main>
@@ -110,11 +114,18 @@ export default function LandingPage() {
           <div className="public-hero-brand" ref={heroBrand} aria-hidden="true"><BrandLogo /></div>
           <h1>把想法放在一起<br />讓團隊一起往前</h1>
           <p>用白板整理討論，用節點串起工作，讓每個下一步都更清楚。</p>
-          <div className="team-toolbar">
-            <Link className={auth.status === 'member' ? 'team-secondary' : 'button-link'} to={ROUTES.demo}>{auth.status === 'guest' ? '立即體驗白板' : '體驗範例白板'}</Link>
-            {auth.status === 'guest' && <Link className="button-link" to={ROUTES.register}>註冊開始使用</Link>}
-            {auth.status === 'member' && <Link className="button-link" to={ROUTES.dashboard}>前往工作區</Link>}
-            {auth.status !== 'guest' && <a className="team-secondary" href="#features">探索產品特色</a>}
+          <div className="team-toolbar public-hero-actions">
+            <ActionSlot labels={[t(language, 'landingTryDemo'), t(language, 'landingDemo')]}>
+              {confirmed ? <Link className={auth.status === 'member' ? 'team-secondary' : 'button-link'} to={ROUTES.demo}>{t(language, auth.status === 'guest' ? 'landingTryDemo' : 'landingDemo')}</Link> : <span className="public-action-placeholder" aria-hidden="true" />}
+            </ActionSlot>
+            <ActionSlot labels={[t(language, 'landingGetStarted'), t(language, 'landingWorkspace')]}>
+              {auth.status === 'guest' && <Link className="button-link" to={ROUTES.register}>{t(language, 'landingGetStarted')}</Link>}
+              {auth.status === 'member' && <Link className="button-link" to={ROUTES.dashboard}>{t(language, 'landingWorkspace')}</Link>}
+              {!confirmed && <span className="public-action-placeholder" aria-hidden="true" />}
+            </ActionSlot>
+            <div className="public-feature-action">
+              {auth.status === 'member' ? <a className="team-secondary" href="#features">{t(language, 'landingExplore')}</a> : <span className="team-secondary" aria-hidden="true">{t(language, 'landingExplore')}</span>}
+            </div>
           </div>
         </div>
         <HeroAnimation />

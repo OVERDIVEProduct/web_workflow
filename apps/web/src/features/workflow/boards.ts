@@ -1,3 +1,4 @@
+import { validateBoardName, checkNameResponse } from '../resourceNames.ts';
 import { getRegisteredAccountId } from "../profile/api/registrationApi.ts";
 import { addLocalDocument, removeLocalDocument } from "./localBoardStore.ts";
 import { fetchBoard, getBoardSession, BoardRequestError } from "./api/anonymousSession.ts";
@@ -150,7 +151,9 @@ export async function renameBoard(board: Board, name: string) {
   const normalizedName = name.trim();
   if (!normalizedName || normalizedName.length > 120) throw new Error('白板名稱須為 1 至 120 字。');
   if (boardMode(board.id, board) === 'server') {
+    validateBoardName(getFormalBoards(), normalizedName, board.projectId, board);
     const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(board.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: normalizedName }) });
+    if (!response.ok) checkNameResponse(await response.json().catch(() => null));
     if (!response.ok) throw new Error(`伺服器重新命名失敗（HTTP ${response.status}）；原名稱已保留。`);
     // The server normalizes the same name. Never claim a new revision from local cache.
     rememberServerIds([board.id]); server.upsert({ ...board, name: normalizedName, updatedAt: Date.now(), storage: 'server' }); pending = null; notifyServerMutation(); return;
@@ -162,9 +165,13 @@ export async function updateBoardSettings(board: Board, name: string, descriptio
   const normalizedName = name.trim();
   if (!normalizedName || normalizedName.length > 120 || description.length > 400 || ![null, undefined, 'high', 'medium', 'low'].includes(priority)) throw new Error('白板設定格式無效。');
   if (boardMode(board.id, board) === 'server') {
+    validateBoardName(getFormalBoards(), normalizedName, board.projectId, board);
     const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(board.id)}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: normalizedName, description, priority: priority ?? null }) });
-    const result = await response.json().catch(() => null) as { error?: string } | null;
-    if (!response.ok) throw new Error(result?.error || '無法儲存白板設定。');
+    const result = await response.json().catch(() => null) as { error?: string; code?: string } | null;
+    if (!response.ok) {
+      checkNameResponse(result);
+      throw new Error(result?.error || '無法儲存白板設定。');
+    }
     server.upsert({ ...board, name: normalizedName, description, priority: priority ?? null, updatedAt: Date.now(), storage: 'server' }); pending = null; notifyServerMutation(); return;
   }
   saveBoard({ ...board, name: normalizedName, description, priority: priority ?? null });
@@ -177,6 +184,7 @@ async function ownershipRequest(boardId:string,target:OwnershipTarget,token?:str
   const result=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(boardId)}/ownership${token? '':'/preview'}`,{method:token?'PATCH':'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({...target,token,expectedAccountId:account})});
   const data=await result.json();
   if(account!==getRegisteredAccountId())throw Error('帳號已切換。');
+  if(!result.ok)checkNameResponse(data);
   if(!result.ok)throw Error(data?.error??`白板歸屬操作失敗（HTTP ${result.status}）`);
   return data;
 }

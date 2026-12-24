@@ -157,6 +157,9 @@ test('S3 actual list: confirmed write remains successful when browser cache is f
 });
 
 test('S23 transfer errors distinguish rejection from an unconfirmed import without leaking server messages', async () => {
+  respond = () => json({ code: 'DUPLICATE_RESOURCE_NAME' }, 409);
+  await assert.rejects(importBoardJsonToServer(undefined, {}), { key: 'duplicateResourceName' });
+
   const cases = [[401,'transferSessionExpired'],[403,'transferNotAllowed'],[404,'transferNotFound'],
     [409,'transferConflict'],[413,'transferImportTooLarge'],[429,'transferRateLimited'],
     [400,'transferImportRejected'],[422,'transferImportRejected'],[500,'transferImportUnconfirmed'],[503,'transferImportUnconfirmed']];

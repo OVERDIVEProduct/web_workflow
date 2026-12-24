@@ -36,6 +36,6 @@ export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,jo
     return reply(res,405,{error:'Method not allowed'});
   } catch(error) {
     const status=Number.isInteger(error.status)?error.status:error.code==='ER_DUP_ENTRY'||error.code==='ER_ROW_IS_REFERENCED_2'?409:error instanceof URIError?400:500;
-    return reply(res,status,{error:error.status?error.message:status===409?'資料衝突，請重新整理後再試。':status===400?'路徑格式錯誤。':'團隊服務暫時無法使用。'});
+    return reply(res,status,{code:error.code==='DUPLICATE_RESOURCE_NAME'?error.code:undefined,error:error.status?error.message:status===409?'資料衝突，請重新整理後再試。':status===400?'路徑格式錯誤。':'團隊服務暫時無法使用。'});
   }
 }

@@ -1,3 +1,4 @@
+import { validateName, checkNameResponse } from '../resourceNames.ts';
 import { metadataRequestTimeoutMs } from '../workflow/api/metadataEvents.ts';
 import { getRegisteredAccountId } from '../profile/api/registrationApi.ts';
 import { apiBaseUrl } from '../profile/api/apiBase.ts';
@@ -48,6 +49,7 @@ async function request(path:string, method='GET', body:Record<string,unknown>={}
   const result=await res.json().catch(()=>null);
   if(epoch!==identityGeneration||getRegisteredAccountId()!==id)throw Error('會員已切換。');
   if(!res.ok){
+    checkNameResponse(result);
     if(res.status===401&&method!=='GET')resetTeamData();
     throw Object.assign(Error(result?.error??`團隊服務錯誤（HTTP ${res.status}）`),{status:res.status});
   }
@@ -69,7 +71,17 @@ export function refreshTeamData(force=false): Promise<void> {
   pending=promise;return promise;
 }
 export async function mutateTeam(path:string,method:string,body:Record<string,unknown>={}){
-  const id=getRegisteredAccountId();if(!id||accountId!==id)throw Error('請先重新確認團隊資料。');await request(path,method,body);
+  const id=getRegisteredAccountId();if(!id||accountId!==id)throw Error('請先重新確認團隊資料。');
+  if (typeof body.name === 'string' && (method === 'PATCH' || method === 'POST')) {
+    const currentId = method === 'PATCH' ? decodeURIComponent(path.split('/').pop()!) : undefined;
+    if (path.startsWith('/api/projects')) {
+      validateName(projects.filter(p => p.teamId === body.teamId), body.name, currentId);
+    } else if (path.startsWith('/api/teams')) {
+      const owner = currentId ? teams.find(team => team.id === currentId)?.ownerUserId : id;
+      if (owner) validateName(teams.filter(team => team.ownerUserId === owner), body.name, currentId);
+    }
+  }
+  await request(path,method,body);
   if(id!==getRegisteredAccountId())throw Error('會員已切換。');
   // Discard any earlier read so a delayed response cannot restore old state.
   generation++;pending=undefined;pendingAccount=null;

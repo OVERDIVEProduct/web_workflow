@@ -1,4 +1,5 @@
 import { metadataRequestTimeoutMs } from './metadataEvents.ts';
+import { advanceAccountSessionRevision, confirmAccountSession } from '../../profile/accountSessionStore.ts';
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "/backend").replace(/\/$/, "");
 
@@ -107,6 +108,8 @@ export async function logoutBoardAccount() {
   const response = await fetch(`${apiBaseUrl}/api/auth/logout`, {method:'POST',credentials:'include',cache:'no-store'});
   if (!response.ok) throw Error('登出失敗，請重新操作。');
   invalidateBoardSession();
+  advanceAccountSessionRevision();
+  confirmAccountSession(null);
   for (const key of ['overdrive:registered-display-name','overdrive:registered-account-id','overdrive:registered-avatar-version']) localStorage.removeItem(key);
   sessionStorage.removeItem('overdrive:registered-account-details');
   window.dispatchEvent(new Event('overdrive:account-changed'));

@@ -1,5 +1,15 @@
 export const translations = {
   "zh-TW": {
+    accountSessionChanged: "登入狀態已變更，請重新操作。",
+    landingCheckingAuth: "正在確認登入狀態",
+    landingLoading: "載入中…",
+    landingLogin: "登入",
+    landingRegister: "註冊",
+    landingTryDemo: "立即體驗白板",
+    landingDemo: "體驗範例白板",
+    landingGetStarted: "註冊開始使用",
+    landingWorkspace: "前往工作區",
+    landingExplore: "探索產品特色",
     settings: "設定",
     language: "語言",
     theme: "主題顏色",
@@ -151,6 +161,7 @@ export const translations = {
     sortAZ: "名稱 A–Z",
     sortZA: "名稱 Z–A",
     teamView: "團隊檢視方式",
+    duplicateResourceName: "此名稱已存在，請使用其他名稱",
     nameRequired: "請輸入名稱。",
     projectOwnerMustBeTeamMember: "專案擁有者必須是所屬團隊成員。",
     legacyTeamProjectsWarning:
@@ -578,6 +589,16 @@ export const translations = {
     logoutFailed: "登出失敗。",
   },
   en: {
+    accountSessionChanged: "Your sign-in status has changed. Please try again.",
+    landingCheckingAuth: "Checking sign-in status",
+    landingLoading: "Loading…",
+    landingLogin: "Log in",
+    landingRegister: "Sign up",
+    landingTryDemo: "Try the whiteboard",
+    landingDemo: "Try a demo board",
+    landingGetStarted: "Sign up to get started",
+    landingWorkspace: "Go to workspace",
+    landingExplore: "Explore features",
     settings: "Settings",
     language: "Language",
     theme: "Theme",
@@ -730,6 +751,7 @@ export const translations = {
     sortAZ: "Name A–Z",
     sortZA: "Name Z–A",
     teamView: "Team view",
+    duplicateResourceName: "This name already exists. Please use a different name.",
     nameRequired: "Enter a name.",
     projectOwnerMustBeTeamMember:
       "The project owner must be a member of the selected team.",

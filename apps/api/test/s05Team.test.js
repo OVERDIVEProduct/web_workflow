@@ -8,9 +8,12 @@ import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { schemaContract } from '../src/schemaContract.js';
 const owner={id:'owner-id',email:'owner@example.invalid'}, viewer={id:'viewer-id',email:'viewer@example.invalid'}, other={id:'other-id',email:'other@example.invalid'};
 // SQL protocol fixture: every unrecognized query fails. It is not a MySQL implementation.
-function fixture({memberRole='檢視者',project=false,inviteVerified=true,invitedUserId=viewer.id,inviteStatus='pending',duplicate=false,existingMember=false,expired=false,projectOwner=false,directBoard=false}={}) {
+function fixture({names=[],memberRole='檢視者',project=false,inviteVerified=true,invitedUserId=viewer.id,inviteStatus='pending',duplicate=false,existingMember=false,expired=false,projectOwner=false,directBoard=false}={}) {
  const writes=[],events=[];
  const pool={async getConnection(){return {async beginTransaction(){events.push('begin');},async commit(){events.push('commit');},async rollback(){events.push('rollback');},release(){events.push('release');},execute:pool.execute};},async execute(sql,params){
+   if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
+   if(sql==='SELECT id,name FROM teams WHERE owner_user_id=?'){assert.equal(params[0],owner.id);return [names];}
+   if(sql==='SELECT id FROM user_accounts WHERE id=? FOR UPDATE')return [[owner]];
    if(sql.startsWith('SELECT id, owner_user_id FROM teams')){events.push('lock-team');return [[{id:'team',owner_user_id:owner.id}]];}
    if(sql.startsWith('SELECT role FROM team_members'))return [params[1]===owner.id?[{role:'擁有者'}]:params[1]===viewer.id&&memberRole?[{role:memberRole}]:[]];
    if(sql.startsWith('SELECT id FROM boards WHERE direct_team_id'))return [directBoard?[{id:'b'}]:[]];
@@ -121,4 +124,13 @@ test('S22 new team invitation must bind a registered recipient', async()=>{
  await assert.rejects(f.repo.sendInvite(owner,'team',{email:'nobody@example.invalid'}),{status:400});
  assert.equal(f.writes.length,0);
  assert.ok(f.events.includes('rollback'));
+});
+
+test('team duplicate create and rename roll back before any write',async()=>{
+  const f=fixture({names:[{id:'another',name:' Existing '}]});
+  const input={name:'existing'};
+  await assert.rejects(f.repo.create(owner,input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  await assert.rejects(f.repo.update(owner,'team',input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  assert.equal(f.writes.length,0);
+  assert.equal(f.events.filter(event=>event==='rollback').length,2);
 });

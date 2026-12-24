@@ -14,8 +14,10 @@ test('S06 project privacy and role matrix, including departed internal member',(
   const a=projectAccess({...base,...ctx},actor.id);assert.equal(a.canView,view);assert.equal(a.canManage,manage);assert.equal(a.canCreateBoard,manage);
  }
 });
-function fixture({board=false,teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private'}={}){
+function fixture({names=[],board=false,teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private'}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
+ if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
+ if(sql==='SELECT id,name FROM projects WHERE team_id=?'){assert.equal(a[0],'team');return [names];}
  if(sql.startsWith('SELECT DISTINCT p.id'))return [[{id:'project'}]];
  if(sql.startsWith('SELECT p.id,p.team_id')){if(sql.endsWith('FOR UPDATE'))events.push('lock-project');return [[{...base,projectVisibility:visibility,teamRole:a[0]===owner.id?'擁有者':a[0]===viewer.id?teamRole:null,projectRole:a[0]===owner.id?null:memberRole,projectMemberSource:memberSource,ownerEmail:owner.email}]];}
  if(sql.startsWith('SELECT team_id FROM projects'))return [[{team_id:'team'}]];
@@ -147,4 +149,13 @@ test('project access labels reflect effective permissions independently of team 
   assert.equal(projectAccess({...delegated,teamRole:'檢視者'},viewer.id).accessRole,'擁有者');
   assert.equal(projectAccess(delegated,owner.id).accessRole,'編輯者');
   assert.equal(projectAccess(delegated,outsider.id).accessRole,null);
+});
+
+test('project duplicate create and rename roll back before any write',async()=>{
+  const f=fixture({names:[{id:'another',name:' Existing '}]});
+  const input={...data,name:'existing'};
+  await assert.rejects(f.repo.create(owner,input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  await assert.rejects(f.repo.update(owner,'project',input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  assert.equal(f.writes.length,0);
+  assert.equal(f.events.filter(event=>event==='rollback').length,2);
 });

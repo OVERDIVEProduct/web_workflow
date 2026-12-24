@@ -9,9 +9,11 @@ const actor={id:'owner',email:'owner@invalid.example'};
 const recipient={id:'recipient',email:'recipient@invalid.example'};
 const dest={kind:'project',teamId:'target',projectId:'target-project'};
 function fixture({source={},allowed=[],overrides=[],grants=[],targetRole='擁有者',recipientRole=null,sourceRecipientRole=null,sourceAuthorized=true,privacy='Public',recipientProjectRole=null,unknown=false}={}){
- const board={id,project_id:null,direct_team_id:null,owner_user_id:actor.id,created_by_user_id:actor.id,...source};
+ const board={id,name:'Board',project_id:null,direct_team_id:null,owner_user_id:actor.id,created_by_user_id:actor.id,...source};
  const events=[],writes=[]; const ctx=(team,user,project=false)=>({teamId:team,teamName:team,ownerId:user===actor.id&&targetRole==='擁有者'?actor.id:'other',teamRole:user===actor.id?(team==='source'?'擁有者':targetRole):team==='source'?sourceRecipientRole:recipientRole,projectVisibility:project?privacy:'Public',name:'Project',projectRole:project&&user===recipient.id?recipientProjectRole:null,projectMemberSource:recipientProjectRole?'external':null});
  const db={async execute(s,a){
+  if(s==='SELECT id FROM projects WHERE id=? FOR UPDATE'||s==='SELECT id FROM user_accounts WHERE id=? FOR UPDATE')return [[{id:a[0]}]];
+  if(s.startsWith('SELECT id,name FROM boards'))return [[]];
   if(s.startsWith('SELECT id,team_id FROM projects')){events.push('lock-project');return [[{id:a[0],team_id:a[0]==='source-project'?'source':a[0]==='other-project'?'other':'target'}]];}
   if(s.startsWith('SELECT id FROM teams')){events.push('lock-team');return [[{id:a[0]}]];}
   if(s.startsWith('SELECT p.id,p.team_id'))return [[ctx(a[2]==='source-project'?'source':'target',a[0],true)]];

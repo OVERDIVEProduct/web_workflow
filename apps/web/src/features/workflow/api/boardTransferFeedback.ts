@@ -1,6 +1,6 @@
 import { t, type TranslationKey } from '../../preferences/translations.ts';
 
-export type TransferMessage = Extract<TranslationKey, `transfer${string}`>;
+export type TransferMessage = Extract<TranslationKey, `transfer${string}` | 'duplicateResourceName'>;
 
 export class BoardTransferError extends Error {
   readonly key: TransferMessage;
