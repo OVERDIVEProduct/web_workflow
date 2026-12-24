@@ -1,4 +1,4 @@
-# Docker 部署與資料管理
+gir# Docker 部署與資料管理
 
 登入／註冊 API 預設啟用帳號與來源 IP 頻率限制。Compose 僅信任私有 `gateway` DNS；8081 必須只供 ngrok／Cloudflare Tunnel 使用，不可公開映射。部署要求及驗收見 [API 安全設定](../apps/api/README.md#登入與註冊安全--authentication-security)。
 
@@ -24,14 +24,14 @@ docker compose -f infra/compose.yaml logs --tail 100 gateway api execution colla
 
 密碼檔和備份目錄已排除於 Git 與 Docker 建置內容。正常停止可使用 `docker compose -f infra/compose.yaml --profile ngrok down`。加上 `--volumes` 會刪除兩個資料卷。
 
-| 網站路徑 | 服務 |
-| --- | --- |
-| 一般頁面與靜態檔案 | Nginx 供應建置後的網站 |
-| `/backend/…` | 主 API，例如 `/backend/healthz` 會檢查 MySQL |
-| `/api/boards/<ID>/runs`、`/api/boards/<ID>/steps` | Execution API，仍需正式會員與白板 ACL |
-| `/api/public/…` | 僅保留明確允許的公開測試路徑；舊公開執行入口已退場 |
-| `/collab/…` | Main API 驗證會員與 ACL 後提供的正式 Yjs WebSocket |
-| `/demo-collab/…` | Main API 驗證限期房間憑證後提供的範例 Yjs WebSocket |
+| 網站路徑                                          | 服務                                                |
+| ------------------------------------------------- | --------------------------------------------------- |
+| 一般頁面與靜態檔案                                | Nginx 供應建置後的網站                              |
+| `/backend/…`                                      | 主 API，例如 `/backend/healthz` 會檢查 MySQL        |
+| `/api/boards/<ID>/runs`、`/api/boards/<ID>/steps` | Execution API，仍需正式會員與白板 ACL               |
+| `/api/public/…`                                   | 僅保留明確允許的公開測試路徑；舊公開執行入口已退場  |
+| `/collab/…`                                       | Main API 驗證會員與 ACL 後提供的正式 Yjs WebSocket  |
+| `/demo-collab/…`                                  | Main API 驗證限期房間憑證後提供的範例 Yjs WebSocket |
 
 想調整分流時，編輯 `infra/nginx/default.conf`，再執行以下指令。
 
@@ -64,24 +64,24 @@ Invoke-RestMethod 'http://127.0.0.1:8088/backend/healthz'
 
 在 MySQL Workbench 新增 **Standard TCP/IP** 連線。
 
-| 設定 | 值 |
-| --- | --- |
-| Hostname | `127.0.0.1` |
-| Port | `3307` |
-| Username | `overdrive_app` |
-| Default Schema | `overdrive` |
-| Password | 查看 `infra/secrets/mysql-app.txt`，也可存到 Workbench 的密碼保管庫 |
+| 設定           | 值                                                                  |
+| -------------- | ------------------------------------------------------------------- |
+| Hostname       | `127.0.0.1`                                                         |
+| Port           | `3307`                                                              |
+| Username       | `overdrive_app`                                                     |
+| Default Schema | `overdrive`                                                         |
+| Password       | 查看 `infra/secrets/mysql-app.txt`，也可存到 Workbench 的密碼保管庫 |
 
 `infra/secrets/mysql-root.txt` 供容器內備份或還原使用。可在容器內執行 `docker compose -f infra/compose.yaml exec mysql mysql -u root -p overdrive` 來進行管理。
 
-| 資料 | 位置與查看方式 |
-| --- | --- |
+| 資料                                                   | 位置與查看方式                                                                                                                                                               |
+| ------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 工作流程、會員、團隊、專案、正式白板權限與登入工作階段 | MySQL 資料卷 `overdrive_mysql-data`。在 Workbench 查看 `workflows`、`user_accounts`、`boards`、`account_sessions`，或參閱 [S14 資料庫架構](../docs/DATABASE_ARCHITECTURE.md) |
-| 已儲存的節點和連線 | MySQL `workflows.graph_json`，可用 `SELECT JSON_PRETTY(graph_json) FROM workflows WHERE id = '填入工作流程 ID';` 閱讀或匯出 |
-| 正式即時協作文件 | Main API 的 MySQL `board_yjs_snapshots`／`board_yjs_updates`；獨立 Collaboration 服務的 LevelDB 資料卷仍會備份，但不是正式 `/collab` 的權限來源 |
-| 流程執行結果 | 執行 API 記憶體。可在編輯器查看當次結果，服務重啟後會清除 |
-| 範例白板備份與偏好設定 | 範例畫布備份用 IndexedDB；部分偏好設定用 Local Storage。每個網站來源各有自己的瀏覽器資料，`5173` 和 `8088` 不共用 |
-| 服務日誌 | `docker compose logs`，按服務查看，每個容器輪替保留最多三個日誌檔 |
+| 已儲存的節點和連線                                     | MySQL `workflows.graph_json`，可用 `SELECT JSON_PRETTY(graph_json) FROM workflows WHERE id = '填入工作流程 ID';` 閱讀或匯出                                                  |
+| 正式即時協作文件                                       | Main API 的 MySQL `board_yjs_snapshots`／`board_yjs_updates`；獨立 Collaboration 服務的 LevelDB 資料卷仍會備份，但不是正式 `/collab` 的權限來源                              |
+| 流程執行結果                                           | 執行 API 記憶體。可在編輯器查看當次結果，服務重啟後會清除                                                                                                                    |
+| 範例白板備份與偏好設定                                 | 範例畫布備份用 IndexedDB；部分偏好設定用 Local Storage。每個網站來源各有自己的瀏覽器資料，`5173` 和 `8088` 不共用                                                            |
+| 服務日誌                                               | `docker compose logs`，按服務查看，每個容器輪替保留最多三個日誌檔                                                                                                            |
 
 帳號清單可用 `SELECT id, email, display_name, google_sub, avatar_mime_type, created_at FROM user_accounts ORDER BY created_at DESC;` 查看。頭像二進位內容存在 `avatar_data`；登入工作階段只存不可直接用來登入的雜湊 token。
 
