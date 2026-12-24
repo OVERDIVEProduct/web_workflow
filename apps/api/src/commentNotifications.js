@@ -1,9 +1,7 @@
 import { createMemberBoardAclAdapter } from './boardModules/memberAccessPolicy.js';
 
 const acl = createMemberBoardAclAdapter();
-const canComment = (db, boardId, user) => acl.authorizeBoard(db, {
-  boardId, userId: user.id, email: user.email, action: 'board:edit',
-});
+const canComment = role => ['owner', 'editor', 'guest-editor'].includes(role);
 
 // Candidate membership is only a bound on the search. Apply the same overrides,
 // restricted-project rules and direct shares as the collaborative writer.
@@ -17,9 +15,8 @@ async function editors(db, boardId, actorId) {
       OR u.id IN (SELECT user_id FROM team_members WHERE team_id=t.id)
       OR u.id IN (SELECT user_id FROM project_members WHERE project_id=p.id)
     WHERE b.id=? AND b.deleted_at IS NULL AND u.id<>?`, [boardId, actorId]);
-  const ids = new Set();
-  for (const user of rows) if (await canComment(db, boardId, user)) ids.add(user.id);
-  return ids;
+  const roles = await acl.getBoardRoles(db, rows.map(({id, email}) => ({boardId, userId: id, email})));
+  return new Set(rows.filter((_, i) => canComment(roles[i])).map(user => user.id));
 }
 
 export function commentEvents(inserted, changes) {
@@ -56,11 +53,13 @@ export async function notifyComments(db, boardId, actorId, seq, events) {
 
 // One consistent snapshot for ACL, unread count and page. Never send stored
 // summaries: edits and tombstones must be reflected even in old notifications.
-export async function inbox(db, user, { read, before, board, countOnly } = {}) {
+export async function inbox(db, user, { read, before, board, countOnly, unreadOnly } = {}) {
   const [boards] = await db.execute(
-    `SELECT DISTINCT board_id FROM comment_notifications WHERE recipient_id=? ${countOnly ? 'AND read_at IS NULL' : ''}`, [user.id]);
-  const allowed = [];
-  for (const b of boards) if (await canComment(db, b.board_id, user)) allowed.push(b.board_id);
+    `SELECT DISTINCT board_id FROM comment_notifications WHERE recipient_id=? ${!read && (countOnly || unreadOnly) ? 'AND read_at IS NULL' : ''}`, [user.id]);
+  const roles = await acl.getBoardRoles(db, boards.map(({board_id}) => ({
+    boardId: board_id, userId: user.id, email: user.email,
+  })));
+  const allowed = boards.filter((_, i) => canComment(roles[i])).map(b => b.board_id);
   if (!allowed.length) return read && read !== 'all' ? null : { items: [], unread: 0 };
   const scope = `n.recipient_id=? AND n.board_id IN (${allowed.map(() => '?').join(',')})`;
   const args = [user.id, ...allowed];
@@ -79,6 +78,9 @@ export async function inbox(db, user, { read, before, board, countOnly } = {}) {
   }
   const [[{ unread }]] = await db.execute(`SELECT COUNT(*) unread FROM comment_notifications n ${joins} ${visible} AND n.read_at IS NULL`, args);
   if (countOnly) return { unread: Number(unread), items: [] };
+  const seek = before ? `AND (n.created_at,n.id) < (
+    SELECT anchor.created_at,anchor.id FROM comment_notifications anchor
+    WHERE anchor.recipient_id=? AND anchor.id=CAST(? AS UNSIGNED))` : '';
   const [items] = await db.execute(`SELECT CAST(n.id AS CHAR) id,n.event_kind kind,n.board_id boardId,
       b.name boardName,c.thread_id threadId,LEFT(c.body,120) summary,r.resolved,
       u.display_name actor,IF(OCTET_LENGTH(u.avatar_data)<=64000 AND u.avatar_mime_type IN ('image/png','image/jpeg','image/webp'),
@@ -88,7 +90,7 @@ export async function inbox(db, user, { read, before, board, countOnly } = {}) {
     ${joins}
     JOIN comments r ON r.board_id=n.board_id AND r.comment_id=c.thread_id
     ${visible}
-    ${board ? 'AND n.board_id=?' : ''} ${before ? 'AND n.id<?' : ''}
-    ORDER BY n.id DESC LIMIT 21`, [...args, ...(board ? [board] : []), ...(before ? [before] : [])]);
+    ${unreadOnly ? 'AND n.read_at IS NULL' : ''} ${board ? 'AND n.board_id=?' : ''} ${seek}
+    ORDER BY n.created_at DESC,n.id DESC LIMIT 21`, [...args, ...(board ? [board] : []), ...(before ? [user.id,before] : [])]);
   return { items: items.slice(0,20), unread: Number(unread), more: items.length > 20 };
 }

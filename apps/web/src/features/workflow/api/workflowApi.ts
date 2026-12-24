@@ -1,3 +1,4 @@
+import { checkNameResponse } from '../../resourceNames.ts';
 import { fetchBoard } from "./anonymousSession.ts";
 import type { WorkflowDocument } from "../types/workflow";
 import type { BoardExportDocument } from "./boardTransfer";
@@ -22,7 +23,8 @@ export async function createBoardOnServer(input: {
     body: JSON.stringify(input),
   });
   if (!response.ok) {
-    const body = await response.json().catch(() => null) as { error?: unknown } | null;
+    const body = await response.json().catch(() => null) as { error?: unknown; code?: string } | null;
+    checkNameResponse(body);
     const reason = body?.error;
     const message = response.status === 401 ? "登入已失效，請重新登入後再建立白板。"
       : response.status === 403 && reason === "來源未授權。" ? "目前網站網址未獲伺服器授權，請從正式網站入口開啟後重試。"
@@ -38,7 +40,7 @@ export async function createBoardOnServer(input: {
 export async function fetchWorkflowDocument(id: string, signal?: AbortSignal): Promise<{ document: WorkflowDocument; moduleRevisions: Record<string, number>; projectId: string | null; board: Board } | null> {
   const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}`, { credentials: "include", cache: 'no-store', signal });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Workflow API GET failed: ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`Workflow API GET failed: ${response.status}`), {status:response.status});
   const payload = (await response.json()) as {
     graph: WorkflowDocument;
     moduleRevisions: Record<string, number>;
@@ -88,6 +90,7 @@ export async function importBoardJsonToServer(targetProjectId: string | undefine
     method: "POST", credentials: "include", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ targetProjectId: targetProjectId ?? null, document }),
   });
+  if (!response.ok) checkNameResponse(await response.json().catch(() => null));
   if (!response.ok) throw new Error("伺服器匯入失敗（HTTP " + response.status + "）；沒有建立不完整白板。");
   const result = await response.json();
   if (typeof result?.boardId !== "string" || !result.boardId.startsWith("board-")) throw new Error("伺服器匯入回應缺少有效 Board ID；請重新整理清單確認結果，不要直接重試。");
@@ -95,8 +98,8 @@ export async function importBoardJsonToServer(targetProjectId: string | undefine
 }
 
 export async function fetchBoardAccess(id:string,accountId:string):Promise<{accessRole:NonNullable<Board['accessRole']>;projectId:string|null;directTeamId:string|null}> {
-  const response=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}/access`,{cache:'no-store'});
-  if(!response.ok)throw Error(`白板權限重查失敗（HTTP ${response.status}）`);
+  const response=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}/access`,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!response.ok)throw Object.assign(Error('白板權限重查失敗'),{status:response.status});
   const value=await response.json();
   if(value?.boardId!==id||value.accountId!==accountId||!['owner','editor','viewer','guest-editor','guest-viewer'].includes(value.accessRole)||![value.projectId,value.directTeamId].every(v=>v===null||typeof v==='string'))throw Error('白板權限回應不一致。');
   return value;

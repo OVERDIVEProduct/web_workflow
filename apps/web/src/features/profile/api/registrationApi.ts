@@ -1,10 +1,17 @@
 import { apiBaseUrl } from './apiBase.ts';
+import { accountSessionRevision, advanceAccountSessionRevision, confirmAccountSession, invalidateAccountSession, markAccountSessionUnavailable } from '../accountSessionStore.ts';
+import { getPreferences } from '../../preferences/preferences.ts';
+import { t } from '../../preferences/translations.ts';
 
 export const accountNameKey = 'overdrive:registered-display-name';
 export const accountAvatarVersionKey = 'overdrive:registered-avatar-version';
 const accountDetailsKey = 'overdrive:registered-account-details';
 const accountIdKey = 'overdrive:registered-account-id';
 export const accountChanged = 'overdrive:account-changed';
+
+function assertAccountSessionRevision(revision: number) {
+  if (revision !== accountSessionRevision()) throw new DOMException(t(getPreferences().language, 'accountSessionChanged'), 'AbortError');
+}
 
 export type AccountProfile = {
   id: string;
@@ -38,6 +45,7 @@ export function getRegisteredAccountDetails(): { displayName: string; email: str
 type Credentials = { email: string; password: string; rememberMe?: boolean };
 
 async function submitAccount(path: string, account: Credentials & { displayName?: string }) {
+  const revision = advanceAccountSessionRevision();
   const response = await fetch(`${apiBaseUrl}${path}`, {
     method: 'POST',
     credentials: 'include',
@@ -48,25 +56,33 @@ async function submitAccount(path: string, account: Credentials & { displayName?
   if (!response.ok || typeof payload?.displayName !== 'string') {
     throw new Error(payload?.error ?? '目前無法使用帳號服務，請稍後再試。');
   }
+  assertAccountSessionRevision(revision);
+  if (getRegisteredAccountId() !== payload.id) localStorage.removeItem(accountAvatarVersionKey);
   saveAccountDetails({ id: payload.id, email: payload.email, displayName: payload.displayName });
+  if (payload.id && payload.email) confirmAccountSession({ id: payload.id, email: payload.email, displayName: payload.displayName });
+  else await loadCurrentAccount();
 }
 
 function saveAccountDetails(payload: { id?: string; email?: string; displayName: string }) {
   sessionStorage.removeItem(accountDetailsKey);
-  localStorage.removeItem(accountIdKey);
   if (typeof payload.id === 'string' && typeof payload.email === 'string') {
+    // An unchanged ID must not broadcast a temporary sign-out to other tabs.
     localStorage.setItem(accountIdKey, payload.id);
     sessionStorage.setItem(accountDetailsKey, JSON.stringify({
       id: payload.id,
       displayName: payload.displayName,
       email: payload.email,
     }));
+  } else {
+    localStorage.removeItem(accountIdKey);
   }
   localStorage.setItem(accountNameKey, payload.displayName);
   window.dispatchEvent(new Event(accountChanged));
 }
 
 export function clearRegisteredAccountDetails() {
+  advanceAccountSessionRevision();
+  confirmAccountSession(null);
   localStorage.removeItem(accountNameKey);
   localStorage.removeItem(accountIdKey);
   localStorage.removeItem(accountAvatarVersionKey);
@@ -101,10 +117,14 @@ export async function getGoogleVerification() {
 }
 
 export async function verifyGoogleCode(code: string) {
+  const revision = advanceAccountSessionRevision();
   const payload = await accountRequest<{ id: string; email: string; displayName: string }>(
     '/api/auth/google/verification', 'POST', { code },
   );
+  assertAccountSessionRevision(revision);
+  if (getRegisteredAccountId() !== payload.id) localStorage.removeItem(accountAvatarVersionKey);
   saveAccountDetails(payload);
+  confirmAccountSession(payload);
   return payload;
 }
 
@@ -129,27 +149,47 @@ function cacheAvatarState(profile: AccountProfile) {
 }
 
 export async function loadAccountProfile() {
+  const revision = accountSessionRevision();
   const profile = await accountRequest<AccountProfile>('/api/account/profile');
+  assertAccountSessionRevision(revision);
   cacheAvatarState(profile);
   saveAccountDetails(profile);
+  confirmAccountSession(profile);
   return profile;
 }
 
-export async function loadCurrentAccount(): Promise<AccountProfile | null> {
+let pendingSession: { revision: number; promise: Promise<AccountProfile | null> } | undefined;
+export function loadCurrentAccount(): Promise<AccountProfile | null> {
+  const revision = accountSessionRevision();
+  if (pendingSession?.revision === revision) return pendingSession.promise;
+  const promise = requestCurrentAccount(revision).catch(error => {
+    markAccountSessionUnavailable(revision);
+    throw error;
+  }).finally(() => {
+    if (pendingSession?.promise === promise) pendingSession = undefined;
+  });
+  pendingSession = { revision, promise };
+  return promise;
+}
+
+async function requestCurrentAccount(revision: number): Promise<AccountProfile | null> {
   const response = await fetch(`${apiBaseUrl}/api/account/session`, {
     credentials: 'include',
     cache: 'no-store',
   });
+  assertAccountSessionRevision(revision);
   if (response.status === 401) {
     clearRegisteredAccountDetails();
     return null;
   }
   const payload = await response.json().catch(() => null) as (AccountProfile & { error?: string }) | null;
+  assertAccountSessionRevision(revision);
   if (!response.ok || !payload?.id || !payload.displayName || !payload.email) {
     throw new Error(payload?.error ?? '無法確認登入狀態。');
   }
   cacheAvatarState(payload);
   saveAccountDetails(payload);
+  confirmAccountSession(payload);
   return payload;
 }
 
@@ -162,8 +202,11 @@ export async function signOutAccount() {
 }
 
 export async function saveAccountProfile(displayName: string) {
+  const revision = advanceAccountSessionRevision();
   const profile = await accountRequest<AccountProfile>('/api/account/profile', 'PUT', { displayName });
+  assertAccountSessionRevision(revision);
   saveAccountDetails(profile);
+  confirmAccountSession(profile);
   return profile;
 }
 
@@ -186,4 +229,15 @@ export async function uploadAccountAvatar(file: File) {
   localStorage.setItem(accountAvatarVersionKey, String(Date.now()));
   window.dispatchEvent(new Event(accountChanged));
   return result;
+}
+
+// Invalidate even while the homepage is unmounted. Storage values never confirm identity.
+if (typeof window !== 'undefined') {
+  let storageRefresh: ReturnType<typeof setTimeout> | undefined;
+  window.addEventListener('storage', event => {
+    if (event.key !== null && event.key !== accountIdKey && event.key !== accountNameKey) return;
+    invalidateAccountSession();
+    clearTimeout(storageRefresh);
+    storageRefresh = setTimeout(() => { void loadCurrentAccount().catch(() => { /* The store exposes unavailable. */ }); }, 0);
+  });
 }

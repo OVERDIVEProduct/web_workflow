@@ -1,9 +1,11 @@
+import { validateBoardName } from '../../features/resourceNames';
+import { LockKeyhole } from "lucide-react";
 import { getBoardSession, boardPrincipal, type BoardSession } from "../../features/workflow/api/anonymousSession";
 import TemplateUnlockDialog from '../../features/payments/TemplateUnlockDialog';
 import { useTemplateAccess } from '../../features/payments/useTemplateAccess';
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import { useEffect, useRef, useState, type FormEvent } from "react";
-import { saveBoard, type Board } from "../../features/workflow/boards";
+import { getFormalBoards, saveBoard, type Board } from "../../features/workflow/boards";
 import { boardTemplates } from "../../features/workflow/templates/catalog";
 import { instantiateTemplate, ungroupTemplateNodes } from "../../features/workflow/templates/instantiate";
 import { TemplateCards } from "../../features/workflow/templates/TemplateCards";
@@ -16,11 +18,6 @@ import "../../features/workflow/components/editorChrome.css";
 const modes = ["n8n", "白板", "心智圖", "流程圖", "便利貼", "範本選擇"] as const;
 const templateModes = ["心智圖", "流程圖", "範本選擇"] as const;
 const directTemplates = { 心智圖: "mind-map", 流程圖: "flowchart" };
-const dimensionFields = [
-  { name: "height", label: "boardHeight", min: "1" },
-  { name: "width", label: "boardWidth", min: "1" },
-  { name: "pixelRatio", label: "pixels", min: "0.01", step: "any" },
-] as const;
 const modeKeys = { n8n: undefined, "白板": "boardModeWhiteboard", "心智圖": "boardModeMindMap", "流程圖": "boardModeFlowchart", "便利貼": "boardModeStickyNotes", "範本選擇": "boardModeTemplate" } as const;
 
 export default function CreateBoardDialog({
@@ -45,12 +42,7 @@ export default function CreateBoardDialog({
   const canProject = Boolean(session?.devAvailable || (session?.canCreateServer && (session.projectCreateAvailable ?? !session.personal)));
   useEffect(() => { let active = true; void getBoardSession().then(value => { if (active) setSession(value); }).catch(() => {}); return () => { active = false; }; }, []);
   const [mode, setMode] = useState<(typeof modes)[number]>("n8n");
-  const [fields, setFields] = useState({
-    name: "",
-    height: "",
-    width: "",
-    pixelRatio: "",
-  });
+  const [boardName, setBoardName] = useState("");
   const [choosingTemplate, setChoosingTemplate] = useState(false);
   const [selectedId, setSelectedId] = useState<string>();
   const localTemplates = true;
@@ -75,28 +67,13 @@ export default function CreateBoardDialog({
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (submitting.current || creatingTemplate.current || saving || !enabled(mode)) return;
-    const name = fields.name.trim();
+    const name = boardName.trim();
     if (!name) {
       setError("請輸入白板名稱。");
       return;
     }
-    const values = {
-      width: Number(fields.width) || undefined,
-      height: Number(fields.height) || undefined,
-      pixelRatio: Number(fields.pixelRatio) || undefined,
-    };
-    {
-      const invalid = dimensionFields.find(
-        (field) =>
-          fields[field.name] !== "" &&
-          (!Number.isFinite(Number(fields[field.name])) ||
-            Number(fields[field.name]) < Number(field.min)),
-      );
-      if (invalid) {
-        setError(`${invalid.label}須為至少 ${invalid.min} 的數值。`);
-        return;
-      }
-    }
+    // Preserve the original blank dimensions for free canvas and native template sizing.
+    const values = { width: undefined, height: undefined, pixelRatio: undefined };
     if (mode === "範本選擇" && !choosingTemplate) {
       setError("");
       setChoosingTemplate(true);
@@ -138,7 +115,8 @@ export default function CreateBoardDialog({
     setError("");
     try {
       if (projectId && !canProject) throw Error("目前無法確認正式專案建立能力；請確認登入及伺服器狀態。");
-      if (!canServer) throw Error("請先登入正式會員，並確認伺服器連線。未建立任何本機白板。");
+      if (!canServer) throw Error("請先登入，並確認伺服器連線。未建立任何本機白板。");
+      validateBoardName(getFormalBoards(), name, projectId);
       const result = await createBoardOnServer({ projectId, name, metadata: { settings: values, creationMode: mode }, graph });
       const board: Board = {
         id: result.boardId,
@@ -167,7 +145,7 @@ export default function CreateBoardDialog({
   return (
     <dialog
       ref={ref}
-      className="board-dialog"
+      className={choosingTemplate ? "board-dialog" : "board-dialog create-design"}
       aria-labelledby="create-title"
       onCancel={event => { event.preventDefault(); if (!submitting.current) onClose(); }}
     >
@@ -199,57 +177,39 @@ export default function CreateBoardDialog({
         ) : (
           <>
             <label>
-              {t(language, "boardName")}
+              {t(language, "boardName")} <span aria-hidden="true" className="required-mark">*</span>
               <input
                 className="field-control"
                 name="name"
                 required
                 maxLength={80}
-                value={fields.name}
-                onChange={(event) =>
-                  setFields({ ...fields, name: event.target.value })
-                }
+                value={boardName}
+                onChange={(event) => setBoardName(event.target.value)}
               />
             </label>
-            <div className="dimension-grid">
-              {dimensionFields.map(({ name, label, min, ...input }) => (
-                <label key={name}>
-                  {t(language, label)}
-                  <input
-                    className="field-control"
-                    name={name}
-                    type="number"
-                    min={min}
-                    {...input}
-                    value={fields[name]}
-                    onChange={(event) =>
-                      setFields({ ...fields, [name]: event.target.value })
-                    }
-                  />
-                </label>
-              ))}
-            </div>
-            <p className="notice">
-              {t(language, mode === "n8n" ? "boardDimensionsN8n" : "boardDimensionsTemplate")}
-            </p>
             <fieldset>
               <legend>{t(language, "boardMode")}</legend>
               <div className="mode-grid">
-                {modes.map((item) => (
+                {modes.filter(enabled).map((item) => (
                   <label key={item} className="mode-option" data-tour={item === "範本選擇" ? "templates" : undefined}>
                     <input
                       type="radio"
                       name="mode"
                       value={item}
                       checked={mode === item}
-                      disabled={!enabled(item)}
                       onChange={() => {
                         setError("");
                         setMode(item);
                       }}
                     />
                     {modeKeys[item] ? t(language, modeKeys[item]!) : item}
-                    {!enabled(item) && <small>— {t(language, "comingSoon")}</small>}
+                    {item === "心智圖" && templateAccess.status !== "loading" &&
+                      paidTemplate(directTemplates[item]) && !templateAccess.unlocked.includes(directTemplates[item]) && (
+                        <small className="mode-unlock">
+                          <LockKeyhole size={18} aria-hidden="true" />
+                          {t(language, "paidUnlock")}
+                        </small>
+                      )}
                   </label>
                 ))}
               </div>

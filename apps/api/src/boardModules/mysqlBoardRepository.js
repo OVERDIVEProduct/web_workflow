@@ -1,3 +1,4 @@
+import { checkBoardName, prepareNameWrite } from '../resourceNames.js';
 import { diagnostic } from "../diagnostics/log.js";
 import { randomUUID } from "node:crypto";
 import { invalidBoardId, revisionConflict } from "./errors.js";
@@ -9,13 +10,14 @@ export function isBoardId(value) { return typeof value === "string" && BOARD_ID.
 export class MysqlBoardRepository {
   constructor(pool) { this.pool = pool; }
 
-  async transaction(work) {
+  async transaction(work, { nameWrite = false } = {}) {
     const started=performance.now();
     let connection;
     try {
       connection = await this.pool.getConnection();
       const waitMs = performance.now() - started;
       if (waitMs > 250) diagnostic("database.pool_wait", { durationMs: waitMs }, "warn");
+      if (nameWrite) await prepareNameWrite(connection);
       await connection.beginTransaction();
       const value = await work(connection);
       await connection.commit();
@@ -40,6 +42,7 @@ export class MysqlBoardRepository {
 
   async createBoard(connection, { id = `board-${randomUUID()}`, projectId, createdByUserId, name, metadata = {} }) {
     if (!isBoardId(id)) throw invalidBoardId();
+    await checkBoardName(connection, projectId, createdByUserId, name);
     await connection.execute(
       "INSERT INTO boards (id, project_id, created_by_user_id, name, metadata_json, owner_user_id) VALUES (?, ?, ?, ?, ?, ?)",
       [id, projectId, createdByUserId, name, JSON.stringify(metadata), projectId == null ? createdByUserId : null],

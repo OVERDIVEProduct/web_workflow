@@ -7,12 +7,16 @@ import {createMysqlPoolOptions} from '../../apps/api/src/mysqlConfig.js';
 import {assertSchemaVersion, schemaChecksum} from '../../apps/api/src/schemaContract.js';
 import {verifyMigrationManifest, verifyErd, digest} from './migration-manifest.mjs';
 import {planSchema, describe, targetIdentity, applySchema, assertForeignKeyData, ident} from './db-plan.mjs';
+import {localCommand, safeError} from './local-migration.mjs';
 
 const repo = fileURLToPath(new URL('../../', import.meta.url));
 const [operation,...args] = process.argv.slice(2);
+// Only the unparameterized update enters the interactive local workflow.
+// Keep --target and all explicit legacy flags on the isolated database CLI.
+const localUpdate = operation === 'update' && (args.length === 0 || (args.length === 1 && args[0] === '--help'));
 const flags = new Map();
 const values = new Set(['target','confirm','apply','output','backup','restore','journal']);
-for (const arg of args) {
+for (const arg of localUpdate ? [] : args) {
   const match = /^--([a-z-]+)(?:=(.+))?$/.exec(arg);
   if (!match || flags.has(match[1]) || (values.has(match[1]) ? !match[2] : match[1] !== 'writers-stopped' || match[2])) {
     throw Error('Invalid or duplicate argument: ' + arg);
@@ -68,6 +72,7 @@ function schemaFingerprint(state) {
 }
 
 async function main() {
+  if (localUpdate) return localCommand(['migrate',...args]);
   if (!['setup','init','update','check','verify','backup'].includes(operation)) throw Error('Unknown database operation.');
   if (operation === 'check' && !take('target')) return checkArtifacts();
   verifyMigrationManifest();
@@ -178,4 +183,4 @@ async function main() {
     await db.end();
   }
 }
-main().catch(error => { console.error(error.message); process.exitCode=1; });
+main().catch(error => { console.error(localUpdate ? safeError(error) : error.message); process.exitCode=1; });

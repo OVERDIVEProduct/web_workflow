@@ -18,7 +18,7 @@ async function matchesPassword(password, storedHash) {
   return Boolean(hash && timingSafeEqual(key, Buffer.from(hash[2], 'hex')));
 }
 
-function isValidEmail(email) {
+export function isValidEmail(email) {
   if (email.length > 254) return false;
   const [localPart, domain] = email.split('@');
   if (!localPart || localPart.length > 64 || !domain || localPart.startsWith('.') ||

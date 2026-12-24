@@ -14,8 +14,10 @@ test('S06 project privacy and role matrix, including departed internal member',(
   const a=projectAccess({...base,...ctx},actor.id);assert.equal(a.canView,view);assert.equal(a.canManage,manage);assert.equal(a.canCreateBoard,manage);
  }
 });
-function fixture({board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private',failOn=null,journal}={}){
+function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private',failOn=null,journal}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
+ if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
+ if(sql==='SELECT id,name FROM projects WHERE team_id=?'){assert.equal(a[0],'team');return [names];}
  if(sql.startsWith('SELECT DISTINCT p.id'))return [[{id:'project'}]];
  if(sql.startsWith('SELECT p.id,p.team_id')){if(sql.endsWith('FOR UPDATE'))events.push('lock-project');return [[{...base,projectVisibility:visibility,teamRole:a[0]===owner.id?'擁有者':a[0]===viewer.id?teamRole:null,projectRole:a[0]===owner.id?null:memberRole,projectMemberSource:memberSource,ownerEmail:owner.email}]];}
  if(sql.startsWith('SELECT team_id FROM projects'))return [[{team_id:'team'}]];
@@ -80,9 +82,9 @@ test('S06 rename, visibility and guarded cross-team move',async()=>{
  const f=fixture();await f.repo.update(owner,'project',{...data,name:'Changed',privacy:'Public'});assert.deepEqual(f.writes[0].a,['team','Changed','',null,owner.id,'Public','project']);
  const g=fixture({board:true});await assert.rejects(g.repo.update(owner,'project',{...data,teamId:'other'}),{status:409});assert.equal(g.writes.length,0);
 });
-test('S06 external assignment needs verified recipient; external editor cannot manage grants',async()=>{
+test('S06 external assignment accepts registered unverified recipient; external editor cannot manage grants',async()=>{
  const input={members:[{email:outsider.email,role:'檢視者'}]};
- const f=fixture();await assert.rejects(f.repo.replaceMembers(owner,'project',input),{status:403});assert.equal(f.writes.length,0);
+ const f=fixture();await f.repo.replaceMembers(owner,'project',input);assert.deepEqual(f.writes[0].a,['project',outsider.id,'檢視者','external']);
  const g=fixture({verified:true});await g.repo.replaceMembers(owner,'project',input);assert.deepEqual(g.writes[0].a,['project',outsider.id,'檢視者','external']);
  const h=fixture({existing:{source:'external',role:'檢視者'}});await h.repo.replaceMembers(owner,'project',input);assert.equal(h.writes.length,1);
  const j=fixture({memberSource:'external',memberRole:'編輯者'});await assert.rejects(j.repo.replaceMembers(outsider,'project',input),{status:403});assert.equal(j.writes.length,0);
@@ -170,4 +172,13 @@ test('project access labels reflect effective permissions independently of team 
   assert.equal(projectAccess({...delegated,teamRole:'檢視者'},viewer.id).accessRole,'擁有者');
   assert.equal(projectAccess(delegated,owner.id).accessRole,'編輯者');
   assert.equal(projectAccess(delegated,outsider.id).accessRole,null);
+});
+
+test('project duplicate create and rename roll back before any write',async()=>{
+  const f=fixture({names:[{id:'another',name:' Existing '}]});
+  const input={...data,name:'existing'};
+  await assert.rejects(f.repo.create(owner,input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  await assert.rejects(f.repo.update(owner,'project',input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  assert.equal(f.writes.length,0);
+  assert.equal(f.events.filter(event=>event==='rollback').length,2);
 });

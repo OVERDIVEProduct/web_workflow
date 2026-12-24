@@ -2,15 +2,18 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { createTeamRepository, teamVerifiedEmailSql, invitationDays } from '../src/teamRepository.js';
-import { handleTeamRequest, allowsUnverifiedTeamInvitation } from '../src/teamHttpApi.js';
+import { handleTeamRequest } from '../src/teamHttpApi.js';
 import { hashSessionToken } from '../src/accountSessions.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { schemaContract } from '../src/schemaContract.js';
 const owner={id:'owner-id',email:'owner@example.invalid'}, viewer={id:'viewer-id',email:'viewer@example.invalid'}, other={id:'other-id',email:'other@example.invalid'};
 // SQL protocol fixture: every unrecognized query fails. It is not a MySQL implementation.
-function fixture({memberRole='檢視者',project=false,inviteVerified=true,invitedUserId=viewer.id,inviteStatus='pending',duplicate=false,existingMember=false,allowUnverifiedInvitation=false,expired=false,projectOwner=false,directBoard=false}={}) {
+function fixture({names=[],memberRole='檢視者',project=false,inviteVerified=true,invitedUserId=viewer.id,inviteStatus='pending',duplicate=false,existingMember=false,expired=false,projectOwner=false,directBoard=false}={}) {
  const writes=[],events=[];
  const pool={async getConnection(){return {async beginTransaction(){events.push('begin');},async commit(){events.push('commit');},async rollback(){events.push('rollback');},release(){events.push('release');},execute:pool.execute};},async execute(sql,params){
+   if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
+   if(sql==='SELECT id,name FROM teams WHERE owner_user_id=?'){assert.equal(params[0],owner.id);return [names];}
+   if(sql==='SELECT id FROM user_accounts WHERE id=? FOR UPDATE')return [[owner]];
    if(sql.startsWith('SELECT id, owner_user_id FROM teams')){events.push('lock-team');return [[{id:'team',owner_user_id:owner.id}]];}
    if(sql.startsWith('SELECT role FROM team_members'))return [params[1]===owner.id?[{role:'擁有者'}]:params[1]===viewer.id&&memberRole?[{role:memberRole}]:[]];
    if(sql.startsWith('SELECT id FROM boards WHERE direct_team_id'))return [directBoard?[{id:'b'}]:[]];
@@ -23,7 +26,7 @@ function fixture({memberRole='檢視者',project=false,inviteVerified=true,invit
    if(/^\s*(INSERT|UPDATE|DELETE)/.test(sql)){writes.push({sql,params});return [{affectedRows:1}];}
    throw Error('Unexpected SQL: '+sql);
  }};
- return {repo:createTeamRepository(pool,{allowUnverifiedInvitation}),pool,writes,events};
+ return {repo:createTeamRepository(pool),pool,writes,events};
 }
 test('S05 create uses transaction, server member ID and atomic invitation queue; ignores client owner',async()=>{
  const f=fixture();const {id}=await f.repo.create(owner,{name:' Team ',ownerUserId:other.id,invitations:[{email:viewer.email}]});
@@ -52,9 +55,9 @@ test('S05 member mutations cannot change owner, manager, own role or grant owner
  assert.deepEqual(f.writes.map(x=>x.params),[['編輯者','team',viewer.id],['team',viewer.id]]);
  const g=fixture({memberRole:'admin'});await assert.rejects(g.repo.memberChange(owner,'team',viewer.id,'檢視者'),{status:403});
 });
-test('S05 acceptance checks recipient, current email, verified ownership and pending status, then commits membership and response together',async()=>{
+test('S05 acceptance checks recipient, current email, legacy email ownership and pending status, then commits membership and response together',async()=>{
  const f=fixture();await f.repo.respond(viewer,'invite',true);assert.deepEqual(f.writes.map(x=>x.params),[['team',viewer.email,'檢視者',viewer.id],['accepted',viewer.id,'invite']]);assert.deepEqual(f.events,['begin','lock-team','commit','release']);
- for(const [opts,actor,status] of [[{},other,404],[{inviteVerified:false},viewer,403],[{inviteStatus:'accepted'},viewer,404],[{existingMember:true},viewer,409],[{invitedUserId:null,inviteVerified:false},viewer,404]]){
+ for(const [opts,actor,status] of [[{},other,404],[{inviteStatus:'accepted'},viewer,404],[{existingMember:true},viewer,409],[{invitedUserId:null,inviteVerified:false},viewer,404]]){
   const g=fixture(opts);await assert.rejects(g.repo.respond(actor,'invite',true),{status});assert.equal(g.writes.length,0);assert.ok(g.events.includes('rollback'));
  }
  const g=fixture({invitedUserId:null});await g.repo.respond(viewer,'invite',true);assert.equal(g.writes[0].params.at(-1),viewer.id);
@@ -110,16 +113,24 @@ test('S05.13 invitation options use explicit durations and permanent null; unkno
  }
  for(const bad of ['0d','7','__proto__',null,999])assert.throws(()=>invitationDays(bad),{status:400});
 });
-test('S05.13 dev exception requires explicit loopback, development flag and no proxy',()=>{
- const env={NODE_ENV:'development',OVERDRIVE_UNVERIFIED_TEAM_INVITE_DEV:'1',API_BIND_HOST:'127.0.0.1'},req={headers:{host:'localhost:8787',origin:'http://localhost:5173'},socket:{remoteAddress:'127.0.0.1'}};
- assert.equal(allowsUnverifiedTeamInvitation(env,req),true);
- assert.equal(allowsUnverifiedTeamInvitation(env,{...req,headers:{host:req.headers.host}}),false);
- for(const e of [{...env,NODE_ENV:'production'},{...env,OVERDRIVE_UNVERIFIED_TEAM_INVITE_DEV:'0'},{...env,API_BIND_HOST:'0.0.0.0'}])assert.equal(allowsUnverifiedTeamInvitation(e,req),false);
- for(const headers of [{...req.headers,host:'public.invalid'},{...req.headers,origin:'https://public.invalid'},{...req.headers,'x-forwarded-for':'127.0.0.1'},{...req.headers,forwarded:'for=127.0.0.1'},{...req.headers,'cf-ray':'x'}])assert.equal(allowsUnverifiedTeamInvitation(env,{...req,headers}),false);
- assert.equal(allowsUnverifiedTeamInvitation(env,{...req,socket:{remoteAddress:'192.0.2.1'}}),false);
-});
-test('S05.13 dev deferral only accepts exact bound ID, logs deferral without verifying account',async()=>{
- const f=fixture({inviteVerified:false,allowUnverifiedInvitation:true});await f.repo.respond(viewer,'invite',true);assert.match(f.writes[1].sql,/verification_deferred_at=CURRENT_TIMESTAMP/);assert.equal(f.writes.length,2);assert.ok(f.writes.every(x=>!x.sql.includes('user_accounts')));
- for(const opts of [{invitedUserId:null},{invitedUserId:other.id},{expired:true},{inviteStatus:'revoked'},{inviteStatus:'rejected'},{inviteStatus:'accepted'}]){const g=fixture({inviteVerified:false,allowUnverifiedInvitation:true,...opts});await assert.rejects(g.repo.respond(viewer,'invite',true),{status:404});assert.equal(g.writes.length,0);}
+test('S22 bound invitation needs no ownership proof; legacy, stale and other recipients stay blocked',async()=>{
+ const f=fixture({inviteVerified:false});await f.repo.respond(viewer,'invite',true);assert.match(f.writes[1].sql,/verification_deferred_at=CURRENT_TIMESTAMP/);assert.equal(f.writes.length,2);assert.ok(f.writes.every(x=>!x.sql.includes('user_accounts')));
+ for(const opts of [{invitedUserId:null},{invitedUserId:other.id},{expired:true},{inviteStatus:'revoked'},{inviteStatus:'rejected'},{inviteStatus:'accepted'}]){const g=fixture({inviteVerified:false,...opts});await assert.rejects(g.repo.respond(viewer,'invite',true),{status:404});assert.equal(g.writes.length,0);}
 });
 test('S06 team member removal protects current project owner',async()=>{const f=fixture({projectOwner:true});await assert.rejects(f.repo.memberChange(owner,'team',viewer.id,undefined,true),{status:409});assert.equal(f.writes.length,0);});
+
+test('S22 new team invitation must bind a registered recipient', async()=>{
+ const f=fixture();
+ await assert.rejects(f.repo.sendInvite(owner,'team',{email:'nobody@example.invalid'}),{status:400});
+ assert.equal(f.writes.length,0);
+ assert.ok(f.events.includes('rollback'));
+});
+
+test('team duplicate create and rename roll back before any write',async()=>{
+  const f=fixture({names:[{id:'another',name:' Existing '}]});
+  const input={name:'existing'};
+  await assert.rejects(f.repo.create(owner,input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  await assert.rejects(f.repo.update(owner,'team',input),{status:409,code:'DUPLICATE_RESOURCE_NAME'});
+  assert.equal(f.writes.length,0);
+  assert.equal(f.events.filter(event=>event==='rollback').length,2);
+});

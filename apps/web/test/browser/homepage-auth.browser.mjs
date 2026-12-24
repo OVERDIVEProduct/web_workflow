@@ -34,7 +34,7 @@ try {
   await page.getByRole('status', { name: '正在確認登入狀態' }).waitFor();
   assert.equal(await navbar.getByRole('link', { name: '登入', exact: true }).count(), 0);
   const hero = page.locator('.public-hero');
-  assert.equal(await hero.getByRole('link', { name: '體驗範例白板' }).getAttribute('href'), '/demo');
+  assert.equal(await hero.locator('a').count(), 0);
   assert.equal(await hero.getByRole('link', { name: '前往工作區' }).count(), 0);
   holdInitialSession = false;
   releaseInitialSession();

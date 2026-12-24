@@ -2,40 +2,11 @@
 
 ## 本機資料庫
 
-先停止 API、協作服務與其他寫入。確認 MySQL 8.4 是自己的本機測試實例。全新空庫可直接用本分支的 S14 初始化 SQL。已有資料時，**先備份並確認可還原**。只支援已完成 013 的 S14 或已套用本版的資料庫。若仍在 29 表版，請先查閱 [013 說明](comment-notifications.md)。其他版本或未知校驗碼請停止，不要重建資料庫。
+已有個人開發庫時，先在專案根目錄執行 `npm run db:status:local`。確認實例和待更新項目、停止所有寫入後，再依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)執行 `npm run db:update`。全新空庫依[初始化步驟](DATABASE_MIGRATION_GUIDE.md#全新安裝)一次安裝到 015。
 
-以下 PowerShell 在專案根目錄執行。依本機環境更改連接埠、帳號及資料庫名稱。需有讀取結構、ALTER 及更新 schema_migrations 權限。備份存放在專案外。
+新手導覽沿用已發布的 014，新增可空的 `user_accounts.onboarding_stage`。從主線 014 升級到 015 保留導覽進度。舊 S22 分享版 014 只補導覽欄位。若欄位已建立但版本紀錄中斷，只有工具核對完整結構並顯示「僅補登版本」時才能依提示續作。勿手動執行 ALTER。
 
-```powershell
-npm ci
-npm run db:check
-$db = 'overdrive'
-$env:MYSQL_TCP_PORT = '3306'
-$env:MYSQL_USER = 'root'
-$conn = @('--protocol=TCP','-h','127.0.0.1','-P',$env:MYSQL_TCP_PORT,'-u',$env:MYSQL_USER,'-p')
-mysql @conn $db -e "SELECT @@hostname,@@port,DATABASE(),VERSION(); SELECT version,HEX(checksum) FROM schema_migrations;"
-if ($LASTEXITCODE) { throw '無法確認目標' }
-$backup = Join-Path $HOME ("overdrive-105-" + (Get-Date -Format yyyyMMdd-HHmmss) + ".sql")
-mysqldump @conn --single-transaction --routines --triggers --no-tablespaces --result-file=$backup $db
-if ($LASTEXITCODE -or !(Get-Item $backup).Length) { throw '備份失敗' }
-```
-
-確認備份可用後，於同一視窗執行。plan 僅檢查，apply 會新增可空欄位、驗證結構並更新 S14 單筆校驗碼。若在 ALTER 後中斷，可重新執行。MySQL DDL 會隱含提交。舊版 API 會拒絕新校驗碼，若需回舊分支，請使用另一個隔離庫還原備份。
-
-```powershell
-try {
-  $env:MYSQL_PASSWORD = [Net.NetworkCredential]::new('',(Read-Host 'MySQL 密碼' -AsSecureString)).Password
-  node scripts/database/onboarding.mjs $db plan
-  if ($LASTEXITCODE) { throw '計畫不符合，停止' }
-  node scripts/database/onboarding.mjs $db apply
-  if ($LASTEXITCODE) { throw '更新未完成，停止' }
-} finally {
-  Remove-Item Env:MYSQL_PASSWORD -ErrorAction SilentlyContinue
-}
-mysql @conn $db -e "SHOW COLUMNS FROM user_accounts LIKE 'onboarding_stage'; SELECT version,HEX(checksum) FROM schema_migrations;"
-```
-
-預期校驗碼為 `decb5f0f0ea5d993f2e0b4c7678015295a10316cff207e5020055013c5a6d9c5`。完成後依 README 啟動服務。
+舊入口 `node scripts/database/onboarding.mjs overdrive plan` 和 `apply` 仍可使用，分別對應唯讀檢查與完整個人庫更新，範圍包括所有必要修訂。套用前需先備份與完成隔離還原演練。若同時設定 `MYSQL_TCP_PORT` 與 `MYSQL_PORT`，兩者必須一致。
 
 ## 狀態與驗收
 

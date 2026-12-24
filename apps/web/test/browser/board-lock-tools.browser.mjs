@@ -385,6 +385,10 @@ runBoardTest("board-lock-tools", async (browser) => {
   ] of cases.entries()) {
     const bid = "board-tools-" + role + "-" + index;
     try {
+      // The editor now reauthorizes on connect and unlock without fetching the full graph.
+      await context.route("**/api/boards/"+bid+"/access", route => route.fulfill({
+        json:{accountId:"test",boardId:bid,accessRole:role,projectId:null,directTeamId:null,...scope},
+      }));
       let sharingRequested = false;
       await context.route(
         "**/api/boards/" + bid + "/sharing",

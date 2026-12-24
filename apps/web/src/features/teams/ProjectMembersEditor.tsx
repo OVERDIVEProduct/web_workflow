@@ -1,3 +1,4 @@
+import { useConfirmAction } from '../../components/ui/ConfirmAction';
 import { useMemo, useState } from 'react';
 import type { Project, ProjectMemberRole, Team } from './teamStore';
 import UserAvatar from '../../components/ui/UserAvatar';
@@ -31,6 +32,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
   onSubmit: (members: ManagedMember[]) => void | Promise<void>;
 }) {
   const { language } = usePreferences();
+  const {confirm,confirmation}=useConfirmAction();
   const initialMembers = useMemo(() => getMembers(project, team), [project, team]);
   const [members, setMembers] = useState<ManagedMember[]>(initialMembers);
   const [email, setEmail] = useState('');
@@ -75,7 +77,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
             setMembers(current => current.map(item => item.email === member.email ? { ...item, role: event.target.value as ProjectMemberRole } : item));
           }}><option value="編輯者">{t(language, 'roleEditor')}</option><option value="檢視者">{t(language, 'roleViewer')}</option></select>
           <button type="button" className="icon-control" aria-label={t(language, 'removeProjectMemberEmail', { email: member.email })} onClick={() => {
-            setMembers(current => current.filter(item => item.email !== member.email));
+            confirm({title:t(language,'remove'),detail:project.name+' · '+member.email,label:t(language,'remove'),execute:()=>setMembers(current => current.filter(item => item.email !== member.email))});
           }}>×</button>
         </>}
       </li>)}</ul> : <p className="notice">{t(language, 'noDedicatedProjectMembers')}</p>}
@@ -87,7 +89,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit }: {
         <label>{t(language, 'projectPermission')}<select className="field-control" value={role} onChange={event => setRole(event.target.value as ProjectMemberRole)}><option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option></select></label>
         <button type="button" className="team-secondary" onClick={addMember}>{t(language, 'addMember')}</button>
       </div>
-      {error && <p role="alert">{error}</p>}
+      {confirmation}{error && <p role="alert">{error}</p>}
     </section>
     <button type="button" className="primary-button" disabled={busy} onClick={()=>void save()}>{busy?t(language, 'saving'):t(language, 'saveChanges')}</button>
   </div>;

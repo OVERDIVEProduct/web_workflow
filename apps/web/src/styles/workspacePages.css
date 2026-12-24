@@ -281,6 +281,16 @@ html:has(.public-site) { scroll-behavior: smooth; }
 .public-navbar .public-brand-full .brand-logo { width: 156px; height: auto; }
 .public-navbar .public-brand-compact { display: none; }
 .public-navbar > .team-toolbar { justify-self: end; flex-wrap: nowrap; }
+.public-navbar > .public-auth-actions { min-width: 136px; min-height: 36px; justify-content: flex-end; }
+.public-auth-actions .topbar-account-menu { display: flex; align-items: center; }
+.public-auth-loading { display: grid; place-items: center; width: 136px; min-height: 32px; font-size: 13px; }
+.public-action-slot { display: grid; max-width: 100%; }
+.public-action-slot > * { grid-area: 1 / 1; box-sizing: border-box; min-width: 0; text-align: center; overflow-wrap: anywhere; }
+.public-action-measure { visibility: hidden; pointer-events: none; }
+.public-action-placeholder { background: var(--surface-active); border-radius: 8px; }
+.public-feature-action { display: grid; }
+.public-feature-action > * { grid-area: 1 / 1; }
+.public-feature-action > span { visibility: hidden; }
 .public-navbar .team-toolbar > a {
   width: 64px;
   height: 32px;

@@ -1,5 +1,7 @@
 # Windows 啟動與 Cloudflare 測試
 
+> 若 Windows PowerShell 因執行原則封鎖 `npm.ps1`，可將下列指令的 `npm` 改為 `npm.cmd`，例如 `npm.cmd --version`。
+
 本文件說明 Windows 上的本機模式與 Cloudflare Quick Tunnel 測試模式。兩者都是開發／驗收用途，不代表正式部署。
 
 ## 事前準備
@@ -12,13 +14,13 @@ npm -v
 cloudflared --version
 ```
 
-MySQL Server 必須已啟動並監聽 `127.0.0.1:3306`：
+先確認本機 MySQL 8.4 已啟動。以下使用預設埠 3306。若有自訂埠，請使用與根目錄 `.env` 一致的值。
 
 ```powershell
 Test-NetConnection 127.0.0.1 -Port 3306
 ```
 
-第一次使用時，隔離的全新空資料庫使用 `mysql/S14_全新資料庫初始化.sql`。S14 不提供既有舊庫的自動升級入口；舊庫須先獨立審查，不可直接匯入初始化 SQL。
+只有[全新空庫](DATABASE_MIGRATION_GUIDE.md#全新安裝)才匯入初始化 SQL。已有資料時，先執行 `npm run db:status:local`。若顯示待更新且確定是支援的個人開發庫，先停寫，再依[組員操作手冊](DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)執行 `npm run db:update`、複查並重新啟動。版本未知或目標不符時請停止。
 
 ## 統一啟動入口
 
@@ -43,13 +45,13 @@ powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1
 | MySQL | `127.0.0.1:3306` |
 | API | `http://127.0.0.1:8787` |
 | Workflow execution API | `http://127.0.0.1:3001` |
-| WebSocket | `ws://localhost:1234` |
+| 白板 WebSocket | `ws://127.0.0.1:5173/collab`，由 Vite 代理到主 API |
 | Vite | `http://127.0.0.1:5173` |
 
 ### Cloudflare 模式
 
 ```powershell
-npm.cmd run dev:cloudflare
+npm run dev:cloudflare
 ```
 
 等同於：
@@ -58,7 +60,7 @@ npm.cmd run dev:cloudflare
 powershell -ExecutionPolicy Bypass -File scripts/start-cloudflare.ps1
 ```
 
-腳本先啟動 Vite（5173），取得一條 Quick Tunnel 的網址，再用該網址設定兩個 API 的 Origin 白名單並啟動服務。Vite 轉送以下路徑。
+腳本先唯讀檢查資料庫，通過後才替換上次的通道、啟動 Vite（5173）並取得一條 Quick Tunnel 網址。接著以該網址設定兩個 API 的 Origin 白名單並啟動服務。Vite 轉送以下路徑。
 
 - `/backend` → 主 API `127.0.0.1:8787`
 - 允許的 `/api/public/...` 路徑 → 流程執行 API `127.0.0.1:3001`
@@ -74,10 +76,10 @@ https://<generated-name>.trycloudflare.com/
 
 ## 切換模式
 
-重新執行 npm.cmd run dev:cloudflare 會先關閉本專案上次記錄且 PID、名稱及啟動時間相符的程序，重新取得網址。若其他服務佔用 5173、8787、3001，請先自行確認用途。只要關閉本次服務，請從專案根目錄執行下列指令。
+重新執行 `npm run dev:cloudflare` 會在檢查通過後關閉本專案上次記錄且 PID、名稱及啟動時間相符的程序，重新取得網址。若其他服務佔用 5173、8787、3001，請先確認用途。資料庫檢查失敗時既有通道仍保留，若要停寫，請從專案根目錄執行下列獨立停止指令。
 
 ```powershell
-npm.cmd run stop:cloudflare
+npm run stop:cloudflare
 ```
 
 舊的相容入口仍可使用：
@@ -112,7 +114,7 @@ Tunnelstore request failed
 
 停止連續重試，等待限制解除後再執行腳本。
 
-腳本每次只申請一條 Tunnel，以降低短時間申請多條 Tunnel 而觸發限制的機率。Quick Tunnel 適合短時間測試。Docker 版的固定外網入口請參考 [ngrok 部署步驟](../README.md#3-申請-ngrok-網域與設定登入)。
+腳本每次只申請一條 Tunnel，以降低短時間申請多條 Tunnel 而觸發限制的機率。Quick Tunnel 適合短時間測試。Docker 版的固定外網入口請參考 [ngrok 部署步驟](../infra/README.md#從外網連入)。
 
 ## 同步測試
 
@@ -131,7 +133,7 @@ Tunnelstore request failed
 
 ### 跨電腦
 
-1. 主機執行 `npm.cmd run dev:cloudflare`。
+1. 主機執行 `npm run dev:cloudflare`。
 2. 將腳本輸出的 `Frontend` URL 分享給測試者。
 3. 所有人進入相同的 `/workflows/demo`。
 4. 驗證節點、連線與在線人數同步。
@@ -155,21 +157,14 @@ Tunnelstore request failed
 
 ### 顯示「等待首次同步」
 
-Cloudflare 模式請先檢查下方的 8787 API 健康狀態及瀏覽器的 WSS 連線。只有使用獨立 1234 WebSocket 服務時，才執行下列檢查。
+本機和 Cloudflare 模式請先檢查下方的 8787 API 健康狀態及瀏覽器的 WebSocket 連線。只有另外啟動獨立 1234 服務時，才執行下列檢查。
 
 ```powershell
 Test-NetConnection localhost -Port 1234
 Test-NetConnection 127.0.0.1 -Port 1234
 ```
 
-本機模式的前端環境檔應包含：
-
-```dotenv
-VITE_COLLAB_WS_URL=ws://localhost:1234
-VITE_API_BASE_URL=http://127.0.0.1:8787
-```
-
-Cloudflare 模式由腳本直接設定下列環境變數，無須編輯檔案。
+`dev:local` 和 `dev:cloudflare` 啟動 Vite 時都會傳入下列環境變數，不需手動改成 1234。
 
 ```dotenv
 VITE_COLLAB_WS_URL=/collab
@@ -186,9 +181,9 @@ Invoke-WebRequest http://127.0.0.1:8787/healthz -UseBasicParsing
 
 應回傳包含 `"ok":true` 與 `"database":"up"` 的 JSON。
 
-## 產生的檔案
+## 本機檔案
 
-- 本機模式使用的 `.env.local` 與 `apps/web/.env.local`
+- 本機設定 `.env`、`.env.local` 與 `apps/web/.env.local`，以及 `dev:local` 建立的 `.tmp/dev/`
 - Cloudflare 模式的 `.tmp/quick-tunnel/`（啟動鎖、程序清單、Vite 與 Tunnel 日誌及 PID）
 
 以上檔案只供本機開發使用，不應提交到 Git。Cloudflare URL 會隨 Quick Tunnel 重建而改變，請以每次腳本輸出的新 URL 為準。

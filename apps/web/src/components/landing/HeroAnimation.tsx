@@ -26,7 +26,7 @@ function Wire({ path, progress, active = false, muted = false, marker }: {
   </g>;
 }
 
-function Workflow({ time, branch, repair, marker }: { time: number; branch: boolean; repair: boolean; marker: string }) {
+function Workflow({ time, branch, repair, marker, initialScene }: { time: number; branch: boolean; repair: boolean; marker: string; initialScene: boolean }) {
   const failed = repair && time >= 4 && time < 8;
   const execution = repair && time >= 8 ? time - 5 : time;
   const nodes = branch
@@ -48,7 +48,7 @@ function Workflow({ time, branch, repair, marker }: { time: number; branch: bool
         const start = 2.5 + index;
         const blocked = failed && index === 2;
         const state = failed && index === 1 ? 'error' : blocked || execution < start ? 'enable' : execution < start + 1 ? 'activate' : 'success';
-        return <g key={node.kind} opacity={clamp((time - index * .4) * 3)}>
+        return <g key={node.kind} opacity={initialScene ? 1 : clamp((time - index * .4) * 3)}>
           <foreignObject x={node.x} y={node.y} width="132" height="112" className="hero-node-object">
             <WorkflowNodeVisual kind={node.kind} state={state} />
           </foreignObject>
@@ -140,7 +140,7 @@ export default function HeroAnimation() {
   const container = useRef<HTMLElement>(null);
   const [visible, setVisible] = useState(false);
   const marker = useId().replace(/[^a-zA-Z0-9_-]/g, '') + '-arrow';
-  const [clock, setClock] = useState({ index: 0, elapsed: 0 });
+  const [clock, setClock] = useState({ index: 0, elapsed: 0, initialScene: true });
   const [reduced, setReduced] = useState(() => window.matchMedia('(prefers-reduced-motion: reduce)').matches);
   const [hidden, setHidden] = useState(document.hidden);
   useEffect(() => {
@@ -171,7 +171,7 @@ export default function HeroAnimation() {
       setClock(current => {
         const elapsed = current.elapsed + delta;
         return elapsed >= scenes[current.index].duration
-          ? { index: (current.index + 1) % scenes.length, elapsed: 0 }
+          ? { index: (current.index + 1) % scenes.length, elapsed: 0, initialScene: false }
           : { ...current, elapsed };
       });
     }, 50);
@@ -183,7 +183,7 @@ export default function HeroAnimation() {
   const boardTime = Math.max(0, time - .55);
   const board = scene.kind === 'notes' || scene.kind === 'shapes';
   const boardFrame = getBoardFrame(boardTime, scene.kind === 'shapes');
-  const entrance = clamp(elapsed / 550);
+  const entrance = clock.initialScene ? 1 : clamp(elapsed / 550);
   const exit = clamp((elapsed - scene.duration + 550) / 550);
   return <figure ref={container} className="hero-animation" aria-label="工作流與白板工具動畫示範" data-paused={reduced || hidden || !visible}>
     <figcaption className="hero-demo-label">操作示範</figcaption>
@@ -191,7 +191,7 @@ export default function HeroAnimation() {
       <div className="hero-animation-scene" data-scene={scene.kind} style={{ opacity: reduced ? 1 : entrance * (1 - exit), transform: `translateY(${reduced ? 0 : (1 - entrance) * 24 - exit * 36}px)` }}>
         <svg viewBox="0 0 600 370" aria-hidden="true">
           <defs><marker id={marker} viewBox="0 0 12 12" refX="11" refY="6" markerWidth="12" markerHeight="12" markerUnits="userSpaceOnUse" orient="auto"><path d="M 5 2 L 11 6 L 5 10" fill="none" stroke="#b1b1b7" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" /></marker></defs>
-          {board ? <Whiteboard frame={boardFrame} marker={marker} /> : <Workflow time={time} branch={scene.kind === 'branch'} repair={scene.kind === 'repair'} marker={marker} />}
+          {board ? <Whiteboard frame={boardFrame} marker={marker} /> : <Workflow initialScene={clock.initialScene} time={time} branch={scene.kind === 'branch'} repair={scene.kind === 'repair'} marker={marker} />}
         </svg>
       </div>
       {board && <svg viewBox="0 0 600 370" className="hero-toolbar-layer" aria-hidden="true"><DemoToolbar active={boardFrame.activeTool} /></svg>}

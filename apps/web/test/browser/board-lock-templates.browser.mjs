@@ -187,6 +187,9 @@ runBoardTest("board-lock-templates", async (browser) => {
         json: { kind: "member", personal: true, canCreateServer: true },
       }),
   );
+  await ctx.route("**/api/boards/board-group/access", route => route.fulfill({
+    json:{accountId:"lock-template",boardId:"board-group",accessRole:"editor",projectId:null,directTeamId:null},
+  }));
   await ctx.route(
     "**/api/boards/board-group",
     async (r) =>
@@ -199,7 +202,10 @@ runBoardTest("board-lock-templates", async (browser) => {
       }),
   );
   await page.evaluate(
-    (g) => sessionStorage.setItem("seed", JSON.stringify(g)),
+    (g) => {
+      sessionStorage.setItem("seed", JSON.stringify(g));
+      sessionStorage.setItem("mockReceipts", "1");
+    },
     before,
   );
   for (const path of ["/workflows/board-group", "/template-test.html"]) {

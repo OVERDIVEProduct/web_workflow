@@ -111,7 +111,7 @@ try {
   await page.locator('.board-dialog .section-heading button').click();
   assert.equal(stage,'create');
   await page.locator('.nav-create').click();
-  await finish(page,5);
+  await finish(page,4);
   assert.equal(stage,'waiting');
   assert.equal(submissions,0);
   const name = page.locator('.board-form input[name=name]');
