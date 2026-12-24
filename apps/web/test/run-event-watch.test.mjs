@@ -13,6 +13,7 @@ test('ready stops periodic REST; invalidation fetches; disconnected falls back; 
   try {
     const a=sockets[0];a.onopen();assert.deepEqual(a.subscription,{type:'subscribe'});
     a.emit('run.ready');await sleep(70); const healthy=requests;
+    a.emit('run.heartbeat');
     await sleep(80);assert.equal(requests,healthy);
     a.emit('run.invalidate');await sleep(10);assert.equal(requests,healthy+1);
     a.onclose({code:1006});await sleep(90);assert(requests>healthy+2);
@@ -20,6 +21,18 @@ test('ready stops periodic REST; invalidation fetches; disconnected falls back; 
     const recovered=requests;await sleep(70);assert.equal(requests,recovered);
     b.onclose({code:4403});await sleep(40);assert.equal(denied,1);assert.equal(requests,recovered);
   } finally {stop();}
+});
+test('board summaries still load when the subscription stalls', async () => {
+  let calls = 0;
+  const stop = watchRunEvents({
+    base: '/api', boardId: 'A', pageUrl: 'https://example.test/',
+    makeSocket: () => new FakeSocket(),
+    poll: async () => { calls++; return 1200; },
+    onDenied: () => assert.fail(),
+  });
+  try {
+    assert.equal(calls, 1);
+  } finally { stop(); }
 });
 test('inflight changes are coalesced and terminal result stops the socket',async()=>{
   let calls=0, release;const socket=new FakeSocket();

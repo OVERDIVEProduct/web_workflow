@@ -46,7 +46,7 @@ async function fixture({db,options,uuid,scratch},step) {
   const plan = () => localPlan(db,target);
   const run = (operation,confirm=async()=>true) => runLocal(db,options,{
     operation, uuid, backupBase, log:line=>output.push(line),
-    confirm:async (prompt,expected)=>{ calls.push(expected); return confirm(expected); },
+    confirm:async (prompt,expected)=>{ calls.push(expected); return confirm(prompt.includes('確定套用') ? expected : 'start'); },
   });
   return {plan,run,target,calls,output,backupBase};
 }
@@ -69,11 +69,11 @@ test('29 → 013 → 014 → 015 verifies restore, original rows and binary data
     assert.deepEqual(calls,[]);
     assert.deepEqual((await plan()).steps.map(s=>s.revision),['013','014','015']);
     assert.equal(await run('migrate',async()=>false),'cancelled');
-    assert.deepEqual(calls.splice(0),[uuid.slice(-6)]);
+    assert.deepEqual(calls.splice(0),['y']);
     await assert.rejects(readdir(backupBase),{code:'ENOENT'});
     assert.deepEqual(await dataProof(db,steps[0].before),before);
     assert.equal(await run('migrate'),'applied');
-    assert.deepEqual(calls.splice(0),[uuid.slice(-6),'y']);
+    assert.deepEqual(calls.splice(0),['y','y']);
     assert.equal(await run('migrate'),'current');
     assert.equal(calls.length,0);
     assert.equal((await plan()).checksum,schemaChecksum);

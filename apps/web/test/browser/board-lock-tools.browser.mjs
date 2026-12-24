@@ -92,7 +92,7 @@ runBoardTest("board-lock-tools", async (browser) => {
     await button("匯出白板 JSON").click();
     const [download] = await Promise.all([
       page.waitForEvent("download"),
-      button("下載目前畫面 JSON").click(),
+      button("下載備份檔").click(),
     ]);
     const result = JSON.parse(await readFile(await download.path(), "utf8"));
     await button("關閉").click();
@@ -443,7 +443,7 @@ runBoardTest("board-lock-tools", async (browser) => {
         await button("匯出白板 JSON").click();
         const [download] = await Promise.all([
           page.waitForEvent("download"),
-          button("匯出伺服器正式版本").click(),
+          button("下載備份檔").click(),
         ]);
         assert.deepEqual(
           JSON.parse(await readFile(await download.path(), "utf8")),

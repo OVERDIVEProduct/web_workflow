@@ -78,7 +78,7 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
 
   // Read only the requested board/member pairs, in bounded groups on the caller's
   // transaction. Keep the result aligned even for deleted boards and duplicate IDs.
-  async function getBoardRoles(connection, subjects) {
+  async function getBoardRoles(connection, subjects, details = false) {
     const roles = Array(subjects.length).fill(null);
     for (let start = 0; start < subjects.length; start += 100) {
       const pairs = subjects.slice(start, start + 100).map(({boardId, userId}) => [boardId, userId]);
@@ -111,7 +111,7 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
         if (row.projectId == null && row.directTeamId == null) {
           roles[index] = row.boardOwnerId === userId ? 'owner' : guestRole(row.directPermission);
         } else if (row.teamId && normalizeEmail(email)) {
-          roles[index] = await effectiveTeamRole(connection, boardId, userId, email, false, row);
+          roles[index] = await effectiveTeamRole(connection, boardId, userId, email, details, row);
         }
       }
     }
@@ -196,16 +196,21 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
       // Resolve the effective role once per board, using the same rules as direct GET.
       const candidates = new Map([...rows, ...guestBoards.filter(board => !projectId || board.projectId === projectId)]
         .map(board => [board.id, board]));
+      const personalIds = new Set(personalBoards.map(board => board.id));
+      const teamBoards = [...candidates.values()].filter(board => board.projectId || board.directTeamId || board.teamId);
+      const permissions = await getBoardRoles(connection,
+        teamBoards.map(board => ({ boardId: board.id, userId, email })), true);
+      const accessById = new Map(teamBoards.map((board, index) => [board.id, permissions[index]]));
       const visible = [];
       for (const board of candidates.values()) {
         // Personal owners are already listed above; direct members get no move/delete rights.
         if(!board.projectId&&!board.directTeamId&&!board.teamId){
-          if(personalBoards.some(b=>b.id===board.id))continue;
-          const role=await directRole(connection,board.id,userId);
+          if (personalIds.has(board.id)) continue;
+          const role = guestRole(board.guestPermission);
           if(role)visible.push({...board,accessRole:role,isMine:false,isDirectShare:true,canMove:false});
           continue;
         }
-        const access = await effectiveTeamRole(connection, board.id, userId, email, true);
+        const access = accessById.get(board.id);
         if (access?.role) visible.push({ ...board, accessRole: access.role, isMine: board.creatorId === userId, isDirectShare: access.source === "direct", canMove: access.canMove });
       }
       return [...personalBoards, ...visible];

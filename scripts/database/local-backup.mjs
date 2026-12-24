@@ -1,7 +1,7 @@
 import {spawn, execFileSync} from 'node:child_process';
 import {createHash, randomUUID} from 'node:crypto';
 import {createReadStream, existsSync, realpathSync} from 'node:fs';
-import {mkdir, mkdtemp, open, rm, unlink, writeFile} from 'node:fs/promises';
+import {mkdir, mkdtemp, open, rm, unlink, writeFile, readdir, readFile, lstat} from 'node:fs/promises';
 import {createServer} from 'node:net';
 import {once} from 'node:events';
 import {homedir, tmpdir} from 'node:os';
@@ -191,4 +191,40 @@ export function compareProof(before,after,{allowLedgerChange=false}={}) {
       throw Error('資料筆數或內容已變動，請停寫並核對 '+name+'。');
     }
   }
+}
+
+// Retire only completed backups belonging to this exact instance.
+export async function pruneBackups(currentDir,target) {
+  const current = resolve(currentDir), base = dirname(current);
+  if (realpathSync(base)!==base || realpathSync(current)!==current) throw Error('備份路徑不符。');
+  const record = async dir => {
+    const names = ['overdrive.sql','backup.receipt.json','restore.receipt.json','applied.receipt.json'];
+    const entries = await readdir(dir);
+    if (entries.length!==names.length || entries.some(n=>!names.includes(n))) throw Error('未知備份內容。');
+    for (const name of names) {
+      const stat = await lstat(join(dir,name));
+      if (!stat.isFile() || stat.isSymbolicLink()) throw Error('備份包含非一般檔案。');
+    }
+    const [backup,restore,applied] = await Promise.all(names.slice(1).map(n=>readFile(join(dir,n),'utf8').then(JSON.parse)));
+    const same = t => t?.uuid===target.uuid && t.port===target.port && t.database===target.database;
+    if (!same(backup.target) || !same(applied.target) || !backup.planId ||
+        [restore,applied].some(r=>r.planId!==backup.planId || r.sha256!==backup.sha256) ||
+        !Number.isFinite(Date.parse(backup.createdAt)) || !Number.isFinite(Date.parse(applied.finishedAt)) ||
+        await fileDigest(join(dir,'overdrive.sql'))!==backup.sha256) throw Error('備份紀錄不符。');
+    return backup;
+  };
+  const latest = await record(current);
+  let removed = 0;
+  for (const entry of await readdir(base,{withFileTypes:true})) {
+    if (!entry.isDirectory() || entry.isSymbolicLink() || !/^\d{4}-\d{2}-\d{2}T[\d-]+Z-[a-zA-Z0-9_-]+$/.test(entry.name)) continue;
+    const dir = resolve(base,entry.name);
+    if (dir===current || dirname(dir)!==base || realpathSync(dir)!==dir) continue;
+    let old;
+    try { old = await record(dir); } catch { continue; }
+    if (Date.parse(old.createdAt)>=Date.parse(latest.createdAt)) continue;
+    // Absolute target and real path are verified inside this backup parent before recursive removal.
+    await rm(dir,{recursive:true});
+    removed++;
+  }
+  return removed;
 }

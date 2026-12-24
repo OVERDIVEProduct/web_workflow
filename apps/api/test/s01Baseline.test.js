@@ -27,6 +27,9 @@ function fixture({ role = '編輯者', override, mode = '團隊成員皆可存�
   const writes = [];
   const pool = {
     async execute(sql, params) {
+      if (sql.includes('FROM JSON_TABLE(')) {
+        return [[{ ...board, pos: 1, userId, permission: override, isAllowed: Number(allowed), directPermission: guest }]];
+      }
       if (sql.startsWith('SELECT id,project_id,direct_team_id FROM boards WHERE id=? AND deleted_at IS NULL FOR UPDATE')) return [exists ? [{id:boardId,project_id:projectId}] : []];
       if(sql.startsWith('SELECT id,team_id FROM projects'))return [[{id:projectId,team_id:'team-1'}]];
       if(sql.startsWith('SELECT id FROM teams'))return [[{id:'team-1'}]];
