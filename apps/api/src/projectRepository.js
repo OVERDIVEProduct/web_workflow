@@ -55,7 +55,22 @@ export function createProjectRepository(pool,{journal}={}) {
    return {ok:true};
   });
  }
- async function remove(actor,id){return tx(async db=>{await mutateContext(db,id,actor);if(await one(db,'SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE',[id]))fail(409,'專案仍有白板（含軟刪除），不可刪除。');const before=await capture(db,id);await db.execute('DELETE FROM projects WHERE id=?',[id]);await record(db,actor,id,'project.deleted',before);return {ok:true};});}
+ async function remove(actor,id){return tx(async db=>{
+  await mutateContext(db,id,actor);
+  if(await one(db,'SELECT id FROM boards WHERE project_id=? AND deleted_at IS NULL LIMIT 1 FOR UPDATE',[id]))fail(409,'專案仍有未刪除白板，不可刪除。');
+  const deletedBoards=await rows(db,'SELECT id FROM boards WHERE project_id=? AND deleted_at IS NOT NULL ORDER BY id FOR UPDATE',[id]);
+  const before=await capture(db,id);
+  for(const {id:boardId} of deletedBoards){
+   // workflows and comments restrict board deletion; remove replies before roots because comments self-reference roots.
+   await db.execute('DELETE FROM workflows WHERE board_id=?',[boardId]);
+   await db.execute('DELETE FROM comments WHERE board_id=? AND comment_id<>thread_id',[boardId]);
+   await db.execute('DELETE FROM comments WHERE board_id=? AND comment_id=thread_id',[boardId]);
+   await db.execute('DELETE FROM boards WHERE id=? AND project_id=? AND deleted_at IS NOT NULL',[boardId,id]);
+  }
+  await db.execute('DELETE FROM projects WHERE id=?',[id]);
+  await record(db,actor,id,'project.deleted',before);
+  return {ok:true};
+ });}
  async function members(actor,id){const p=await context(pool,id,actor,true);if(!p.teamMember)fail(403,'外部協作者不能管理專案成員。');const data=await shape(pool,p);return [...data.authorizedMemberEmails.map(email=>({email,role:data.authorizedMemberRoles[email],source:'team'})),...data.externalMembers.map(m=>({...m,source:'external'}))];}
  async function replaceMembers(actor,id,input){if(!Array.isArray(input.members)||input.members.length>200)fail(400,'成員清單無效（最多 200 筆）。');return tx(async db=>{const p=await mutateContext(db,id,actor);if(!p.teamMember)fail(403,'外部編輯者不能修改專案授權。');const targets=[];const seen=new Set();for(const item of input.members){const email=normalizeTeamEmail(item?.email);if(email.length>254||!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)||!roles.has(item?.role))fail(400,'專案成員格式錯誤。');const found=await rows(db,`SELECT u.id,tm.user_id AS teamUserId,(${teamVerifiedEmailSql}) AS emailVerified FROM user_accounts u LEFT JOIN team_members tm ON tm.team_id=? AND tm.user_id=u.id WHERE LOWER(u.email)=?`,[p.teamId,email]);if(found.length!==1)fail(400,'專案成員須為可唯一識別的正式會員。');const u=found[0];if(seen.has(u.id))fail(400,'專案成員重複。');seen.add(u.id);const existing=await one(db,'SELECT source,role FROM project_members WHERE project_id=? AND user_id=?',[id,u.id]);const source=existing?.source==='external'?'external':u.teamUserId?'team':'external';if(source==='external'&&!u.emailVerified&&!(existing?.source==='external'&&existing.role===item.role))fail(403,'新增或變更外部成員前須確認其 Email 所有權。');targets.push({id:u.id,source,role:item.role});}const before=await capture(db,id);const current=await rows(db,"SELECT pm.user_id FROM project_members pm LEFT JOIN team_members tm ON tm.team_id=? AND tm.user_id=pm.user_id WHERE pm.project_id=? AND (pm.source='external' OR tm.user_id IS NOT NULL)",[p.teamId,id]);for(const old of current)if(!seen.has(old.user_id))await db.execute('DELETE FROM project_members WHERE project_id=? AND user_id=?',[id,old.user_id]);for(const u of targets)await db.execute('INSERT INTO project_members(project_id,user_id,role,source) VALUES (?,?,?,?) ON DUPLICATE KEY UPDATE role=VALUES(role),source=VALUES(source)',[id,u.id,u.role,u.source]);await record(db,actor,id,'project.members.changed',before);return {ok:true};});}
  return {list,get,create,update,remove,members,replaceMembers};
