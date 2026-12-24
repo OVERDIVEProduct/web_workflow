@@ -1,4 +1,5 @@
 import { remapBoardGraphIds } from "../../../../packages/shared/src/boardGraphRemap.js";
+import { sanitizeTransferUrl, sensitiveHeader, sensitiveKey } from "../../../../packages/shared/src/boardTransferUrl.js";
 import { randomUUID } from "node:crypto";
 import { mergeReactFlowBoardGraph, splitReactFlowBoardGraph } from "./reactFlowBoardGraph.js";
 
@@ -6,8 +7,6 @@ export const BOARD_JSON_FORMAT = "overdrive.board";
 export const BOARD_JSON_SCHEMA_VERSION = 1;
 export const MAX_BOARD_JSON_BYTES = 8 * 1024 * 1024;
 
-const sensitiveKey = /(?:password|passwd|secret|credential|authorization|cookie|private[_-]?key|api[_-]?(?:key|token)|access[_-]?token|refresh[_-]?token|(?:^|[_-])token(?:$|[_-]))/i;
-const sensitiveHeader = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-access-token|.*(?:token|secret|api[-_]?key))$/i;
 const bearerToken = /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi;
 const knownToken = /\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs])-[-A-Za-z0-9_]{12,}\b/g;
 
@@ -27,20 +26,12 @@ function safeSettings(value) {
   }
   return Object.keys(settings).length ? settings : undefined;
 }
-function sanitizeUrl(value) {
-  try {
-    const url = new URL(value);
-    url.username = ""; url.password = "";
-    for (const key of [...url.searchParams.keys()]) if (sensitiveKey.test(key) || sensitiveHeader.test(key)) url.searchParams.delete(key);
-    return url.href;
-  } catch { return value; }
-}
-function sanitize(value, includePins, key = "") {
+function sanitize(value, includePins, key = "", fixed = false) {
   if (key && sensitiveKey.test(key)) return undefined;
   if (key === "pinnedData" && !includePins) return undefined;
   if (typeof value === "string") {
     let result = value.replace(bearerToken, "Bearer [REDACTED]").replace(knownToken, "[REDACTED]");
-    if (/(?:url|uri|endpoint)/i.test(key)) result = sanitizeUrl(result);
+    if (/(?:url|uri|endpoint)/i.test(key)) result = sanitizeTransferUrl(result, fixed);
     return result;
   }
   if (Array.isArray(value)) {
@@ -50,19 +41,19 @@ function sanitize(value, includePins, key = "") {
   if (!isRecord(value)) return value;
   if (key.toLowerCase() === "headers") return Object.fromEntries(Object.entries(value)
     .filter(([name]) => !sensitiveHeader.test(name))
-    .map(([name, item]) => [name, sanitize(item, includePins, name)]).filter(([, item]) => item !== undefined));
+    .map(([name, item]) => [name, sanitize(item, includePins, name, name === "url" && value.urlMode === "fixed")]).filter(([, item]) => item !== undefined));
   return Object.fromEntries(Object.entries(value)
     .filter(([name]) => !(name === "pinnedData" && !includePins) && !sensitiveKey.test(name))
-    .map(([name, item]) => [name, sanitize(item, includePins, name)]).filter(([, item]) => item !== undefined));
+    .map(([name, item]) => [name, sanitize(item, includePins, name, name === "url" && value.urlMode === "fixed")]).filter(([, item]) => item !== undefined));
 }
-function assertSafe(value, key = "") {
+function assertSafe(value, key = "", fixed = false) {
   if (key && sensitiveKey.test(key)) fail("JSON 含有不允許匯入的敏感欄位。");
   if (typeof value === "string") {
     const found = bearerToken.test(value) || knownToken.test(value);
     bearerToken.lastIndex = 0; knownToken.lastIndex = 0;
     if (found) fail("JSON 含有看起來像憑證的文字。");
     if (/(?:url|uri|endpoint)/i.test(key)) {
-      try { const url = new URL(value); if (url.username || url.password || [...url.searchParams.keys()].some(name => sensitiveKey.test(name) || sensitiveHeader.test(name))) fail("JSON 網址含有認證或敏感查詢參數。"); } catch (error) { if (error?.code === "INVALID_BOARD_TRANSFER") throw error; }
+      if (sanitizeTransferUrl(value, fixed) !== value) fail("JSON 網址含有認證或敏感查詢參數。");
     }
     return;
   }
@@ -71,7 +62,7 @@ function assertSafe(value, key = "") {
     for (const item of value) assertSafe(item, key);
   } else if (isRecord(value)) {
     if (key.toLowerCase() === "headers" && Object.keys(value).some(name => sensitiveHeader.test(name))) fail("JSON HTTP Header 含有不允許匯入的憑證欄位。");
-    for (const [name, item] of Object.entries(value)) assertSafe(item, name);
+    for (const [name, item] of Object.entries(value)) assertSafe(item, name, name === "url" && value.urlMode === "fixed");
   }
 }
 function referenceList(graph) {

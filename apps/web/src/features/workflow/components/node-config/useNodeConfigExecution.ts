@@ -2,13 +2,10 @@ import { nodeExecutionKey } from "../../../../../../../packages/shared/src/execu
 import { useEffect, useRef, useState } from "react";
 import type { WorkflowNode } from "../../types/workflow";
 import type { ViewerItem } from "../NodeDataViewer";
-import type { StepEntry } from "./nodeConfigTypes";
-
-const validItems = (items: unknown): items is ViewerItem[] =>
-  Array.isArray(items) && items.every((item) =>
-    item && typeof item === "object" && "json" in item && item.json &&
-    typeof item.json === "object" && !Array.isArray(item.json),
-  );
+import type { SourceRun, StepEntry } from "./nodeConfigTypes";
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
+import { validViewerItems } from "../data-viewer/dataViewerUtils";
 
 export function useNodeConfigExecution({
   node,
@@ -19,18 +16,19 @@ export function useNodeConfigExecution({
   onExecuteStep,
   executionAllowed,
   flushConfig,
-  onOutputHandleChange,
+  onPreviewStep,
 }: {
   node: WorkflowNode;
   kind: string;
   upstreamCount: number;
   executionBusy: boolean;
-  onExecuteToHere?: () => Promise<void>;
+  onExecuteToHere?: () => Promise<boolean | void>;
   onExecuteStep?: (nodeId: string, items: unknown[], signal: AbortSignal) => Promise<StepEntry | null>;
   executionAllowed: boolean;
   flushConfig: () => Record<string, unknown> | null;
-  onOutputHandleChange: (handle: string) => void;
+  onPreviewStep?: (entry?: SourceRun) => void;
 }) {
+  const { language } = usePreferences();
   const [error, setError] = useState("");
   const [stepRuns, setStepRuns] = useState<StepEntry[]>([]);
   const [selectedRun, setSelectedRun] = useState("");
@@ -42,60 +40,66 @@ export function useNodeConfigExecution({
   useEffect(() => () => abort.current?.abort(), []);
 
   const executeToHere = async () => {
-    if (!executionAllowed || running || executionBusy || !onExecuteToHere || !flushConfig()) return;
+    if (!executionAllowed || running || executionBusy || !onExecuteToHere) return;
+    setHidePreviousOutput(true);
+    if (!flushConfig()) { setError(t(language, "checkStepSettings")); return; }
     setError("");
     setSelectedRun("");
-    setHidePreviousOutput(true);
-    onOutputHandleChange(kind === "if" ? "true" : "main");
     try {
-      await onExecuteToHere();
-      setHidePreviousOutput(false);
+      const started = await onExecuteToHere();
+      if (started === false) setError(t(language, "runNotStarted"));
+      else setHidePreviousOutput(false);
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : String(cause));
-      setHidePreviousOutput(false);
     }
   };
 
   const executeStep = async () => {
     if (!executionAllowed || running || executionBusy || abort.current || !onExecuteStep) return;
+    onPreviewStep?.();
+    setHidePreviousOutput(true);
     const config = flushConfig();
-    if (!config) return;
+    if (!config) { setError(t(language, "checkStepSettings")); return; }
     let items: ViewerItem[] = [];
     if (kind !== "manualTrigger") {
       if (mockMode) {
         try {
           const value: unknown = JSON.parse(mockText);
-          if (!validItems(value)) throw Error('測試資料格式必須是 [{"json":{...}}]');
+          if (!validViewerItems(value)) throw Error();
           items = value;
-        } catch (cause) {
-          setError(cause instanceof Error ? cause.message : String(cause));
+        } catch {
+          setError(t(language, "invalidStepInput"));
           return;
         }
       } else if (kind === "httpRequest" && upstreamCount === 0) {
         items = [{ json: {} }];
       } else {
-        setError("尚未取得上游 INPUT；請先執行 Workflow，或勾選「使用測試輸入」");
+        setError(t(language, "noActualInput"));
         return;
       }
     }
     const controller = new AbortController();
     abort.current = controller;
-    setHidePreviousOutput(true);
     setRunning(true);
     setError("");
     setSelectedRun("");
     try {
       const result = await onExecuteStep(node.id, items, controller.signal);
-      if (!result || controller.signal.aborted) { setHidePreviousOutput(false); return; }
-      setStepRuns((old) => [...old, { ...result, stepConfigKey: nodeExecutionKey({ ...node, data: { ...node.data, config } }) }].slice(-10));
+      if (!result || controller.signal.aborted) {
+        setError(t(language, controller.signal.aborted ? "stepCancelled" : "runNotStarted"));
+        return;
+      }
+      const entry = { ...result, stepConfigKey: nodeExecutionKey({ ...node, data: { ...node.data, config } }) };
+      setStepRuns((old) => [...old, entry].slice(-10));
+      if (result.status === "success" && !mockMode && upstreamCount === 0) {
+        onPreviewStep?.({ ...entry, nodeId: node.id });
+      }
       setSelectedRun(result.id);
       setHidePreviousOutput(false);
-      onOutputHandleChange(kind === "if" ? "true" : "main");
     } catch (cause) {
       if (!controller.signal.aborted) setError(cause instanceof Error ? cause.message : String(cause));
-      else setError("已取消等待單節點執行結果；外部 HTTP 操作可能仍在進行。");
+      else setError(t(language, "stepCancelled"));
     } finally {
-      setHidePreviousOutput(false);
       setRunning(false);
       abort.current = null;
     }

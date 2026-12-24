@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { resolveHttpEntries } from "../../../../../../../packages/shared/src/httpParameters.js";
 import type { Config, Outcome } from "./httpRequestTypes";
 import { evaluate, evaluateBody } from "./httpRequestUtils";
 
@@ -37,7 +38,7 @@ export function useHttpRequestExecution(config: Config, parsed: { value: unknown
       // Local demo restriction, not a security boundary. Browser CORS still applies.
       if (!["tcgbusfs.blob.core.windows.net", "jsonplaceholder.typicode.com", "httpbin.org"].includes(url.hostname))
         throw Error("此網址不在展示版的允許清單中");
-      for (const row of config.query) if (row.enabled && row.name) url.searchParams.append(row.name, evaluate(row.value, parsed.value, row.valueMode));
+      for (const [name, value] of resolveHttpEntries(config.query, parsed.value)) url.searchParams.append(name, value);
       const headers: Record<string, string> = {};
       for (const row of config.headers) if (row.enabled && row.name) headers[row.name] = evaluate(row.value, parsed.value, row.valueMode);
       const method = config.method;

@@ -50,6 +50,7 @@ export async function scheduleWorkflow({ run, nodes, edges, queued, cached, sign
     const nodeRun = {
       id: randomUUID(),
       nodeId: node.id,
+      nodeType: node.type,
       runId: run.id,
       sourceNodeRunId: task.sourceNodeRunId,
       sourceEdgeId: task.sourceEdgeId,
@@ -79,6 +80,7 @@ export async function scheduleWorkflow({ run, nodes, edges, queued, cached, sign
         break;
       }
       nodeRun.outputItemsByPort = outputs;
+      if (run.usePinnedData && node.data?.pinnedData) nodeRun.usedPinnedData = true;
       nodeRun.status = "success";
       nodeRun.durationMs = Date.now() - Date.parse(nodeRun.startedAt);
       for (const edge of edges.filter((candidate) => candidate.source === node.id)) {

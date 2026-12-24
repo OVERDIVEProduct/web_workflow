@@ -42,6 +42,7 @@ export class RunStore {
     this.bytes = 0;
     this.listeners = new Set();
     this.immutableNodeSizes = new WeakMap();
+    this.immutableInputSizes = new WeakMap();
     this.immutableGraphSizes = new WeakMap();
   }
   subscribe(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
@@ -150,7 +151,14 @@ export class RunStore {
       for (const node of nodes) {
         let nodeBytes = this.immutableNodeSizes.get(node);
         if (nodeBytes === undefined) {
-          nodeBytes = sizeOf(node);
+          if (Array.isArray(node.inputItems)) {
+            const inputBytes = this.immutableInputSizes.get(node.inputItems) ?? sizeOf(node.inputItems);
+            this.immutableInputSizes.set(node.inputItems, inputBytes);
+            // Replace just the two bytes of the empty array with its actual JSON size.
+            nodeBytes = sizeOf({ ...node, inputItems: [] }) - 2 + inputBytes;
+          } else {
+            nodeBytes = sizeOf(node);
+          }
           this.immutableNodeSizes.set(node, nodeBytes);
         }
         bytes += nodeBytes;

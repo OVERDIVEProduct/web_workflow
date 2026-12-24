@@ -1,6 +1,9 @@
 import { supportsParameterMapping } from "../nodes/shared/parameterMapping";
 import { nodeExecutionKey } from "../../../../../../packages/shared/src/executionGraph.js";
-import { actualInputIsStale, inputEmptyText, resolveUpstreamData, selectViewerRuns, upstreamDistances } from "./node-config/upstreamData";
+import { actualInputIsStale, directPreview, inputEmptyText, resolveUpstreamData, selectViewerRuns, upstreamDistances } from "./node-config/upstreamData";
+import { defaultPort, nodeResult } from "./executionResults";
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Square } from "lucide-react";
 import { validViewerItems } from "./data-viewer/dataViewerUtils";
@@ -28,6 +31,8 @@ export default function NodeConfigEditor({
   onClose,
   nodeRuns = [],
   allNodeRuns = [],
+  previewStep,
+  onPreviewStep,
   viewerRunGroups = [],
   defaultViewerGroupId,
   staleNodeIds,
@@ -52,6 +57,8 @@ export default function NodeConfigEditor({
   onClose: () => void;
   nodeRuns?: StepEntry[];
   allNodeRuns?: SourceRun[];
+  previewStep?: SourceRun;
+  onPreviewStep?: (entry?: SourceRun) => void;
   viewerRunGroups?: ViewerRunGroup[];
   defaultViewerGroupId?: string;
   staleNodeIds?: ReadonlySet<string>;
@@ -63,7 +70,7 @@ export default function NodeConfigEditor({
   }>;
   nodeLabels?: Record<string, string>;
   workflowId: string;
-  onExecuteToHere?: () => Promise<void>;
+  onExecuteToHere?: () => Promise<boolean | void>;
   onExecuteStep?: (nodeId: string, items: unknown[], signal: AbortSignal) => Promise<StepEntry | null>;
   executionAllowed?: boolean;
   onCancelExecution?: () => void;
@@ -73,11 +80,12 @@ export default function NodeConfigEditor({
   stale?: boolean;
   onPinnedDataChange?: (pinnedData: PinnedData | null) => void;
 }) {
+  const { language } = usePreferences();
   const composing = useRef(false);
   const panels = useResizablePanels();
   const [tab, setTab] = useState<"Parameters" | "Settings">("Parameters");
   const flushConfigRef = useRef<() => Config | null>(() => null);
-  const [outputHandle, setOutputHandle] = useState("main");
+  const [outputHandle, setOutputHandle] = useState("");
   const kind = node.type || "output";
   const definition = getNodeDefinition(kind);
   const title = definition?.name || "Node";
@@ -89,9 +97,9 @@ export default function NodeConfigEditor({
     executionBusy,
     onExecuteToHere,
     onExecuteStep,
-    executionAllowed,
+    executionAllowed: executionAllowed && !readOnly,
     flushConfig: () => flushConfigRef.current(),
-    onOutputHandleChange: setOutputHandle,
+    onPreviewStep,
   });
   const {
     error, setError, stepRuns, selectedRun, setSelectedRun,
@@ -110,9 +118,14 @@ export default function NodeConfigEditor({
   const [historyId, setHistoryId] = useState("");
   const { group: displayedGroup, groupRuns, runs: allRuns, currentRun } = selectViewerRuns({
     groups: viewerRunGroups, historyId, defaultGroupId: defaultViewerGroupId, allNodeRuns, nodeRuns, stepRuns, nodeId: node.id,
-    selectedRunId: selectedRun, hide: hidePreviousOutput || executionBusy, targetStatus,
+    selectedRunId: selectedRun, hide: !historyId && (hidePreviousOutput || executionBusy), targetStatus,
   });
   const historyGroup = historyId ? displayedGroup : undefined;
+  const partialTarget = displayedGroup?.targetNodeId;
+  const outsideScope = partialTarget && partialTarget !== node.id && !currentRun &&
+    !upstreamDistances(partialTarget, displayedGroup.snapshotEdges ?? edges).distances.has(node.id);
+  const runStatus = historyId && !historyGroup ? "expired"
+    : outsideScope ? "partial" : displayedGroup?.status ?? targetStatus;
   const recordedEdges = displayedGroup?.snapshotEdges ?? edges;
   const groupStale = historyId ? historyGroup?.staleNodeIds : staleNodeIds;
   const standaloneStep = !!currentRun && stepRuns.some(r => r.id === currentRun.id);
@@ -120,16 +133,22 @@ export default function NodeConfigEditor({
     ? currentRun.stepConfigKey !== nodeExecutionKey({ ...node, data: { ...node.data, config } })
     : groupStale?.has(node.id) ?? stale);
   const { ancestors, distances } = upstreamDistances(node.id, edges);
-  const [selectedSourceId, setSourceId] = useState("");
-  const sourceId = selectedSourceId;
+  const [selectedSourceId, setSourceId] = useState<string>();
+  const previewAllowed = !currentRun && !selectedRun && selectedSourceId === undefined &&
+    !hidePreviousOutput && !executionBusy && !mockMode && !error && !running;
+  const sourceEntries = !historyId && !displayedGroup && !currentRun && previewStep ? [previewStep] : groupRuns;
+  const preview = previewAllowed
+    ? directPreview(node.id, edges, sourceEntries, groupStale, displayedGroup?.snapshotEdges)
+    : undefined;
+  const sourceId = selectedSourceId ?? preview?.sourceId ?? "";
   // Figma n8n-state uses presentation names; execution records keep their API statuses.
-  const statusState = running || executionBusy || currentRun?.status === "running"
+  const statusState = running || (!historyId && executionBusy) || currentRun?.status === "running"
     ? "loading"
     : currentStale || (currentRun && draftChanged)
       ? "stale"
       : currentRun?.status === "success"
         ? "success"
-        : currentRun?.status === "failed" || currentRun?.status === "error"
+        : error || currentRun?.status === "failed" || currentRun?.status === "error"
           ? "error"
           : "idle";
   const statusLabel = statusState === "loading" ? "loading"
@@ -138,9 +157,19 @@ export default function NodeConfigEditor({
         : currentRun?.status || "尚未執行";
   const [sourceRunId, setSourceRunId] = useState("");
   const [sourcePort, setSourcePort] = useState("");
-  const resetSource = () => { setSourceId(""); setSourceRunId(""); setSourcePort(""); };
-  const selectRun = (id: string) => { setSelectedRun(id); resetSource(); setOutputHandle(kind === "if" ? "true" : "main"); setHidePreviousOutput(false); };
-  const sourceData = resolveUpstreamData({ sourceId, sourceRunId, sourcePort, runs: sourceId && !ancestors.includes(sourceId) ? [] : groupRuns, currentRun, edges: recordedEdges, nodeId: node.id });
+  const resetSource = () => { setSourceId(undefined); setSourceRunId(""); setSourcePort(""); };
+  const selectRun = (id: string) => {
+    setSelectedRun(id);
+    setError("");
+    setMockMode(false);
+    resetSource();
+    setOutputHandle("");
+    setHidePreviousOutput(false);
+  };
+  const sourceData = resolveUpstreamData({
+    sourceId, sourceRunId: sourceRunId || preview?.sourceRunId || "", sourcePort: sourcePort || preview?.port || "",
+    runs: sourceId && !ancestors.includes(sourceId) ? [] : sourceEntries, currentRun, edges: recordedEdges, nodeId: node.id,
+  });
   const { sourceRuns, sourceRun, ports, activePort, items: inputItems } = sourceData;
   const sourceStale = !!sourceId && !!sourceRun && !!groupStale?.has(sourceId);
   const actualStale = !standaloneStep && actualInputIsStale(currentRun, groupRuns, groupStale, edges, recordedEdges);
@@ -160,11 +189,16 @@ export default function NodeConfigEditor({
     sourceId && activePort ? { nodeId: sourceId, outputPort: activePort, label: nodeLabels[sourceId], directInput: edges.some(edge => edge.source === sourceId && edge.target === node.id && (edge.sourceHandle || "main") === activePort) } : undefined,
   );
   const outputPort = currentRun?.outputItemsByPort || {};
-  const effectiveOutputHandle = kind === "if" ? outputHandle === "false" ? "false" : "true"
-    : kind === "filter" ? outputHandle === "discarded" ? "discarded" : "main" : "main";
-  const outputItems = currentRun ? outputPort[effectiveOutputHandle] ?? (kind === "output" ? currentRun.inputItems : null) : null;
-  const showingOutput = validViewerItems(outputItems) ? outputItems : null;
-  const beginExecution = () => { setHistoryId(""); resetSource(); return kind === "manualTrigger" || mockMode || (kind === "httpRequest" && upstream.length === 0) ? executeStep() : executeToHere(); };
+  const effectiveOutputHandle = outputHandle || defaultPort(kind, currentRun);
+  const showingOutput = nodeResult(kind, currentRun, effectiveOutputHandle);
+  const beginExecution = () => {
+    setHistoryId("");
+    resetSource();
+    setSelectedRun("");
+    setOutputHandle("");
+    setError("");
+    return kind === "manualTrigger" || mockMode || (kind === "httpRequest" && upstream.length === 0) ? executeStep() : executeToHere();
+  };
   const saveClose = () => {
     if (running || executionBusy) return;
     if (
@@ -193,7 +227,7 @@ export default function NodeConfigEditor({
             onClick={saveClose}
           >
             <img src="/images/editor/node-settings-back.svg" width={24} height={24} alt="" />
-            <span>返回畫布</span>
+            <span>{t(language, "backToCanvas")}</span>
           </button>
           <div className="nce-title">
             <strong>{title}{readOnly && "（唯讀）"}</strong>
@@ -202,8 +236,8 @@ export default function NodeConfigEditor({
             </span>
             {currentRun?.snapshotVersion && <span>Workflow R{currentRun.snapshotVersion.workflowRevision}</span>}
           </div>
-            {(viewerRunGroups.length > 0 || historyId) && <select className="nce-run-select nce-workflow-run-select" aria-label="Workflow 執行批次" value={historyId} onChange={event => { setHistoryId(event.target.value); selectRun(""); }}>
-              <option value="">最近相關執行{defaultViewerGroupId ? ` · ${defaultViewerGroupId.slice(0, 8)}` : ""}</option>
+            {(viewerRunGroups.length > 0 || historyId) && <select className="nce-run-select nce-workflow-run-select" aria-label={t(language, "workflowRuns")} value={historyId} onChange={event => { setHistoryId(event.target.value); selectRun(""); }}>
+              <option value="">{t(language, "latestRun")}{defaultViewerGroupId ? ` · ${defaultViewerGroupId.slice(0, 8)}` : ""}</option>
               {historyId && !historyGroup && <option value={historyId}>紀錄已失效 · {historyId.slice(0, 8)}</option>}
               {viewerRunGroups.map(group => <option key={group.id} value={group.id}>{group.id.slice(0, 8)} · {group.status}{group.finishedAt ? ` · ${new Date(group.finishedAt).toLocaleTimeString()}` : ""}{group.targetNodeId ? " · 部分執行" : " · Workflow"}{group.snapshotVersion ? ` · R${group.snapshotVersion.workflowRevision}` : ""}</option>)}
             </select>}
@@ -218,15 +252,15 @@ export default function NodeConfigEditor({
                 running ? abort.current?.abort() : onCancelExecution?.()
               }
             >
-              <Square size={15} /> 取消執行
+              <Square size={15} /> {t(language, "cancelNodeRun")}
             </button>
           ) : (
             <button
               className="nce-execute"
-              disabled={!executionAllowed}
+              disabled={!executionAllowed || readOnly}
               onClick={() => void beginExecution()}
             >
-              測試到此節點
+              {t(language, "testThisNode")}
             </button>
           )}
           </div>
@@ -247,6 +281,7 @@ export default function NodeConfigEditor({
               distances={distances}
               nodeLabels={nodeLabels}
               sourceId={sourceId}
+              preview={Boolean(preview)}
               onSelectSource={(id) => { setSourceId(id); setSourceRunId(""); setSourcePort(""); }}
               sourceRuns={sourceRuns}
               sourceRun={sourceRun}
@@ -260,13 +295,13 @@ export default function NodeConfigEditor({
               inputStale={inputStale}
               sourceStaleIds={groupStale}
               actualRunIsStep={standaloneStep}
-              emptyText={sourceId && !ancestors.includes(sourceId) ? "此節點已不是目前白板的上游節點。請重新選擇。" : inputEmptyText(sourceId, sourceData)}
+              emptyText={sourceId && !ancestors.includes(sourceId) ? "此節點已不是目前白板的上游節點。請重新選擇。" : inputEmptyText(sourceId, sourceData, language)}
               mockMode={mockMode}
               onMockModeChange={setMockMode}
               mockText={mockText}
               onMockTextChange={setMockText}
               allowFieldMapping={!!conditionMapping}
-              onHidePreviousOutputChange={setHidePreviousOutput}
+              readOnly={readOnly}
               panels={panels}
             />
             <div className="nce-panel-divider" role="separator" aria-label="調整 INPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={(event) => panels.drag(0, event)} onDoubleClick={panels.reset} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); panels.adjust(0, event.key === "ArrowRight" ? 2 : -2); } }} />
@@ -302,10 +337,10 @@ export default function NodeConfigEditor({
             currentRun={currentRun}
             onSelectRun={selectRun}
             error={error}
-            executionError={historyId ? "" : executionError}
+            executionError={historyId || standaloneStep ? "" : executionError}
             running={running}
             executionBusy={executionBusy}
-            targetStatus={historyId ? (historyGroup?.targetNodeId && historyGroup.targetNodeId !== node.id && !currentRun ? undefined : historyGroup?.status) : targetStatus}
+            targetStatus={runStatus}
             outputPort={outputPort}
             outputHandle={effectiveOutputHandle}
             stale={currentStale || !!(currentRun && draftChanged)}
@@ -314,7 +349,7 @@ export default function NodeConfigEditor({
             items={showingOutput}
             pinnedData={node.data.pinnedData}
             canPin={Boolean(definition?.outputHandles.length)}
-            onPinData={onPinnedDataChange}
+            onPinData={readOnly ? undefined : onPinnedDataChange}
             panels={panels}
           />
         </div>

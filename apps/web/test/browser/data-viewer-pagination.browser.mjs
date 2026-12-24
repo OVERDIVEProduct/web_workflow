@@ -9,6 +9,7 @@ try {
   await server.listen();
   browser = await chromium.launch({executablePath:process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe'});
   const page = await browser.newPage();
+  await page.context().grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.goto(new URL('/test/browser/condition-mapping.html?scenario=pagination', server.resolvedUrls.local[0]).href);
   const input = page.getByRole('textbox', {name:'目前頁碼'});
   await input.fill('3');
@@ -20,9 +21,28 @@ try {
   await page.getByRole('button', {name:'上一頁'}).click();
   assert.equal(await input.inputValue(), '2');
   await page.getByRole('button', {name:'JSON',exact:true}).click();
+  const clipboard = async () => JSON.parse(await page.evaluate(() => navigator.clipboard.readText()));
+  await page.getByRole('button',{name:'複製本頁',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'已複製'}).waitFor();
+  assert.deepEqual(await clipboard(), Array.from({length:25},(_,i)=>({station:'Station '+(i+26)})));
+  await page.getByRole('button',{name:'複製 JSON',exact:true}).click();
+  await page.waitForFunction(async () => JSON.parse(await navigator.clipboard.readText()).length === 60);
   await page.getByLabel('搜尋目前 Run 資料').fill('Station 60');
   assert.equal(await input.inputValue(), '1');
   await page.locator('.dv-json').getByText('Station 60', {exact:false}).first().waitFor();
+  await page.getByRole('button',{name:'複製 JSON',exact:true}).click();
+  await page.getByRole('status').filter({hasText:'已複製'}).waitFor();
+  assert.deepEqual(await clipboard(), [{station:'Station 60'}]);
+  await page.getByRole('searchbox').fill('absent');
+  assert.ok(await page.getByRole('button',{name:'複製 JSON',exact:true}).isDisabled());
+  await page.getByRole('button',{name:'清除搜尋'}).click();
+  assert.equal(await input.inputValue(),'1');
+  await page.evaluate(() => localStorage.setItem('overdrive:preferences', JSON.stringify({language:'en'})));
+  await page.reload();
+  await page.getByRole('searchbox',{name:'Search this run'}).fill('Station');
+  await page.getByRole('button',{name:'Copy page'}).waitFor();
+  await page.getByRole('button',{name:'Clear search'}).click();
+  await page.getByRole('button',{name:'Copy JSON'}).waitFor();
   console.log('Data Viewer page jump, invalid input, previous page and search reset passed.');
 } finally {
   await browser?.close();

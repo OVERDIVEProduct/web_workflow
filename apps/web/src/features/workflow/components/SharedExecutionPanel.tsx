@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import ExecutionPanel, { type WorkflowRun } from './ExecutionPanel';
 import { watchRunEvents } from '../api/runEventWatch';
 import { fetchExecution, readExecutionJson } from '../api/executionApi';
+import { hasRunResult } from './executionResults';
 
 // A separate read-only result viewer: never feed another user's results into
 // local execution history, reusable upstream cache, Pin Data or the Yjs document.
@@ -9,6 +10,7 @@ export default function SharedExecutionPanel({ base, boardId, runId, canCancel, 
   base: string; boardId: string; runId: string; canCancel: boolean; onClose: () => void;
 }) {
   const [run, setRun] = useState<WorkflowRun | null>(null);
+  const [followRunId, setFollowRunId] = useState<string>();
   const [error, setError] = useState('');
   const [cancelling, setCancelling] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -31,10 +33,11 @@ export default function SharedExecutionPanel({ base, boardId, runId, canCancel, 
         if (controller.signal.aborted) return;
         if (value.id !== runId) throw Error('執行結果格式錯誤。');
         if (!value.unchanged) {
-          if (!Array.isArray(value.nodeRuns)) throw Error('執行結果格式錯誤。');
+          if (!hasRunResult(value, runId)) throw Error('執行結果格式錯誤。');
           revision = typeof value.revision === 'number' ? value.revision : undefined;
           setRun(value);
           terminal = ['success', 'failed', 'cancelled'].includes(value.status);
+          if (!terminal) setFollowRunId(runId);
           if (terminal) setCancelling(false);
         }
         setError('');
@@ -65,7 +68,7 @@ export default function SharedExecutionPanel({ base, boardId, runId, canCancel, 
       setCancelling(false); setError('無法取消執行，請確認權限及連線。');
     }
   }
-  return <ExecutionPanel run={run} previousRuns={[]} error={error} onClose={onClose}
+  return <ExecutionPanel run={run} followRunId={followRunId} previousRuns={[]} error={error} onClose={onClose}
     onCancel={() => void cancel()} active={active && canCancel && !cancelling}
     staleNodeIds={new Set()} onRetry={error ? () => setAttempt(value => value + 1) : undefined} />;
 }

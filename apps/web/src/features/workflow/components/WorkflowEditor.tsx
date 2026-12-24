@@ -16,7 +16,6 @@ import {
   readPendingRun,
   savePendingRun,
   isTerminalRun,
-  isRunStatus,
   mergeRunHistory,
   pollFailure,
   pollRetryDelay,
@@ -149,7 +148,10 @@ import {
   createWorkflowNode,
 } from "../nodes/workflowNodeFactory";
 import ExecutionPanel, { type WorkflowRun } from "./ExecutionPanel";
-import { changedExecutionNodes } from "../../../../../../packages/shared/src/executionGraph.js";
+import { hasNodeResult, hasRunResult, runMessage } from "./executionResults";
+import { changedExecutionNodes, nodeExecutionKey } from "../../../../../../packages/shared/src/executionGraph.js";
+import { remapParameterExpressions } from "../../../../../../packages/shared/src/expression.js";
+import type { SourceRun } from "./node-config/nodeConfigTypes";
 import {
   EditorHeaderActions,
   EditorToolbar,
@@ -1208,6 +1210,16 @@ function WorkflowEditorContent({
   const beforeConfigLock = useRef<() => boolean>(null);
   const [editingNodeId, setEditingNodeId] = useState<string | null>(null);
   const [executionOpen, setExecutionOpen] = useState(false);
+  const [followRunId, setFollowRunId] = useState<string>();
+  // Keep just one isolated source preview. It is never part of a workflow batch or Yjs.
+  const [previewStep, setPreviewStep] = useState<SourceRun>();
+  const previewSource = previewStep && executionGraph.nodes.find(n => n.id === previewStep.nodeId);
+  const previewValid = canExecute && previewSource && previewStep &&
+    !executionGraph.edges.some(e => e.target === previewStep.nodeId) &&
+    nodeExecutionKey(previewSource) === previewStep.stepConfigKey;
+  useEffect(() => {
+    if (previewStep && !previewValid) setPreviewStep(undefined);
+  }, [previewValid, previewStep]);
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const [runError, setRunError] = useState("");
   const [canvasError, setCanvasError] = useState("");
@@ -1252,28 +1264,19 @@ function WorkflowEditorContent({
     workflowId,
     useBoardSnapshotExecution && !boardDeleted,
   );
-  const [selectedSharedRunId, setSelectedSharedRunId] = useState<string | null>(
-    null,
-  );
   const [sharedDetailId, setSharedDetailId] = useState<string | null>(null);
   useEffect(() => {
     setSharedDetailId(null);
-    setSelectedSharedRunId(null);
   }, [workflowId, useBoardSnapshotExecution, boardDeleted]);
   const sharedRun = useMemo(() => {
-    if (activeRunId) return null;
-    const candidates = sharedRuns.filter((entry) => entry.id !== run?.id);
-    return (
-      candidates.find((entry) => entry.id === selectedSharedRunId) ??
-      candidates
-        .filter(
-          (entry) => entry.status === "running" || entry.status === "queued",
-        )
-        .at(-1) ??
-      candidates.at(-1) ??
-      null
-    );
-  }, [activeRunId, run?.id, selectedSharedRunId, sharedRuns]);
+    if (sharedDetailId) return sharedRuns.find(entry => entry.id === sharedDetailId) ?? null;
+    if (activeRunId || executionOpen) return null;
+    const active = sharedRuns.filter(entry => entry.id !== run?.id && !isTerminalRun(entry.status));
+    const latest = sharedRuns.at(-1);
+    if (active.length) return active.at(-1);
+    // Do not paint an older collaborator's result over a newer local run.
+    return !run || (latest?.createdAt ?? "") > (run.createdAt ?? "") ? latest : null;
+  }, [activeRunId, run, sharedDetailId, sharedRuns, executionOpen]);
   useEffect(() => {
     if (!boardDeleted) return;
     if (!demoRoom) return deny("deleted");
@@ -1286,7 +1289,6 @@ function WorkflowEditorContent({
     setActiveRunId(null);
   }, [boardDeleted, demoRoom]);
   const [activeRunBoardId, setActiveRunBoardId] = useState<string | null>(null);
-  const [activeTargetId, setActiveTargetId] = useState<string>();
   const [executionSession] = useState(() =>
     executionSessionFor(workflowId, sessionStorage, () => crypto.randomUUID()),
   );
@@ -1323,7 +1325,7 @@ function WorkflowEditorContent({
         runStartedHere.current = true;
         setActiveRunId(pending.id);
         setActiveRunBoardId(useBoardSnapshotExecution ? workflowId : null);
-        setActiveTargetId(pending.targetNodeId);
+        setFollowRunId(pending.id);
         setExecutionOpen(true);
       }
     }
@@ -1345,7 +1347,7 @@ function WorkflowEditorContent({
         if (controller.signal.aborted || !Array.isArray(data.runs)) return;
         const entries = (data.runs as WorkflowRun[]).filter(
           (entry) =>
-            isTerminalRun(entry.status) && Array.isArray(entry.nodeRuns),
+            hasRunResult(entry) && isTerminalRun(entry.status),
         );
         setPreviousRuns((old) => mergeRunHistory(old, entries));
         if (!runStartedHere.current && entries.length) setRun(entries.at(-1)!);
@@ -1398,36 +1400,24 @@ function WorkflowEditorContent({
           });
         }
       }
-    for (const entry of sharedRun
-      ? []
-      : [run, ...previousRuns.slice().reverse()]) {
-      if (!entry?.snapshot) continue;
-      const changed = changedExecutionNodes(entry.snapshot, executionGraph);
-      for (const item of entry.nodeRuns.slice().reverse()) {
-        if (states.has(item.nodeId)) continue;
+    // A skipped branch has no result in this batch, even if it ran previously.
+    if (!sharedRun && run) {
+      for (const item of run.nodeRuns) {
         states.set(item.nodeId, {
           status: item.status,
-          stale: changed.has(item.nodeId),
-          count: entry.nodeRuns.filter((n) => n.nodeId === item.nodeId).length,
+          stale: staleNodeIds.has(item.nodeId),
+          count: (states.get(item.nodeId)?.count ?? 0) + 1,
         });
       }
     }
     return states;
-  }, [run, previousRuns, executionGraph, sharedRun]);
+  }, [run, staleNodeIds, executionGraph, sharedRun]);
   // Preserve an open draft for copying if a peer deletes the underlying node.
   const openedNode = useRef<WorkflowNode | null>(null);
   const liveNode = nodes.find((node) => node.id === editingNodeId);
   const editingNode =
     liveNode ??
     (editingNodeId && boardAccess !== "denied" ? openedNode.current : null);
-  const isEditingRunTarget = Boolean(
-    editingNodeId && activeTargetId === editingNodeId,
-  );
-  const editingRun = isEditingRunTarget
-    ? run
-    : [run, ...previousRuns.slice().reverse()].find((entry) =>
-        entry?.nodeRuns.some((node) => node.nodeId === editingNodeId),
-      );
   const viewerRunGroups = useMemo(() => {
     const seen = new Set<string>();
     return [run, ...previousRuns.slice().reverse()].flatMap((entry) => {
@@ -1453,14 +1443,7 @@ function WorkflowEditorContent({
     });
   }, [run, previousRuns, executionGraph]);
   const defaultViewerGroup = viewerRunGroups.find(
-    (entry) => entry.id === (editingRun || run)?.id,
-  );
-  const editingStale = Boolean(
-    editingNodeId &&
-    editingRun?.snapshot &&
-    changedExecutionNodes(editingRun.snapshot, executionGraph).has(
-      editingNodeId,
-    ),
+    (entry) => entry.id === run?.id,
   );
 
   const updateGraph = useCallback(
@@ -1621,12 +1604,13 @@ function WorkflowEditorContent({
         executing ||
         startingController.current
       )
-        return;
+        return false;
       const controller = new AbortController();
       startingController.current = controller;
       runStartedHere.current = true;
       setPollPaused(false);
       setStartingRun(true);
+      setPreviewStep(undefined);
       setRunError("");
       try {
         const triggerDefinition = getTriggerDefinition();
@@ -1658,8 +1642,11 @@ function WorkflowEditorContent({
             targetNodeId,
             controller.signal,
           );
-          if (controller.signal.aborted) return;
+          if (controller.signal.aborted) return false;
+          if (!hasRunResult(result)) throw Error(t(language, "invalidRunData"));
           setRun(result as WorkflowRun);
+          setSharedDetailId(null);
+          setFollowRunId(targetNodeId ? undefined : result.id);
           setPreviousRuns((history) =>
             mergeRunHistory(history, [result as WorkflowRun]),
           );
@@ -1704,7 +1691,7 @@ function WorkflowEditorContent({
           (message) => window.confirm(message),
           controller.signal,
         );
-        if (!result) return;
+        if (!result) return false;
         if (controller.signal.aborted) {
           // A POST may already have started a Run. Cancel by the returned ID
           // rather than aborting the HTTP response and losing its identity.
@@ -1719,14 +1706,13 @@ function WorkflowEditorContent({
                 : { headers: { "x-execution-session": executionSession } }),
             });
           }
-          return;
+          return false;
         }
         if (!result.response.ok)
           throw Error(
-            (result.data.errors || [result.data.error || "啟動失敗"]).join(
-              "; ",
-            ),
+            runMessage(language, result.data.code, result.data.errors?.join("; ") || result.data.error) || t(language, "runNotStarted"),
           );
+        if (typeof result.data.runId !== "string" || !result.data.runId) throw Error(t(language, "invalidRunData"));
         setRun(null);
         savePendingRun(workflowId, sessionStorage, {
           id: result.data.runId,
@@ -1734,10 +1720,11 @@ function WorkflowEditorContent({
         });
         setActiveRunId(result.data.runId);
         setActiveRunBoardId(useBoardSnapshotExecution ? workflowId : null);
-        setActiveTargetId(targetNodeId);
+        setSharedDetailId(null);
+        setFollowRunId(targetNodeId ? undefined : result.data.runId);
         setExecutionOpen(!targetNodeId);
       } catch (error) {
-        if (demoMode && controller.signal.aborted) return;
+        if (demoMode && controller.signal.aborted) return false;
         setRunError(
           error instanceof Error && error.name === "TimeoutError"
             ? t(language, "executionRequestTimedOut")
@@ -1745,8 +1732,12 @@ function WorkflowEditorContent({
               ? error.message
               : String(error),
         );
-        if (!targetNodeId) setExecutionOpen(true);
-        else throw error;
+        if (!targetNodeId) {
+          setSharedDetailId(null);
+          setFollowRunId(undefined);
+          setRun(null);
+          setExecutionOpen(true);
+        } else throw error;
       } finally {
         if (startingController.current === controller)
           startingController.current = null;
@@ -1758,6 +1749,7 @@ function WorkflowEditorContent({
       workflowId,
       executionSession,
       executing,
+      language,
       canExecute,
       localTemplates,
       useBoardSnapshotExecution,
@@ -1805,13 +1797,16 @@ function WorkflowEditorContent({
       );
       if (!result) return null;
       if (!result.response.ok)
-        throw Error(result.data.error || "單節點執行失敗");
+        throw Error(runMessage(language, result.data.code, result.data.error) || t(language, "runNotStarted"));
+      if (!hasNodeResult(result.data) || result.data.nodeId !== nodeId || !isTerminalRun(result.data.status))
+        throw Error(t(language, "invalidRunData"));
       return result.data;
     },
     [
       mayWrite,
       canExecute,
       executing,
+      language,
       useBoardSnapshotExecution,
       getExecutionVersion,
       workflowId,
@@ -1881,16 +1876,12 @@ function WorkflowEditorContent({
         if (!res.ok) throw Error(`無法取得後端執行狀態（HTTP ${res.status}）`);
         const data = (await readExecutionJson(res)) as WorkflowRun;
         if (controller.signal.aborted) return;
-        if (
-          data.id !== activeRunId ||
-          !isRunStatus(data.status) ||
-          !Array.isArray(data.nodeRuns)
-        )
-          throw Error("執行狀態格式無效");
+        if (!hasRunResult(data, activeRunId)) throw Error(t(language, "invalidRunData"));
         failures = 0;
         setRun(data);
         setRunError("");
         if (isTerminalRun(data.status)) {
+          setActiveRunId(null);
           savePendingRun(workflowId, sessionStorage, null);
           setPreviousRuns((history) => mergeRunHistory(history, [data]));
           return null;
@@ -3173,22 +3164,23 @@ function WorkflowEditorContent({
     setCanvasError("");
     pasteCount.current++;
     const offset = 48 * pasteCount.current;
-    const idMap = new Map<string, string>();
-    const copiedNodeIds = new Set(
-      clipboard.current.nodes.map((node) => node.id),
+    // References can point to a node later in the clipboard.
+    const idMap = new Map(
+      clipboard.current.nodes.map((node) => [node.id, `${node.type ?? "node"}-${crypto.randomUUID()}`]),
     );
     const copiedLayouts = new Map<string, string>();
     const pastedNodes: WorkflowNode[] = clipboard.current.nodes.map((node) => {
-      const id = `${node.type ?? "node"}-${crypto.randomUUID()}`;
-      idMap.set(node.id, id);
       const copy = clone(node);
+      if (copy.type && copy.type !== "stickyNote" && copy.data.config) {
+        copy.data.config = remapParameterExpressions(copy.type, copy.data.config, idMap);
+      }
       delete copy.data.templateAddedToGroup;
       const layout = copy.data.templateLayout;
       if (layout) {
         const complete = nodesRef.current.every(
           (item) =>
             item.data.templateLayout?.id !== layout.id ||
-            copiedNodeIds.has(item.id),
+            idMap.has(item.id),
         );
         if (complete) {
           const nextId = copiedLayouts.get(layout.id) ?? crypto.randomUUID();
@@ -3200,7 +3192,7 @@ function WorkflowEditorContent({
       }
       return {
         ...copy,
-        id,
+        id: idMap.get(node.id)!,
         selected: !clipboard.current?.groupName,
         position: { x: node.position.x + offset, y: node.position.y + offset },
       };
@@ -4303,6 +4295,19 @@ function WorkflowEditorContent({
     });
   }
 
+  // Plain zooming is handled by React Flow. Only the active overlay controls
+  // need screen-sized handles and positions recalculated on each zoom step.
+  const needsOverlayZoom = Boolean(
+    measurement || resizeBounds || expansionButtons.size || axisCaps.length || expansionPreview || flowMenu,
+  );
+  function syncOverlayZoom(zoom: number) {
+    setTemplateZoom(zoom);
+    editorRef.current?.style.setProperty("--template-handle-scale", String(1 / zoom));
+  }
+  useLayoutEffect(() => {
+    if (needsOverlayZoom && flowRef.current) syncOverlayZoom(flowRef.current.getZoom());
+  }, [needsOverlayZoom]);
+
   function withinExpansionArea(target: ExpansionHover, point?: ExpansionPoint) {
     const flow = flowRef.current;
     if (!flow || !point) return false;
@@ -4697,7 +4702,7 @@ function WorkflowEditorContent({
                                   type="button"
                                   aria-pressed={sharedRun?.id === entry.id}
                                   onClick={() => {
-                                    setSelectedSharedRunId(entry.id);
+                                    setFollowRunId(undefined);
                                     setSharedDetailId(entry.id);
                                     setExecutionOpen(false);
                                   }}
@@ -4741,7 +4746,7 @@ function WorkflowEditorContent({
                         <button
                           type="button"
                           className="editor-run-history"
-                          onClick={() => setExecutionOpen(true)}
+                          onClick={() => { setSharedDetailId(null); setFollowRunId(undefined); setExecutionOpen(true); }}
                         >
                           {t(language, "viewExecution")}
                         </button>
@@ -4830,7 +4835,7 @@ function WorkflowEditorContent({
                         )
                           return edge;
                         if (
-                          executionScope &&
+                          !sharedRun && executionScope &&
                           (!executionScope.has(edge.source) ||
                             !executionScope.has(edge.target))
                         )
@@ -4906,12 +4911,7 @@ function WorkflowEditorContent({
                     edgeTypes={edgeTypes}
                     onInit={(instance) => {
                       flowRef.current = instance;
-                      const zoom = instance.getZoom();
-                      setTemplateZoom(zoom);
-                      editorRef.current?.style.setProperty(
-                        "--template-handle-scale",
-                        String(1 / zoom),
-                      );
+                      syncOverlayZoom(instance.getZoom());
                     }}
                     onNodesChange={onNodesChange}
                     onEdgesChange={onEdgesChange}
@@ -4922,11 +4922,7 @@ function WorkflowEditorContent({
                     }}
                     connectionLineType={ConnectionLineType.SmoothStep}
                     onMove={(_, viewport) => {
-                      setTemplateZoom(viewport.zoom);
-                      editorRef.current?.style.setProperty(
-                        "--template-handle-scale",
-                        String(1 / viewport.zoom),
-                      );
+                      if (needsOverlayZoom) syncOverlayZoom(viewport.zoom);
                       if (
                         placing &&
                         placementPointer.current &&
@@ -5615,14 +5611,11 @@ function WorkflowEditorContent({
                       beforeLock={beforeConfigLock}
                       node={editingNode}
                       nodeRuns={
-                        editingRun?.nodeRuns
-                          .filter((n) => n.nodeId === editingNode.id)
-                          .map((n) => ({
-                            ...n,
-                            snapshotVersion: editingRun.snapshotVersion,
-                          })) || []
+                        defaultViewerGroup?.nodeRuns.filter((n) => n.nodeId === editingNode.id) || []
                       }
                       allNodeRuns={defaultViewerGroup?.nodeRuns || []}
+                      previewStep={previewValid ? previewStep : undefined}
+                      onPreviewStep={setPreviewStep}
                       viewerRunGroups={viewerRunGroups}
                       defaultViewerGroupId={defaultViewerGroup?.id}
                       staleNodeIds={defaultViewerGroup?.staleNodeIds}
@@ -5661,13 +5654,10 @@ function WorkflowEditorContent({
                       }
                       onCancelExecution={() => void cancelWorkflow()}
                       executionBusy={executing}
-                      targetStatus={
-                        isEditingRunTarget ? run?.status : undefined
-                      }
+                      targetStatus={run?.status}
                       executionError={
-                        isEditingRunTarget ? runError || run?.error || "" : ""
+                        run?.targetNodeId === editingNode.id ? runError || runMessage(language, run.errorCode, run.error) || "" : ""
                       }
-                      stale={editingStale}
                     />
                   )}
                   {sharedDetailId &&
@@ -5685,11 +5675,11 @@ function WorkflowEditorContent({
                     )}
                   {executionOpen && (
                     <ExecutionPanel
-                      key={activeRunId}
+                      followRunId={followRunId}
                       run={run}
                       previousRuns={previousRuns}
                       error={runError}
-                      onClose={() => setExecutionOpen(false)}
+                      onClose={() => { setExecutionOpen(false); setFollowRunId(undefined); }}
                       onCancel={() => void cancelWorkflow()}
                       active={executing}
                       onRetry={
