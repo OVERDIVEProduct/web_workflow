@@ -5,6 +5,7 @@ import { boardAccessMode } from './boardAccessMode.js';
 
 const normalizeEmail = value => typeof value === "string" ? value.trim().toLowerCase() : "";
 const TEAM_ACCESS = "團隊成員皆可存取";
+const guestRole = permission => permission === '編輯者' ? 'guest-editor' : permission === '檢視者' ? 'guest-viewer' : null;
 
 /** Composite ACL: preserves personal-board rules and adds DB-backed project/team rules. */
 export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAccessMode } = {}) {
@@ -32,10 +33,11 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
 
   // Existing board-specific overrides and direct accepted invitations remain independent.
   // Project membership gates inherited access; explicit board invitations retain their legacy scope.
-  async function effectiveTeamRole(connection, boardId, userId, email, details = false) {
+  async function effectiveTeamRole(connection, boardId, userId, email, details = false, loaded) {
     const result = (role, source, canMove = false) => details ? {role, source, canMove} : role;
-    const context = await teamContext(connection, boardId, userId, email);
+    const context = loaded ?? await teamContext(connection, boardId, userId, email);
     if (!context) return null;
+    const direct = () => loaded ? guestRole(loaded.directPermission) : directRole(connection, boardId, userId);
     const access = projectAccess(context,userId);
     if (access.canView) {
       const publicProject = context.projectVisibility === "Public";
@@ -44,16 +46,19 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
         return result("owner", "inherited", access.teamMember);
       }
       // Board-level overrides still take precedence. Restricted mode cannot be bypassed by project role.
-      const [rules] = access.teamMember ? await connection.execute(
-        "SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules WHERE board_id = ? AND user_id = ? LIMIT 1",
-        [boardId, userId],
-      ) : [[]];
-      const rule = rules[0];
+      let rule;
+      if (access.teamMember) {
+        rule = loaded ?? (await connection.execute(
+          "SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules WHERE board_id = ? AND user_id = ? LIMIT 1",
+          [boardId, userId],
+        ))[0][0];
+      }
       const override = ["檢視者", "編輯者"].includes(rule?.permission) ? rule.permission : null;
       const allowed = context.accessMode === TEAM_ACCESS
-        || (access.teamMember && (Number(rule?.isAllowed) === 1 || Boolean(override)));
+        || (access.teamMember && Number(rule?.isAllowed) === 1);
       if (allowed) {
-        const canEdit = override ? override === "編輯者" : access.canManage;
+        const canEdit = override ? override === "編輯者" : access.canManage ||
+          (!access.teamMember && await direct()==="guest-editor");
         return result(access.teamMember ? (canEdit ? "editor" : "viewer") : (canEdit ? "guest-editor" : "guest-viewer"), "inherited");
       }
       // Preserve existing no-fallback rule for internal members with a restricted board.
@@ -62,13 +67,55 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
     // Existing explicit board guest grants do not grant access to the surrounding project.
     // Team members excluded by private-project ACL must not bypass via an old guest invitation.
     if (context.teamRole) return null;
-    const role=await directRole(connection,boardId,userId);
+    const role=await direct();
     return role ? result(role, "direct") : null;
   }
   async function directRole(connection,boardId,userId){
     if(!userId)return null;
     const [grants]=await connection.execute('SELECT role AS permission FROM board_members WHERE board_id = ? AND user_id = ? AND revoked_at IS NULL LIMIT 1',[boardId,userId]);
-    return grants[0]?.permission==='編輯者'?'guest-editor':grants[0]?.permission==='檢視者'?'guest-viewer':null;
+    return guestRole(grants[0]?.permission);
+  }
+
+  // Read only the requested board/member pairs, in bounded groups on the caller's
+  // transaction. Keep the result aligned even for deleted boards and duplicate IDs.
+  async function getBoardRoles(connection, subjects) {
+    const roles = Array(subjects.length).fill(null);
+    for (let start = 0; start < subjects.length; start += 100) {
+      const pairs = subjects.slice(start, start + 100).map(({boardId, userId}) => [boardId, userId]);
+      const [rows] = await connection.execute(
+        `SELECT s.pos, s.userId, b.id, b.owner_user_id AS boardOwnerId, b.project_id AS projectId,
+                b.direct_team_id AS directTeamId, b.created_by_user_id AS creatorId,
+                t.id AS teamId, t.owner_user_id AS ownerId, tm.role AS teamRole,
+                COALESCE(p.visibility,'Public') AS projectVisibility, p.owner_user_id AS projectOwnerId,
+                pm.role AS projectRole, pm.source AS projectMemberSource,
+                COALESCE(${accessModeStorage.expression}, ?) AS accessMode, r.is_allowed AS isAllowed,
+                r.role_override AS permission, m.role AS directPermission
+           FROM JSON_TABLE(?, '$[*]' COLUMNS (
+             pos FOR ORDINALITY, boardId VARCHAR(128) CHARACTER SET ascii COLLATE ascii_bin PATH '$[0]',
+             userId CHAR(36) CHARACTER SET utf8mb4 COLLATE utf8mb4_bin PATH '$[1]'
+           )) s
+           JOIN boards b ON b.id=s.boardId AND b.deleted_at IS NULL
+           LEFT JOIN projects p ON p.id=b.project_id
+           LEFT JOIN teams t ON t.id=COALESCE(b.direct_team_id,p.team_id)
+           LEFT JOIN team_members tm ON tm.team_id=t.id AND tm.user_id=s.userId
+           LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=s.userId
+           LEFT JOIN board_member_rules r ON r.board_id=b.id AND r.user_id=s.userId
+           LEFT JOIN board_members m ON m.board_id=b.id AND m.user_id=s.userId AND m.revoked_at IS NULL
+           ${accessModeStorage.join}`,
+        [TEAM_ACCESS, JSON.stringify(pairs)],
+      );
+      for (const row of rows) {
+        const index = start + row.pos - 1;
+        const {boardId, userId, email} = subjects[index];
+        if (!userId || userId !== row.userId || boardId !== row.id) continue;
+        if (row.projectId == null && row.directTeamId == null) {
+          roles[index] = row.boardOwnerId === userId ? 'owner' : guestRole(row.directPermission);
+        } else if (row.teamId && normalizeEmail(email)) {
+          roles[index] = await effectiveTeamRole(connection, boardId, userId, email, false, row);
+        }
+      }
+    }
+    return roles;
   }
   async function teamPermission(connection, boardId, userId, email, action) {
     const role=await effectiveTeamRole(connection,boardId,userId,email);
@@ -83,6 +130,7 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
     supportsPersonalBoards: true,
     supportsProjectBoards: true,
     revalidateReads: true,
+    getBoardRoles,
     async getSession(executor, request) { return personal.getSession(executor ?? pool, request); },
     async authorizeProjectCreate(connection, { userId, email, projectId, teamId, action }) {
       if (action !== "board:create") return false;

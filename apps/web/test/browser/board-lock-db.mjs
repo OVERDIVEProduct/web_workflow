@@ -52,6 +52,25 @@ try {
       guests.push(guest);
     }
     console.log(JSON.stringify({a,b,guests,id:result.boardId}));
+  } else if (action === "s22-ready") {
+    console.log("true");
+  } else if (action === "s22-notice-pages") {
+    const recipient = email;
+    const [member] = await query("SELECT user_id FROM board_members WHERE board_id=? AND user_id=? AND revoked_at IS NULL", [boardId,recipient]);
+    assert.equal(member?.user_id, recipient);
+    const append = (kind, created) => query(
+      "INSERT INTO notifications(recipient_id,event_kind,resource_id,event_key,created_at) VALUES(?,?,?,?,?)",
+      [recipient,kind,boardId,randomUUID(),created]);
+    for (let i = 0; i < 20; i++) await append("board.invited", "2025-03-02 10:00:00.123");
+    await append("board.expired", "2025-03-01 10:00:00.123");
+    console.log("true");
+  } else if (action === "s22-rule") {
+    await query("INSERT INTO board_member_rules(board_id,user_id,is_allowed,role_override) VALUES(?,?,0,'編輯者')",[boardId,email]);
+    console.log("true");
+  } else if (action === "s22-expire") {
+    const result=await query("UPDATE board_invitations SET created_at=NOW()-INTERVAL 2 DAY,expires_at=NOW()-INTERVAL 1 DAY WHERE id=?",[boardId]);
+    assert.equal(result.affectedRows,1);
+    console.log("true");
   } else if (action === "viewer") {
     assert.match(email, /@example\.invalid$/);
     const result = await query("UPDATE team_members m JOIN projects p ON p.team_id=m.team_id JOIN boards b ON b.project_id=p.id SET m.role='檢視者' WHERE b.id=? AND m.email=?", [boardId,email]);

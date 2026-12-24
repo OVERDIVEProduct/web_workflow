@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { inviteBoardGuest, updateBoardGuest, revokeBoardGuest, fetchBoardSharing, fetchBoardGuestInvitations, respondBoardGuestInvitation } from '../src/features/workflow/api/boardSharing.ts';
+import { checkBoardRegistration, inviteBoardGuest, updateBoardGuest, revokeBoardGuest, fetchBoardSharing, fetchBoardGuestInvitations, respondBoardGuestInvitation } from '../src/features/workflow/api/boardSharing.ts';
 import { normalizeServerBoard, filterBoardList } from '../src/features/workflow/boardState.ts';
 const key='overdrive:registered-account-id';
 function setup(t,id='a'){
@@ -10,6 +10,46 @@ function setup(t,id='a'){
   globalThis.fetch=async(url,options)=>{calls.push({url,options});return Response.json({accountId:id,invitations:[]});};
   t.after(()=>{globalThis.localStorage=oldStorage;globalThis.fetch=oldFetch;});return {store,calls};
 }
+test('S22 only complete addresses are checked; recipient identifiers never enter the invitation',async t=>{
+  const {calls}=setup(t);
+  const {signal}=new AbortController();
+  for(const value of ['','王小明','a','a@','a@domain','a@domain.','a@domain.c','a..b@example.test',
+    'a@-domain.test','a@one.test,b@two.test','a'.repeat(65)+'@example.test','a@'+'a.'.repeat(126)+'com']){
+    await assert.rejects(checkBoardRegistration('b',value,'a',signal));
+    await assert.rejects(inviteBoardGuest('b',value,'檢視者','24h','a'));
+  }
+  await assert.rejects(checkBoardRegistration('b','a@example.test','another',signal));
+  assert.equal(calls.length,0);
+  const value='  New.User+1@EXAMPLE.test ';
+  globalThis.fetch=async(url,options)=>{
+    calls.push({url,options});
+    return Response.json({accountId:'a',registered:true});
+  };
+  assert.equal(await checkBoardRegistration('board/a',value,'a',signal),true);
+  const {url,options}=calls[0];
+  assert.match(url,/board%2Fa\/email-registration$/);
+  assert.equal(options.method,'POST');
+  assert.equal(options.cache,'no-store');
+  assert.deepEqual(JSON.parse(options.body),{email:'new.user+1@example.test',expectedAccountId:'a'});
+  await inviteBoardGuest('board/a',value,'檢視者','24h','a');
+  assert.deepEqual(JSON.parse(calls[1].options.body),{email:'new.user+1@example.test',permission:'檢視者',duration:'24h',expectedAccountId:'a'});
+});
+test('S22 registration failures, malformed responses and account changes are never treated as unregistered',async t=>{
+  const {store}=setup(t);
+  const check=()=>checkBoardRegistration('board','a@example.test','a',new AbortController().signal);
+  for(const status of [401,403,409,429,503]){
+    globalThis.fetch=async()=>Response.json({accountId:'a',registered:false},{status});
+    await assert.rejects(check(),{status});
+  }
+  for(const body of [{accountId:'a'},{accountId:'a',registered:'false'},{accountId:'b',registered:true}]){
+    globalThis.fetch=async()=>Response.json(body);
+    await assert.rejects(check());
+  }
+  globalThis.fetch=async()=>{throw new TypeError('offline');};
+  await assert.rejects(check());
+  globalThis.fetch=async()=>{store.set(key,'b');return Response.json({accountId:'a',registered:true});};
+  await assert.rejects(check());
+});
 test('S08 invite sends role, five deadline values, cookie and immutable session expectation',async t=>{
   const {calls}=setup(t);
   for(const duration of ['24h','3d','7d','30d','forever'])await inviteBoardGuest('board/a','b@example.invalid','檢視者',duration,'a');

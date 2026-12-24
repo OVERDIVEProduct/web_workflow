@@ -4,6 +4,8 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+$npmCommand = & (Join-Path $PSScriptRoot '..\scripts\resolve-npm.ps1')
+
 function Read-Password([string]$Prompt) {
     $secret = Read-Host -Prompt $Prompt -AsSecureString
     $pointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secret)
@@ -84,7 +86,7 @@ try {
         Write-Host 'Cannot read the MySQL public key. If this is the correct instance key, run these commands once in an Administrator PowerShell:'
         Write-Host "New-Item -ItemType Directory -Force -Path '$directory' | Out-Null"
         Write-Host "Copy-Item -LiteralPath '$source' -Destination '$destination'"
-        Write-Host 'Then return to your regular project terminal and run npm.cmd run db:seed:local again.'
+        Write-Host 'Then return to your regular project terminal and run npm run db:seed:local again.'
         exit 1
     }
     $key = Get-Item -LiteralPath $PublicKeyPath
@@ -115,9 +117,9 @@ try {
 
     $env:SEED_TEST_PASSWORD = Read-Password 'New test login password (8-32 characters)'
     $env:MYSQL_SEED_TARGET = 'local-dev'
-    & npm.cmd run db:seed
+    & $npmCommand run db:seed
     if ($LASTEXITCODE -ne 0) { throw 'Seed did not complete. Review the error above before retrying.' }
-    & npm.cmd run db:seed:check
+    & $npmCommand run db:seed:check
     if ($LASTEXITCODE -ne 0) { throw 'Seed check failed. Seed may already have committed.' }
 } finally {
     Remove-Item Env:MYSQL_SEED_PASSWORD,Env:SEED_TEST_PASSWORD -ErrorAction SilentlyContinue

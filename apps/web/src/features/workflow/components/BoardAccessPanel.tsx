@@ -1,0 +1,207 @@
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Link } from 'react-router';
+import { ROUTES } from '../../../app/routes';
+import { accountChanged, getRegisteredAccountId } from '../../profile/api/registrationApi';
+import { askAccess, decideAccess, myRequest, type Permission } from '../api/boardSharing';
+import { metadataChanged } from '../api/metadataEvents';
+import { usePreferences } from '../../preferences/preferences';
+import { sharingFailure, sharingSuccess } from '../sharingFeedback';
+
+const messages = {
+  network: '網路連線中斷，正在重新連線。',
+  expired: '登入已過期，請重新登入。',
+  revoked: '你已無法存取此白板',
+  deleted: '此白板已被刪除。',
+  server: '暫時無法確認白板權限，請稍後重試。',
+  unknown: '目前無法開啟此白板，請確認帳號或聯絡管理者。',
+};
+export type AccessFailure = keyof typeof messages;
+export function accessFailure(error: unknown, previouslyOpen = false): AccessFailure {
+  const status = (error as { status?: number })?.status;
+  if (status === 401) return 'expired';
+  if (status === 403 || status === 404) return previouslyOpen ? 'revoked' : 'unknown';
+  if (!navigator.onLine || (error instanceof TypeError && !status)) return 'network';
+  return 'server';
+}
+
+export function AccessDialog({
+  title,
+  close,
+  children,
+}: {
+  title: string;
+  close: () => void;
+  children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    ref.current?.showModal();
+  }, []);
+  return (
+    <dialog ref={ref} className="board-dialog" aria-label={title} onCancel={close}>
+      <h2>{title}</h2>
+      {children}
+      <button className="primary-button" onClick={close}>
+        我知道了
+      </button>
+    </dialog>
+  );
+}
+
+export function AccessApplication({ boardId, viewer = false }: { boardId: string; viewer?: boolean }) {
+  const { language } = usePreferences();
+  const [account] = useState(getRegisteredAccountId);
+  const [lookup, setLookup] = useState<Awaited<ReturnType<typeof myRequest>> | 'loading' | 'failed' | 'expired'>('loading');
+  const state = typeof lookup === 'object' ? lookup : undefined;
+  const [reason, setReason] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const version = useRef(0);
+  const refresh = useCallback(async () => {
+    if (!account) return;
+    const ticket = ++version.current;
+    // Keep a loaded form mounted while background events refresh its state.
+    setLookup(current => typeof current === 'string' ? 'loading' : current);
+    try {
+      const data = await myRequest(boardId, account);
+      if (version.current === ticket) setLookup(data);
+    } catch (failure) {
+      if (version.current === ticket) setLookup(accessFailure(failure) === 'expired' ? 'expired' : 'failed');
+    }
+  }, [boardId, account]);
+  useEffect(() => {
+    void refresh();
+    const update = () => void refresh();
+    window.addEventListener(metadataChanged, update);
+    return () => {
+      ++version.current;
+      window.removeEventListener(metadataChanged, update);
+    };
+  }, [refresh]);
+  async function submit(permission?: Permission) {
+    if (!account || busy) return;
+    const action = permission ? 'request' : 'cancel';
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      if (permission) await askAccess(boardId, account, permission, reason);
+      else if (state?.request) await decideAccess(boardId, account, state.request.id, 'cancel');
+      setReason('');
+      setNotice(sharingSuccess(action, language));
+    } catch (e) {
+      setError(sharingFailure(action, e, language));
+    } finally {
+      await refresh();
+      setBusy(false);
+    }
+  }
+  if (!account || account !== getRegisteredAccountId()) return null;
+  return (
+    <section style={{ marginBlock: 16 }}>
+      {lookup === 'loading' && <p role="status">正在查詢申請狀態…</p>}
+      {lookup === 'expired' && <p role="alert">登入已過期，請<Link to={ROUTES.login}>重新登入</Link>。</p>}
+      {lookup === 'failed' && (
+        <div className="team-toolbar">
+          <p role="alert">暫時無法取得申請狀態，請稍後重試。</p>
+          <button className="team-secondary" disabled={busy} onClick={() => void refresh()}>
+            重新查詢申請狀態
+          </button>
+        </div>
+      )}
+      {state?.invitationId ? (
+        <Link className="primary-button" to={ROUTES.workflows}>
+          查看既有邀請
+        </Link>
+      ) : state?.request ? (
+        <p>
+          等待審核 · {state.request.permission}{' '}
+          <button className="team-secondary" disabled={busy} onClick={() => void submit()}>
+            取消申請
+          </button>
+        </p>
+      ) : (
+        state && (
+          <>
+            {!viewer && <p>你目前沒有此白板的存取權限。</p>}
+            <label>
+              申請理由（選填）
+              <textarea
+                className="field-control"
+                maxLength={400}
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+              />
+            </label>
+            <div className="team-toolbar">
+              {!viewer && (
+                <button className="team-secondary" disabled={busy} onClick={() => void submit('檢視者')}>
+                  申請檢視權限
+                </button>
+              )}
+              <button className="primary-button" disabled={busy} onClick={() => void submit('編輯者')}>
+                申請編輯權限
+              </button>
+            </div>
+          </>
+        )
+      )}
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+    </section>
+  );
+}
+
+export function BoardAccessPanel({
+  boardId,
+  issue,
+  retry,
+}: {
+  boardId: string;
+  issue: AccessFailure;
+  retry: () => void;
+}) {
+  const [apply, setApply] = useState(false);
+  useEffect(() => {
+    if (issue === 'revoked' || issue === 'deleted') window.dispatchEvent(new Event(metadataChanged));
+    const timer = issue === 'network' ? window.setTimeout(retry, 4000) : undefined;
+    if (issue === 'network' || issue === 'server') window.addEventListener('online', retry);
+    window.addEventListener(accountChanged, retry);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener('online', retry);
+      window.removeEventListener(accountChanged, retry);
+    };
+  }, [issue, retry]);
+  return (
+    <section className="panel" style={{ maxWidth: 550, margin: '8vh auto', padding: 24 }}>
+      <h2 role="alert">{messages[issue]}</h2>
+      {issue === 'revoked' && <p>白板管理者已移除你的存取權限。</p>}
+      {issue === 'expired' && <Link to={ROUTES.login}>重新登入</Link>}
+      {(issue === 'unknown' || apply) && <AccessApplication boardId={boardId} />}
+      <div className="team-toolbar">
+        <Link className="team-secondary" to={ROUTES.workflows}>
+          {issue === 'unknown' ? '返回工作區' : '返回白板清單'}
+        </Link>
+        {issue === 'revoked' && !apply && (
+          <button className="primary-button" onClick={() => setApply(true)}>
+            申請存取權限
+          </button>
+        )}
+        {issue !== 'deleted' && issue !== 'expired' && (
+          <button className="team-secondary" onClick={retry}>
+            重新確認權限
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+export function AccessWarning({ issue }: { issue: AccessFailure }) {
+  return (
+    <div className="editor-canvas-error" role="alert">
+      {messages[issue]}
+    </div>
+  );
+}

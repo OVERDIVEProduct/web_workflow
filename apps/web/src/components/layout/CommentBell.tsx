@@ -1,112 +1,342 @@
-import { Bell } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
-import { useNavigate } from "react-router";
-import { ROUTES } from "../../app/routes";
-import "./commentBell.css";
+import { metadataChanged } from '../../features/workflow/api/metadataEvents';
+import { Bell } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { useNavigate } from 'react-router';
+import { ROUTES } from '../../app/routes';
+import BoardSharingDialog from '../../features/workflow/components/BoardSharingDialog';
+import './commentBell.css';
 
-const labels = { created: "新增了留言", reply: "回覆了留言", resolved: "已解決留言", reopened: "重新開啟留言" };
+const tabs = {
+  all: '全部',
+  unread: '未讀',
+  invitations: '邀請',
+  permissions: '權限異動',
+  requests: '存取申請',
+  comments: '留言',
+};
+const labels = {
+  'board.invited': '收到白板邀請',
+  'team.invited': '收到團隊邀請',
+  'board.accepted': '白板邀請已接受',
+  'team.accepted': '團隊邀請已接受',
+  'board.rejected': '白板邀請已拒絕',
+  'team.rejected': '團隊邀請已拒絕',
+  'board.revoked': '白板邀請已撤銷',
+  'team.revoked': '團隊邀請已撤銷',
+  'board.expired': '白板邀請已過期',
+  'team.expired': '團隊邀請已過期',
+  'permission.editor': '你已取得編輯權限',
+  'permission.viewer': '你的權限已變更為檢視者',
+  'permission.removed': '你已無法存取此白板',
+  'request.created': '收到白板存取申請',
+  'request.approved': '存取申請已核准',
+  'request.rejected': '存取申請已拒絕',
+  created: '新增了留言',
+  reply: '回覆了留言',
+  resolved: '已解決留言',
+  reopened: '重新開啟留言',
+};
 type Notice = {
-  id: string; kind: keyof typeof labels; boardId: string; boardName: string;
-  threadId: string; actor: string; avatar?: string; summary: string;
-  created: number; resolved: number; isRead: number;
+  id: string;
+  resourceId?: string;
+  requestId?: string;
+  kind: keyof typeof labels;
+  boardId: string;
+  boardName: string;
+  threadId: string;
+  actor: string;
+  avatar?: string;
+  summary: string;
+  created: number;
+  resolved: number;
+  isRead: number;
 };
 type Page = { items: Notice[]; unread: number; more?: boolean };
-const base = (import.meta.env.VITE_API_BASE_URL || "/backend").replace(/\/$/, "");
+const base = (import.meta.env.VITE_API_BASE_URL || '/backend').replace(/\/$/, '');
 
 export function CommentBell({ account }: { account: string }) {
   const navigate = useNavigate();
   const root = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
+  const [review, setReview] = useState<{ boardId: string; requestId: string }>();
   const [page, setPage] = useState<Page>();
-  const [error, setError] = useState("");
-  const [board, setBoard] = useState("");
-  const [history, setHistory] = useState<string[]>([]);
+  const [error, setError] = useState('');
+  const [board, setBoard] = useState('');
+  const [filter, setFilter] = useState('all');
+  const [history, setHistory] = useState<Array<{ before: string; commentBefore: string }>>([]);
+  const channel = useRef<BroadcastChannel | null>(null);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState(false);
   const request = useRef(0);
   const pending = useRef(false);
-  const before = history.at(-1) ?? "";
+  const afterRead = useRef<(() => void) | null>(null);
+  const { before, commentBefore } = history.at(-1) ?? { before: '', commentBefore: '' };
 
   async function refresh(read?: string, target?: Notice) {
     if (pending.current) return;
-    if (read) { pending.current = true; setBusy(true); }
+    if (read) {
+      pending.current = true;
+      setBusy(true);
+    }
     const ticket = ++request.current;
     try {
-      const query = new URLSearchParams({ account, before, board });
-      if (!open && !read) query.set("count", "1");
-      if (read) query.set("read", read);
-      const response = await fetch(base + "/api/comment-notifications?" + query, {
-        method: read ? "POST" : "GET", credentials: "include", cache: "no-store", signal: AbortSignal.timeout(10000),
+      const query = new URLSearchParams({ account, before, commentBefore, filter, board });
+      if (!open && !read) query.set('count', '1');
+      if (read) query.set('read', read);
+      const response = await fetch(base + '/api/notifications?' + query, {
+        method: read ? 'POST' : 'GET',
+        credentials: 'include',
+        cache: 'no-store',
+        signal: AbortSignal.timeout(10000),
       });
-      if (!response.ok) throw Error(response.status === 401 ? "請重新登入" : "通知已失效或無法存取");
+      if (!response.ok) throw Error(response.status === 401 ? '請重新登入' : '通知已失效或無法存取');
       const data: Page = await response.json();
       if (ticket !== request.current) return;
+      if (read) channel.current?.postMessage('read');
       setPage(data);
       setLoaded(open);
-      setError("");
+      setError('');
       if (target) {
+        if (target.kind === 'request.created') {
+          if (!target.resourceId || !target.requestId) {
+            setError('你目前無法審核這張白板的存取申請。');
+            return;
+          }
+          setOpen(false);
+          setReview({ boardId: target.resourceId, requestId: target.requestId });
+          return;
+        }
         setOpen(false);
-        navigate(ROUTES.workflow(target.boardId) + "?comment=" + encodeURIComponent(target.threadId));
+        if (target.kind.startsWith('team.')) navigate(ROUTES.teams);
+        else if (target.resourceId)
+          navigate(target.kind === 'board.invited' ? ROUTES.workflows : ROUTES.workflow(target.resourceId));
+        else navigate(ROUTES.workflow(target.boardId) + '?comment=' + encodeURIComponent(target.threadId));
       }
     } catch (e) {
       if (ticket !== request.current) return;
       setPage(undefined);
-      setError(e instanceof Error && e.message.startsWith("請") ? e.message : "無法讀取通知，請確認權限或稍後重試");
+      setError(
+        e instanceof Error && e.message.startsWith('請') ? e.message : '無法讀取通知，請確認權限或稍後重試',
+      );
     } finally {
-      if (read) { pending.current = false; setBusy(false); }
+      if (read) {
+        pending.current = false;
+        setBusy(false);
+        afterRead.current?.();
+      }
     }
   }
 
   useEffect(() => {
-    const update = () => { if (!document.hidden) void refresh(); };
+    // Focus, visibility and metadata events often arrive together. Keep at most
+    // one follow-up if another change arrives while a GET or mark-read is pending.
+    let active = true;
+    let running = false;
+    let dirty = false;
+    let scheduled: number | undefined;
+    function update() {
+      if (!active || document.hidden) return;
+      dirty = true;
+      if (!running && !pending.current && scheduled === undefined) {
+        scheduled = window.setTimeout(run, 80);
+      }
+    }
+    async function run() {
+      scheduled = undefined;
+      if (!active || document.hidden) return;
+      if (pending.current) {
+        dirty = true;
+        return;
+      }
+      dirty = false;
+      running = true;
+      try {
+        await refresh();
+      } finally {
+        running = false;
+        if (dirty) update();
+      }
+    }
+    afterRead.current = () => { if (dirty) update(); };
+    const bus = typeof BroadcastChannel !== 'undefined' ? new BroadcastChannel('notifications:' + account) : null;
+    channel.current = bus;
+    if (bus) bus.onmessage = update;
+    window.addEventListener(metadataChanged, update);
     setLoaded(false);
-    update();
+    void run();
     const timer = window.setInterval(update, 15000);
-    window.addEventListener("focus", update);
-    document.addEventListener("visibilitychange", update);
+    window.addEventListener('focus', update);
+    document.addEventListener('visibilitychange', update);
     return () => {
+      active = false;
+      afterRead.current = null;
+      window.clearTimeout(scheduled);
       ++request.current;
+      bus?.close();
+      window.removeEventListener(metadataChanged, update);
       clearInterval(timer);
-      window.removeEventListener("focus", update);
-      document.removeEventListener("visibilitychange", update);
+      window.removeEventListener('focus', update);
+      document.removeEventListener('visibilitychange', update);
     };
-  }, [account, before, board, open]);
+  }, [account, before, commentBefore, filter, board, open]);
 
   useEffect(() => {
-    const close = (e: PointerEvent) => { if (!root.current?.contains(e.target as Node) && !pending.current) setOpen(false); };
-    document.addEventListener("pointerdown", close);
-    return () => document.removeEventListener("pointerdown", close);
+    const close = (e: PointerEvent) => {
+      if (!root.current?.contains(e.target as Node) && !pending.current) setOpen(false);
+    };
+    document.addEventListener('pointerdown', close);
+    return () => document.removeEventListener('pointerdown', close);
   }, []);
 
   const unread = page?.unread ?? 0;
-  return <div className="comment-bell" ref={root} onKeyDown={e => { if (!busy && e.key === "Escape") setOpen(false); }}>
-    <button className="icon-control" aria-label={`留言通知，${unread} 則未讀`} aria-expanded={open}
-      disabled={busy} onClick={() => { setHistory([]); setBoard(""); setOpen(!open); }}>
-      <Bell size={18} />{unread > 0 && <b>{unread > 99 ? "99+" : unread}</b>}
-    </button>
-    {open && <section aria-label="留言通知" className="comment-inbox">
-      <header>留言通知
-        {board && <button disabled={busy} onClick={() => { setHistory([]); setBoard(""); }}>所有白板</button>}
-        <button disabled={busy || !unread} onClick={() => refresh("all")}>全部標為已讀</button>
-      </header>
-      {error ? <p role="alert">{error}</p> : !page || !loaded ? <p>讀取中…</p> : !page.items.length && <p>目前沒有通知</p>}
-      {loaded && page?.items.map(item => <article key={item.id} data-unread={!item.isRead}>
-        <button className="notice-body" disabled={busy} onClick={() => refresh(item.id, item)}>
-          {item.avatar && <img width="28" height="28" src={item.avatar} alt="" />}
-          <span><strong>{!item.isRead && "● "}{item.actor} {labels[item.kind]}</strong>
-            <span>{item.boardName} · {item.resolved ? "已解決" : "未解決"}</span>
-            <span>{item.summary}</span>
-          </span>
-        </button>
-        <footer><time>{new Date(Number(item.created)).toLocaleString("zh-TW")}</time>
-          {!board && <button disabled={busy} onClick={() => { setHistory([]); setBoard(item.boardId); }}>只看此白板</button>}
-          {!item.isRead && <button disabled={busy} onClick={() => refresh(item.id)}>標為已讀</button>}
-        </footer>
-      </article>)}
-      <footer>
-        {!!history.length && <button disabled={busy} onClick={() => setHistory(history.slice(0,-1))}>上一頁</button>}
-        {loaded && page?.more && <button disabled={busy} onClick={() => setHistory([...history, page.items[page.items.length-1].id])}>下一頁</button>}
-      </footer>
-    </section>}
-  </div>;
+  return (
+    <div
+      className="comment-bell"
+      ref={root}
+      onKeyDown={(e) => {
+        if (!busy && e.key === 'Escape') setOpen(false);
+      }}
+    >
+      <button
+        className="icon-control"
+        aria-label={`通知中心，${unread} 則未讀`}
+        aria-expanded={open}
+        disabled={busy}
+        onClick={() => {
+          setHistory([]);
+          setBoard('');
+          setFilter('all');
+          setOpen(!open);
+        }}
+      >
+        <Bell size={18} />
+        {unread > 0 && <b>{unread > 99 ? '99+' : unread}</b>}
+      </button>
+      {review && createPortal(
+        <BoardSharingDialog
+          boardId={review.boardId}
+          reviewRequestId={review.requestId}
+          onClose={() => {
+            setReview(undefined);
+            requestAnimationFrame(() => root.current?.querySelector('button')?.focus());
+          }}
+        />,
+        document.body,
+      )}
+      {open && (
+        <section aria-label="通知中心" className="comment-inbox">
+          <header>
+            通知中心
+            {board && (
+              <button
+                disabled={busy}
+                onClick={() => {
+                  setHistory([]);
+                  setBoard('');
+                }}
+              >
+                所有白板
+              </button>
+            )}
+            <button disabled={busy || !unread} onClick={() => refresh('all')}>
+              全部標為已讀
+            </button>
+          </header>
+          <div className="notice-tabs">
+            {Object.entries(tabs).map(([key, text]) => (
+              <button
+                key={key}
+                disabled={busy}
+                aria-pressed={key === filter}
+                onClick={() => {
+                  setHistory([]);
+                  setBoard('');
+                  setFilter(key);
+                }}
+              >
+                {text}
+              </button>
+            ))}
+          </div>
+          {error ? (
+            <p role="alert">{error}</p>
+          ) : !page || !loaded ? (
+            <p>讀取中…</p>
+          ) : (
+            !page.items.length && <p>目前沒有通知</p>
+          )}
+          {loaded &&
+            page?.items.map((item) => (
+              <article key={item.id} data-unread={!item.isRead}>
+                <button className="notice-body" disabled={busy} onClick={() => refresh(item.id, item)}>
+                  {item.avatar && <img width="28" height="28" src={item.avatar} alt="" />}
+                  <span>
+                    <strong>
+                      {!item.isRead && '● '}
+                      {item.actor} {labels[item.kind]}
+                    </strong>
+                    <span>
+                      {item.boardName}
+                      {item.threadId && (item.resolved ? ' · 已解決' : ' · 未解決')}
+                    </span>
+                    <span>{item.summary}</span>
+                  </span>
+                </button>
+                <footer>
+                  <time>{new Date(Number(item.created)).toLocaleString('zh-TW')}</time>
+                  {item.boardId && !board && (
+                    <button
+                      disabled={busy}
+                      onClick={() => {
+                        setHistory([]);
+                        setBoard(item.boardId);
+                      }}
+                    >
+                      只看此白板
+                    </button>
+                  )}
+                  {!item.isRead && (
+                    <button disabled={busy} onClick={() => refresh(item.id)}>
+                      標為已讀
+                    </button>
+                  )}
+                </footer>
+              </article>
+            ))}
+          <footer>
+            {!!history.length && (
+              <button disabled={busy} onClick={() => setHistory(history.slice(0, -1))}>
+                上一頁
+              </button>
+            )}
+            {loaded && page?.more && (
+              <button
+                disabled={busy}
+                onClick={() =>
+                  setHistory([
+                    ...history,
+                    {
+                      before:
+                        page.items
+                          .filter((i) => i.id.startsWith('n'))
+                          .at(-1)
+                          ?.id.slice(1) ?? before,
+                      commentBefore:
+                        page.items
+                          .filter((i) => i.id.startsWith('c'))
+                          .at(-1)
+                          ?.id.slice(1) ?? commentBefore,
+                    },
+                  ])
+                }
+              >
+                下一頁
+              </button>
+            )}
+          </footer>
+        </section>
+      )}
+    </div>
+  );
 }

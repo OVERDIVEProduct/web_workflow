@@ -38,7 +38,7 @@ export async function createBoardOnServer(input: {
 export async function fetchWorkflowDocument(id: string, signal?: AbortSignal): Promise<{ document: WorkflowDocument; moduleRevisions: Record<string, number>; projectId: string | null; board: Board } | null> {
   const response = await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}`, { credentials: "include", cache: 'no-store', signal });
   if (response.status === 404) return null;
-  if (!response.ok) throw new Error(`Workflow API GET failed: ${response.status}`);
+  if (!response.ok) throw Object.assign(new Error(`Workflow API GET failed: ${response.status}`), {status:response.status});
   const payload = (await response.json()) as {
     graph: WorkflowDocument;
     moduleRevisions: Record<string, number>;
@@ -95,8 +95,8 @@ export async function importBoardJsonToServer(targetProjectId: string | undefine
 }
 
 export async function fetchBoardAccess(id:string,accountId:string):Promise<{accessRole:NonNullable<Board['accessRole']>;projectId:string|null;directTeamId:string|null}> {
-  const response=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}/access`,{cache:'no-store'});
-  if(!response.ok)throw Error(`白板權限重查失敗（HTTP ${response.status}）`);
+  const response=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}/access`,{cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!response.ok)throw Object.assign(Error('白板權限重查失敗'),{status:response.status});
   const value=await response.json();
   if(value?.boardId!==id||value.accountId!==accountId||!['owner','editor','viewer','guest-editor','guest-viewer'].includes(value.accessRole)||![value.projectId,value.directTeamId].every(v=>v===null||typeof v==='string'))throw Error('白板權限回應不一致。');
   return value;

@@ -66,13 +66,16 @@ async function submitAccount(path: string, account: Credentials & { displayName?
 function saveAccountDetails(payload: { id?: string; email?: string; displayName: string }) {
   sessionStorage.removeItem(accountDetailsKey);
   if (typeof payload.id === 'string' && typeof payload.email === 'string') {
+    // An unchanged ID must not broadcast a temporary sign-out to other tabs.
     localStorage.setItem(accountIdKey, payload.id);
     sessionStorage.setItem(accountDetailsKey, JSON.stringify({
       id: payload.id,
       displayName: payload.displayName,
       email: payload.email,
     }));
-  } else localStorage.removeItem(accountIdKey);
+  } else {
+    localStorage.removeItem(accountIdKey);
+  }
   localStorage.setItem(accountNameKey, payload.displayName);
   window.dispatchEvent(new Event(accountChanged));
 }

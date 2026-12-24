@@ -123,30 +123,32 @@ function Read-MySqlPassword {
   }
 }
 
-function Get-MySqlPassword {
+function Get-MySqlPassword([bool]$UseEnvPort) {
   $envFile = Join-Path $repoRoot '.env'
   if (Test-Path -LiteralPath $envFile -PathType Leaf) {
-    $readPassword = @'
+    # Both API services and the read-only check load .env directly. Only return
+    # a port and a presence flag to PowerShell, never the password.
+    $readSettings = @'
 const { readFileSync } = require('node:fs');
 const { parseEnv } = require('node:util');
 try {
   const config = parseEnv(readFileSync(process.argv[1], 'utf8'));
-  if ((config.MYSQL_HOST ?? '127.0.0.1') === process.env.MYSQL_HOST &&
-      (config.MYSQL_PORT ?? '3306') === process.env.MYSQL_PORT &&
-      (config.MYSQL_DATABASE ?? 'overdrive') === process.env.MYSQL_DATABASE &&
-      (config.MYSQL_USER ?? 'overdrive_app') === process.env.MYSQL_USER && config.MYSQL_PASSWORD) {
-    process.stdout.write(JSON.stringify(config.MYSQL_PASSWORD));
-  }
+  const port = Number(config.MYSQL_PORT || 3306);
+  const configured = (config.MYSQL_USER ?? 'overdrive_app') === process.env.MYSQL_USER &&
+    Boolean(config.MYSQL_PASSWORD || config.MYSQL_PASSWORD_FILE);
+  process.stdout.write(JSON.stringify({port, configured}));
 } catch {
   process.exitCode = 1;
 }
 '@
-    $value = & node -e $readPassword $envFile
-    if ($LASTEXITCODE -ne 0) { throw 'Could not read the project .env file.' }
-    if ($value) {
-      Write-Host 'Using MySQL password from the project .env.'
-      return ($value | ConvertFrom-Json)
+    $value = & node -e $readSettings $envFile
+    if ($LASTEXITCODE -ne 0) { throw '[資料庫] 請確認專案 .env 的讀取權限與格式。' }
+    $settings = $value | ConvertFrom-Json
+    if ($UseEnvPort -and $settings.port -ge 1024 -and $settings.port -le 65535) {
+      $script:MySqlPort = [int]$settings.port
+      $env:MYSQL_PORT = [string]$settings.port
     }
+    if ($settings.configured) { return $null }
   }
   $passwordFile = Join-Path $repoRoot 'infra\secrets\mysql-app.txt'
   if (Test-Path -LiteralPath $passwordFile -PathType Leaf) {
@@ -286,8 +288,8 @@ function Wait-PublicSocket([string]$Url, [System.Diagnostics.Process]$Tunnel) {
 }
 
 if (!$StopOnly) {
-  Require-Command 'npm.cmd'
-  Require-Command 'cloudflared'
+  $npmCommand = & (Join-Path $repoRoot 'scripts\resolve-npm.ps1')
+  Require-Command 'node'
 }
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 # Prevent simultaneous launchers from stopping a session that is still starting.
@@ -298,6 +300,23 @@ try {
 }
 $ready = $false
 try {
+if (!$StopOnly) {
+  $env:MYSQL_HOST = $MySqlHost
+  $env:MYSQL_PORT = [string]$MySqlPort
+  $env:MYSQL_DATABASE = $MySqlDatabase
+  $env:MYSQL_USER = $MySqlUser
+  $databasePasswordFile = $env:MYSQL_PASSWORD_FILE
+  if (!$databasePasswordFile) { $databasePassword = Get-MySqlPassword (!$PSBoundParameters.ContainsKey('MySqlPort')) }
+  try {
+    $env:MYSQL_PASSWORD = $databasePassword
+    & node (Join-Path $repoRoot 'scripts\database\startup-check.mjs') dev:cloudflare
+    if ($LASTEXITCODE -ne 0) { exit 1 }
+  } finally {
+    $env:MYSQL_PASSWORD = $null
+    $env:MYSQL_PASSWORD_FILE = $null
+  }
+  Require-Command 'cloudflared'
+}
 Stop-PreviousCloudflareSession
 if ($StopOnly) { Write-Host 'Project Cloudflare session stopped.'; return }
 foreach ($service in @(
@@ -320,10 +339,6 @@ $legacyTunnelLogs = @(
 Remove-Item @($webServerLog, $tunnelStdoutLog, $tunnelStderrLog, $tunnelPidPath) -Force -ErrorAction SilentlyContinue
 Remove-Item $legacyTunnelLogs -Force -ErrorAction SilentlyContinue
 
-if (-not (Test-Port $MySqlHost $MySqlPort)) {
-  throw "[MySQL] 無法連線至 ${MySqlHost}:$MySqlPort。請確認本機 MySQL 服務已啟動，並核對主機與連接埠。"
-}
-
 $env:VITE_COLLAB_WS_URL = '/collab'
 $env:VITE_API_BASE_URL = '/backend'
 $env:OVERDRIVE_MAIN_API_PROXY_TARGET = "http://127.0.0.1:$ApiPort"
@@ -332,7 +347,7 @@ $env:OVERDRIVE_EXECUTION_API_PROXY_TARGET = "http://127.0.0.1:$ExecutionPort"
   Write-Host 'Starting the Vite frontend...' -ForegroundColor Cyan
   $env:PORT = $null
   $viteProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-    '-NoProfile', '-Command', ("npm.cmd run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog.Replace("'", "''"))
+    '-NoProfile', '-Command', ("$npmCommand run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog.Replace("'", "''"))
   ) -PassThru
   Save-StartedProcess $viteProcess
   Wait-ForPort '127.0.0.1' $WebPort $TimeoutSeconds
@@ -358,13 +373,10 @@ $wsUrl = (($webUrl -replace '^https://', 'wss://').TrimEnd('/')) + '/collab'
 $apiUrl = $webUrl.TrimEnd('/') + '/backend'
 
 # Bind browser requests to this Quick Tunnel's exact public origin.
-$env:MYSQL_HOST = $MySqlHost
-$env:MYSQL_PORT = [string]$MySqlPort
-$env:MYSQL_DATABASE = $MySqlDatabase
-$env:MYSQL_USER = $MySqlUser
 $env:PORT = [string]$ApiPort
 $env:API_CORS_ORIGIN = $webUrl
-$env:MYSQL_PASSWORD = Get-MySqlPassword
+$env:MYSQL_PASSWORD_FILE = $databasePasswordFile
+$env:MYSQL_PASSWORD = $databasePassword
 if ($AnonymousDev) {
   $env:NODE_ENV = 'development'
   $env:OVERDRIVE_ANONYMOUS_DEV = '1'
@@ -378,7 +390,7 @@ if ($AnonymousDev) {
 try {
 Write-Host 'Starting the API with the exact Cloudflare Origin allowlist...' -ForegroundColor Cyan
 $apiProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoProfile', '-Command', 'npm.cmd run dev --workspace api'
+  '-NoProfile', '-Command', "$npmCommand run dev --workspace api"
 ) -PassThru
 Save-StartedProcess $apiProcess
 $apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
@@ -386,12 +398,14 @@ $env:API_PORT = [string]$ExecutionPort
 $env:EXECUTION_ALLOWED_ORIGINS = $webUrl
 Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
 $executionProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoProfile', '-Command', 'npm.cmd run dev:execution'
+  '-NoProfile', '-Command', "$npmCommand run dev:execution"
 ) -PassThru
 Save-StartedProcess $executionProcess
 $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
 } finally {
   $env:MYSQL_PASSWORD = $null
+  $env:MYSQL_PASSWORD_FILE = $null
+  $databasePassword = $null
   $env:OVERDRIVE_ANONYMOUS_DEV = $null
   $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = $null
   $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_ORIGINS = $null
@@ -414,7 +428,7 @@ Write-Host "Execution:   $webUrl/api/public (proxied to local port $ExecutionPor
 Write-Host ("Database:    local {0}:{1}/{2}" -f $MySqlHost, $MySqlPort, $MySqlDatabase)
 Write-Host "Health check: $apiHealth"
 Write-Host "Execution health: $executionHealth"
-Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop all project services with npm.cmd run stop:cloudflare)"
+Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop all project services with npm run stop:cloudflare)"
 Write-Host 'Keep the Vite, API, execution API, and cloudflared processes running.' -ForegroundColor Yellow
 } finally {
   try {

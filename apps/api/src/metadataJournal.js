@@ -1,3 +1,4 @@
+import { recordSharingEvents } from './sharingNotifications.js';
 import { randomUUID } from 'node:crypto';
 import { schemaVersion } from './schemaContract.js';
 import { createTeamBoardAclAdapter } from './boardModules/teamBoardAcl.js';
@@ -10,7 +11,17 @@ const ids = values => [...new Set(values.filter(v => typeof v === 'string' && v)
 // pre/post union for revocation; eligible inbox recipients are independent of read access.
 // Team/project-wide changes retain the conservative broader scope until real DB tests.
 export function createMetadataJournal({accessModeStorage=boardAccessMode,boardAcl=createTeamBoardAclAdapter(undefined,{accessModeStorage})} = {}) {
-  async function boardAudience(db, boardId, candidates) {
+  // Always read again after a mutation. Never share cached access across the two snapshots.
+  async function rolesFor(db, subjects) {
+    if (boardAcl.getBoardRoles) return boardAcl.getBoardRoles(db, subjects);
+    const roles = [];
+    for (const subject of subjects) {
+      roles.push(boardAcl.getBoardRole ? await boardAcl.getBoardRole(db, subject)
+        : await boardAcl.authorizeBoard(db, {...subject, action:'board:read'}));
+    }
+    return roles;
+  }
+  async function boardAudience(db, boardId, candidates, roles) {
     const eligible = [];
     // Match the current inbox query, not every historically pending invitation.
     const pending = await query(db, `SELECT i.invited_user_id AS user_id FROM board_invitations i
@@ -23,13 +34,15 @@ export function createMetadataJournal({accessModeStorage=boardAccessMode,boardAc
     for(let i=0;i<users.length;i+=100){
       const batch=users.slice(i,i+100);
       const accounts=await query(db, `SELECT id,email FROM user_accounts WHERE id IN (${batch.map(()=>'?').join(',')})`, batch);
-      for(const account of accounts) {
-        if(await boardAcl.authorizeBoard(db,{userId:account.id,email:account.email,boardId,action:'board:read'}))eligible.push(account.id);
+      const result=await rolesFor(db,accounts.map(({id,email})=>({userId:id,email,boardId})));
+      for(const [index,account] of accounts.entries()) {
+        const role=result[index];
+        if(role){eligible.push(account.id);roles.set(account.id,role);}
       }
     }
     return ids(eligible);
   }
-  async function capture(db, type, id) {
+  async function capture(db, type, id, affected) {
     const state = {}, audience = [];
     const collect = async (sql, args) => { const r=await query(db,sql,args);audience.push(...r.map(v=>v.user_id));return r; };
     if (type === 'team') {
@@ -64,15 +77,48 @@ export function createMetadataJournal({accessModeStorage=boardAccessMode,boardAc
       state.invitations=await query(db,"SELECT id,invited_user_id,role,status,expires_at FROM board_invitations WHERE board_id=? AND status='待接受' ORDER BY id",[id]);
       // Never serialize the account email used solely by ACL. Expired/changed-email
       // invitations remain in audit state, but do not themselves trigger notification.
-      return {state,audience:b&&!b.deleted_at?await boardAudience(db,id,audience):[]};
+      const roles=new Map();
+      return {state,roles,audience:b&&!b.deleted_at?await boardAudience(db,id,audience,roles):[]};
     } else throw Error('Unknown metadata resource');
-    return {state,audience:ids(audience)};
+    // Only access-changing team/project writes need the previous effective board roles.
+    // Keep identities and roles out of audit JSON. An inherited role may survive the change.
+    const previousBoards=[];
+    if (affected && boardAcl.getBoardRole) {
+      const users=ids(affected==='scope'?audience:affected);
+      const boards=await query(db,type==='team'
+        ? 'SELECT b.id FROM boards b LEFT JOIN projects p ON p.id=b.project_id WHERE COALESCE(b.direct_team_id,p.team_id)=? AND b.deleted_at IS NULL'
+        : 'SELECT id FROM boards WHERE project_id=? AND deleted_at IS NULL',[id]);
+      for(let i=0;boards.length && i<users.length;i+=100){
+        const part=users.slice(i,i+100);
+        const accounts=await query(db,'SELECT id,email FROM user_accounts WHERE id IN ('+part.map(()=>'?').join(',')+')',part);
+        const subjects=[];
+        async function flush() {
+          const roles=await rolesFor(db,subjects);
+          subjects.forEach((subject,index)=>{
+            if(roles[index])previousBoards.push({subject,role:roles[index]});
+          });
+          subjects.length=0;
+        }
+        for(const account of accounts)for(const board of boards){
+          subjects.push({boardId:board.id,userId:account.id,email:account.email});
+          if(subjects.length===100)await flush();
+        }
+        if(subjects.length)await flush();
+      }
+    }
+    return {state,audience:ids(audience),previousBoards};
   }
-  async function append(db,{actor,action,type,id,before,detail={}}) {
+  async function append(db,{actor,action,type,id,before,detail={},notices=[]}) {
     const actorId=actor?.id??actor?.userId;
     if(!actorId||actor.anonymousDev||actor.anonymousGuest)return;
     const after=await capture(db,type,id);
-    const recipients=ids([actorId,...(before?.audience??[]),...after.audience]);
+    const previous=before?.previousBoards??[];
+    const current=await rolesFor(db,previous.map(entry=>entry.subject));
+    const changes=previous.map(({subject,role},i)=>({
+      userId:subject.userId,resourceId:subject.boardId,role,current:current[i],
+    }));
+    const notified=await recordSharingEvents(db,{type,id,action,before,after,detail,notices,changes});
+    const recipients=ids([actorId,...notified,...(before?.audience??[]),...after.audience]);
     // Lock the existing schema-version row as a commit-order sequencer, at the END of the mutation.
     // No other business locks may be acquired after append. This avoids auto-increment allocation/commit inversion.
     const lock=await query(db,'SELECT version FROM schema_migrations WHERE version=? FOR UPDATE',[schemaVersion]);

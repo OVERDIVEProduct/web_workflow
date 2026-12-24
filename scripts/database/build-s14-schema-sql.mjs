@@ -1,8 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { schemaContract, schemaVersion, schemaChecksum, schemaIssuesSql } from '../../apps/api/src/schemaContract.js';
-import { initFile, upgradeFile } from './migration-manifest.mjs';
+import { initFile } from './migration-manifest.mjs';
 
-if (schemaVersion !== 'V4.2-S14' || schemaContract.tables.length !== 30) throw Error('S14 fresh schema contract is not active.');
+const tableCount = schemaContract.tables.length;
+if (schemaVersion !== 'V4.2-S14' || !tableCount) throw Error('S14 fresh schema contract is not active.');
 const ddl = schemaContract.tables.map(table => `    ${table.ddl.replaceAll('\n', '\n    ')};`).join('\n\n');
 const issues = schemaIssuesSql();
 const init = `-- OVERDRIVE V4.2 S14 | MySQL 8.4 | Generated; do not edit by hand.
@@ -30,9 +31,9 @@ BEGIN
   IF v_fresh = 1 THEN
 ${ddl}
   END IF;
-  IF (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()) <> 30
+  IF (SELECT COUNT(*) FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE()) <> ${tableCount}
      OR EXISTS (SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA=DATABASE() AND TABLE_TYPE <> 'BASE TABLE') THEN
-    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S14: target is not the exact 30-table schema';
+    SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S14: target is not the exact ${tableCount}-table schema';
   END IF;
   IF EXISTS (${issues}) THEN
     SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S14: schema structure mismatch';
@@ -52,12 +53,6 @@ DELIMITER ;
 CALL overdrive_s14_initialize_schema_v1();
 DROP PROCEDURE overdrive_s14_initialize_schema_v1;
 `;
-const upgrade = `-- OVERDRIVE V4.2 S14 accepts fresh empty databases only.
--- Historical databases must be reviewed independently; this file changes no data.
-SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT='S14 fresh initialization only; existing database upgrade is not available';
-`;
-for (const [file, value] of [[initFile, init], [upgradeFile, upgrade]]) {
-  if (process.argv.includes('--check')) {
-    if (readFileSync(file, 'utf8').replace(/\r\n/g, '\n') !== value) throw Error(decodeURIComponent(file.pathname) + ' is out of date');
-  } else writeFileSync(file, value, 'utf8');
-}
+if (process.argv.includes('--check')) {
+  if (readFileSync(initFile, 'utf8').replace(/\r\n/g, '\n') !== init) throw Error(decodeURIComponent(initFile.pathname) + ' is out of date');
+} else writeFileSync(initFile, init, 'utf8');

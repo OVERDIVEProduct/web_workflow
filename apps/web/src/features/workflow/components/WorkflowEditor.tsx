@@ -1,3 +1,4 @@
+import { AccessApplication, AccessDialog, AccessWarning, BoardAccessPanel, accessFailure, type AccessFailure } from "./BoardAccessPanel";
 import { Onboarding } from "../../onboarding/Onboarding";
 import { watchRunEvents } from "../api/runEventWatch";
 import BoardPreviewDialog from "../preview/BoardPreviewDialog";
@@ -399,19 +400,35 @@ function isPlacementSurface(target: EventTarget | null) {
   );
 }
 
-export default function WorkflowEditor({
-  workflowId,
-  templateTest = false,
-  demoMode = false,
-  demoRoom,
-  demoHeader,
-}: {
+type EditorProps = {
   workflowId: string;
   templateTest?: boolean;
   demoMode?: boolean;
   demoRoom?: DemoRoom;
   demoHeader?: HTMLDivElement | null;
-}) {
+};
+
+export default function WorkflowEditor(props: EditorProps) {
+  return <BoardGuard key={props.workflowId} {...props} />;
+}
+
+// Unmount the editor, Y.Doc, run subscriptions and transient results together.
+function BoardGuard(props: EditorProps) {
+  const [issue, setIssue] = useState<AccessFailure>();
+  const retry = useCallback(() => setIssue(undefined), []);
+  return issue
+    ? <BoardAccessPanel boardId={props.workflowId} issue={issue} retry={retry} />
+    : <WorkflowEditorContent {...props} deny={setIssue} />;
+}
+
+function WorkflowEditorContent({
+  workflowId,
+  templateTest = false,
+  demoMode = false,
+  demoRoom,
+  demoHeader,
+  deny,
+}: EditorProps & { deny: (issue: AccessFailure) => void }) {
   const { language } = usePreferences();
   const localTemplates = true;
   const templateAccess = useTemplateAccess(!demoMode);
@@ -661,26 +678,15 @@ export default function WorkflowEditor({
     void fetchWorkflowDocument(workflowId)
       .then((document) => {
         if (!active) return;
-        if (!document) {
-          setBoardAccess("denied");
-          setBoardAccessError(
-            "此伺服器白板不存在、已刪除或不可存取；不會改成本機草稿。請返回白板清單。",
-          );
-          return;
-        }
+        if (!document) return deny("unknown");
         setBoardAccess("authorized");
         setBoardAccessError("");
         setRemoteSaved(document.document);
         setAuthorizedMetadata(document.board);
         setRemoteProjectId(document?.projectId ?? null);
       })
-      .catch(() => {
-        if (active) {
-          setBoardAccess("denied");
-          setBoardAccessError(
-            "無法確認此白板的伺服器讀取權限；為保護資料，已停用編輯與同步。請確認登入及 ACL。",
-          );
-        }
+      .catch((error) => {
+        if (active) deny(accessFailure(error));
       })
       .finally(() => {
         if (active) setPersistenceReady(true);
@@ -689,72 +695,74 @@ export default function WorkflowEditor({
       active = false;
     };
   }, [workflowId, templateTest, explicitLocalDraft, demoRoom?.id, demoMode]);
+  const [pause, setPause] = useState<AccessFailure>();
+  const [application, setApplication] = useState(false);
+  const [change, setChange] = useState<{viewer:boolean; saved:string}>();
+  const previousRole = useRef<Board["accessRole"]>(undefined);
+  const savedStatus = useRef("");
+  const confirmedRevision = useRef<number | undefined>(undefined);
+  const accessCheck = useRef(0);
+  const refreshRole = useCallback(async () => {
+    const accountId = getRegisteredAccountId();
+    if (!accountId || boardAccess !== "authorized") return false;
+    const ticket = ++accessCheck.current;
+    try {
+      const value = await fetchBoardAccess(workflowId, accountId);
+      if (ticket !== accessCheck.current) return false;
+      if (getRegisteredAccountId() !== accountId) {
+        deny("expired");
+        return false;
+      }
+      setAuthorizedMetadata(old => old && ({
+        ...old, accessRole:value.accessRole, projectId:value.projectId??undefined,
+        directTeamId:value.directTeamId??undefined,
+      }));
+      setRemoteProjectId(value.projectId);
+      setPause(undefined);
+      return true;
+    } catch (error) {
+      if (ticket !== accessCheck.current) return false;
+      const cause = accessFailure(error, true);
+      if (cause === "network" || cause === "server") setPause(cause);
+      else deny(cause);
+      return false;
+    }
+  }, [workflowId, boardAccess, deny]);
   useEffect(() => {
-    if (templateTest || explicitLocalDraft || boardAccess !== "authorized")
-      return;
+    if (templateTest || explicitLocalDraft || boardAccess !== "authorized") return;
     const accountId = getRegisteredAccountId();
     if (!accountId) return;
-    let live = true,
-      epoch = 0;
-    const deny = () => {
-      epoch++;
-      setAuthorizedMetadata(undefined);
-      setRemoteSaved(null);
-      setRemoteProjectId(null);
-      setBoardAccess("denied");
-      setBoardAccessError(
-        "白板存取權限已變更或無法確認，已停用編輯及同步。請返回清單重新開啟。",
-      );
-    };
     const identity = () => {
-      if (
-        getRegisteredAccountId() !== accountId ||
-        currentBoardSession()?.kind !== "member" ||
-        currentBoardSession()?.principalId !== accountId
-      )
-        deny();
-    };
-    const refresh = () => {
-      const number = ++epoch;
-      if (getRegisteredAccountId() !== accountId) {
-        deny();
-        return;
+      if (getRegisteredAccountId() !== accountId ||
+          currentBoardSession()?.kind !== "member" ||
+          currentBoardSession()?.principalId !== accountId) {
+        ++accessCheck.current;
+        deny("expired");
       }
-      void fetchBoardAccess(workflowId, accountId)
-        .then((value) => {
-          if (!live || number !== epoch) return;
-          if (getRegisteredAccountId() !== accountId) {
-            deny();
-            return;
-          }
-          setAuthorizedMetadata((old) =>
-            old
-              ? {
-                  ...old,
-                  accessRole: value.accessRole,
-                  projectId: value.projectId ?? undefined,
-                  directTeamId: value.directTeamId ?? undefined,
-                }
-              : old,
-          );
-          setRemoteProjectId(value.projectId);
-        })
-        .catch(() => {
-          if (live && number === epoch) deny();
-        });
     };
+    const refresh = () => { void refreshRole() };
+    const offline = () => { ++accessCheck.current; setPause("network") };
     window.addEventListener(metadataChanged, refresh);
+    window.addEventListener("online", refresh);
+    window.addEventListener("offline", offline);
     window.addEventListener(boardSessionChanged, identity);
     window.addEventListener(accountChanged, identity);
     window.addEventListener("storage", identity);
     return () => {
-      live = false;
+      ++accessCheck.current;
       window.removeEventListener(metadataChanged, refresh);
+      window.removeEventListener("online", refresh);
+      window.removeEventListener("offline", offline);
       window.removeEventListener(boardSessionChanged, identity);
       window.removeEventListener(accountChanged, identity);
       window.removeEventListener("storage", identity);
     };
-  }, [workflowId, templateTest, explicitLocalDraft, boardAccess]);
+  }, [templateTest, explicitLocalDraft, boardAccess, refreshRole, deny]);
+  useEffect(()=>{
+    if(!pause)return;
+    const timer=window.setInterval(()=>void refreshRole(),10000);
+    return ()=>clearInterval(timer);
+  },[pause,refreshRole]);
   const initialization = readWorkflowInitialization(workflowId, templateTest);
   const isLocalDraft = explicitLocalDraft;
   const collaborationTemplatesEnabled =
@@ -916,29 +924,13 @@ export default function WorkflowEditor({
 
   // Only refresh authorization. Graph synchronization belongs to Yjs.
   const unlocking = useRef(false);
-  const accessCheck = useRef(0);
-  const refreshRole = useCallback(async () => {
-    const request = ++accessCheck.current;
-    try {
-      const result = await fetchWorkflowDocument(workflowId);
-      if (request !== accessCheck.current || !result?.board.accessRole)
-        return false;
-      const accessRole = result.board.accessRole;
-      setAuthorizedMetadata((previous) =>
-        previous && previous.accessRole !== accessRole
-          ? { ...previous, accessRole }
-          : previous,
-      );
-      return true;
-    } catch {
-      return false;
-    }
-  }, [workflowId]);
-  const checkRole = boardAccess === "authorized" && Boolean(remoteProjectId);
-  const readOnlyBoard =
+  const checkRole = boardAccess === "authorized" && Boolean(getRegisteredAccountId());
+  const viewerProjection =
     demoRoom?.role === "viewer" ||
     authorizedMetadata?.accessRole === "viewer" ||
     authorizedMetadata?.accessRole === "guest-viewer";
+  const [syncPaused, setSyncPaused] = useState(false);
+  const readOnlyBoard = viewerProjection || Boolean(pause) || (checkRole && syncPaused);
   const [connectionEpoch, setConnectionEpoch] = useState(0);
   const { isBoardLocked, canEditBoard, mayWrite, toggle } = useBoardLock(
     workflowId,
@@ -960,8 +952,21 @@ export default function WorkflowEditor({
     historyGuard,
     mayWrite,
     demoRoom,
-    readOnlyBoard,
+    viewerProjection,
   );
+  useLayoutEffect(() => {
+    const role = authorizedMetadata?.accessRole;
+    const old = previousRole.current;
+    if (old && role && viewerProjection !== (old === "viewer" || old === "guest-viewer")) {
+      setApplication(false);
+      setChange({viewer:viewerProjection, saved:savedStatus.current});
+    }
+    previousRole.current=role;
+    if (collab.durability.receipt) confirmedRevision.current = collab.durability.receipt.moduleRevisions.workflow;
+    const revision = confirmedRevision.current;
+    savedStatus.current=(revision == null ? "尚無伺服器確認紀錄" : "上次伺服器確認版本 R"+revision)
+      + (collab.durability.saved ? " · 已確認儲存" : " · 最新變更尚未確認");
+  }, [authorizedMetadata?.accessRole, viewerProjection, collab.durability]);
   useEffect(() => {
     if (!checkRole) return;
     const check = () => {
@@ -979,6 +984,10 @@ export default function WorkflowEditor({
   useLayoutEffect(() => {
     if (boardAccess === "authorized") setConnectionEpoch((value) => value + 1);
   }, [boardAccess, collab.connected, collab.ready]);
+  useLayoutEffect(() => {
+    // A reconnect authenticates the socket before a fresh sync can permit writes.
+    setSyncPaused(!collab.connected || !collab.ready || !collab.durability.synced);
+  }, [collab.connected, collab.ready, collab.durability.synced]);
   const threads = useBoardComments(collab.commentStore);
   const currentParticipant = collab.collaborators.find(
     (participant) => participant.isSelf,
@@ -1179,6 +1188,7 @@ export default function WorkflowEditor({
     );
   const anonymousGuestEditor =
     authorizedMetadata?.accessRole === "guest-editor" &&
+    (memberSession?.kind !== "member" || !memberSession.personal) &&
     !authorizedMetadata.projectId &&
     !authorizedMetadata.directTeamId;
   const canExecute =
@@ -1265,6 +1275,7 @@ export default function WorkflowEditor({
   }, [activeRunId, run?.id, selectedSharedRunId, sharedRuns]);
   useEffect(() => {
     if (!boardDeleted) return;
+    if (!demoRoom) return deny("deleted");
     setBoardAccess("denied");
     setBoardAccessError(
       demoRoom
@@ -4600,6 +4611,14 @@ export default function WorkflowEditor({
                   }
                 }}
               >
+                {pause && <AccessWarning issue={pause} />}
+                {application && viewerProjection && <AccessDialog title="申請編輯權限" close={()=>setApplication(false)}>
+                  <AccessApplication boardId={workflowId} viewer />
+                </AccessDialog>}
+                {change && <AccessDialog title={change.viewer?"你的權限已變更":"你已取得編輯權限"} close={()=>setChange(undefined)}>
+                  <p>{change.viewer?"白板管理者已將你的權限從編輯者變更為檢視者。目前只能查看白板內容。":"請確認白板鎖定及連線狀態後再編輯。"}</p>
+                  <p>{change.saved}</p>
+                </AccessDialog>}
                 {deletedDraft !== undefined && (
                   <aside className="editor-tool-panel" role="alert">
                     <p>{t(language, "deletedObjectDraftNotice")}</p>
@@ -4619,6 +4638,7 @@ export default function WorkflowEditor({
                 {workflowHeader &&
                   createPortal(
                     <>
+                      {viewerProjection && checkRole && <button className="team-secondary" disabled={!!pause} onClick={()=>setApplication(true)}>唯讀 · 申請編輯權限</button>}
                       <button
                         ref={commentOverviewButton}
                         type="button"

@@ -57,9 +57,9 @@ test('S06 rename, visibility and guarded cross-team move',async()=>{
  const f=fixture();await f.repo.update(owner,'project',{...data,name:'Changed',privacy:'Public'});assert.deepEqual(f.writes[0].a,['team','Changed','',null,owner.id,'Public','project']);
  const g=fixture({board:true});await assert.rejects(g.repo.update(owner,'project',{...data,teamId:'other'}),{status:409});assert.equal(g.writes.length,0);
 });
-test('S06 external assignment needs verified recipient; external editor cannot manage grants',async()=>{
+test('S06 external assignment accepts registered unverified recipient; external editor cannot manage grants',async()=>{
  const input={members:[{email:outsider.email,role:'檢視者'}]};
- const f=fixture();await assert.rejects(f.repo.replaceMembers(owner,'project',input),{status:403});assert.equal(f.writes.length,0);
+ const f=fixture();await f.repo.replaceMembers(owner,'project',input);assert.deepEqual(f.writes[0].a,['project',outsider.id,'檢視者','external']);
  const g=fixture({verified:true});await g.repo.replaceMembers(owner,'project',input);assert.deepEqual(g.writes[0].a,['project',outsider.id,'檢視者','external']);
  const h=fixture({existing:{source:'external',role:'檢視者'}});await h.repo.replaceMembers(owner,'project',input);assert.equal(h.writes.length,1);
  const j=fixture({memberSource:'external',memberRole:'編輯者'});await assert.rejects(j.repo.replaceMembers(outsider,'project',input),{status:403});assert.equal(j.writes.length,0);
