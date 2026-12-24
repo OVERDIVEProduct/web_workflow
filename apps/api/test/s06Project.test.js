@@ -14,7 +14,7 @@ test('S06 project privacy and role matrix, including departed internal member',(
   const a=projectAccess({...base,...ctx},actor.id);assert.equal(a.canView,view);assert.equal(a.canManage,manage);assert.equal(a.canCreateBoard,manage);
  }
 });
-function fixture({names=[],board=false,teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private'}={}){
+function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private',failOn=null,journal}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
  if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
  if(sql==='SELECT id,name FROM projects WHERE team_id=?'){assert.equal(a[0],'team');return [names];}
@@ -24,14 +24,16 @@ function fixture({names=[],board=false,teamRole='檢視者',memberSource=null,me
  if(sql.startsWith('SELECT id FROM teams')){events.push('lock-team');return [[{id:'team'}]];}
  if(sql.startsWith('SELECT t.owner_user_id'))return [[{ownerId:owner.id,role:a[0]===owner.id?'擁有者':teamRole}]];
  if(sql.startsWith('SELECT u.id FROM team_members'))return [ownerFound?[{id:owner.id}]:[]];
- if(sql.startsWith('SELECT id FROM boards')){assert.match(sql,/FOR UPDATE/);assert.doesNotMatch(sql,/deleted_at/);return [board?[{id:'board'}]:[]];}
+ if(sql==='SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE')return [board?[{id:'active-board'}]:[]];
+ if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NULL')){assert.match(sql,/FOR UPDATE/);return [board?[{id:'active-board'}]:[]];}
+ if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NOT NULL')){assert.match(sql,/FOR UPDATE/);return [deletedBoards.map(id=>({id}))];}
  if(sql.startsWith('SELECT u.email,m.role'))return [[]];
  if(sql.startsWith('SELECT u.id,tm.user_id'))return [[{id:outsider.id,teamUserId:null,emailVerified:verified}]];
  if(sql.startsWith('SELECT source,role'))return [existing?[existing]:[]];
  if(sql.startsWith('SELECT pm.user_id'))return [[]];
- if(/^(INSERT|UPDATE|DELETE)/.test(sql)){writes.push({sql,a});return [{affectedRows:1}];}
+ if(/^(INSERT|UPDATE|DELETE)/.test(sql)){writes.push({sql,a});if(sql===failOn)throw Error('synthetic cleanup failure');return [{affectedRows:1}];}
  throw Error('Unknown SQL '+sql);
- }};return {repo:createProjectRepository(p),writes,events};
+ }};return {repo:createProjectRepository(p,{journal}),writes,events};
 }
 test('S06 create uses transaction and validated owner; denies viewer',async()=>{
  const f=fixture();const r=await f.repo.create(owner,data);assert.match(r.id,/^[a-f0-9-]{36}$/);assert.deepEqual(f.writes[0].a,[r.id,'team','Project','',null,owner.id,'Private']);assert.deepEqual(f.events,['begin','lock-team','commit','release']);
@@ -50,10 +52,31 @@ test('project lists and direct reads require explicit private access and inherit
  assert.deepEqual(await publicProject.repo.list(outsider),[]);
  assert.equal((await f.repo.list(owner))[0].name,'Project');assert.equal((await f.repo.get(owner,'project')).canManageMembers,true);
 });
-test('S06 deletion locks project and refuses even soft-deleted board references',async()=>{
+test('S06 deletion refuses active boards, removes soft-deleted board dependencies in order, then removes project',async()=>{
  const f=fixture({board:true});await assert.rejects(f.repo.remove(owner,'project'),{status:409});assert.equal(f.writes.length,0);assert.deepEqual(f.events,['begin','lock-team','lock-project','rollback','release']);
  const g=fixture();await g.repo.remove(owner,'project');assert.equal(g.writes[0].sql,'DELETE FROM projects WHERE id=?');
- const h=fixture();await assert.rejects(h.repo.remove(viewer,'project'),{status:404});assert.equal(h.writes.length,0);
+ const h=fixture({deletedBoards:['deleted-a','deleted-b']});await h.repo.remove(owner,'project');
+ assert.deepEqual(h.writes.map(({sql,a})=>[sql,a]),[
+  ['DELETE FROM workflows WHERE board_id=?',['deleted-a']],
+  ['DELETE FROM comments WHERE board_id=? AND comment_id<>thread_id',['deleted-a']],
+  ['DELETE FROM comments WHERE board_id=? AND comment_id=thread_id',['deleted-a']],
+  ['DELETE FROM boards WHERE id=? AND project_id=? AND deleted_at IS NOT NULL',['deleted-a','project']],
+  ['DELETE FROM workflows WHERE board_id=?',['deleted-b']],
+  ['DELETE FROM comments WHERE board_id=? AND comment_id<>thread_id',['deleted-b']],
+  ['DELETE FROM comments WHERE board_id=? AND comment_id=thread_id',['deleted-b']],
+  ['DELETE FROM boards WHERE id=? AND project_id=? AND deleted_at IS NOT NULL',['deleted-b','project']],
+  ['DELETE FROM projects WHERE id=?',['project']],
+ ]);
+ const denied=fixture();await assert.rejects(denied.repo.remove(viewer,'project'),{status:404});assert.equal(denied.writes.length,0);
+});
+test('S06 project deletion rollback and audit stay in the same transaction',async()=>{
+ const failed=fixture({deletedBoards:['deleted'],failOn:'DELETE FROM comments WHERE board_id=? AND comment_id=thread_id'});
+ await assert.rejects(failed.repo.remove(owner,'project'),/synthetic cleanup failure/);
+ assert.ok(failed.events.includes('rollback'));assert.ok(!failed.events.includes('commit'));
+ const audit=[];const journal={async capture(db,type,id){audit.push(['capture',type,id]);return {state:{resource:{id}},audience:[]};},async append(db,event){audit.push(['append',event.action,event.id]);}};
+ const success=fixture({deletedBoards:['deleted'],journal});await success.repo.remove(owner,'project');
+ assert.deepEqual(audit,[['capture','project','project'],['append','project.deleted','project']]);
+ assert.equal(success.events.at(-2),'commit');
 });
 test('S06 rename, visibility and guarded cross-team move',async()=>{
  const f=fixture();await f.repo.update(owner,'project',{...data,name:'Changed',privacy:'Public'});assert.deepEqual(f.writes[0].a,['team','Changed','',null,owner.id,'Public','project']);
