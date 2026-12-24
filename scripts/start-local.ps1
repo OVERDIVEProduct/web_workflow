@@ -16,6 +16,9 @@ $rootEnvPath = Join-Path $repoRoot '.env.local'
 $webEnvPath = Join-Path $repoRoot 'apps\web\.env.local'
 $executionMysqlPassword = $null
 $previousNodeEnvironment = $env:NODE_ENV
+$cookieEnvironmentKeys = @('GOOGLE_COOKIE_SECURE', 'API_CORS_ORIGIN', 'OVERDRIVE_BOARD_ALLOWED_ORIGINS', 'GOOGLE_OAUTH_FRONTEND_URL', 'GOOGLE_OAUTH_REDIRECT_URI', 'PASSWORD_RESET_FRONTEND_URL', 'APP_PUBLIC_URL', 'OVERDRIVE_CLOUDFLARE_INGRESS')
+$previousCookieEnvironment = @{}
+foreach ($key in $cookieEnvironmentKeys) { $previousCookieEnvironment[$key] = [Environment]::GetEnvironmentVariable($key, 'Process') }
 $localFrontendUrl = "http://127.0.0.1:$WebPort"
 $localApiUrl = "http://127.0.0.1:$ApiPort"
 
@@ -76,8 +79,14 @@ function Wait-ForApi([int]$Port, [int]$TimeoutSeconds = 30) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S14") { return $health.Content }
-    } catch { }
+      $state = $health.Content | ConvertFrom-Json
+      if ($health.StatusCode -eq 200 -and $state.schemaVersion -eq "V4.2-S14") {
+        if ($state.cookieSecurity.secure -ne $false -or $state.cookieSecurity.localHttp -ne $true) {
+          throw '[Cookie] 現有 API 不是本機 HTTP 模式，請停止舊 API 後重新啟動。 Existing API is not in local HTTP mode; stop it and restart.'
+        }
+        return $health.Content
+      }
+    } catch { if ($_.Exception.Message -match '^\[Cookie\]') { throw } }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
   throw "API did not pass the database health check within $TimeoutSeconds seconds. Check the API terminal and stop any older API process."
@@ -144,6 +153,7 @@ if ($AnonymousDev -and (Test-Port '127.0.0.1' $ExecutionPort)) { throw 'Stop the
 $apiAlreadyRunning = Test-Port '127.0.0.1' $ApiPort
 if ($AnonymousDev -and $apiAlreadyRunning) { throw 'Stop the running API before enabling anonymous development mode so the selected access mode is unambiguous.' }
 if (-not $apiAlreadyRunning) {
+  $env:NODE_ENV = 'development'
   $env:PORT = [string]$ApiPort
   $env:API_CORS_ORIGIN = "http://127.0.0.1:$WebPort,http://localhost:$WebPort"
   $env:OVERDRIVE_BOARD_ALLOWED_ORIGINS = "http://127.0.0.1:$WebPort,http://localhost:$WebPort"
@@ -153,6 +163,9 @@ if (-not $apiAlreadyRunning) {
   $env:GOOGLE_OAUTH_REDIRECT_URI = "$localApiUrl/auth/google/callback"
   $env:GOOGLE_OAUTH_FRONTEND_URL = $localFrontendUrl
   $env:GOOGLE_COOKIE_SECURE = 'false'
+  $env:OVERDRIVE_CLOUDFLARE_INGRESS = '0'
+  $env:PASSWORD_RESET_FRONTEND_URL = "$localFrontendUrl/reset-password"
+  $env:APP_PUBLIC_URL = $localFrontendUrl
 
   Write-Host 'Starting API and checking the database connection...' -ForegroundColor Cyan
   Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
@@ -215,4 +228,5 @@ Write-Host 'Restart Vite after changing environment variables.' -ForegroundColor
   $env:OVERDRIVE_ANONYMOUS_DEV_ALLOWED_IPS = $null
   $env:MYSQL_PASSWORD = $null
   $env:NODE_ENV = $previousNodeEnvironment
+  foreach ($key in $cookieEnvironmentKeys) { [Environment]::SetEnvironmentVariable($key, $previousCookieEnvironment[$key], 'Process') }
 }

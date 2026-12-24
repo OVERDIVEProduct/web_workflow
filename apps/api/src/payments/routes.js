@@ -4,6 +4,7 @@ import { parseForm } from './ecpay.js';
 import { PaymentError } from './errors.js';
 import { receiveNotification } from './notifications.js';
 import { createOrder, createPayment, ownedOrder, publicOrder, orderListQuery } from './orders.js';
+import { createAllowedOrigins, isAllowedOrigin, protectMutationOrigin } from '../security/requestOrigin.js';
 
 async function readBody(req, limit) {
   const chunks = [];
@@ -51,9 +52,10 @@ export function createPaymentHandler({ store, config, pool, authenticate = getAc
       // 會員 API 僅允許已設定的前端來源；不沿用全站開發用的 CORS 萬用字元。
       const appOrigin = config?.appOrigin ?? res.getHeader('Access-Control-Allow-Origin') ?? process.env.APP_PUBLIC_URL;
       res.removeHeader('Access-Control-Allow-Origin');
-      if (req.headers.origin && req.headers.origin !== appOrigin) throw new PaymentError(403, '不允許的付款來源。');
-      if (req.method === 'POST' && req.headers.origin !== appOrigin) throw new PaymentError(403, '建單請求缺少有效來源。');
-      if (req.headers.origin && req.headers.origin === appOrigin) {
+      const origins = createAllowedOrigins([appOrigin]);
+      if (protectMutationOrigin(req, res, path, origins)) return true;
+      if (req.headers.origin !== undefined && !isAllowedOrigin(req, origins)) { json(res, 403, { code: 'CSRF_ORIGIN_DENIED' }); return true; }
+      if (isAllowedOrigin(req, origins)) {
         res.setHeader('Access-Control-Allow-Origin', appOrigin);
         res.setHeader('Access-Control-Allow-Credentials', 'true');
         res.setHeader('Vary', 'Origin');

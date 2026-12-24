@@ -106,3 +106,7 @@ API：
 - `PUT /api/members/:id`，body 為 `{ "displayName": "..." }`
 - `POST /api/register`，接收 `email`、`displayName` 和 `password`
 - `POST /api/account/verify`，接收 `email` 和 `password`
+
+登入、註冊、帳號修改與其他寫入 API 的來源規則、OAuth／付款例外、完整路由盤點及測試方式，請見 [CSRF 防護](../../docs/csrf-protection.md)。
+
+Session、OAuth state 與驗證交接的共用 Cookie 政策、啟動檢查及本機／正式部署方式，請見 [Cookie 安全設定](../../docs/cookie-security.md)。

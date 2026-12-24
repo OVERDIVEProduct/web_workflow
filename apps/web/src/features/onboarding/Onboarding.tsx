@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { csrfAwareFetch as fetch } from '../security/csrf';
 import { createPortal } from 'react-dom';
 import { apiBaseUrl } from '../profile/api/apiBase';
 import { Spotlight } from './Spotlight';

@@ -2,6 +2,10 @@
 
 登入／註冊頻率限制、可信代理與安全事件設定，請見 [API 安全設定](apps/api/README.md#登入與註冊安全--authentication-security)。
 
+登入與帳號修改、其他寫入 API 的 Origin 規則、OAuth／付款通知例外及驗收方式，請見 [CSRF 防護與路由盤點](docs/csrf-protection.md)。
+
+正式 HTTPS、本機 HTTP 與 Cloudflare／Docker 的 Cookie 設定及驗收，請見 [Cookie 安全設定](docs/cookie-security.md)。
+
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&labelColor=555555)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&labelColor=555555)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&labelColor=555555)

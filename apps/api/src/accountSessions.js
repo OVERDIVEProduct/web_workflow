@@ -1,7 +1,8 @@
 import { diagnostic } from "./diagnostics/log.js";
 import { createHash, randomBytes } from 'node:crypto';
+import { cookieNames } from './security/cookies.js';
 
-export const accountSessionCookie = 'overdrive_account_session';
+export const accountSessionCookie = cookieNames.session;
 export const accountSessionMaxAge = 30 * 24 * 60 * 60;
 
 export function getCookie(req, name) {

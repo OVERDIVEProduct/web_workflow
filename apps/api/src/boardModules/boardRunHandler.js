@@ -6,13 +6,13 @@ import { planExecutionTarget, runWorkflow, validateGraph, runNodeStep } from "..
 import { getAccountSession, authorizeBoardSession } from "../accountSessions.js";
 import { RunStore, boardRunCapacity } from "../runStore.js";
 import { boardRunOwner } from "./boardRunOwnership.js";
+import { requiresOrigin, isAllowedOrigin } from '../security/requestOrigin.js';
 
 // The private Board Run store is deliberately not exposed to the legacy /api/runs routes.
 export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAdapter, anonymousDevAdapter,
   boardExecutionOrigins, active, watchBoardDeletion, json, runStore = new RunStore({ active, ...boardRunCapacity() }) }) {
   return async function handleBoardRun(req, res, boardRunMatch, { step = false } = {}) {
-    const origin = req.headers.origin;
-    if (origin && !boardExecutionOrigins.has(origin)) return json(res, 403, { error: "Board execution origin is not allowed." });
+    if ((requiresOrigin(req, '') || req.headers.origin !== undefined) && !isAllowedOrigin(req, boardExecutionOrigins)) return json(res, 403, { code: 'CSRF_ORIGIN_DENIED' });
     try {
       const getSession = (db, request) => anonymousDevAdapter
         ? anonymousDevAdapter.getSession(db, request)

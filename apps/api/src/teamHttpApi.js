@@ -1,18 +1,19 @@
 import { getAccountSession } from './accountSessions.js';
 import { readJsonBody } from './readJsonBody.js';
 import { createTeamRepository } from './teamRepository.js';
+import { protectMutationOrigin } from './security/requestOrigin.js';
 const reply=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return true;};
 export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,journal,repository=createTeamRepository(pool,{journal})}) {
   const team=pathname.match(/^\/api\/teams(?:\/([^/]+)(?:\/(members|invitations)(?:\/([^/]+))?)?)?$/);
   const inbox=pathname.match(/^\/api\/team-invitations(?:\/([^/]+)\/(accept|reject))?$/);
   if(!team&&!inbox)return false;
+  if(protectMutationOrigin(req,res,pathname,allowedOrigins))return true;
   try {
     const actor=await getAccountSession(pool,req);
     if(!actor)return reply(res,401,{error:'請先登入。'});
     const method=req.method;
     let body={};
     if(method!=='GET') {
-      if(!allowedOrigins.has(req.headers.origin))return reply(res,403,{error:'來源未授權。'});
       body=await readJsonBody(req,32768);
       if(!body||typeof body!=='object'||Array.isArray(body))return reply(res,400,{error:'資料格式錯誤。'});
       if(body.expectedAccountId!==actor.id)return reply(res,409,{error:'會員工作階段已變更，請重新整理。'});

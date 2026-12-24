@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { rejectUntrustedOrigin } from '../security/requestOrigin.js';
 import { getAccountSession } from '../accountSessions.js';
 import { readJsonBody } from '../readJsonBody.js';
 import { projectAccess, readProjectContext } from '../projectAccess.js';
@@ -100,7 +101,7 @@ export async function handleBoardOwnershipRequest({req,res,pathname,pool,reposit
   const send=(status,value)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(value));return true;};
   try{
     if(req.method!==(match[2]?'POST':'PATCH'))return send(405,{error:'Method not allowed'});
-    if(!req.headers.origin||!allowedOrigins.has(req.headers.origin))return send(403,{error:'來源未授權。'});
+    if(rejectUntrustedOrigin(req,res,allowedOrigins))return true;
     const session=await getAccountSession(pool,req);
     if(!session)return send(401,{error:'請先登入。'});
     const input=await readJsonBody(req,16384);

@@ -1,4 +1,5 @@
 import { apiBaseUrl } from './apiBase.ts';
+import { csrfAwareFetch as fetch } from '../../security/csrf';
 import { accountSessionRevision, advanceAccountSessionRevision, confirmAccountSession, invalidateAccountSession, markAccountSessionUnavailable } from '../accountSessionStore.ts';
 import { getPreferences } from '../../preferences/preferences.ts';
 import { t } from '../../preferences/translations.ts';
@@ -222,11 +223,9 @@ async function requestCurrentAccount(revision: number): Promise<AccountProfile |
 }
 
 export async function signOutAccount() {
-  try {
-    await fetch(`${apiBaseUrl}/api/account/logout`, { method: 'POST', credentials: 'include' });
-  } finally {
-    clearRegisteredAccountDetails();
-  }
+  const response = await fetch(`${apiBaseUrl}/api/account/logout`, { method: 'POST', credentials: 'include' });
+  if (!response.ok) throw new Error(t(getPreferences().language, 'logoutFailed'));
+  clearRegisteredAccountDetails();
 }
 
 export async function saveAccountProfile(displayName: string) {

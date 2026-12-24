@@ -6,6 +6,8 @@ OVERDRIVE 使用獨立的 `overdrive` Compose 專案。Docker 版的網站與 My
 
 以下 PowerShell 指令都從專案根目錄執行。
 
+`infra/start.ps1` 預設合併 `compose.local.yaml`，僅供 loopback HTTP 開發；`-Ngrok` 使用正式 HTTPS 設定，不合併該覆寫檔。單獨 `compose.yaml` 及固定網域部署強制 Secure Cookie。模式、必要公開網址及驗收見 [Cookie 安全設定](../docs/cookie-security.md)。
+
 ## 啟動與維護
 
 ```powershell
@@ -14,7 +16,7 @@ docker compose -f infra/compose.yaml ps
 docker compose -f infra/compose.yaml logs --tail 100 gateway api execution collaboration mysql
 ```
 
-首次啟動會建立本機密碼檔和兩個資料卷。全新 MySQL 資料卷只執行 [S14 初始化 SQL](../mysql/S14_全新資料庫初始化.sql)，直接建立修訂 015 的 32 張表。既有資料卷不會自動升級。
+首次啟動會建立本機密碼檔和兩個資料卷。全新 MySQL 資料卷只執行 [S14 初始化 SQL](../mysql/S14_全新資料庫初始化.sql)，直接建立修訂 016 的 33 張表。既有資料卷不會自動升級。
 
 **已有容器資料時**，先按[備份和還原](#備份和還原)保存資料並核對 [S14 架構](../docs/DATABASE_ARCHITECTURE.md)。若版本不符，交由維護者在另一個環境演練。不要刪除資料卷或重匯初始化檔。
 
@@ -112,7 +114,7 @@ docker compose -p overdrive-recovery -f infra/compose.yaml exec mysql mysql --de
 
 ```powershell
 docker compose -p overdrive-recovery -f infra/compose.yaml run --build --rm --no-deps --entrypoint tar collaboration -xzf '/backups/<UTC 時間>/collaboration.tar.gz' -C /data/collaboration
-docker compose -p overdrive-recovery -f infra/compose.yaml up --build --wait
+docker compose -p overdrive-recovery -f infra/compose.yaml -f infra/compose.local.yaml up --build --wait
 ```
 
 開啟 `http://127.0.0.1:8089` 檢查網站及資料。完成後，可停止復原環境並清掉本次 PowerShell 設定。

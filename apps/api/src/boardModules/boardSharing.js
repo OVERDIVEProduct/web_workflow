@@ -1,6 +1,7 @@
 import { readJsonBody } from '../readJsonBody.js';
 import { getAccountSession, isMemberSession } from '../accountSessions.js';
 import { createBoardShareRepository } from './boardShareRepository.js';
+import { protectMutationOrigin } from '../security/requestOrigin.js';
 
 const reply=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return true;};
 const rates=new Map();
@@ -19,11 +20,11 @@ export async function handleBoardSharingRequest({req,res,pathname,pool,allowedOr
   const inbox=pathname.match(/^\/api\/board-guest-invitations(?:\/([^/]+)\/(accept|reject))?$/);
   const board=pathname.match(/^\/api\/boards\/([^/]+)\/(sharing|guests|email-registration|access-requests)(?:\/([^/]+))?$/);
   if(!inbox&&!board)return false;
+  if(protectMutationOrigin(req,res,pathname,allowedOrigins))return true;
   try{
     const actor=await getAccountSession(pool,req);if(!actor)return reply(res,401,{error:'請先登入。'});
     const method=req.method;let body={};
     if(method!=='GET'){
-      if(!allowedOrigins.has(req.headers.origin))return reply(res,403,{error:'來源未授權。'});
       body=await readJsonBody(req,32000);
       if(!body||typeof body!=='object'||Array.isArray(body))return reply(res,400,{error:'資料格式錯誤。'});
       if(body.expectedAccountId!==actor.id)return reply(res,409,{error:'會員工作階段已變更，請重新整理。'});

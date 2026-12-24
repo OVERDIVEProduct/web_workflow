@@ -18,6 +18,8 @@ import { createAuthProtection, setAuthRetryHeaders } from './security/authProtec
 import { createClientIpResolver } from './security/clientIp.js';
 import { readPasswordResetConfig } from './security/passwordReset.js';
 import { createPasswordResetRequestHandler } from './security/passwordResetHttp.js';
+import { createAllowedOrigins, requestOrigin, protectMutationOrigin, rejectUntrustedOrigin, matchesOAuthState } from './security/requestOrigin.js';
+import { createCookiePolicy, cookieNames } from './security/cookies.js';
 import {
   createHash,
   createHmac,
@@ -58,6 +60,8 @@ import { MysqlPaymentStore } from "./payments/store.js";
 import { createPaymentHandler } from "./payments/routes.js";
 import { startReconciliation } from "./payments/reconciliation.js";
 
+// Validate before opening database connections or listening on any interface.
+const cookiePolicy = createCookiePolicy();
 const port = Number(process.env.PORT ?? 8787);
 const host = process.env.API_BIND_HOST ?? "127.0.0.1";
 const corsOrigin = process.env.API_CORS_ORIGIN ?? "";
@@ -65,10 +69,10 @@ const googleClientId = process.env.GOOGLE_OAUTH_CLIENT_ID ?? "";
 const googleClientSecret = process.env.GOOGLE_OAUTH_CLIENT_SECRET ?? "";
 const googleRedirectUri = process.env.GOOGLE_OAUTH_REDIRECT_URI ?? "";
 const googleFrontendUrl = process.env.GOOGLE_OAUTH_FRONTEND_URL ?? "";
-const passwordResetFrontendUrl = process.env.PASSWORD_RESET_FRONTEND_URL ?? "http://127.0.0.1:5173/reset-password";
+const passwordResetFrontendUrl = process.env.PASSWORD_RESET_FRONTEND_URL ||
+  ((googleFrontendUrl || process.env.APP_PUBLIC_URL) ? new URL('/reset-password', googleFrontendUrl || process.env.APP_PUBLIC_URL).href : "http://127.0.0.1:5173/reset-password");
 const passwordResetConfig = readPasswordResetConfig();
 const resolvePasswordResetIp = createClientIpResolver(process.env.AUTH_TRUSTED_PROXIES, { trustedHosts: process.env.AUTH_TRUSTED_PROXY_HOSTS });
-const googleCookieSecure = process.env.GOOGLE_COOKIE_SECURE === "true";
 const verificationCodeTtlMs = 10 * 60_000;
 const verificationCodeMaxAttempts = 5;
 const verificationCodeCharset = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
@@ -105,10 +109,11 @@ const boardAclAdapter = createMemberBoardAclAdapter(pool);
 const anonymousDevAdapter = null;
 if (process.env.OVERDRIVE_ANONYMOUS_DEV === '1') throw Error('S14 removed database-backed anonymous development sessions.');
 
-const boardOrigins = new Set(
+const boardOrigins = createAllowedOrigins(
   [
     ...corsOrigin.split(",").map((value) => value.trim()),
     googleFrontendUrl,
+    paymentConfig?.appOrigin,
     ...(process.env.OVERDRIVE_BOARD_ALLOWED_ORIGINS ?? "")
       .split(",")
       .map((value) => value.trim()),
@@ -119,9 +124,9 @@ const boardOrigins = new Set(
 );
 const protectAuth = createAuthProtection();
 function setCorsHeaders(req, res) {
-  const requestOrigin = req.headers.origin;
+  const origin = requestOrigin(req);
   const allowOrigin =
-    requestOrigin && boardOrigins.has(requestOrigin) ? requestOrigin : null;
+    origin && boardOrigins.has(origin) ? origin : null;
 
   if (allowOrigin) {
     res.setHeader("Access-Control-Allow-Origin", allowOrigin);
@@ -145,10 +150,6 @@ function sendJson(res, status, body) {
     "Cache-Control": "no-store",
   });
   res.end(JSON.stringify(body));
-}
-
-function cookieOptions(maxAge) {
-  return `Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${googleCookieSecure ? "; Secure" : ""}`;
 }
 
 function googleConfigured() {
@@ -183,7 +184,7 @@ function signedHandoff(payload) {
 }
 
 function readVerificationHandoff(req) {
-  const raw = getCookie(req, "google_verification_handoff");
+  const raw = getCookie(req, cookieNames.verification);
   const [payload, signature, extra] = raw.split(".");
   if (!payload || !signature || extra || !googleClientSecret) return null;
   const expectedSignature = sessionSignature(payload);
@@ -208,10 +209,9 @@ function readVerificationHandoff(req) {
 
 
 function setSessionCookie(res, token, maxAge = accountSessionMaxAge) {
-  const lifetime = maxAge === null ? '' : `; Max-Age=${maxAge}`;
   res.setHeader(
     "Set-Cookie",
-    `${accountSessionCookie}=${encodeURIComponent(token)}; Path=/; HttpOnly; SameSite=Lax${lifetime}${googleCookieSecure ? "; Secure" : ""}`,
+    cookiePolicy.serialize(accountSessionCookie, token, maxAge),
   );
 }
 
@@ -233,7 +233,10 @@ async function replaceAccountSession(req, accountId) {
 const diagnosticRates = new Map();
 const server = http.createServer(withRequestDiagnostics(async (req, res) => {
   setCorsHeaders(req, res);
-  if (req.method === "OPTIONS") return sendJson(res, 204, {});
+  if (req.method === "OPTIONS") {
+    if (req.headers.origin !== undefined && rejectUntrustedOrigin(req, res, boardOrigins)) return;
+    return sendJson(res, 204, {});
+  }
 
   let url;
   try {
@@ -242,10 +245,11 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
     return sendJson(res, 400, { error: "Invalid request URL" });
   }
 
+  if (protectMutationOrigin(req, res, url.pathname, boardOrigins)) return;
+
   try {
     if (url.pathname === "/diagnostics/client" && req.method === "POST") {
       if (!diagnosticsEnabled) return sendJson(res, 404, {});
-      if (!boardOrigins.has(req.headers.origin)) return sendJson(res, 403, {});
       const session = await getAccountSession(pool, req);
       if (!session) return sendJson(res, 401, {});
       const minute = Math.floor(Date.now()/60000);
@@ -261,7 +265,6 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
     if (url.pathname === "/api/notifications") {
       const post = req.method === "POST";
       if (!post && req.method !== "GET") return sendJson(res,405,{});
-      if (post && !boardOrigins.has(req.headers.origin)) return sendJson(res,403,{});
       const session = await getAccountSession(pool,req);
       const params=url.searchParams;
       if (!session || session.id !== params.get('account')) return sendJson(res,401,{});
@@ -277,7 +280,6 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
     if (url.pathname === "/api/comment-notifications") {
       const post = req.method === "POST";
       if (!post && req.method !== "GET") return sendJson(res, 405, {});
-      if (post && !boardOrigins.has(req.headers.origin)) return sendJson(res, 403, {});
       const session = await getAccountSession(pool, req);
       if (!session || session.id !== url.searchParams.get("account")) return sendJson(res, 401, {});
       const read = post ? url.searchParams.get("read") : null;
@@ -324,8 +326,6 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       ["/api/auth/logout", "/api/account/logout"].includes(url.pathname) &&
       req.method === "POST"
     ) {
-      if (!req.headers.origin || !boardOrigins.has(req.headers.origin))
-        return sendJson(res, 403, { error: "來源未授權。" });
       const session = await getAccountSession(pool, req);
       if (session) {
         await pool.execute(
@@ -334,18 +334,11 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
         );
         closeMetadataAndBoardSession(session.tokenHash);
       }
-      setSessionCookie(res, "", 0);
+      res.setHeader('Set-Cookie', Object.values(cookieNames).map(name => cookiePolicy.clear(name)));
       return sendJson(res, 200, { ok: true });
     }
     if (isLegacyGuestRoute(url.pathname))
       return sendJson(res, 410, { error: "匿名白板邀請已停用，請改用「分享」邀請會員。" });
-    if (
-      boardAclAdapter.supportsPersonalBoards === true &&
-      url.pathname.startsWith("/api/boards") &&
-      !["GET", "HEAD"].includes(req.method) &&
-      (!req.headers.origin || !boardOrigins.has(req.headers.origin))
-    )
-      return sendJson(res, 403, { error: "來源未授權。" });
     if (url.pathname === "/api/auth/anonymous-session") {
       return sendJson(res, 410, { error: '舊匿名工作階段已退場，請使用範例白板。' });
     }
@@ -382,7 +375,7 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       const state = randomBytes(32).toString("base64url");
       res.setHeader(
         "Set-Cookie",
-        `google_oauth_state=${encodeURIComponent(state)}; ${cookieOptions(600)}`,
+        cookiePolicy.serialize(cookieNames.oauthState, state, 600),
       );
       const authorizationUrl = new URL(
         "https://accounts.google.com/o/oauth2/v2/auth",
@@ -405,13 +398,10 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
     if (req.method === "GET" && url.pathname === "/auth/google/callback") {
       if (!googleConfigured())
         return sendJson(res, 503, { error: "Google 登入尚未設定。" });
-      const expectedState = getCookie(req, "google_oauth_state");
+      const expectedState = getCookie(req, cookieNames.oauthState);
       const returnedState = url.searchParams.get("state") ?? "";
-      res.setHeader("Set-Cookie", `google_oauth_state=; ${cookieOptions(0)}`);
-      const statesMatch =
-        expectedState.length === returnedState.length &&
-        expectedState.length > 0 &&
-        timingSafeEqual(Buffer.from(expectedState), Buffer.from(returnedState));
+      res.setHeader("Set-Cookie", cookiePolicy.clear(cookieNames.oauthState));
+      const statesMatch = matchesOAuthState(expectedState, returnedState);
       const loginUrl = new URL("/login", googleFrontendUrl);
       if (
         !statesMatch ||
@@ -453,9 +443,9 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
         if (account.googleVerifiedAt) {
           const accountSession = await replaceAccountSession(req, account.id);
           res.setHeader('Set-Cookie', [
-            `google_oauth_state=; ${cookieOptions(0)}`,
-            `google_verification_handoff=; ${cookieOptions(0)}`,
-            `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? '; Secure' : ''}`,
+            cookiePolicy.clear(cookieNames.oauthState),
+            cookiePolicy.clear(cookieNames.verification),
+            cookiePolicy.serialize(cookieNames.session, accountSession.token, accountSessionMaxAge),
           ]);
           loginUrl.searchParams.set('google', 'complete');
         } else {
@@ -477,8 +467,8 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
           }
           const handoffPayload = Buffer.from(JSON.stringify({ id: verificationId, exp: Date.now() + 5 * 60_000 })).toString('base64url');
           res.setHeader('Set-Cookie', [
-            `google_oauth_state=; ${cookieOptions(0)}`,
-            `google_verification_handoff=${encodeURIComponent(signedHandoff(handoffPayload))}; ${cookieOptions(300)}`,
+            cookiePolicy.clear(cookieNames.oauthState),
+            cookiePolicy.serialize(cookieNames.verification, signedHandoff(handoffPayload), 300),
           ]);
           loginUrl.searchParams.set('google', 'verify');
         }
@@ -521,8 +511,6 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       req.method === "POST" &&
       url.pathname === "/api/auth/google/verification"
     ) {
-      if (!req.headers.origin || !boardOrigins.has(req.headers.origin))
-        return sendJson(res, 403, { error: "來源未授權。" });
       const handoff = readVerificationHandoff(req);
       if (!handoff)
         return sendJson(res, 401, {
@@ -600,8 +588,8 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
         }
         const accountSession = await replaceAccountSession(req, accounts[0].id);
         res.setHeader("Set-Cookie", [
-          `google_verification_handoff=; ${cookieOptions(0)}`,
-          `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? "; Secure" : ""}`,
+          cookiePolicy.clear(cookieNames.verification),
+          cookiePolicy.serialize(cookieNames.session, accountSession.token, accountSessionMaxAge),
         ]);
         return sendJson(res, 200, {
           id: accounts[0].id,
@@ -613,73 +601,13 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       }
     }
 
-    if (req.method === "GET" && url.pathname === "/api/auth/google/session") {
-      const rawSession = getCookie(req, "google_login_handoff");
-      res.setHeader("Set-Cookie", `google_login_handoff=; ${cookieOptions(0)}`);
-      const [payload, signature, extra] = rawSession.split(".");
-      if (!payload || !signature || extra || !googleClientSecret)
-        return sendJson(res, 401, {
-          error: "Google 登入狀態已失效，請重新登入。",
-        });
-      const expectedSignature = sessionSignature(payload);
-      const signatureMatches =
-        signature.length === expectedSignature.length &&
-        timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature));
-      if (!signatureMatches)
-        return sendJson(res, 401, {
-          error: "Google 登入狀態無效，請重新登入。",
-        });
-      let session;
-      try {
-        session = JSON.parse(
-          Buffer.from(payload, "base64url").toString("utf8"),
-        );
-      } catch {
-        return sendJson(res, 401, {
-          error: "Google 登入狀態無效，請重新登入。",
-        });
-      }
-      if (
-        !session.id ||
-        !Number.isFinite(session.exp) ||
-        session.exp < Date.now()
-      ) {
-        return sendJson(res, 401, {
-          error: "Google 登入狀態已逾期，請重新登入。",
-        });
-      }
-      const [rows] = await pool.execute(
-        "SELECT id, email, display_name FROM user_accounts WHERE id = ?",
-        [session.id],
-      );
-      if (!rows.length)
-        return sendJson(res, 401, {
-          error: "找不到 Google 帳號，請重新登入。",
-        });
-      const previousSession = await getAccountSession(pool, req);
-      if (previousSession) {
-        await pool.execute(
-          "DELETE FROM account_sessions WHERE token_hash = ?",
-          [previousSession.tokenHash],
-        );
-        closeMetadataAndBoardSession(
-          previousSession.tokenHash,
-        );
-      }
-      const accountSession = await replaceAccountSession(req, rows[0].id);
-      res.setHeader("Set-Cookie", [
-        `google_login_handoff=; ${cookieOptions(0)}`,
-        `${accountSessionCookie}=${encodeURIComponent(accountSession.token)}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${accountSessionMaxAge}${googleCookieSecure ? "; Secure" : ""}`,
-      ]);
-      return sendJson(res, 200, {
-        id: rows[0].id,
-        email: rows[0].email,
-        displayName: rows[0].display_name,
-      });
+    if (url.pathname === "/api/auth/google/session") {
+      // No caller or producer remains for google_login_handoff. OAuth now sets
+      // the session in its state-validated callback or verification POST.
+      return sendJson(res, 410, { code: 'GOOGLE_SESSION_EXCHANGE_RETIRED' });
     }
 
     if (url.pathname === "/api/account/onboarding" && ["GET", "PUT"].includes(req.method)) {
-      if (req.method === "PUT" && !boardOrigins.has(req.headers.origin)) return sendJson(res, 403, {});
       res.setHeader("Cache-Control", "no-store");
       const session = await getAccountSession(pool, req);
       if (!session || session.id !== url.searchParams.get("account")) return sendJson(res, 401, {});
@@ -822,7 +750,8 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
 
     if (req.method === "GET" && url.pathname === "/healthz") {
       await pool.query("SELECT 1");
-      return sendJson(res, 200, { ok: true, database: "up", schemaVersion });
+      return sendJson(res, 200, { ok: true, database: "up", schemaVersion,
+        cookieSecurity: { secure: cookiePolicy.secure, localHttp: cookiePolicy.localHttp } });
     }
 
     if (

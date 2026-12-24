@@ -1,4 +1,5 @@
 import { metadataRequestTimeoutMs } from '../workflow/api/metadataEvents.ts';
+import { csrfAwareFetch as fetch } from '../security/csrf';
 import { getRegisteredAccountId } from '../profile/api/registrationApi.ts';
 import { apiBaseUrl } from '../profile/api/apiBase.ts';
 

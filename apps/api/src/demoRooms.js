@@ -1,4 +1,5 @@
 import { monitorSocketHealth, sendCollaborationFrame } from "./socketHealth.js";
+import { isAllowedOrigin } from './security/requestOrigin.js';
 import { observeSocket } from "./diagnostics/log.js";
 import {randomBytes, timingSafeEqual} from 'node:crypto';
 import WebSocket from 'ws';
@@ -126,7 +127,7 @@ export function attachDemoRooms(server,{allowedOrigins=[],ttlMs=TTL}={}) {
     // requires the room capability. All writes and WS upgrades require Origin.
     const readOnlyLookup=req.method==='GET'&&/^\/api\/demo\/rooms\/[A-Za-z0-9_-]{43}$/.test(url.pathname);
     const origin=req.headers.origin;
-    if(origin ? !origins.has(origin) : !readOnlyLookup||req.headers['sec-fetch-site']==='cross-site')
+    if(origin !== undefined ? !isAllowedOrigin(req,origins) : !readOnlyLookup||req.headers['sec-fetch-site']==='cross-site')
       return json(res,403,{error:'來源未授權。'});
     if(['/api/demo/runs','/api/demo/steps'].includes(url.pathname)&&req.method==='POST'){
       const ip=String(req.socket.remoteAddress??'');
@@ -196,7 +197,7 @@ export function attachDemoRooms(server,{allowedOrigins=[],ttlMs=TTL}={}) {
     try{url=new URL(req.url??'/', 'http://localhost');}catch{return;}
     if(!url.pathname.startsWith('/demo-collab/'))return;
     const reject=(code)=>{socket.write('HTTP/1.1 '+code+'\r\nConnection: close\r\n\r\n');socket.destroy();};
-    if(!req.headers.origin||!origins.has(req.headers.origin))return reject('403 Forbidden');
+    if(!isAllowedOrigin(req,origins))return reject('403 Forbidden');
     const match=/^\/demo-collab\/([A-Za-z0-9_-]{43})$/.exec(url.pathname);
     if(!match)return reject('404 Not Found');
     const access=find(match[1],url.searchParams.get('token'));

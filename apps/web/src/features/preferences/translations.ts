@@ -1,5 +1,6 @@
 export const translations = {
   "zh-TW": {
+    csrfOriginDenied: "目前網站來源未獲授權，請從正式網站入口重新開啟後再試。",
     resetHome: "OVERDRIVE 官網首頁",
     resetForgotTitle: "忘記密碼",
     resetInstructions: "輸入註冊 Email，申請密碼重設連結。",
@@ -563,6 +564,7 @@ export const translations = {
     logoutFailed: "登出失敗。",
   },
   en: {
+    csrfOriginDenied: "This website origin is not authorized. Open the official website and try again.",
     resetHome: "OVERDRIVE home",
     resetForgotTitle: "Forgot password",
     resetInstructions: "Enter your registered email to request a password reset link.",

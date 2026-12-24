@@ -1,4 +1,5 @@
 import type {Graph} from '../collaboration/useCollaborativeWorkflow';
+import { csrfAwareFetch as fetch } from '../../security/csrf';
 
 const base=(import.meta.env.VITE_API_BASE_URL || '/backend').replace(/\/$/,'');
 export type DemoRoom={id:string;token:string;role:'editor'|'viewer';expiresAt:number;viewerToken?:string};
