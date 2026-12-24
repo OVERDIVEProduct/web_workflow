@@ -16,8 +16,8 @@ export const templateSides = ["top", "right", "bottom", "left"] as const;
 const oppositeSide = { top: "bottom", right: "left", bottom: "top", left: "right" } as const;
 const journeyId = "journey-map";
 export const flowObjectTypes = [
-  { id: "start", label: "開始" }, { id: "process", label: "處理流程" },
-  { id: "decision", label: "條件判斷" }, { id: "end", label: "結束" },
+  { id: "start", labelKey: "templateStart" }, { id: "process", labelKey: "templateProcess" },
+  { id: "decision", labelKey: "templateDecision" }, { id: "end", labelKey: "templateEnd" },
 ] as const;
 export type FlowObjectType = (typeof flowObjectTypes)[number]["id"];
 const extraPastels = [
@@ -241,12 +241,12 @@ function mindMapTree(members: WorkflowNode[], links: WorkflowEdge[]) {
 export function mindMapAddOptions(members: WorkflowNode[], links: WorkflowEdge[], id: string) {
   const tree = mindMapTree(members, links);
   if (tree?.root.id === id) return [
-    { side: "left", label: "往左新增子主題" }, { side: "right", label: "往右新增子主題" },
+    { side: "left", labelKey: "editorAddSubtopicOnLeft" as const }, { side: "right", labelKey: "editorAddSubtopicOnRight" as const },
   ] as const;
   const route = tree?.routes.get(id);
   return route ? [
-    { side: "top", label: "往上新增同層主題" }, { side: "bottom", label: "往下新增同層主題" },
-    { side: route.side, label: "新增下一層延伸主題" },
+    { side: "top", labelKey: "editorAddSiblingTopicAbove" as const }, { side: "bottom", labelKey: "editorAddSiblingTopicBelow" as const },
+    { side: route.side, labelKey: "editorAddChildTopic" as const },
   ] as const : [];
 }
 
@@ -759,12 +759,12 @@ export function extendJourneyGrid(members: WorkflowNode[], id: string, side: Sid
 export function organizationAddOptions(nodeId: string, links: WorkflowEdge[]) {
   const isRoot = !links.some(edge => edge.target === nodeId);
   return isRoot ? [
-    { side: "top", label: "新增上級節點" },
-    { side: "bottom", label: "新增下級節點" },
+    { side: "top", labelKey: "editorAddParentNode" as const },
+    { side: "bottom", labelKey: "editorAddChildNode" as const },
   ] as const : [
-    { side: "left", label: "新增左側同級節點" },
-    { side: "right", label: "新增右側同級節點" },
-    { side: "bottom", label: "新增下級節點" },
+    { side: "left", labelKey: "editorAddPeerOnLeft" as const },
+    { side: "right", labelKey: "editorAddPeerOnRight" as const },
+    { side: "bottom", labelKey: "editorAddChildNode" as const },
   ] as const;
 }
 
@@ -880,9 +880,9 @@ export function ungroupTemplateNodes(group: TemplateGroup, nodes: WorkflowNode[]
 
 export function learningAddOptions(node: WorkflowNode) {
   return node.data.config?.kind === "sticky" ? [
-    { side: "top", label: "往上新增便條紙" }, { side: "bottom", label: "往下新增便條紙" },
+    { side: "top", labelKey: "editorAddStickyNoteAbove" as const }, { side: "bottom", labelKey: "editorAddStickyNoteBelow" as const },
   ] as const : [
-    { side: "left", label: "往左新增階段欄" }, { side: "right", label: "往右新增階段欄" },
+    { side: "left", labelKey: "editorAddStageOnLeft" as const }, { side: "right", labelKey: "editorAddStageOnRight" as const },
   ] as const;
 }
 

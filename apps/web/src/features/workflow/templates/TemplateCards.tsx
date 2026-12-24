@@ -1,8 +1,10 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useId } from "react";
 import { Check, LockKeyhole } from 'lucide-react';
 import { paidTemplate } from '../../../../../../packages/shared/src/templateAccess.js';
 import { getBezierPath, getSmoothStepPath, getStraightPath, Position } from "@xyflow/react";
-import { boardTemplates, templateLineColor, type BoardTemplate } from "./catalog";
+import { boardTemplates, templatePreview, templateLineColor, type BoardTemplate } from "./catalog";
 import { templateEndpoint, templateShapeIndex } from "./instantiate";
 import { shapes } from "../components/shapeOptions";
 import { defaultArrowFontSize } from "../arrowLabelStyle";
@@ -58,22 +60,26 @@ export function TemplateCards({ disabled = false, selectedId, onSelect, columns 
   unlocked?: readonly string[];
   checking?: boolean;
 }) {
+  const { language } = usePreferences();
   return (
-    <div className="template-cards" data-columns={columns} role="group" aria-label="範本">
-      {boardTemplates.map(template => (
-        <button className="template-card" key={template.id} type="button"
-          disabled={disabled} title={disabled ? "白板唯讀，無法套用範本" : undefined}
-          aria-pressed={template.id === selectedId} onClick={event => {
-            if (!disabled) { event.currentTarget.focus({ preventScroll: true }); onSelect(template); }
-          }}>
-          <TemplateThumbnail template={template} />
-          <span>{template.name}</span>
-          {unlocked && paidTemplate(template.id) && <small className="template-card-access">
-            {unlocked.includes(template.id) ? <Check size={13} /> : <LockKeyhole size={13} />}
-            {checking ? '確認權限中' : unlocked.includes(template.id) ? '已解鎖' : '付費解鎖'}
-          </small>}
-        </button>
-      ))}
+    <div className="template-cards" data-columns={columns} role="group" aria-label={t(language, "template")}>
+      {boardTemplates.map(template => {
+        const preview = templatePreview(template, language);
+        return (
+          <button className="template-card" key={template.id} type="button"
+            disabled={disabled} title={disabled ? t(language, "editorReadOnlyTemplate") : undefined}
+            aria-pressed={template.id === selectedId} onClick={event => {
+              if (!disabled) { event.currentTarget.focus({ preventScroll: true }); onSelect(template); }
+            }}>
+            <TemplateThumbnail template={preview} />
+            <span>{preview.name}</span>
+            {unlocked && paidTemplate(template.id) && <small className="template-card-access">
+              {unlocked.includes(template.id) ? <Check size={13} /> : <LockKeyhole size={13} />}
+              {checking ? t(language, "editorCheckingAccess") : unlocked.includes(template.id) ? t(language, "editorUnlocked") : t(language, "paidUnlock")}
+            </small>}
+          </button>
+        );
+      })}
     </div>
   );
 }

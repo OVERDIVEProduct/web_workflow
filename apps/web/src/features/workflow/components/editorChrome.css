@@ -827,3 +827,19 @@
 /* General editor controls; px and color geometry is retained. */
 .editor-tool-search, .editor-invite-notice input, .template-group-panel input, .annotation-panel select { border-radius: 4px; }
 .editor-durability-status button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+
+/* Keep the hint outside the measured text so resizing never depends on language. */
+.shape-placeholder {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+  container-type: size;
+}
+.shape-placeholder > span { font-size: min(1em, 28cqw, 75cqh); line-height: 1; }
+.template-card > :is(span, small) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  text-align: center;
+}

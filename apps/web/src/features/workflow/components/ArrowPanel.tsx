@@ -1,3 +1,5 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useEffect, useState } from "react";
 import { MarkerType } from "@xyflow/react";
 import type { WorkflowEdge } from "../types/workflow";
@@ -6,7 +8,7 @@ import ColorOpenButton from "./ColorOpenButton";
 import { arrowFontSize, minimumArrowFontSize, maximumArrowFontSize } from "../arrowLabelStyle";
 import "./arrowPanel.css";
 
-export const arrowNames = ["無", "開放箭頭", "反向三角形", "三角形", "圓形", "菱形"] as const;
+export const arrowNames = ["editorNone", "editorOpenArrow", "editorReverseTriangle", "editorTriangle", "editorCircle", "editorDiamond"] as const;
 const colors = ["#FFFFFF", "#444445", "#F5DF73", "#F3A8AC", "#AADBC8", "#97E1EE", "#B2C8F6"];
 export function arrowValue(edge: WorkflowEdge, side: "start" | "end"): number {
   const value = edge.data?.[side === "start" ? "arrowStart" : "arrowEnd"];
@@ -19,6 +21,7 @@ export default function ArrowPanel({ edge, onChange: commit, onBack, readOnly = 
   readOnly?: boolean;
   edge: WorkflowEdge; onChange: (change: Partial<WorkflowEdge>) => void; onBack: () => void;
 }) {
+  const { language } = usePreferences();
   const onChange = (change: Partial<WorkflowEdge>) => { if (!readOnly) commit(change); };
   const [editingColor, setEditingColor] = useState(false);
   const fontSize = arrowFontSize(edge);
@@ -40,27 +43,27 @@ export default function ArrowPanel({ edge, onChange: commit, onBack, readOnly = 
       data: { ...edge.data, arrowPath: path, arrowStart: side === "start" || linked ? value : start,
         arrowEnd: side === "end" || linked ? value : end } });
   }
-  return <aside className="editor-tool-panel annotation-panel arrow-panel" aria-label="箭頭樣式">
+  return <aside className="editor-tool-panel annotation-panel arrow-panel" aria-label={t(language, "editorArrowStyle")}>
     {editingColor && !readOnly ? <ColorEditor color={color} opacity={Math.round(Number(edge.style?.opacity ?? 1) * 100)} palette={colors}
       onBack={() => setEditingColor(false)} onColor={stroke => onChange({style: {...edge.style, stroke}})}
       onOpacity={opacity => onChange({style: {...edge.style, opacity: opacity / 100}})} /> : <>
-      <div className="style-panel-heading"><ColorOpenButton onBack={onBack} /><h2>箭頭樣式</h2></div>
+      <div className="style-panel-heading"><ColorOpenButton onBack={onBack} /><h2>{t(language, "editorArrowStyle")}</h2></div>
       <div className="arrow-text-row">
-        <input disabled={readOnly} className="arrow-text" aria-label="箭頭文字" placeholder="輸入文字" value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
-        <label className="arrow-font-size" title="箭頭文字大小">
-          <input type="number" aria-label="箭頭文字大小" disabled={readOnly}
+        <input disabled={readOnly} className="arrow-text" aria-label={t(language, "editorArrowText")} placeholder={t(language, "editorEnterText")} value={String(edge.label ?? "")} onChange={e => onChange({label: e.target.value})} />
+        <label className="arrow-font-size" title={t(language, "editorArrowTextSize")}>
+          <input type="number" aria-label={t(language, "editorArrowTextSize")} disabled={readOnly}
             min={minimumArrowFontSize} max={maximumArrowFontSize} step={1} value={fontDraft}
             onChange={event => setFontDraft(event.target.value)} onBlur={commitFontSize}
             onKeyDown={event => { if (event.key === "Enter") { event.preventDefault(); event.currentTarget.blur(); } }} />
           <span aria-hidden="true">px</span>
         </label>
       </div>
-      {readOnly && <p className="annotation-selection-hint" role="status">唯讀，無法修改連線</p>}
+      {readOnly && <p className="annotation-selection-hint" role="status">{t(language, "editorReadOnlyConnection")}</p>}
       <fieldset className="annotation-edit-controls" disabled={readOnly}>
-      <section className="arrow-lines" aria-label="線條樣式">
-        <h3>線條樣式</h3>
-        <label className="arrow-width">線寬
-          <input type="number" aria-label="線寬" min={1} max={12} value={Number(edge.style?.strokeWidth ?? 2)}
+      <section className="arrow-lines" aria-label={t(language, "editorLineStyle")}>
+        <h3>{t(language, "editorLineStyle")}</h3>
+        <label className="arrow-width">{t(language, "editorLineWidth")}
+          <input type="number" aria-label={t(language, "editorLineWidth")} min={1} max={12} value={Number(edge.style?.strokeWidth ?? 2)}
             onChange={event => {
               const strokeWidth = Number(event.target.value);
               if (Number.isFinite(strokeWidth) && strokeWidth >= 1 && strokeWidth <= 12)
@@ -68,28 +71,28 @@ export default function ArrowPanel({ edge, onChange: commit, onBack, readOnly = 
             }} />
           <span>px</span>
         </label>
-        <div className="arrow-colors" role="group" aria-label="線條顏色">
-          {colors.map(stroke => <button type="button" key={stroke} aria-label={`線條顏色 ${stroke}`} aria-pressed={color.toUpperCase() === stroke}
+        <div className="arrow-colors" role="group" aria-label={t(language, "editorLineColor")}>
+          {colors.map(stroke => <button type="button" key={stroke} aria-label={t(language, "editorLineColor") + " " + stroke} aria-pressed={color.toUpperCase() === stroke}
             style={{backgroundColor: stroke}} onClick={() => onChange({style: {...edge.style, stroke}})} />)}
-          <button type="button" aria-label="編輯線條顏色" onClick={() => setEditingColor(true)}><img src="/images/navigation/board-add.svg" width="24" height="24" alt="" /></button>
+          <button type="button" aria-label={t(language, "editorEditLineColor")} onClick={() => setEditingColor(true)}><img src="/images/navigation/board-add.svg" width="24" height="24" alt="" /></button>
         </div>
-        <div className="arrow-paths" role="group" aria-label="連線路徑">
-          {(["折線", "曲線", "直線"] as const).map((label, index) => <button type="button" key={label} title={label} aria-label={label}
+        <div className="arrow-paths" role="group" aria-label={t(language, "editorConnectionPath")}>
+          {([t(language, "editorElbow"), t(language, "editorCurve"), t(language, "editorStraight")] as const).map((label, index) => <button type="button" key={index} title={label} aria-label={label}
             aria-pressed={path === index}
             onClick={() => onChange({type: "overdrive", data: {...edge.data, arrowPath: index}})}><img src={`/images/editor/arrow-line-${index}.svg`} width="23" height="19" alt="" /></button>)}
         </div>
       </section>
-      <section className="arrow-heads" aria-label="箭頭端點樣式">
-        <div className="arrow-head-heading"><h3>箭頭樣式</h3>
-          <img src={`/images/editor/arrow-start-${start}.svg`} width="23" height="19" alt={`起點：${arrowNames[start]}`} />
-          <button type="button" className="arrow-link-toggle" title={linked ? "取消起終點連動" : "連動起終點箭頭"} aria-label="連動起終點箭頭" aria-pressed={linked}
+      <section className="arrow-heads" aria-label={t(language, "editorArrowheads")}>
+        <div className="arrow-head-heading"><h3>{t(language, "editorArrowStyle")}</h3>
+          <img src={`/images/editor/arrow-start-${start}.svg`} width="23" height="19" alt={t(language, "editorSideLabel", { side: t(language, "editorStart"), label: t(language, arrowNames[start]) })} />
+          <button type="button" className="arrow-link-toggle" title={linked ? t(language, "editorUnlinkArrowheads") : t(language, "editorLinkArrowheads")} aria-label={t(language, "editorLinkArrowheads")} aria-pressed={linked}
             onClick={() => onChange({type: "overdrive", markerStart: undefined, markerEnd: undefined,
               data: {...edge.data, arrowPath: path, arrowLinked: !linked, arrowStart: start, arrowEnd: linked ? end : start}})}>
             <span className="arrow-link-icon" aria-hidden="true" style={{ maskImage: `url(${linked ? "/images/editor/text-link.svg" : "/images/editor/arrow-unlink-0.svg"})` }} /></button>
-          <img src={`/images/editor/arrow-end-${end}.svg`} width="23" height="19" alt={`終點：${arrowNames[end]}`} />
+          <img src={`/images/editor/arrow-end-${end}.svg`} width="23" height="19" alt={t(language, "editorSideLabel", { side: t(language, "editorEnd"), label: t(language, arrowNames[end]) })} />
         </div>
-        {(linked ? ["start"] as const : ["start", "end"] as const).map(side => <div className="arrow-options" key={side} role="group" aria-label={linked ? "起終點箭頭" : side === "start" ? "起點箭頭" : "終點箭頭"}>
-          {arrowNames.map((label, index) => <button type="button" key={label} title={label} aria-label={`${side === "start" ? "起點" : "終點"}：${label}`}
+        {(linked ? ["start"] as const : ["start", "end"] as const).map(side => <div className="arrow-options" key={side} role="group" aria-label={linked ? t(language, "editorBothEnds") : side === "start" ? t(language, "editorStartArrow") : t(language, "editorEndArrow")}>
+          {arrowNames.map((label, index) => <button type="button" key={label} title={t(language, label)} aria-label={t(language, "editorSideLabel", { side: side === "start" ? t(language, "editorStart") : t(language, "editorEnd"), label: t(language, label) })}
             aria-pressed={(side === "start" ? start : end) === index} onClick={() => selectArrow(side, index)}>
             <img src={`/images/editor/arrow-${side}-${index}.svg`} width="23" height="19" alt="" /></button>)}
         </div>)}

@@ -156,7 +156,7 @@ import {
 } from "./EditorChrome";
 import TemplateGroupPanel from "./TemplateGroupPanel";
 import { TemplateCards, TemplateThumbnail } from "../templates/TemplateCards";
-import type { BoardTemplate, Side } from "../templates/catalog";
+import { templatePreview, type BoardTemplate, type Side } from "../templates/catalog";
 import {
   instantiateTemplate,
   ungroupTemplateNodes,
@@ -283,16 +283,16 @@ const groupResizeDirections = [
   "w",
 ] as const;
 const resizeDirectionLabels = {
-  nw: "左上",
-  n: "上",
-  ne: "右上",
-  e: "右",
-  se: "右下",
-  s: "下",
-  sw: "左下",
-  w: "左",
-};
-const templateSideLabels = { top: "上", right: "右", bottom: "下", left: "左" };
+  nw: "editorTopLeft",
+  n: "editorTop",
+  ne: "editorTopRight",
+  e: "editorRight",
+  se: "editorBottomRight",
+  s: "editorBottom",
+  sw: "editorBottomLeft",
+  w: "editorLeft",
+} as const;
+const templateSideLabels = { top: "editorTop", right: "editorRight", bottom: "editorBottom", left: "editorLeft" } as const;
 type ExpansionPoint = { x: number; y: number };
 type ExpansionHover = {
   kind: "node" | "edge";
@@ -2394,11 +2394,7 @@ function WorkflowEditorContent({
             data: {
               config: { ...draftStyles[annotationKind], kind: annotationKind },
               ...(offlineShape ? { templateGeometry: { width, height } } : {}),
-              label: {
-                sticky: "雙擊編輯便條紙",
-                text: "輸入文字",
-                shape: "形狀",
-              }[annotationKind],
+              label: "",
             },
           };
       const next: WorkflowNode[] = [
@@ -4149,7 +4145,7 @@ function WorkflowEditorContent({
       addExpansionButton(
         cap.node,
         cap.side,
-        "新增時間階段",
+        t(language, "editorAddTimelineStage"),
         () => addConnectedObject(cap.node.id, cap.side),
         cap.hover,
       );
@@ -4166,14 +4162,14 @@ function WorkflowEditorContent({
         for (const side of templateSides) {
           const kind =
             node.data.config?.kind === "shape"
-              ? "形狀"
+              ? t(language, "editorShape")
               : node.data.config?.kind === "text"
-                ? "文字"
-                : "便條紙";
+                ? t(language, "text")
+                : t(language, "editorNote");
           addExpansionButton(
             node,
             side,
-            `在${templateSideLabels[side]}方新增相同${kind}`,
+            t(language, "editorAddMatchingKindSide", { side: t(language, templateSideLabels[side]), kind }),
             () => addConnectedObject(node.id, side),
           );
         }
@@ -4194,7 +4190,7 @@ function WorkflowEditorContent({
         addExpansionButton(
           node,
           side,
-          `在${templateSideLabels[side]}方新增一${cell?.row === -1 ? "欄" : "列"}`,
+          cell?.row === -1 ? t(language, "editorAddColumnSide", { side: t(language, templateSideLabels[side]) }) : t(language, "editorAddRowSide", { side: t(language, templateSideLabels[side]) }),
           () => {
             const plan = journeyBandPlan(node.id, side);
             if (plan) appendTemplateObjects(...plan);
@@ -4208,7 +4204,7 @@ function WorkflowEditorContent({
     if (layout?.kind === "timeline") {
       if (timelineRole(node) === "event") {
         const side = timelineEventSide(node, layout.links);
-        addExpansionButton(node, side, "新增同階段事件", () =>
+        addExpansionButton(node, side, t(language, "editorAddEventToThisStage"), () =>
           addConnectedObject(node.id, side),
         );
       }
@@ -4229,10 +4225,12 @@ function WorkflowEditorContent({
                 side,
                 label:
                   layout?.kind === "flowchart"
-                    ? `在${templateSideLabels[side]}方新增流程物件`
-                    : `在${templateSideLabels[side]}方新增相同物件${node.data.journeyCell ? "" : "並連接"}`,
+                    ? t(language, "editorAddFlowchartObjectSide", { side: t(language, templateSideLabels[side]) })
+                    : node.data.journeyCell ? t(language, "editorAddMatchingObjectSide", { side: t(language, templateSideLabels[side]) }) : t(language, "editorAddAndConnectMatchingObjectSide", { side: t(language, templateSideLabels[side]) }),
               }));
-    for (const { side, label } of options) {
+    for (const option of options) {
+      const { side } = option;
+      const label = "labelKey" in option ? t(language, option.labelKey) : option.label;
       addExpansionButton(
         node,
         side,
@@ -4291,7 +4289,7 @@ function WorkflowEditorContent({
       side,
       ...point,
       hover: target,
-      label: timeline ? "在兩階段之間新增時間階段" : "插入流程物件",
+      label: timeline ? t(language, "editorInsertAStageBetweenStages") : t(language, "editorInsertFlowchartObject"),
       preview: () =>
         timeline
           ? connectedObjectPlan(leftNode.id, "right")
@@ -4537,7 +4535,7 @@ function WorkflowEditorContent({
     toggle();
   }
   const lockPosition = useRef({ left: 15, bottom: 110 });
-  const lockLabel = isBoardLocked ? "解除個人白板鎖定" : "鎖定個人白板編輯";
+  const lockLabel = isBoardLocked ? t(language, "editorUnlockBoardEditing") : t(language, "editorLockBoardEditing");
 
   const lockButton = (
     <ControlButton
@@ -5254,7 +5252,7 @@ function WorkflowEditorContent({
                           }}
                         >
                           <TemplateThumbnail
-                            template={placementTemplate}
+                            template={templatePreview(placementTemplate, language)}
                             placement
                           />
                         </div>
@@ -5296,7 +5294,7 @@ function WorkflowEditorContent({
                       !selectedGroup &&
                       canEditBoard && (
                         <p className="selection-resize-hint" role="status">
-                          請只選取白板形狀、文字、便利貼或範本物件後縮放。
+                          {t(language, "editorResizeSelectionError")}
                         </p>
                       )}
                     {resizeBounds && !multiSelectionId && (
@@ -5319,8 +5317,8 @@ function WorkflowEditorContent({
                               className="template-group-move nodrag nopan"
                               type="button"
                               data-template={groupTemplate}
-                              aria-label="移動群組"
-                              title="拖曳以移動群組"
+                              aria-label={t(language, "editorMoveGroup")}
+                              title={t(language, "editorDragToMoveTheGroup")}
                               onPointerDown={(event) =>
                                 startTemplateGesture(event)
                               }
@@ -5342,7 +5340,7 @@ function WorkflowEditorContent({
                                   type="button"
                                   key={direction}
                                   data-direction={direction}
-                                  aria-label={`調整${selectedGroup ? "群組" : multiSelectionId ? "所選物件" : resizeNode?.data.config?.kind === "shape" ? "圖形" : "便條紙"}尺寸（${resizeDirectionLabels[direction]}）`}
+                                  aria-label={t(language, "editorResizeKindDirection", { kind: selectedGroup ? t(language, "editorGroup") : multiSelectionId ? t(language, "editorSelection") : resizeNode?.data.config?.kind === "shape" ? t(language, "shape") : t(language, "editorNote"), direction: t(language, resizeDirectionLabels[direction]) })}
                                   onPointerDown={(event) =>
                                     startTemplateGesture(event, direction)
                                   }
@@ -5574,7 +5572,7 @@ function WorkflowEditorContent({
                                   }}
                                 >
                                   <span aria-hidden="true" />
-                                  {item.label}
+                                  {t(language, item.labelKey)}
                                 </button>
                               ))}
                             </div>
@@ -5715,14 +5713,10 @@ function WorkflowEditorContent({
                   {templateTest && (
                     <div className="template-test-connection" role="status">
                       {!collab.connected
-                        ? "即時 WebSocket 尚未連線（Room: " +
-                          collab.roomId +
-                          "），範本可離線操作。"
+                        ? t(language, "editorTemplateDisconnected", { room: collab.roomId })
                         : !ready
-                          ? "WebSocket 已連線，正在載入測試白板…"
-                          : "即時協作已同步 · " +
-                            collab.collaborators.length +
-                            " 人在線"}
+                          ? t(language, "editorTemplateLoading")
+                          : t(language, "editorTemplateOnline", { count: collab.collaborators.length })}
                     </div>
                   )}
                   {canUseComments && commentPanel?.kind === "placing" && (
@@ -6012,16 +6006,16 @@ function WorkflowEditorContent({
                   >
                     {demoRoom
                       ? collab.connected
-                        ? "臨時房間已連線；本機 IndexedDB 保留畫布備份"
-                        : "房間連線中斷；請確認連線並匯出 JSON 備份"
+                        ? t(language, "editorRoomConnected")
+                        : t(language, "editorRoomOffline")
                       : localPersistence.status === "saved"
-                        ? "白板已儲存至本機 IndexedDB（不含留言）"
+                        ? t(language, "editorLocalSaved")
                         : localPersistence.status === "error"
-                          ? "本機儲存失敗，請匯出 JSON 備份"
-                          : "本機儲存中…"}
+                          ? t(language, "editorLocalError")
+                          : t(language, "editorLocalSaving")}
                     {!readOnlyBoard && (
                       <button type="button" onClick={save}>
-                        儲存（Ctrl+S）
+                        {t(language, "editorSaveShortcut")}
                       </button>
                     )}
                     {demoMode && !demoRoom && (
@@ -6039,7 +6033,7 @@ function WorkflowEditorContent({
                                 groups: groupsRef.current,
                               }))
                             )
-                              throw Error("請先保存本機白板。");
+                              throw Error(t(language, "editorSaveFirst"));
                             const room = await createDemoRoom({
                               nodes: nodesRef.current,
                               edges: edgesRef.current,
@@ -6062,7 +6056,7 @@ function WorkflowEditorContent({
                           }
                         }}
                       >
-                        建立多人協作房間
+                        {t(language, "editorCreateRoom")}
                       </button>
                     )}
                     {memberSession?.kind === "member" &&
@@ -6074,7 +6068,7 @@ function WorkflowEditorContent({
                             if (mayWrite()) void saveCopy("account");
                           }}
                         >
-                          另存至帳號
+                          {t(language, "editorAccountCopy")}
                         </button>
                       )}
                     {mode === "demo" && !demoRoom && (
@@ -6101,7 +6095,7 @@ function WorkflowEditorContent({
                             if (mayWrite()) void saveCopy("local");
                           }}
                         >
-                          另存本機白板
+                          {t(language, "editorLocalCopy")}
                         </button>
                       </>
                     )}
@@ -6116,30 +6110,30 @@ function WorkflowEditorContent({
                       data-saved={collab.durability.saved}
                     >
                       {collab.durability.saved
-                        ? `MySQL 已確認儲存 · Workflow R${collab.durability.receipt?.moduleRevisions.workflow ?? 0}`
+                        ? t(language, "editorConfirmed", { revision: collab.durability.receipt?.moduleRevisions.workflow ?? 0 })
                         : !collab.connected
-                          ? "協作未連線 · 不保證儲存，勿關閉頁面"
+                          ? t(language, "editorDisconnected")
                           : !collab.durability.synced
-                            ? "等待 Yjs 同步"
-                            : "等待 MySQL 確認儲存"}
+                            ? t(language, "editorWaitingSync")
+                            : t(language, "editorWaitingSave")}
                       {authorizedMetadata?.accessRole === "guest-editor" && (
                         <span>
                           {anonymousGuestEditor
-                            ? "受邀編輯者（不可執行或管理白板）"
-                            : "受邀編輯者（不可管理白板）"}
+                            ? t(language, "editorGuestLimited")
+                            : t(language, "editorGuest")}
                         </span>
                       )}
-                      {readOnlyBoard && <span>檢視者（唯讀）</span>}
+                      {readOnlyBoard && <span>{t(language, "editorViewer")}</span>}
                       {!collab.durability.saved && (
                         <>
                           <button type="button" onClick={requestConfirmation}>
-                            重新確認
+                            {t(language, "editorRecheck")}
                           </button>
                           <button
                             type="button"
                             onClick={downloadUnconfirmedBackup}
                           >
-                            下載目前畫面備份（不含 Pin Data）
+                            {t(language, "editorBackup")}
                           </button>
                         </>
                       )}
@@ -6147,7 +6141,7 @@ function WorkflowEditorContent({
                   )}
                 {demoRoom && boardAccess === "denied" && (
                   <button type="button" onClick={downloadUnconfirmedBackup}>
-                    下載目前畫面 JSON 備份
+                    {t(language, "editorJsonBackup")}
                   </button>
                 )}
                 {ready && collab.connected && !previewOpen && !canvasError && !boardAccessError &&
@@ -6182,29 +6176,29 @@ function WorkflowEditorContent({
                   <aside
                     id="editor-template-catalog"
                     className="editor-tool-panel template-test-catalog"
-                    aria-label="範本"
+                    aria-label={t(language, "template")}
                   >
                     <div className="editor-tool-heading">
-                      <h2>範本</h2>
+                      <h2>{t(language, "template")}</h2>
                       <p>
                         {placementTemplate
-                          ? "點擊畫布放置，或按 Esc 取消。"
-                          : "選擇範本後，可在畫布上放置。"}
+                          ? t(language, "editorClickToPlaceOrPressEscToCancel")
+                          : t(language, "editorTemplateChooseHint")}
                       </p>
                       <p>
                         {collab.connected && ready
-                          ? "範本會與同一房間的協作者同步。"
-                          : "離線變更會在重新連線後同步。"}
+                          ? t(language, "editorTemplateSyncHint")
+                          : t(language, "editorTemplateOfflineHint")}
                       </p>
                     </div>
                     {!templateTest && templateAccess.status === "error" && (
                       <p className="template-access-status" role="alert">
-                        無法確認範本權限。
+                        {t(language, "editorCouldNotVerifyTemplateAccess")}
                         <button
                           type="button"
                           onClick={() => void templateAccess.refresh()}
                         >
-                          重新查詢
+                          {t(language, "editorRetry")}
                         </button>
                       </p>
                     )}
@@ -6254,7 +6248,7 @@ function WorkflowEditorContent({
                 )}
                 {collab.snapshotError && (
                   <div className="editor-canvas-error" role="alert">
-                    無法讀取或儲存本機白板快照。
+                    {t(language, "editorSnapshotError")}
                   </div>
                 )}
                 {(panelStyle || closingStyle) &&
@@ -6285,7 +6279,7 @@ function WorkflowEditorContent({
                       {!canEditBoard &&
                         sizeAnnotation &&
                         !sizeAnnotation.data.templateGeometry && (
-                          <output aria-label="物件尺寸">
+                          <output aria-label={t(language, "editorObjectSize")}>
                             {Math.round(
                               sizeAnnotation.measured?.width ??
                                 sizeAnnotation.width ??
@@ -6308,7 +6302,7 @@ function WorkflowEditorContent({
                             key={sizeAnnotation.id}
                             disabled={!canEditBoard || !annotation}
                           >
-                            <legend>物件尺寸（px）</legend>
+                            <legend>{t(language, "editorObjectSizePx")}</legend>
                             {(["width", "height"] as const).map((axis) => {
                               const value = Number(
                                 sizeAnnotation.data.templateGeometry![
@@ -6317,7 +6311,7 @@ function WorkflowEditorContent({
                               );
                               return (
                                 <label key={axis}>
-                                  {axis === "width" ? "寬度" : "高度"}
+                                  {axis === "width" ? t(language, "boardWidth") : t(language, "editorHeight")}
                                   <input
                                     type="number"
                                     min="24"

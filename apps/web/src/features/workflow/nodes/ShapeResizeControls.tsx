@@ -1,10 +1,12 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useEffect, useRef } from "react";
 import { useReactFlow, useViewport } from "@xyflow/react";
 import { useStickyNoteActions, type ShapeRect } from "./StickyNoteActions";
 import { minimumShapeSize } from "../components/shapeOptions";
 
 const directions = ["nw", "n", "ne", "e", "se", "s", "sw", "w"] as const;
-const labels = ["左上", "上", "右上", "右", "右下", "下", "左下", "左"];
+const labels = ["editorTopLeft", "editorTop", "editorTopRight", "editorRight", "editorBottomRight", "editorBottom", "editorBottomLeft", "editorLeft"] as const;
 type Direction = typeof directions[number];
 
 export function resizedShape(start: ShapeRect, direction: Direction, dx: number, dy: number,
@@ -32,6 +34,7 @@ export default function ShapeResizeControls({ id, size, minimum = minimumShapeSi
   id: string; size: { width: number; height: number }; minimum?: number;
   fits: (width: number, height: number) => boolean;
 }) {
+  const { language } = usePreferences();
   const { getNode } = useReactFlow();
   const { zoom } = useViewport();
   const actions = useStickyNoteActions();
@@ -43,8 +46,8 @@ export default function ShapeResizeControls({ id, size, minimum = minimumShapeSi
 
   return directions.map((direction, index) => <button key={direction} type="button"
     className="shape-resize-control template-group-handle nodrag nopan nokey"
-    data-direction={direction} aria-label={`調整形狀尺寸（${labels[index]}）`}
-    title="拖曳調整大小；Shift 等比例；Esc 取消"
+    data-direction={direction} aria-label={t(language, "editorResizeKindDirection", { kind: t(language, "editorShape"), direction: t(language, labels[index]) })}
+    title={t(language, "editorResizeHint")}
     style={{ transform: `translate(-50%, -50%) scale(${1 / zoom})` }}
     onPointerDown={event => {
       if (event.button !== 0 || !latest.current.actions.resizeShape) return;
