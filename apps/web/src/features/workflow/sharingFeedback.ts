@@ -22,6 +22,25 @@ export function sharingSuccess(action: SharingAction, language: Language) {
   return messages[action][language === 'en' ? 2 : 0];
 }
 
+const boardInviteErrors = new Map([
+  ['不能邀請自己。', 'You cannot invite yourself.'],
+  ['此會員已是團隊成員，請至成員名單設定權限。', 'This person is on the team. Set their permissions in the member list.'],
+  ['此會員已有白板存取權限。', 'This person already has access to the board.'],
+  ['已發送邀請，正在等待對方接受。', 'An invitation is already pending.'],
+  ['此 Email 尚未註冊，請對方先完成註冊。', 'This email is not registered. Ask them to register first.'],
+  ['請輸入有效的 Email。', 'Enter a valid email address.'],
+  ['只有白板擁有者與內部編輯者可管理分享。', 'You do not have permission to manage sharing.'],
+  ['會員工作階段已變更，請重新整理。', 'Your session has changed. Refresh the page.'],
+]);
+
+export function boardInviteFailure(issue: unknown, language: Language) {
+  const status = (issue as { status?: number } | null)?.status;
+  if (status === 401 || (status && status >= 500)) return sharingFailure('invite', issue, language);
+  if (issue instanceof Error && boardInviteErrors.has(issue.message))
+    return sharingFailure('invite', language === 'en' ? new Error(boardInviteErrors.get(issue.message)) : issue, language);
+  return sharingFailure('invite', undefined, language);
+}
+
 export function sharingFailure(action: SharingAction, issue: unknown, language: Language) {
   const en = language === 'en';
   const prefix = messages[action][en ? 3 : 1];

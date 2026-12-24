@@ -7,6 +7,7 @@ import TeamProjectsPage from '../../src/pages/TeamProjectsPage';
 import TeamsPage from '../../src/pages/TeamsPage';
 import { EditorHeaderActions } from '../../src/features/workflow/components/EditorChrome';
 import { normalizeServerBoard } from '../../src/features/workflow/boardState';
+import { updatePreferences } from '../../src/features/preferences/preferences';
 import '../../src/styles/global.css';
 import '../../src/styles/workspacePages.css';
 
@@ -32,6 +33,7 @@ const previews: Array<{ target: Record<string, string>; respond: (token: string,
 const moves: Record<string, string>[] = [];
 let invite: Record<string, string> | undefined;
 let inviteWrites = 0;
+let pendingCheck: AbortSignal | null | undefined;
 let failReload = false;
 let clipboard = '';
 let checks = 0;
@@ -56,10 +58,14 @@ window.fetch = async (input, options) => {
   }
   if (pathname.endsWith('/api/boards')) return Response.json({ accountId, boards: [] });
   if (pathname.includes('/denied-board/sharing')) return Response.json({ error: '沒有分享管理權限。' }, { status: 403 });
-  if (pathname.endsWith('/member-search')) return Response.json({
-    accountId, users: body.term === 'member@example.test'
-      ? [{ userId: 'invitee', name: '受邀會員', email: body.term }] : [],
-  });
+  if (pathname.endsWith('/email-registration')) {
+    if (body.email === 'waiting@example.test') {
+      pendingCheck = options?.signal;
+      return new Promise<Response>((_, reject) => pendingCheck?.addEventListener('abort', () => reject(new TypeError('aborted'))));
+    }
+    if (body.email === 'offline@example.test') throw new TypeError('offline');
+    return Response.json({ accountId, registered: body.email === 'member@example.test' });
+  }
   if (pathname.endsWith('/sharing') && failReload) return Response.json({}, { status: 503 });
   if (pathname.endsWith('/sharing')) return Response.json({
     accountId, teamId: null, accessMode: '僅限指定成員', allowedMemberIds: [], memberPermissions: [],
@@ -227,13 +233,15 @@ async function run() {
   assert(!button('分享'), 'Sharing API refusal hides management entry');
   mount(<EditorHeaderActions {...editorProps} boardId={board.id} canManageSharing />, '/sharing');
   await click('分享');
-  const email = await until(() => document.querySelector<HTMLInputElement>('.share-search input'), 'Personal board invite');
+  const email = await until(() => document.querySelector<HTMLInputElement>('.share-invite input'), 'Personal board invite');
   assert(document.querySelector('dialog')?.textContent?.includes(board.name), 'Sharing displays board name');
   assert(document.querySelectorAll('select option').length === 7, 'Two roles and five invite durations');
   input(email, 'member@example.test');
+  await until(() => button('發送邀請')?.disabled === false, 'Registration confirmed');
   await click('發送邀請');
   await until(() => document.querySelector('.share-feedback[role=alert]')?.textContent?.includes('發送邀請失敗'), 'Send failure');
   assert(!document.body.textContent?.includes('Internal diagnostic'), 'Service internals are not shown');
+  assert(email.value === 'member@example.test', 'Send failure preserves input');
   await click('發送邀請');
   await until(() => document.querySelector('.share-feedback[role=status]')?.textContent === '已發送邀請', 'Confirmed send remains successful if refresh fails');
   failReload = false;
@@ -243,6 +251,23 @@ async function run() {
   assert(invite?.duration === '24h' && invite?.expectedAccountId === accountId, 'Invite uses existing account and deadline');
   await click('複製白板連結');
   await until(() => clipboard.endsWith('/workflows/test-board'), 'Copy uses canonical board URL');
+  const status = () => document.getElementById('board-invite-status')?.textContent;
+  updatePreferences({ language: 'en' });
+  await until(() => button('Send invitation'), 'English invite form');
+  const field = document.querySelector<HTMLInputElement>('.share-invite input')!;
+  input(field, 'unknown@example.test');
+  await until(() => status()?.includes('not registered'), 'Unregistered address');
+  assert(button('Send invitation')?.disabled, 'Unknown email cannot be invited');
+  input(field, 'member@example.test');
+  await until(() => status() === 'This email is registered.', 'Registered address');
+  input(field, 'offline@example.test');
+  await until(() => button('Check again'), 'Registration retry after network failure');
+  assert(status()?.includes('Unable to check') && button('Send invitation')?.disabled, 'Network failure blocks sending');
+  input(field, 'waiting@example.test');
+  await until(() => pendingCheck, 'Registration in progress');
+  await click('Close');
+  await until(() => pendingCheck?.aborted, 'Closing aborts the in-flight request');
+  assert(inviteWrites === 2, 'Address changes never send invitations');
   finish();
 }
 function finish() {

@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
+  checkBoardRegistration,
   decideAccess,
   fetchBoardSharing,
+  invitationEmail,
   inviteBoardGuest,
   revokeBoardGuest,
-  searchMembers,
   updateBoardGuest,
   updateBoardSharing,
   type BoardSharing,
@@ -13,7 +14,7 @@ import {
   type Permission,
 } from '../api/boardSharing';
 import { metadataChanged } from '../api/metadataEvents';
-import { sharingFailure, sharingSuccess, type SharingAction } from '../sharingFeedback';
+import { boardInviteFailure, sharingFailure, sharingSuccess, type SharingAction } from '../sharingFeedback';
 import { accountChanged, getRegisteredAccountId } from '../../profile/api/registrationApi';
 import { ROUTES } from '../../../app/routes';
 import { usePreferences } from '../../preferences/preferences';
@@ -38,17 +39,18 @@ function Person({ person, detail }: { person: Member; detail: string }) {
   );
 }
 
-export default function BoardSharingDialog({
-  boardId,
-  boardName: initialName,
-  reviewRequestId,
-  onClose,
-}: {
+type SharingProps = {
   boardId: string;
   boardName?: string;
   reviewRequestId?: string;
   onClose: () => void;
-}) {
+};
+
+export default function BoardSharingDialog(props: SharingProps) {
+  return <SharingSettings key={props.boardId} {...props} />;
+}
+
+function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onClose }: SharingProps) {
   const { language } = usePreferences();
   const tr = (zh: string, en: string) => (language === 'en' ? en : zh);
   const ref = useRef<HTMLDialogElement>(null);
@@ -62,9 +64,11 @@ export default function BoardSharingDialog({
   const boardName = sharing?.boardName ?? (loadError ? undefined : initialName);
   const [duration, setDuration] = useState<BoardInviteDuration>('24h');
   const [permission, setPermission] = useState<Permission>('檢視者');
-  const [term, setTerm] = useState('');
-  const [results, setResults] = useState<Member[]>();
-  const [selected, setSelected] = useState<Member>();
+  const [address, setAddress] = useState('');
+  const email = invitationEmail(address);
+  const [showInvalid, setShowInvalid] = useState(false);
+  const [check, setCheck] = useState<{ email: string; status: 'registered' | 'unregistered' | 'error' }>();
+  const registration = check?.email === email ? check.status : undefined;
   const [manual, setManual] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -119,33 +123,29 @@ export default function BoardSharingDialog({
       window.removeEventListener('storage', close);
     };
   }, [principal, onClose]);
+  const canCheck = !!sharing && !!principal;
   useEffect(() => {
-    if (!sharing || term.trim().length < 2 || selected) return;
-    let live = true;
-    const timer = setTimeout(
-      () =>
-        void searchMembers(boardId, term.trim(), principal)
-          .then(({ users }) => {
-            if (live) {
-              setResults(users);
-              if (users.length === 1) setSelected(users[0]);
-            }
-          })
-          .catch((issue) => {
-            if (live) setError(issue.message);
-          }),
-      350,
-    );
+    if (!canCheck || !email || registration) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const timer = setTimeout(async () => {
+      try {
+        const registered = await checkBoardRegistration(boardId, email, principal, signal);
+        if (!signal.aborted) setCheck({ email, status: registered ? 'registered' : 'unregistered' });
+      } catch {
+        if (!signal.aborted) setCheck({ email, status: 'error' });
+      }
+    }, 600);
     return () => {
-      live = false;
       clearTimeout(timer);
+      controller.abort();
     };
-  }, [boardId, term, principal, selected, !!sharing]);
+  }, [boardId, email, principal, registration, canCheck]);
 
-  function resetSearch(value: string) {
-    setTerm(value);
-    setResults(undefined);
-    setSelected(undefined);
+  function changeAddress(value: string) {
+    if (invitationEmail(value) !== email) setCheck(undefined);
+    setAddress(value);
+    setShowInvalid(false);
     setNotice('');
     setError('');
   }
@@ -157,10 +157,14 @@ export default function BoardSharingDialog({
     setNotice('');
     try {
       await task();
-      resetSearch('');
+      if (action === 'invite') changeAddress('');
       setNotice(sharingSuccess(action, language));
     } catch (issue) {
-      setError(sharingFailure(action, issue, language));
+      if (action === 'invite') {
+        if (issue instanceof Error && issue.message === '此 Email 尚未註冊，請對方先完成註冊。')
+          setCheck({ email, status: 'unregistered' });
+        setError(boardInviteFailure(issue, language));
+      } else setError(sharingFailure(action, issue, language));
     } finally {
       await reload();
       pending.current = false;
@@ -171,17 +175,16 @@ export default function BoardSharingDialog({
     confirm({ title, detail: `「${boardName}」 · ${who}`, label, execute: () => void run(task, action) });
   }
   const restricted = sharing?.accessMode === '僅限指定成員';
-  const team = sharing?.members.find((m) => m.userId === selected?.userId);
-  const guest = sharing?.guests.find((m) => m.userId === selected?.userId);
   const fixed = (m: BoardSharing['members'][number]) => m.currentRole === 'owner';
-  const unregisteredEmail = results?.length === 0 && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(term.trim());
-  function actionLabel() {
-    if (unregisteredEmail) return tr('請對方先完成註冊', 'Ask them to register first');
-    if (!selected) return t(language, 'inviteMember');
-    if (team) return tr('設定權限', 'Set permissions');
-    if (guest?.status === '待接受') return tr('更新邀請權限', 'Update invitation');
-    if (guest) return tr('更新權限', 'Update permissions');
-    return t(language, 'sendInvitation');
+  const canInvite = !!email && registration === 'registered';
+  function registrationMessage() {
+    if (!email) return showInvalid ? t(language, 'validEmailRequired') : '';
+    if (registration === 'registered') return tr('此 Email 已註冊。', 'This email is registered.');
+    if (registration === 'unregistered')
+      return tr('此 Email 尚未註冊，請對方先完成註冊。', 'This email is not registered. Ask them to register first.');
+    if (registration === 'error')
+      return tr('暫時無法確認會員資格，請稍後再試。', 'Unable to check registration right now. Please try again later.');
+    return tr('正在確認會員資格…', 'Checking registration…');
   }
   function saveRule(id: string, allow: boolean, role?: Permission, mode = sharing!.accessMode) {
     const data = sharing!;
@@ -257,10 +260,10 @@ export default function BoardSharingDialog({
     return tr('未授權', 'No access');
   }
   useEffect(() => {
-    if (!notice || busy) return;
+    if (!notice || busy || loadError) return;
     const timer = setTimeout(() => setNotice(''), 2500);
     return () => clearTimeout(timer);
-  }, [notice, busy]);
+  }, [notice, busy, loadError]);
   const waiting = sharing?.guests.filter((g) => g.status === '待接受') ?? [];
   return (
     <dialog
@@ -280,21 +283,35 @@ export default function BoardSharingDialog({
       {sharing ? (
         <fieldset className="share-content" disabled={busy}>
           <p className="notice">{tr('變更會立即儲存。', 'Changes are saved automatically.')}</p>
-          <div className="share-search">
+          <form
+            className="share-invite"
+            noValidate
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (canInvite) void run(() => inviteBoardGuest(boardId, email, permission, duration, principal), 'invite');
+            }}
+          >
             <label>
-              {tr('搜尋會員', 'Find member')}
+              {t(language, 'inviteMember')}
               <input
                 className="field-control"
-                placeholder={tr('完整姓名或 Email', 'Full name or email')}
-                value={term}
+                type="email"
+                required
+                autoComplete="off"
+                placeholder={tr('請輸入完整 Email', 'Enter the full email address')}
+                aria-describedby="board-invite-status"
+                aria-invalid={showInvalid}
+                value={address}
                 maxLength={254}
-                onChange={(e) => resetSearch(e.target.value)}
+                onChange={(e) => changeAddress(e.target.value)}
+                onBlur={() => setShowInvalid(!!address.trim() && !email)}
               />
             </label>
             <label>
               {t(language, 'boardPermission')}
               <select
                 className="field-control"
+                disabled={!canInvite}
                 value={permission}
                 onChange={(e) => setPermission(e.target.value as Permission)}
               >
@@ -305,7 +322,7 @@ export default function BoardSharingDialog({
               {t(language, 'invitationDuration')}
               <select
                 className="field-control"
-                disabled={!!team || !!guest}
+                disabled={!canInvite}
                 value={duration}
                 onChange={(e) => setDuration(e.target.value as BoardInviteDuration)}
               >
@@ -316,51 +333,18 @@ export default function BoardSharingDialog({
                 <option value="forever">{t(language, 'neverExpires')}</option>
               </select>
             </label>
-            <button
-              className="primary-button"
-              disabled={!selected || selected.userId === principal || (!!team && fixed(team))}
-              onClick={() =>
-                selected &&
-                void run(
-                  () => team
-                    ? saveRule(team.userId, true, permission)
-                    : guest
-                      ? updateBoardGuest(boardId, guest.id, permission, principal, guest.status)
-                      : inviteBoardGuest(boardId, selected.email, permission, duration, principal, selected.userId),
-                  team || guest ? 'update' : 'invite',
-                )
-              }
-            >
-              {actionLabel()}
+            <button type="submit" className="primary-button" disabled={!canInvite}>
+              {t(language, 'sendInvitation')}
             </button>
-          </div>
-          {results?.length === 0 && (
-            <p role="status">
-              {unregisteredEmail
-                ? tr('此 Email 尚未註冊。', 'This email is not registered.')
-                : tr('找不到符合的會員，請輸入完整姓名或 Email。', 'No matching member. Enter a full name or email.')}
-            </p>
-          )}
-          {results?.map((m) => (
-            <button
-              key={m.userId}
-              className="share-match"
-              aria-pressed={selected === m}
-              onClick={() => setSelected(m)}
-            >
-              <Person
-                person={m}
-                detail={
-                  m.userId === principal
-                    ? tr('不能邀請自己', 'You cannot invite yourself')
-                    : sharing.members.some((v) => v.userId === m.userId)
-                      ? tr('團隊成員 · 直接設定', 'Team member')
-                      : (sharing.guests.find((g) => g.userId === m.userId)?.status ??
-                        tr('非團隊成員 · 站內邀請', 'Non-team member · invitation'))
-                }
-              />
-            </button>
-          ))}
+            <div className="share-email-status">
+              <span id="board-invite-status" role="status">{registrationMessage()}</span>
+              {registration === 'error' && (
+                <button type="button" className="team-secondary" onClick={() => setCheck(undefined)}>
+                  {tr('重新確認', 'Check again')}
+                </button>
+              )}
+            </div>
+          </form>
           <p className="notice">{t(language, 'boardInviteDurationNotice')}</p>
           {sharing.teamId && (
             <div className="share-mode">

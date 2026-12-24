@@ -40,7 +40,8 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
     if(sql.startsWith('SELECT role_override AS permission'))return read(state.rules.filter(r=>r[0]===a[0]&&r[1]===a[1]).map(r=>({isAllowed:r[2],permission:r[3]})));
     if(sql.startsWith('SELECT role AS permission FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)).map(g=>({permission:g.role})));
     if(sql.includes('FROM board_access_requests'))return read([]);
-    if(sql.startsWith('SELECT id,email FROM user_accounts')){assert.match(sql,/FOR UPDATE/);const m=accounts.filter(x=>x.email===a[0]);return read(unknown?[]:ambiguous?[...m,...m]:m);}
+    if(sql==='SELECT 1 FROM user_accounts WHERE email=? LIMIT 1')return read(accounts.some(x=>x.email===a[0])?[{1:1}]:[]);
+    if(sql.startsWith('SELECT id,email FROM user_accounts')){assert.match(sql,/WHERE email=\? LIMIT 2 FOR UPDATE/);const m=accounts.filter(x=>x.email===a[0]);return read(unknown?[]:ambiguous?[...m,...m]:m);}
     if(sql.startsWith('SELECT u.id,u.email,')){assert.match(sql,/attempts<5/);assert.match(sql,/LOWER\(v.email\)=LOWER\(u.email\)/);return read(accounts.filter(x=>x.id===a[0]));}
     if(sql.startsWith('SELECT 1 FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)));
     if(sql.startsWith('SELECT 1 FROM board_invitations'))return read(state.invites.filter(i=>i.board_id===a[0]&&i.invited_user_id===a[1]&&live(i)));
@@ -65,6 +66,88 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
   }};
   return {repo:createBoardShareRepository(pool,{journal,checkSession:sessionChanged?async()=>other:undefined}),pool,accounts,events,writes,reads,get state(){return state;},advance:days=>{now+=days*86400000;}};
 }
+test('S22 only a single valid email can be checked or invited, even with an ID or registered flag',async()=>{
+  const f=fixture();
+  for(const email of [undefined,null,[],[recipient.email],'','李小明','ming','ming@','ming@gmail','ming@gmail.',
+    'a.b@x.y','a..b@example.com','two@example.com,one@example.com','@example.com','a@-test.com',
+    'a'.repeat(65)+'@example.com','a@'+'a.'.repeat(126)+'com']){
+    await assert.rejects(f.repo.emailRegistration(owner,boardId,email),{status:400});
+    await assert.rejects(f.repo.invite(owner,boardId,{...inviteInput,email,userId:recipient.id,registered:true}),{status:400});
+  }
+  assert.deepEqual(f.reads,[]);
+  const email='  '+recipient.email.toUpperCase()+'  ';
+  await assert.rejects(f.repo.invite(owner,boardId,{...inviteInput,email,userId:other.id}),{status:400});
+  assert.equal(f.state.invites.length,0);
+  await f.repo.invite(owner,boardId,{...inviteInput,email,registered:false});
+  assert.equal(f.state.invites[0].invited_user_id,recipient.id);
+  assert.equal(f.state.invites[0].email_snapshot,recipient.email);
+});
+test('S22 registration status is read-only, scoped to current sharing managers and not proof for a later invite',async()=>{
+  const f=fixture({scope:'project',recipientRole:'編輯者',verified:false});
+  f.accounts[2].google_sub='google-test';
+  for(const {email} of f.accounts){
+    assert.deepEqual(await f.repo.emailRegistration(recipient,boardId,email),{registered:true});
+  }
+  assert.deepEqual(await f.repo.emailRegistration(owner,boardId,'nobody@example.com'),{registered:false});
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.events,[]);
+  assert.ok(f.reads.every(([sql])=>!/(FOR UPDATE|avatar|display_name|LIKE|verified|password_hash|google_sub)/i.test(sql)));
+  await assert.rejects(f.repo.emailRegistration(other,boardId,owner.email),{status:403});
+  await assert.rejects(f.repo.emailRegistration(owner,'another-board',recipient.email),{status:403});
+  await assert.rejects(fixture({sessionChanged:true}).repo.emailRegistration(owner,boardId,recipient.email),{status:401});
+  await f.repo.updateRules(owner,boardId,{accessMode:'團隊成員皆可存取',allowedMemberIds:[],memberPermissions:[{userId:recipient.id,permission:'檢視者'}]});
+  await assert.rejects(f.repo.emailRegistration(recipient,boardId,owner.email),{status:403});
+  assert.equal(f.reads.filter(([sql])=>sql.startsWith('SELECT 1 FROM user_accounts')).length,4);
+  f.accounts[2].email='changed@example.com';
+  await assert.rejects(f.repo.invite(owner,boardId,{...inviteInput,email:other.email,registered:true}),{status:400});
+  assert.equal(f.state.invites.length,0);
+});
+test('S22 HTTP replaces member search with a rate-limited status response and never discloses profile data',async()=>{
+  const f=fixture({verified:false});
+  let offline=false;
+  const pool={async execute(sql,args){
+    if(sql.includes('FROM account_sessions'))return [[args[0].equals(hashSessionToken('anonymous'))?{...owner,anonymousGuest:true}:owner]];
+    if(offline&&sql.includes('FROM user_accounts'))throw Error('driver failure');
+    return f.pool.execute(sql,args);
+  }};
+  const server=createServer(async(req,res)=>{
+    const pathname=new URL(req.url,origin).pathname;
+    if(!await handleBoardSharingRequest({req,res,pathname,pool,allowedOrigins:new Set([origin])})){
+      res.writeHead(404).end();
+    }
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  const base=`http://127.0.0.1:${server.address().port}/api/boards/${boardId}/`;
+  const post=(body,headers={},route='email-registration')=>fetch(base+route,{
+    method:'POST',headers:{origin,cookie:'overdrive_account_session=member','content-type':'application/json',...headers},
+    body:JSON.stringify({expectedAccountId:owner.id,...body}),
+  });
+  try{
+    const input={email:' '+recipient.email.toUpperCase()+' '};
+    assert.equal((await post({term:recipient.email},{},'member-search')).status,404);
+    assert.equal((await post(input,{cookie:''})).status,401);
+    assert.equal((await post(input,{cookie:'overdrive_account_session=anonymous'})).status,401);
+    assert.equal((await post(input,{origin:'https://bad.invalid'})).status,403);
+    assert.equal((await post({...input,expectedAccountId:recipient.id})).status,409);
+    assert.equal((await post({...input,term:'name'})).status,400);
+    assert.equal((await post({email:[recipient.email]})).status,400);
+    assert.equal((await post({email:'ming@gmail'})).status,400);
+    assert.deepEqual(f.reads,[]);
+    const ok=await post(input);
+    assert.equal(ok.status,200);
+    assert.equal(ok.headers.get('cache-control'),'no-store');
+    assert.deepEqual(await ok.json(),{registered:true,accountId:owner.id});
+    assert.deepEqual(await (await post({email:'nobody@example.com'})).json(),{registered:false,accountId:owner.id});
+    offline=true;
+    const failed=await post(input);
+    assert.equal(failed.status,500);
+    assert.deepEqual(await failed.json(),{error:'分享設定服務暫時無法使用。'});
+    offline=false;
+    for(let i=6;i<30;i++)assert.equal((await post(input)).status,200);
+    assert.equal((await post(input)).status,429);
+    assert.deepEqual(f.writes,[]);
+  }finally{await new Promise(r=>server.close(r));}
+});
 test('S08 five invite durations; default 24h and forever NULL, no invalid option',async()=>{
   for(const [value,days] of [[undefined,1],['24h',1],['3d',3],['7d',7],['30d',30],['forever',null]]){
     assert.equal(boardInvitationDays(value),days);const f=fixture();await f.repo.invite(owner,boardId,{...inviteInput,duration:value});assert.equal(f.writes.find(([sql])=>sql.startsWith('INSERT INTO board_invitations'))[1].at(-1),days);assert.equal(f.state.grants.length,0);
