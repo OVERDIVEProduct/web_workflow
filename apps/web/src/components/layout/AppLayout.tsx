@@ -3,6 +3,7 @@ import { boardPrincipal, boardSessionChanged, currentBoardSession, invalidateBoa
 import { createMetadataSubscription, metadataSocketUrl, metadataChanged, metadataNoPoll } from "../../features/workflow/api/metadataEvents";
 import { readTeamData, resetTeamData, refreshTeamData, teamStatus, teamDataChanged } from "../../features/teams/teamStore";
 import { CommentBell } from "./CommentBell";
+import { sharingSuccess } from "../../features/workflow/sharingFeedback";
 import { UsersRound } from "lucide-react";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
@@ -44,6 +45,7 @@ export type WorkspaceContext = {
   boardListLoading: boolean;
   openCreate: () => void;
   openCreateForProject: (projectId: string) => void;
+  onInvitationAccepted: (boardId: string) => void;
 };
 
 export default function AppLayout() {
@@ -64,6 +66,13 @@ export default function AppLayout() {
   const [,setTeamRevision]=useState(0);
   useEffect(()=>{const change=()=>setTeamRevision(n=>n+1);window.addEventListener(teamDataChanged,change);return()=>window.removeEventListener(teamDataChanged,change);},[]);
   const [accountId, setAccountId] = useState(getRegisteredAccountId);
+  const [acceptedBoardId, setAcceptedBoardId] = useState<string>();
+  useEffect(() => {
+    if (!acceptedBoardId) return;
+    const timer = window.setTimeout(() => setAcceptedBoardId(undefined), 3000);
+    return () => window.clearTimeout(timer);
+  }, [acceptedBoardId]);
+  useEffect(() => setAcceptedBoardId(undefined), [accountId]);
   const [pendingTemplateId, setPendingTemplateId] = useState<string>();
   useEffect(() => {
     if (!accountId) return;
@@ -77,6 +86,7 @@ export default function AppLayout() {
   }, [accountId, pathname]);
   const [authReady, setAuthReady] = useState(false);
   const [principal, setPrincipal] = useState<string | null>(null);
+  const [sessionExpired,setSessionExpired]=useState(false);
   const principalRef = useRef<string | null>(null);
   const [metadataReady,setMetadataReady]=useState(false);
   const accountRef = useRef(getRegisteredAccountId());
@@ -178,6 +188,7 @@ export default function AppLayout() {
       const next = boardPrincipal(currentBoardSession());
       if (principalRef.current !== next) {
         const previous = principalRef.current;
+        setSessionExpired(Boolean(previous?.startsWith("member:") && !next && getRegisteredAccountId()));
         principalRef.current = next;
         if (previous && !next) resetServerBoards();
         resetTeamData();
@@ -388,11 +399,14 @@ export default function AppLayout() {
           {principal?.startsWith("member:") && <CommentBell key={principal} account={principal.slice(7)} />}
         </header>
         <main className="page-content">
+          {acceptedBoardId && acceptedBoardId === editorRoute?.params.id && (
+            <p className="share-accepted-notice" role="status">{sharingSuccess('accept', language)}</p>
+          )}
           {protectedBoardRoute && !principal ? <section className="panel" role="status">
-            {boardListLoading ? t(language, "confirmingMember") : <><p>{boardListError || t(language, "loginRequiredBoard")}</p><Link to={ROUTES.login}>{t(language, "goToLogin")}</Link></>}
+            {boardListLoading ? t(language, "confirmingMember") : <><p>{sessionExpired ? (language==="en" ? "Your session expired. Please sign in again." : "登入已過期，請重新登入。") : boardListError || t(language, "loginRequiredBoard")}</p><Link to={ROUTES.login}>{t(language, "goToLogin")}</Link></>}
           </section> : <Outlet key={principal ?? accountId ?? "guest"}
             context={
-              { workflowHeader, boards, boardListError, boardListLoading, openCreate: () => openCreate(), openCreateForProject } satisfies WorkspaceContext
+              { workflowHeader, boards, boardListError, boardListLoading, openCreate: () => openCreate(), openCreateForProject, onInvitationAccepted: setAcceptedBoardId } satisfies WorkspaceContext
             }
           />}
         </main>

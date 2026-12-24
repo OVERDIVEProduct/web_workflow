@@ -5,10 +5,11 @@ import { mkdtemp, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { localBoards } from './board-lock-local.mjs';
 import { createServer } from 'vite';
 
 const root = fileURLToPath(new URL('../../', import.meta.url));
-const server = await createServer({ root, server: { host: '127.0.0.1', port: 5199, strictPort: true } });
+const server = await createServer({ root, plugins:[localBoards], server: { host: '127.0.0.1', port: 5199, strictPort: true } });
 const profile = await mkdtemp(path.join(tmpdir(), 'overdrive-connections-'));
 let chrome, socket;
 try {

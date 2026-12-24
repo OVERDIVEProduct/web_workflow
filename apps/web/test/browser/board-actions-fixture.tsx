@@ -14,7 +14,7 @@ const root = createRoot(document.getElementById('root')!);
 const output = document.getElementById('result')!;
 const screenshot = location.hash.slice(1);
 const accountId = 'test-account';
-const teams = Array.from({ length: 102 }, (_, index) => ({
+const teams = Array.from({ length: 103 }, (_, index) => ({
   id: `t${index}`, name: `團隊 ${index}`, owner: '測試會員', ownerUserId: accountId, members: [], canManage: true,
 }));
 const projects = Array.from({ length: 102 }, (_, index) => ({
@@ -22,10 +22,17 @@ const projects = Array.from({ length: 102 }, (_, index) => ({
   canManage: true, canCreateBoard: true, createdAt: index,
 }));
 projects.push({ id: 'same-name', teamId: 't100', name: '專案 0', canManage: true, canCreateBoard: true, createdAt: 0 });
+// Only teams with at least one writable project are valid move destinations.
+for (const team of teams.filter(t => t.id !== 't100' && t.id !== 't101')) {
+  projects.push({ id: 'project-' + team.id, teamId: team.id, name: '其他專案', canManage: false,
+    canCreateBoard: team.id !== 't0', createdAt: 0 });
+}
 const board = normalizeServerBoard({ id: 'test-board', name: '測試白板', ownerName: '測試會員', canMove: true });
 const previews: Array<{ target: Record<string, string>; respond: (token: string, status?: number) => void }> = [];
 const moves: Record<string, string>[] = [];
 let invite: Record<string, string> | undefined;
+let inviteWrites = 0;
+let failReload = false;
 let clipboard = '';
 let checks = 0;
 
@@ -49,12 +56,19 @@ window.fetch = async (input, options) => {
   }
   if (pathname.endsWith('/api/boards')) return Response.json({ accountId, boards: [] });
   if (pathname.includes('/denied-board/sharing')) return Response.json({ error: '沒有分享管理權限。' }, { status: 403 });
+  if (pathname.endsWith('/member-search')) return Response.json({
+    accountId, users: body.term === 'member@example.test'
+      ? [{ userId: 'invitee', name: '受邀會員', email: body.term }] : [],
+  });
+  if (pathname.endsWith('/sharing') && failReload) return Response.json({}, { status: 503 });
   if (pathname.endsWith('/sharing')) return Response.json({
     accountId, teamId: null, accessMode: '僅限指定成員', allowedMemberIds: [], memberPermissions: [],
-    staleRules: [], members: [], guests: invite ? [{ id: 'invitation', ...invite, status: '待接受', expiresAt: null }] : [],
+    staleRules: [], members: [], requests: [], guests: invite ? [{ id: 'invitation', ...invite, status: '待接受', expiresAt: null }] : [],
   });
   if (pathname.endsWith('/guests') && options?.method === 'POST') {
+    if (++inviteWrites === 1) return Response.json({ error: 'Internal diagnostic' }, { status: 503 });
     invite = body;
+    failReload = true;
     return Response.json({ accountId, ok: true });
   }
   throw Error(`Unexpected request: ${pathname}`);
@@ -80,17 +94,24 @@ function input(field: HTMLInputElement, value: string) {
   field.dispatchEvent(new Event('input', { bubbles: true }));
 }
 function mount(children: React.ReactNode, path = '/') {
-  flushSync(() => root.render(<MemoryRouter key={path} initialEntries={[path]}>{children}</MemoryRouter>));
+  flushSync(() => root.render(<MemoryRouter key={path} initialEntries={[path]}><FloatingMenuProvider>{children}</FloatingMenuProvider></MemoryRouter>));
 }
 const searches = () => [...document.querySelectorAll<HTMLInputElement>('input[type="search"]')];
 const moveButton = () => [...document.querySelectorAll<HTMLButtonElement>('dialog button[type="submit"]')][0];
 
 async function run() {
-  mount(<FloatingMenuProvider><BoardCards boards={[board]} allowOwnership /></FloatingMenuProvider>);
-  const card = document.querySelector('.board-card')!;
-  assert(card.textContent?.includes('共用白板') && !card.textContent.includes('MySQL') && !card.textContent.includes('共用白板 ·'), 'Card storage label');
-  for (const value of ['開房者', '未分類白板', 'n8n', '未設定']) assert(card.textContent?.includes(value), value);
-  assert(card.querySelector('img') && card.querySelector('[aria-pressed]'), 'Preserved preview and favorite');
+  const projectBoard = normalizeServerBoard({
+    id: 'project-card', name: '專案白板', teamName: '設計團隊', projectName: '夏季企劃', isFavorite: true,
+  });
+  mount(<BoardCards boards={[board, projectBoard]} allowOwnership />);
+  const [card, projectCard] = document.querySelectorAll<HTMLElement>('.board-card');
+  const link = card.querySelector('h3 a');
+  assert(link?.textContent === board.name && link.getAttribute('href') === '/workflows/test-board', 'Board name and route');
+  assert(!card.querySelector('.board-card-text small, .visibility-badge'), 'No affiliation or placeholder on a personal board');
+  assert(projectCard.querySelector('.board-card-text small')?.textContent === '設計團隊 / 夏季企劃', 'Team and project affiliation');
+  assert(!/MySQL|共用白板|未設定/.test(card.textContent ?? ''), 'Do not expose storage or placeholder labels');
+  assert(card.querySelector('img[src*="board-preview"]') && card.querySelector('button[aria-pressed="false"]:enabled'), 'Preview and favorite');
+  assert(projectCard.querySelector('button[aria-pressed="true"]:enabled'), 'Favorited project board');
   if (screenshot === 'card') return finish();
   await click('「測試白板」的更多選項');
   await click('移動白板');
@@ -98,12 +119,14 @@ async function run() {
   input(searches()[0], '101');
   await until(() => document.querySelectorAll('.ownership-options button').length === 1, 'Team search');
   document.querySelector<HTMLButtonElement>('.ownership-options button')!.click();
-  await until(() => document.querySelectorAll('.ownership-options button').length === 104, 'Missing full project list');
+  const projectButtons = () => document.querySelectorAll<HTMLButtonElement>('.ownership-columns section:nth-child(2) button');
+  await until(() => projectButtons().length === 102, 'Missing full project list');
+  assert(moveButton().disabled && !button('直接放入團隊'), 'A project must be chosen before moving into a team');
+  await click('專案 0');
+  await until(() => previews[0]?.target.projectId === 'p0', 'Missing first project preview');
   input(searches()[1], '最後專案');
-  await until(() => document.querySelectorAll('.ownership-options button').length === 3, 'Project search');
-  await click('直接放入團隊');
-  await until(() => previews[0], 'Missing automatic direct preview');
-  document.querySelectorAll<HTMLButtonElement>('.ownership-options button')[2].click();
+  await until(() => projectButtons().length === 1, 'Project search');
+  projectButtons()[0].click();
   await until(() => previews[1], 'Missing automatic project preview');
   assert(moveButton().disabled && previews[1].target.projectId === 'p101', 'Confirmation disabled while checking selected ID');
   previews[1].respond('current');
@@ -134,9 +157,11 @@ async function run() {
     matchingTeam.click();
   };
   await until(() => !searches()[0]?.disabled && document.querySelector('.ownership-options button'), 'Reload teams');
-  await selectTeam('0');
-  await until(() => document.querySelector('dialog')?.textContent?.includes('此團隊沒有可移入的專案'), 'Empty team hint');
-  assert(!button('直接放入團隊')?.disabled && moveButton().disabled, 'Projectless team offers direct placement');
+  input(searches()[0], '團隊 0');
+  await until(() => document.querySelector('dialog')?.textContent?.includes('找不到符合搜尋的團隊'), 'Exclude teams without writable projects');
+  await click('移至未分類');
+  await until(() => document.querySelector('dialog')?.textContent?.includes('白板已位於此位置'), 'Already personal');
+  assert(moveButton().disabled && previews.length === 4, 'No redundant move or check for the same destination');
   await selectTeam('100');
   await click('專案 0');
   await until(() => previews[4], 'First same-name project preview');
@@ -163,23 +188,23 @@ async function run() {
   first.click();
   await until(() => first.getAttribute('aria-expanded') === 'false', 'Toggle project menu');
   first.click();
-  await until(() => document.querySelector('.team-menu'), 'Open before switching');
+  await until(() => document.querySelector('[role="menu"]'), 'Open before switching');
   second.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
   second.click();
   await until(() => second.getAttribute('aria-expanded') === 'true', 'Switch project menu');
   assert(first.getAttribute('aria-expanded') === 'false', 'Only one active project menu');
   if (screenshot === 'menu') return finish();
   document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-  await until(() => !document.querySelector('.team-menu'), 'Outside closes project menu');
+  await until(() => !document.querySelector('[role="menu"]'), 'Outside closes project menu');
   second.click();
-  await until(() => document.querySelector('.team-menu'), 'Open before Escape');
+  await until(() => document.querySelector('[role="menu"]'), 'Open before Escape');
   document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-  await until(() => !document.querySelector('.team-menu'), 'Escape closes project menu');
+  await until(() => !document.querySelector('[role="menu"]'), 'Escape closes project menu');
   assert(document.activeElement === second, 'Escape returns trigger focus');
   second.click();
   await click('刪除專案');
   await until(() => document.querySelector('dialog')?.textContent?.includes('刪除專案'), 'Original delete confirmation');
-  assert(!document.querySelector('.team-menu'), 'Menu action closes menu');
+  assert(!document.querySelector('[role="menu"]'), 'Menu action closes menu');
 
   mount(<TeamsPage />, '/teams');
   const teamDisclosure = await until(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.team-disclosure'))
@@ -191,7 +216,7 @@ async function run() {
     trigger.click();
     await until(() => trigger.getAttribute('aria-expanded') === 'true', 'Open overview project menu');
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
-    await until(() => !document.querySelector('.team-menu'), 'Outside closes overview project menu');
+    await until(() => !document.querySelector('[role="menu"]'), 'Outside closes overview project menu');
     assert(trigger.getAttribute('aria-expanded') === 'false', `Project menu closed in ${view}`);
   }
 
@@ -202,12 +227,19 @@ async function run() {
   assert(!button('分享'), 'Sharing API refusal hides management entry');
   mount(<EditorHeaderActions {...editorProps} boardId={board.id} canManageSharing />, '/sharing');
   await click('分享');
-  const email = await until(() => document.querySelector<HTMLInputElement>('input[type="email"]'), 'Personal board invite');
+  const email = await until(() => document.querySelector<HTMLInputElement>('.share-search input'), 'Personal board invite');
   assert(document.querySelector('dialog')?.textContent?.includes(board.name), 'Sharing displays board name');
   assert(document.querySelectorAll('select option').length === 7, 'Two roles and five invite durations');
   input(email, 'member@example.test');
-  await click('邀請正式會員');
-  await until(() => document.querySelector('dialog')?.textContent?.includes('member@example.test'), 'Pending invite displayed');
+  await click('發送邀請');
+  await until(() => document.querySelector('.share-feedback[role=alert]')?.textContent?.includes('發送邀請失敗'), 'Send failure');
+  assert(!document.body.textContent?.includes('Internal diagnostic'), 'Service internals are not shown');
+  await click('發送邀請');
+  await until(() => document.querySelector('.share-feedback[role=status]')?.textContent === '已發送邀請', 'Confirmed send remains successful if refresh fails');
+  failReload = false;
+  await click('重新載入分享設定');
+  await until(() => document.querySelector('.share-row')?.textContent?.includes('member@example.test'), 'Pending invite displayed');
+  assert(inviteWrites === 2, 'Reload must not resubmit the invitation');
   assert(invite?.duration === '24h' && invite?.expectedAccountId === accountId, 'Invite uses existing account and deadline');
   await click('複製白板連結');
   await until(() => clipboard.endsWith('/workflows/test-board'), 'Copy uses canonical board URL');

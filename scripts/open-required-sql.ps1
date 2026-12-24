@@ -1,4 +1,4 @@
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
   [ValidateSet('Both', 'Fresh', 'Upgrade')]
   [string]$Mode = 'Both',
@@ -10,11 +10,9 @@ $ErrorActionPreference = 'Stop'
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $mysqlRoot = Join-Path $repoRoot 'mysql'
 
-function Resolve-SqlFiles {
-  return @{
-    Fresh = Join-Path $mysqlRoot 'S14_全新資料庫初始化.sql'
-    Upgrade = Join-Path $mysqlRoot 'S14_舊庫升級不支援.sql'
-  }
+if ($Mode -ne 'Fresh') {
+  Write-Host '已有資料請先執行 npm run db:status:local。確認本人個人開發庫及停寫後，再執行 npm run db:update。' -ForegroundColor Yellow
+  if ($Mode -eq 'Upgrade') { return }
 }
 
 function Resolve-Workbench {
@@ -54,30 +52,8 @@ function Resolve-Workbench {
   throw 'MySQL Workbench was not found. Install it, add mysql-workbench.exe to PATH, or set MYSQL_WORKBENCH_EXE / -WorkbenchPath.'
 }
 
-$sqlByMode = Resolve-SqlFiles
-$selectedModes = if ($Mode -eq 'Both') { @('Fresh', 'Upgrade') } else { @($Mode) }
-$sqlFiles = foreach ($selectedMode in $selectedModes) {
-  $path = $sqlByMode[$selectedMode]
-  if (-not (Test-Path -LiteralPath $path -PathType Leaf)) {
-    throw "Required SQL file was not found: $path"
-  }
-  $path
-}
-
+$sqlFile = Join-Path $mysqlRoot 'S14_全新資料庫初始化.sql'
+if (-not (Test-Path -LiteralPath $sqlFile -PathType Leaf)) { throw "Required SQL file was not found: $sqlFile" }
 $workbench = Resolve-Workbench $WorkbenchPath
-Write-Host 'Opening SQL files in MySQL Workbench (read-only opening; nothing will be executed).' -ForegroundColor Cyan
-
-foreach ($sqlFile in $sqlFiles) {
-  # On Windows, Workbench's legacy single-dash -script opens the file.
-  # Combining --query and --script is known to create a blank editor.
-  Start-Process -FilePath $workbench -ArgumentList @('-script', $sqlFile) | Out-Null
-  Write-Host "Opened: $sqlFile"
-}
-
-if ($Mode -eq 'Both') {
-  Write-Host ''
-  Write-Host 'Choose only one entry point to execute after checking the database state:' -ForegroundColor Yellow
-  Write-Host '  Fresh   = empty/new database only'
-  Write-Host '  Upgrade = S14 does not support upgrading historical databases; this SQL only reports an error'
-  Write-Host 'Do not execute the upgrade file. This helper never executes SQL automatically.' -ForegroundColor Yellow
-}
+Write-Host '初始化檔僅適用於全新空庫。此指令只開啟檔案，不執行 SQL。' -ForegroundColor Cyan
+Start-Process -FilePath $workbench -ArgumentList @('-script', ('"' + $sqlFile + '"')) | Out-Null

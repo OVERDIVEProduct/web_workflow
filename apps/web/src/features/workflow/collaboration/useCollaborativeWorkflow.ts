@@ -1,3 +1,4 @@
+import { metadataChanged } from "../api/metadataEvents";
 import { awaitExecutionVersion } from "../api/executionSnapshot";
 import { boardAvatarSource } from "../api/workflowApi";
 import {getDemoRoom} from '../api/demoRooms';
@@ -480,7 +481,7 @@ export function useCollaborativeWorkflow(
     window.addEventListener(accountChanged, publishDisplayName);
     provider.awareness.on("change", updatePresence);
     updatePresence();
-    const connectionErrorMessage = "WebSocket \u9023\u7dda\u5931\u6557\u3002\u8acb\u78ba\u8a8d\u767b\u5165 Session\u3001ACL\u3001Origin \u5141\u8a31\u6e05\u55ae\u53ca /collab \u4ee3\u7406\uff1b\u700f\u89bd\u5668\u4e0d\u6703\u63d0\u4f9b\u63e1\u624b HTTP \u72c0\u614b\u78bc\u3002";
+    const connectionErrorMessage = "網路連線中斷，正在重新連線。";
     let offlineBootstrapStarted = false;
     const bootstrapOfflineDocument = () => {
       if (offlineBootstrapStarted || session.synced || !localOnly) return;
@@ -525,10 +526,17 @@ export function useCollaborativeWorkflow(
       if (!event && terminalClose) return;
       terminalClose = Boolean(event && event.code >= 4400 && event.code < 4500);
       resetConfirmation();
+      if (serverBoard && !demoRoom && event && [4401,4403,4410].includes(event.code)) {
+        session.synced=false;
+        setConnected(false);setReady(false);setConnectionStatus("error");
+        setConnectionError(event.code===4401?"登入已過期，請重新登入。":"正在重新確認白板權限。");
+        window.dispatchEvent(new Event(metadataChanged));
+        return;
+      }
       if (event?.code === 4409) {
         session.synced = false;
         setConnected(false); setReady(false); setConnectionStatus("error");
-        setConnectionError("MySQL Graph 與 Yjs 歷史不一致；已停止載入及寫入，請管理者先備份並檢查資料，不要直接重建快照。");
+        setConnectionError("白板資料需要管理者檢查，已暫停載入及寫入。");
         return;
       }
       if (event?.code === 4403 || event?.code === 4422 || (demoRoom && (event?.code === 4400 || event?.code === 4413))) {
@@ -560,7 +568,10 @@ export function useCollaborativeWorkflow(
       }
       const wasClean = event?.wasClean ?? false;
       setConnectionStatus(wasClean ? "disconnected" : "error");
-      if (!wasClean) setConnectionError(connectionErrorMessage + (event ? " (" + event.code + ")" : ""));
+      if (serverBoard && event?.code === 1011) {
+        setConnectionError("暫時無法確認白板權限，請稍後重試。");
+        window.dispatchEvent(new Event(metadataChanged));
+      } else if (!wasClean) setConnectionError(connectionErrorMessage);
       if (demoRoom) void getDemoRoom(demoRoom.id,demoRoom.token).catch(error=>{
         if ((error as {status?:number}).status !== 404 || disposed) return;
         terminalClose=true;provider.disconnect();session.synced=false;setConnected(false);setReady(false);setBoardDeleted(true);setConnectionStatus('error');

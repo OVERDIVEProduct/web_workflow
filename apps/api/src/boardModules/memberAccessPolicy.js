@@ -26,14 +26,6 @@ export function allowsLocalExecutionDev(env, request) {
     !headers['cf-ray'] && !headers['cf-connecting-ip'] && !headers['x-forwarded-host'] && !headers['x-forwarded-for'];
 }
 
-export function allowsLocalUnverifiedInvitation(env, request, flag) {
-  const headers = request.headers ?? {};
-  return env[flag] === '1' &&
-    ['127.0.0.1', '::1', 'localhost'].includes(env.API_BIND_HOST ?? '127.0.0.1') &&
-    typeof headers.origin === 'string' && headers.origin.length > 0 &&
-    !Object.keys(headers).some(key => /^(?:forwarded|x-forwarded-|x-real-ip|cf-|ngrok-|via$)/i.test(key)) &&
-    allowsLocalExecutionDev({ ...env, OVERDRIVE_LOCAL_EXECUTION_DEV: '1' }, request);
-}
 
 // A successful sign-in replaces the credential in this browser, not sessions on other devices.
 export async function revokeReplacedAccountSession(pool, request, rooms) {

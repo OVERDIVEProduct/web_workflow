@@ -134,6 +134,158 @@
         "v42.s14.comment-notifications.v1"
       ],
       "sha256": "f3ab8d549c607bbdd0dcc6c49b49fbcff8decf90cab1948d124a7dcd5a2cbf89"
+    },
+    {
+      "id": "v42.s14.sharing-notifications.v2",
+      "path": "migrations/015_sharing_notifications.sql",
+      "dependsOn": [
+        "v42.s14.onboarding.v1"
+      ],
+      "sha256": "40d6869efb856a8ac957e7df546ad82a19894d292aa5f7fae906214848e14350"
+    }
+  ],
+  "localUpgrades": [
+    {
+      "id": "v42.s14.comment-notifications.v1",
+      "from": "0b958493fcd705a98380ffab9d56f102787b37d0636d34ce81a207f3f5336b37",
+      "to": "688fdc7525b386b6b77694c560288f4287c37aaf91594b172882fc0ab0387965",
+      "addedTables": [
+        "comment_notifications"
+      ]
+    },
+    {
+      "id": "v42.s14.onboarding.v1",
+      "from": "688fdc7525b386b6b77694c560288f4287c37aaf91594b172882fc0ab0387965",
+      "to": "decb5f0f0ea5d993f2e0b4c7678015295a10316cff207e5020055013c5a6d9c5",
+      "previousTables": [
+        {
+          "position": 0,
+          "table": {
+            "name": "user_accounts",
+            "source": "mysql/建立註冊帳號資料表.sql:3",
+            "collation": "utf8mb4_bin",
+            "ddl": "CREATE TABLE IF NOT EXISTS user_accounts (\n  id CHAR(36) NOT NULL,\n  email VARCHAR(254) NOT NULL,\n  display_name VARCHAR(40) NOT NULL,\n  password_hash VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  google_verified_at DATETIME NULL,\n  avatar_data MEDIUMBLOB NULL,\n  avatar_mime_type VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_user_accounts_email (email),\n  UNIQUE KEY uq_user_accounts_google_sub (google_sub)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+            "columns": [
+              {
+                "name": "id",
+                "definition": "CHAR(36) NOT NULL",
+                "type": "char(36)",
+                "nullable": false,
+                "collation": "utf8mb4_bin",
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "email",
+                "definition": "VARCHAR(254) NOT NULL",
+                "type": "varchar(254)",
+                "nullable": false,
+                "collation": "utf8mb4_bin",
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "display_name",
+                "definition": "VARCHAR(40) NOT NULL",
+                "type": "varchar(40)",
+                "nullable": false,
+                "collation": "utf8mb4_bin",
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "password_hash",
+                "definition": "VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL",
+                "type": "varchar(255)",
+                "nullable": true,
+                "collation": "ascii_bin",
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "google_sub",
+                "definition": "VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NULL",
+                "type": "varchar(255)",
+                "nullable": true,
+                "collation": "ascii_bin",
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "google_verified_at",
+                "definition": "DATETIME NULL",
+                "type": "datetime",
+                "nullable": true,
+                "collation": null,
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "avatar_data",
+                "definition": "MEDIUMBLOB NULL",
+                "type": "mediumblob",
+                "nullable": true,
+                "collation": null,
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "avatar_mime_type",
+                "definition": "VARCHAR(32) CHARACTER SET ascii COLLATE ascii_bin NULL",
+                "type": "varchar(32)",
+                "nullable": true,
+                "collation": "ascii_bin",
+                "default": null,
+                "extra": ""
+              },
+              {
+                "name": "created_at",
+                "definition": "TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP",
+                "type": "timestamp",
+                "nullable": false,
+                "collation": null,
+                "default": "CURRENT_TIMESTAMP",
+                "extra": ""
+              }
+            ],
+            "indexes": [
+              {
+                "name": "PRIMARY",
+                "unique": true,
+                "columns": [
+                  "id"
+                ]
+              },
+              {
+                "name": "uq_user_accounts_email",
+                "unique": true,
+                "columns": [
+                  "email"
+                ]
+              },
+              {
+                "name": "uq_user_accounts_google_sub",
+                "unique": true,
+                "columns": [
+                  "google_sub"
+                ]
+              }
+            ],
+            "foreignKeys": [],
+            "checks": []
+          }
+        }
+      ]
+    },
+    {
+      "id": "v42.s14.sharing-notifications.v2",
+      "from": "decb5f0f0ea5d993f2e0b4c7678015295a10316cff207e5020055013c5a6d9c5",
+      "to": "293476c3839d42ee893c1b3974d166d60fb12e231bc1e93bbc1990dc3d33cf1e",
+      "addedTables": [
+        "notifications",
+        "board_access_requests"
+      ],
+      "legacySharingChecksum": "0051e05bbf3020ddd8cb7db71c846f8641eb985015b521c51d1379f19870c4b7"
     }
   ]
 }

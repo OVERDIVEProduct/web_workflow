@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createAccountSession, getAccountSession } from '../src/accountSessions.js';
 import mysql from 'mysql2/promise';
 import { commentEvents, inbox, notifyComments } from '../src/commentNotifications.js';
+import { notificationInbox } from '../src/sharingNotifications.js';
 import { MysqlCommentRepository } from '../src/boardModules/mysqlCommentRepository.js';
 import { createMemberBoardAclAdapter } from '../src/boardModules/memberAccessPolicy.js';
 
@@ -19,10 +20,19 @@ test('only new live messages and actual transitions produce events', () => {
   assert.deepEqual(commentEvents([], []), []);
 });
 
-// Run only inside the disposable network-isolated MySQL container, after S14 + 013.
+// Only a disposable socket container or a UUID-pinned isolated loopback instance.
 test('S14 transactional inbox', { skip: process.env.ISSUE69_ISOLATED !== '1' }, async t => {
-  const db = await mysql.createConnection({ socketPath: '/var/run/mysqld/mysqld.sock', user: 'root', database: 'overdrive' });
+  const port = Number(process.env.MYSQL_TEST_PORT);
+  if (port) assert.ok(Number.isInteger(port) && port > 1024 && port <= 65535 && port !== 3306);
+  const db = await mysql.createConnection(port
+    ? { host: '127.0.0.1', port, user: process.env.MYSQL_TEST_USER, password: process.env.MYSQL_TEST_PASSWORD, database: 'overdrive' }
+    : { socketPath: '/var/run/mysqld/mysqld.sock', user: 'root', database: 'overdrive' });
   t.after(async () => { await db.rollback(); await db.end(); });
+  if (port) {
+    assert.ok(process.env.MYSQL_TEST_SERVER_UUID);
+    const [[server]]=await db.query('SELECT @@server_uuid AS uuid');
+    assert.equal(server.uuid,process.env.MYSQL_TEST_SERVER_UUID);
+  }
   await db.beginTransaction();
   const board = randomUUID();
   const [owner, editor, other, viewer, stranger] = Array.from({length:5}, () => {
@@ -54,6 +64,11 @@ test('S14 transactional inbox', { skip: process.env.ISSUE69_ISOLATED !== '1' }, 
   });
   await t.test('effective ACL excludes viewer and stranger',async()=>{
     const acl = createMemberBoardAclAdapter(db);
+    const subjects = [owner,editor,viewer,stranger].map(u=>({userId:u.id,email:u.email,boardId:board}));
+    const single = [];
+    for (const subject of subjects) single.push(await acl.getBoardRole(db,subject));
+    assert.deepEqual(single,['owner','guest-editor','guest-viewer',null]);
+    assert.deepEqual(await acl.getBoardRoles(db,subjects),single);
     for (const u of [owner,editor,viewer,stranger]) assert.equal(await acl.authorizeBoard(db,{
       userId:u.id,email:u.email,boardId:board,action:'board:edit',
     }),u===owner||u===editor);
@@ -97,6 +112,71 @@ test('S14 transactional inbox', { skip: process.env.ISSUE69_ISOLATED !== '1' }, 
       assert.equal((await inbox(db,session)).unread,0);
     }
     assert.equal((await inbox(db,owner)).unread,2);
+  });
+  await t.test('only current sharing managers receive a review target, never a decision or invitation key', async () => {
+    await db.query('SAVEPOINT review_target');
+    try {
+      const requestId = randomUUID();
+      for (const recipient of [owner, editor, viewer, stranger]) {
+        for (const kind of ['request.created', 'request.approved', 'board.invited']) {
+          await db.execute(
+            'INSERT INTO notifications(recipient_id,event_kind,resource_id,event_key) VALUES (?,?,?,?)',
+            [recipient.id, kind, board, requestId]);
+        }
+        const { items } = await notificationInbox(db, recipient, { filter: 'all' });
+        const notices = items.filter(item => item.resourceId === board);
+        assert.equal(notices.length, 3);
+        for (const notice of notices) {
+          const review = recipient === owner && notice.kind === 'request.created';
+          assert.equal(notice.requestId, review ? requestId : undefined);
+          if (!review) assert.ok(!JSON.stringify(notice).includes(requestId));
+          if (recipient === stranger) assert.equal(notice.boardName, undefined);
+        }
+      }
+    } finally {
+      await db.query('ROLLBACK TO SAVEPOINT review_target');
+    }
+  });
+  await t.test('late expiry, tied timestamps and mixed inbox cursors never skip or repeat notifications', async () => {
+    await db.query('SAVEPOINT pagination');
+    try {
+      const insert = async (kind, date) => {
+        const [result] = await db.execute(
+          'INSERT INTO notifications(recipient_id,event_kind,resource_id,event_key,created_at) VALUES(?,?,?,?,?)',
+          [editor.id,kind,randomUUID(),randomUUID(),date]);
+        return 'n' + result.insertId;
+      };
+      const recent = [];
+      for (let i=0;i<20;i++) recent.unshift(await insert('team.invited','2025-03-02 10:00:00.123'));
+      // The expiry is recorded on a later visit, with a newer ID but an older event time.
+      const late = await insert('team.expired','2025-03-01 10:00:00.123');
+      const collect = async (filter) => {
+        const args = {filter};
+        const ids = [];
+        for (let i=0;i<5;i++) {
+          const page = await notificationInbox(db,editor,args);
+          for (const item of page.items) {
+            ids.push(item.id);
+            args[item.id.startsWith('c') ? 'commentBefore' : 'before'] = item.id.slice(1);
+          }
+          if (!page.more) return ids;
+          assert.equal(page.items.length,20);
+        }
+        assert.fail('Inbox cursor did not advance');
+      };
+      assert.deepEqual(await collect('invitations'),[...recent,late]);
+      const older = [];
+      for (let i=0;i<22;i++) older.unshift(await insert('team.expired','2025-02-10 10:00:00.000'));
+      const invitations = [...recent,late,...older];
+      await db.execute("UPDATE comment_notifications SET created_at='2025-03-03 10:00:00.000' WHERE recipient_id=?", [editor.id]);
+      const comments = (await inbox(db,editor)).items.map(item => 'c'+item.id);
+      assert.deepEqual(await collect('unread'),invitations);
+      assert.deepEqual(await collect('all'),[...comments,...invitations]);
+      assert.deepEqual((await notificationInbox(db,editor,{filter:'all',board})).items.map(i=>i.id),comments);
+      assert.equal((await notificationInbox(db,stranger,{filter:'all'})).items.length,0);
+    } finally {
+      await db.query('ROLLBACK TO SAVEPOINT pagination');
+    }
   });
   await t.test('cross-board filtering, cursors and rollback',async()=>{
     await db.query('SAVEPOINT second_board');

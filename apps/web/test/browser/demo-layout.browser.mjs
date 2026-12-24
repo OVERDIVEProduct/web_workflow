@@ -21,7 +21,7 @@ try {
     assert.equal(await page.locator('.demo-board-navigation').getByText('本機保存', { exact: true }).count(), 1);
     assert.equal(await page.getByText('本機範例白板', { exact: true }).count(), 0);
     await page.locator('.demo-board-navigation').getByRole('button', { name: '預覽' }).waitFor();
-    await page.locator('.demo-board-navigation').getByRole('button', { name: 'Execute Workflow' }).waitFor();
+    await page.locator('.demo-board-navigation').getByRole('button', { name: '執行工作流程' }).waitFor();
     const layout = await page.evaluate(() => {
       const bounds = selector => document.querySelector(selector)?.getBoundingClientRect().toJSON();
       return { navigation: bounds('.demo-board-navigation'), header: bounds('.demo-board-header'), editor: bounds('.workflow-page'), tools: bounds('.editor-tool-panel'), avatar: bounds('.demo-board-header .editor-user-avatar'), headerWidth: document.querySelector('.demo-board-header')?.scrollWidth, headerClientWidth: document.querySelector('.demo-board-header')?.clientWidth, pageHeight: document.documentElement.scrollHeight, viewportHeight: innerHeight };

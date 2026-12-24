@@ -80,7 +80,7 @@ async function run() {
 
   const source = port("text", "out-top");
   mouse(source, "mousedown", center(source));
-  const blank = center(query(".react-flow__controls"));
+  const blank = { x: -40, y: -40 }; // Outside the canvas, independent of the toolbar position.
   mouse(document, "mousemove", blank); mouse(document, "mouseup", blank, 0); await delay();
   check(edgeCount() === 5, "Dropping off canvas created an edge");
 

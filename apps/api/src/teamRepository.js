@@ -28,14 +28,14 @@ export function invitationDays(value='7d') {
   if(typeof value!=='string'||!Object.hasOwn(teamInvitationDays,value)) fail(400,'邀請期限無效。');
   return teamInvitationDays[value];
 }
-export function createTeamRepository(pool, {allowUnverifiedInvitation=false,journal}={}) {
+export function createTeamRepository(pool, {journal}={}) {
   async function transaction(work) {
     const db=await pool.getConnection();
     try { await db.beginTransaction(); const result=await work(db); await db.commit(); return result; }
     catch(error) { await db.rollback(); throw error; }
     finally { db.release(); }
   }
-  const capture=(db,id)=>journal?.capture(db,'team',id);
+  const capture=(db,id,affected)=>journal?.capture(db,'team',id,affected);
   const record=(db,actor,id,action,before,detail)=>journal?.append(db,{actor,action,type:'team',id,before,detail});
   async function lockTeam(db,id) {
     const team=await one(db,'SELECT id, owner_user_id FROM teams WHERE id=? FOR UPDATE',[id]);
@@ -71,9 +71,10 @@ export function createTeamRepository(pool, {allowUnverifiedInvitation=false,jour
   async function invite(db,id,actor,input) {
     const email=emailValue(input.email), role=roleValue(input.role??'檢視者'), days=invitationDays(input.duration);
     if(email===normalizeTeamEmail(actor.email)) fail(400,'不能邀請自己。');
-    const found=await rows(db,'SELECT id FROM user_accounts WHERE LOWER(email)=?',[email]);
+    const found=await rows(db,'SELECT id FROM user_accounts WHERE LOWER(email)=? FOR UPDATE',[email]);
     if(found.length>1) fail(409,'Email 對應多個帳號，請先確認會員身分。');
-    const target=found[0]?.id??null;
+    const target=found[0]?.id;
+    if(!target) fail(400,'此 Email 尚未註冊，請對方先完成註冊。');
     if(target&&await one(db,'SELECT 1 FROM team_members WHERE team_id=? AND user_id=?',[id,target])) fail(409,'已是團隊成員。');
     // All writers take the same team row lock. Expired invitations are closed before re-inviting.
     await db.execute("UPDATE team_invitations SET status='expired',responded_at=CURRENT_TIMESTAMP(3) WHERE team_id=? AND invitee_email=? AND status='pending' AND expires_at<=CURRENT_TIMESTAMP(3)",[id,email]);
@@ -108,7 +109,7 @@ export function createTeamRepository(pool, {allowUnverifiedInvitation=false,jour
     if(!target) fail(404,'找不到成員。');
     if(userId===team.owner_user_id||userId===actor.id||managers.has(target.role)) fail(403,'不能修改擁有者、管理者或自己的團隊角色。');
     if(removeMember && await one(db,'SELECT id FROM projects WHERE team_id=? AND owner_user_id=? LIMIT 1 FOR UPDATE',[id,userId])) fail(409,'此成員仍是專案擁有者，請先重新指派。');
-    const before=await capture(db,id);
+    const before=await capture(db,id,[userId]);
     if(removeMember) await db.execute('DELETE FROM team_members WHERE team_id=? AND user_id=?',[id,userId]);
     else await db.execute('UPDATE team_members SET role=? WHERE team_id=? AND user_id=?',[role,id,userId]);
     await record(db,actor,id,removeMember?'team.member.removed':'team.member.role.changed',before,{userId,oldRole:target.role,newRole:removeMember?null:role});
@@ -116,7 +117,7 @@ export function createTeamRepository(pool, {allowUnverifiedInvitation=false,jour
   });}
   async function sendInvite(actor,id,input) {return transaction(async db=>{await access(db,id,actor,true);const before=await capture(db,id);const inviteId=await invite(db,id,actor,input);await record(db,actor,id,'team.invitation.created',before,{invitationId:inviteId});return {id:inviteId};});}
   async function invitations(actor,id) {return transaction(async db=>{await access(db,id,actor,true);return rows(db,`SELECT id,invitee_email AS email,role,CASE WHEN status='pending' AND expires_at<=CURRENT_TIMESTAMP(3) THEN 'expired' ELSE status END AS status,created_at AS createdAt,expires_at AS expiresAt,responded_at AS respondedAt FROM team_invitations WHERE team_id=? ORDER BY created_at DESC`,[id]);});}
-  async function inbox(actor) {return rows(pool,`SELECT i.id,i.team_id AS teamId,t.name AS teamName,i.invitee_email AS email,i.role,i.status,i.created_at AS createdAt,i.expires_at AS expiresAt,(${verifiedEmail}) AS emailVerified, ((${verifiedEmail}) OR (i.invited_user_id=u.id AND ${allowUnverifiedInvitation ? 1 : 0}=1)) AS canAccept
+  async function inbox(actor) {return rows(pool,`SELECT i.id,i.team_id AS teamId,t.name AS teamName,i.invitee_email AS email,i.role,i.status,i.created_at AS createdAt,i.expires_at AS expiresAt,(${verifiedEmail}) AS emailVerified, 1 AS canAccept
     FROM team_invitations i JOIN teams t ON t.id=i.team_id JOIN user_accounts u ON u.id=?
     WHERE (i.invited_user_id=u.id OR (i.invited_user_id IS NULL AND i.invitee_email=LOWER(u.email) AND ${verifiedEmail})) AND i.invitee_email=LOWER(u.email) AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) ORDER BY i.created_at DESC`,[actor.id]);}
   async function respond(actor,inviteId,accept) {return transaction(async db=>{
@@ -126,9 +127,8 @@ export function createTeamRepository(pool, {allowUnverifiedInvitation=false,jour
     await lockTeam(db,route.team_id);
     const item=await one(db,`SELECT i.*,u.email AS current_email,(${verifiedEmail}) AS email_verified FROM team_invitations i JOIN user_accounts u ON u.id=? WHERE i.id=? AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) FOR UPDATE`,[actor.id,inviteId]);
     if(!item||item.invitee_email!==normalizeTeamEmail(item.current_email)||(item.invited_user_id?item.invited_user_id!==actor.id:!item.email_verified)) fail(404,'找不到有效邀請。');
-    const before=await capture(db,item.team_id);
+    const before=await capture(db,item.team_id,accept?[actor.id]:undefined);
     if(accept) {
-      if(!item.email_verified && !(allowUnverifiedInvitation && item.invited_user_id===actor.id)) fail(403,'請先完成現有會員 Email 驗證，再接受團隊邀請。');
       if(!validRoles.has(item.role)) fail(409,'邀請角色無效。');
       if(await one(db,'SELECT 1 FROM team_members WHERE team_id=? AND user_id=?',[item.team_id,actor.id])) fail(409,'已是團隊成員，不能重複接受。');
       await db.execute('INSERT INTO team_members(team_id,email,role,user_id) VALUES (?,?,?,?)',[item.team_id,item.invitee_email,item.role,actor.id]);
