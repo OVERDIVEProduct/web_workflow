@@ -155,7 +155,7 @@
   border-radius: 8px;
   background: var(--surface-subtle);
 }
-.board-comment-filters button { padding: 6px 2px; border: 0; background: transparent; white-space: nowrap; }
+.board-comment-filters button { min-width: 0; padding: 6px 2px; border: 0; background: transparent; overflow-wrap: anywhere; }
 
 .board-comment-list, .board-comment-messages {
   min-height: 52px;
