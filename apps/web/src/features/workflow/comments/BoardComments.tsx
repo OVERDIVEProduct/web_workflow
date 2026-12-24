@@ -9,16 +9,16 @@ import {
   type CommentAuthor, type CommentMessage, type CommentPoint, type CommentStore, type CommentThread,
 } from "./commentStore";
 import "./boardComments.css";
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import UserAvatar from '../../../components/ui/UserAvatar';
 import { isDefaultAvatar } from '../../profile/defaultAvatar';
 import { boardAvatarSource } from "../api/workflowApi";
 
-const filters = ["全部", "未解決", "已解決"] as const;
+const filters = ["commentAll", "commentUnresolved", "commentResolved"] as const;
 const pageSize = 5;
 const panelWidth = 360;
 const panelGap = 14;
-const dateFormat = new Intl.DateTimeFormat("zh-TW", { dateStyle: "short", timeStyle: "short" });
-const timeFormat = new Intl.DateTimeFormat("zh-TW", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 
 function panelArea(board: HTMLElement, dock: Element | null) {
   const bounds = board.getBoundingClientRect();
@@ -32,13 +32,18 @@ function panelArea(board: HTMLElement, dock: Element | null) {
   return { bounds, left, top, right, bottom, width, stack: right - left < width * 2 + panelGap };
 }
 
-function formatDate(timestamp: number) {
+function formatDate(timestamp: number, language: "zh-TW" | "en") {
   const date = new Date(timestamp);
-  return date.toDateString() === new Date().toDateString() ? `今天 ${timeFormat.format(date)}` : dateFormat.format(date);
+  const today = new Date();
+  const yesterday = new Date(today.getFullYear(), today.getMonth(), today.getDate() - 1);
+  const time = new Intl.DateTimeFormat(language, { hour: "2-digit", minute: "2-digit", ...(language === "zh-TW" ? { hourCycle: "h23" as const } : {}) }).format(date);
+  if (date.toDateString() === today.toDateString()) return t(language, "commentToday", { time });
+  if (date.toDateString() === yesterday.toDateString()) return t(language, "commentYesterday", { time });
+  return new Intl.DateTimeFormat(language, { dateStyle: "short", timeStyle: "short" }).format(date);
 }
 
-function summary(message: CommentMessage) {
-  if (message.deleted) return "此留言已刪除";
+function summary(message: CommentMessage, language: "zh-TW" | "en") {
+  if (message.deleted) return t(language, "commentDeleted");
   return message.body
     .replace(/!?\[([^\]]*)\]\([^)]*\)/g, "$1")
     .replace(/^\s*(?:#{1,6}\s+|>\s*|[-+*]\s+(?:\[[ xX]\]\s+)?|\d+\.\s+)/gm, "")
@@ -87,6 +92,7 @@ export function CommentMarkers({ threads, selectedId, draft, onOpen }: {
   draft?: { point: CommentPoint; author: CommentAuthor };
   onOpen: (thread: CommentThread) => void;
 }) {
+  const { language } = usePreferences();
   const { zoom } = useViewport();
   const position = (point: CommentPoint) => ({ left: point.x, top: point.y, transform: `scale(${1 / zoom})` });
   return <ViewportPortal>
@@ -94,8 +100,8 @@ export function CommentMarkers({ threads, selectedId, draft, onOpen }: {
       <div key={thread.id} className="board-comment-anchor" data-selected={thread.id === selectedId}
         style={position(thread.point)}>
         <button type="button" className="board-comment-marker nodrag nopan"
-          aria-label={`查看 ${thread.root.author.name} 的留言`} aria-pressed={thread.id === selectedId}
-          title={`${thread.root.author.name}：${summary(thread.root).slice(0, 120)}`}
+          aria-label={t(language, "commentViewBy", { name: thread.root.author.name })} aria-pressed={thread.id === selectedId}
+          title={`${thread.root.author.name}：${summary(thread.root, language).slice(0, 120)}`}
           onPointerDown={event => event.stopPropagation()}
           onDoubleClick={event => event.stopPropagation()}
           onClick={event => { event.stopPropagation(); onOpen(thread); }}>
@@ -117,12 +123,14 @@ export function CommentIconButton({ label, children, onClick, expanded }: {
 }
 
 export function CommentStatus({ resolved }: { resolved: boolean }) {
-  return <span className="board-comment-status" data-resolved={resolved}>{resolved ? "已解決" : "未解決"}</span>;
+  const { language } = usePreferences();
+  return <span className="board-comment-status" data-resolved={resolved}>{t(language, resolved ? "commentResolved" : "commentUnresolved")}</span>;
 }
 
 function ReplyCount({ count }: { count: number }) {
+  const { language } = usePreferences();
   return <span className="board-comment-reply-count">
-    <MessageCircle size={14} aria-hidden="true" />{count} 則回覆
+    <MessageCircle size={14} aria-hidden="true" />{t(language, count === 1 ? "commentRepliesOne" : "commentReplies", { count })}
   </span>;
 }
 
@@ -138,11 +146,12 @@ export function CommentOverview({ threads, selectedId, anchor, canvas, panel, ha
   onClose: () => void;
   onLocate: (thread: CommentThread) => void;
 }) {
-  const [filter, setFilter] = useState<(typeof filters)[number]>("全部");
+  const { language } = usePreferences();
+  const [filter, setFilter] = useState<(typeof filters)[number]>("commentAll");
   const [page, setPage] = useState(0);
   const list = useRef<HTMLDivElement>(null);
   const savedScroll = useRef(0);
-  const filtered = threads.filter(thread => filter === "全部" || thread.resolved === (filter === "已解決"));
+  const filtered = threads.filter(thread => filter === "commentAll" || thread.resolved === (filter === "commentResolved"));
   const pages = Math.max(1, Math.ceil(filtered.length / pageSize));
   const current = Math.min(page, pages - 1);
 
@@ -194,45 +203,45 @@ export function CommentOverview({ threads, selectedId, anchor, canvas, panel, ha
     if (list.current) list.current.scrollTop = 0;
   }
 
-  return <aside ref={panel} className="board-comment-panel board-comment-overview" aria-label="白板留言"
+  return <aside ref={panel} className="board-comment-panel board-comment-overview" aria-label={t(language, "boardComments")}
     onPointerDown={event => event.stopPropagation()} onKeyDown={event => event.stopPropagation()}>
     <header className="board-comment-heading">
-      <h2>白板留言</h2>
+      <h2>{t(language, "boardComments")}</h2>
       <div className="board-comment-actions">
-        <CommentIconButton label={collapsed ? "展開留言總覽" : "收折留言總覽"} expanded={!collapsed} onClick={onCollapse}>
+        <CommentIconButton label={t(language, collapsed ? "commentExpand" : "commentCollapse")} expanded={!collapsed} onClick={onCollapse}>
           {collapsed ? <ChevronDown size={18} /> : <ChevronUp size={18} />}
         </CommentIconButton>
-        <CommentIconButton label="關閉留言總覽" onClick={onClose}><X size={18} /></CommentIconButton>
+        <CommentIconButton label={t(language, "commentCloseOverview")} onClick={onClose}><X size={18} /></CommentIconButton>
       </div>
     </header>
     <div className="board-comment-overview-body" hidden={collapsed}>
-      <div className="board-comment-filters" role="group" aria-label="留言狀態">
+      <div className="board-comment-filters" role="group" aria-label={t(language, "commentStatus")}>
         {filters.map(name => <button key={name} type="button" aria-pressed={name === filter}
-          onClick={() => { setFilter(name); updatePage(0); }}>{name}</button>)}
+          onClick={() => { setFilter(name); updatePage(0); }}>{t(language, name)}</button>)}
       </div>
       <div className="board-comment-list" ref={list} onScroll={event => {
         if (!collapsed) savedScroll.current = event.currentTarget.scrollTop;
       }}>
-        {!filtered.length && <p className="board-comment-empty">{threads.length ? "此狀態沒有留言" : "這張白板尚無留言"}</p>}
+        {!filtered.length && <p className="board-comment-empty">{t(language, threads.length ? "commentEmptyFilter" : "commentEmptyBoard")}</p>}
         {filtered.slice(current * pageSize, (current + 1) * pageSize).map(thread => (
           <button key={thread.id} type="button" className="board-comment-list-item"
             aria-pressed={thread.id === selectedId} onClick={() => onLocate(thread)}>
             <Avatar author={thread.root.author} />
             <span className="board-comment-list-text"><strong>{thread.root.author.name}</strong>
-              <span className="board-comment-summary">{summary(thread.root)}</span>
+              <span className="board-comment-summary">{summary(thread.root, language)}</span>
               <span className="board-comment-meta"><time dateTime={new Date(thread.root.createdAt).toISOString()}>
-                {formatDate(thread.root.createdAt)}
+                {formatDate(thread.root.createdAt, language)}
               </time><ReplyCount count={thread.replies.length} /><CommentStatus resolved={thread.resolved} /></span>
             </span>
           </button>
         ))}
       </div>
-      {pages > 1 && <nav className="board-comment-pagination" aria-label="留言分頁">
-        <button type="button" aria-label="上一頁" title="上一頁" disabled={current === 0} onClick={() => updatePage(current - 1)}>
+      {pages > 1 && <nav className="board-comment-pagination" aria-label={t(language, "commentPagination")}>
+        <button type="button" aria-label={t(language, "previousPage")} title={t(language, "previousPage")} disabled={current === 0} onClick={() => updatePage(current - 1)}>
           <ChevronLeft size={16} />
         </button>
         <span aria-current="page">{current + 1}</span><small>／ {pages}</small>
-        <button type="button" aria-label="下一頁" title="下一頁" disabled={current + 1 === pages} onClick={() => updatePage(current + 1)}>
+        <button type="button" aria-label={t(language, "nextPage")} title={t(language, "nextPage")} disabled={current + 1 === pages} onClick={() => updatePage(current + 1)}>
           <ChevronRight size={16} />
         </button>
       </nav>}
@@ -247,6 +256,7 @@ function Message({ message, author, onEdit, onDelete, guard }: {
   onDelete: () => void;
   guard: (action: () => void) => void;
 }) {
+  const { language } = usePreferences();
   const [editing, setEditing] = useState(false);
   const [menu, setMenu] = useState(false);
   const menuId = useId();
@@ -254,24 +264,24 @@ function Message({ message, author, onEdit, onDelete, guard }: {
     <header>
       <Avatar author={message.author} />
       <div><strong>{message.author.name}</strong>
-        <small>{formatDate(message.createdAt)}{message.editedAt && !message.deleted ? " · 已編輯" : ""}</small>
+        <small>{formatDate(message.createdAt, language)}{message.editedAt && !message.deleted ? ` · ${t(language, "commentEdited")}` : ""}</small>
       </div>
       {!message.deleted && !editing && message.author.id === author.id && <div className="board-comment-menu">
-        <button type="button" className="board-comment-icon-button" title="留言操作" aria-label="留言操作"
+        <button type="button" className="board-comment-icon-button" title={t(language, "commentActions")} aria-label={t(language, "commentActions")}
           aria-expanded={menu} aria-controls={menuId} onBlur={event => {
             if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) setMenu(false);
           }} onClick={() => setMenu(value => !value)}><MoreHorizontal size={18} /></button>
         {menu && <div id={menuId} className="board-comment-menu-options" onBlur={event => {
           if (!event.currentTarget.parentElement?.contains(event.relatedTarget)) setMenu(false);
         }}>
-          <button type="button" onClick={() => { setMenu(false); setEditing(true); }}>編輯留言</button>
+          <button type="button" onClick={() => { setMenu(false); setEditing(true); }}>{t(language, "commentEdit")}</button>
           <button type="button" className="board-comment-delete-option"
-            onClick={() => { setMenu(false); onDelete(); }}>刪除留言</button>
+            onClick={() => { setMenu(false); onDelete(); }}>{t(language, "commentDelete")}</button>
         </div>}
       </div>}
     </header>
-    {message.deleted ? <p>此留言已刪除</p> : editing ? (
-      <CommentComposer label="編輯留言" submitLabel="儲存" initial={message.body}
+    {message.deleted ? <p>{t(language, "commentDeleted")}</p> : editing ? (
+      <CommentComposer label={t(language, "commentEdit")} submitLabel={t(language, "save")} initial={message.body}
         onSubmit={body => { onEdit(body); setEditing(false); }} onCancel={() => guard(() => setEditing(false))} />
     ) : <MarkdownText text={message.body} />}
   </article>;
@@ -285,6 +295,7 @@ export function CommentDiscussion({ thread, unavailable, store, author, guard, c
   guard: (action: () => void) => void;
   confirmDelete: (action: () => void) => void;
 }) {
+  const { language } = usePreferences();
   const list = useRef<HTMLDivElement>(null);
   return <>
     {!unavailable && <div className="board-comment-meta"><CommentStatus resolved={thread.resolved} /><ReplyCount count={thread.replies.length} /></div>}
@@ -295,10 +306,10 @@ export function CommentDiscussion({ thread, unavailable, store, author, guard, c
           onDelete={() => confirmDelete(() => deleteComment(store, thread.id, message.id, author.id))} />
       ))}
     </div>
-    {thread.resolved && !unavailable && <p className="board-comment-resolved-note">此留言已解決，重新開啟後即可繼續討論。</p>}
+    {thread.resolved && !unavailable && <p className="board-comment-resolved-note">{t(language, "commentResolvedNote")}</p>}
     <div className="board-comment-reply" hidden={thread.resolved}>
       <Avatar author={author} />
-      <CommentComposer label="輸入回覆..." submitLabel="送出回覆" compact iconSubmit disabled={thread.resolved || unavailable}
+      <CommentComposer label={t(language, "commentReplyPlaceholder")} submitLabel={t(language, "commentSubmitReply")} compact iconSubmit disabled={thread.resolved || unavailable}
         onSubmit={body => {
           if (!replyToComment(store, thread.id, author, body)) return false;
           requestAnimationFrame(() => { if (list.current) list.current.scrollTop = list.current.scrollHeight; });

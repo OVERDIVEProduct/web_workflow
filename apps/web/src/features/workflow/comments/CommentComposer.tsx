@@ -33,7 +33,7 @@ export function CommentComposer({ label, submitLabel, initial = "", compact = fa
   const drafts = useContext(CommentDrafts);
   const id = useId();
   const original = useRef(initial);
-  const dirty = onCancel && submitLabel === "儲存" ? body !== original.current : Boolean(body.trim());
+  const dirty = onCancel && initial !== "" ? body !== original.current : Boolean(body.trim());
 
   useLayoutEffect(() => {
     if (dirty) drafts?.add(id);
