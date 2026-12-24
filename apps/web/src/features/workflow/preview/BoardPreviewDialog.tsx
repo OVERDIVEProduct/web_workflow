@@ -1,8 +1,11 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useLayoutEffect, useRef, type ComponentProps } from "react";
 import { createPortal } from "react-dom";
 import BoardPreview from "./BoardPreview";
 
 export default function BoardPreviewDialog(props: ComponentProps<typeof BoardPreview>) {
+  const { language } = usePreferences();
   const dialogRef = useRef<HTMLDialogElement>(null);
 
   useLayoutEffect(() => {
@@ -16,7 +19,7 @@ export default function BoardPreviewDialog(props: ComponentProps<typeof BoardPre
     <dialog
       ref={dialogRef}
       className="board-preview-modal"
-      aria-label="白板預覽"
+      aria-label={t(language, "presentationPreview")}
       onCancel={event => event.preventDefault()}
       onKeyDown={event => {
         // Keep editor and React Flow document shortcuts outside the modal.

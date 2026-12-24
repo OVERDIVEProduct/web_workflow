@@ -1,3 +1,5 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import BoardPreviewCanvas, { type PreviewGraph } from "./BoardPreviewCanvas";
 import { defaultPreviewSettings } from "./previewLayout";
 import { useBoardPresentation } from "./useBoardPresentation";
@@ -7,10 +9,11 @@ import "./boardPreview.css";
 const settings = { ...defaultPreviewSettings, margins: "none" } as const;
 
 export default function BoardPreview({ onClose, ...graph }: PreviewGraph & { onClose: () => void }) {
+  const { language } = usePreferences();
   const presentation = useBoardPresentation(onClose);
   return (
     <section ref={presentation.surface} tabIndex={-1} className="board-preview-dialog"
-      aria-label="白板展示"
+      aria-label={t(language, "presentationBoard")}
       data-controls-visible={presentation.controlsVisible}
       onWheel={presentation.revealControls}
       onFocus={presentation.revealControls}
@@ -31,7 +34,7 @@ export default function BoardPreview({ onClose, ...graph }: PreviewGraph & { onC
       <button ref={presentation.exitButton} type="button" className="board-preview-exit"
         data-visible={presentation.controlsVisible} onFocus={presentation.revealControls}
         onBlur={presentation.revealControls} onClick={presentation.leave}
-      >退出展示</button>
+      >{t(language, "presentationExit")}</button>
     </section>
   );
 }

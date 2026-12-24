@@ -6,7 +6,7 @@ import { useTemplateAccess } from '../../features/payments/useTemplateAccess';
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getFormalBoards, saveBoard, type Board } from "../../features/workflow/boards";
-import { boardTemplates } from "../../features/workflow/templates/catalog";
+import { boardTemplates, templatePreview } from "../../features/workflow/templates/catalog";
 import { instantiateTemplate, ungroupTemplateNodes } from "../../features/workflow/templates/instantiate";
 import { TemplateCards } from "../../features/workflow/templates/TemplateCards";
 import { createBoardOnServer } from "../../features/workflow/api/workflowApi";
@@ -96,7 +96,7 @@ export default function CreateBoardDialog({
     let instance: ReturnType<typeof instantiateTemplate> | undefined;
     if (template) {
       try {
-        instance = instantiateTemplate(template, { x: 0, y: 0 }, values);
+        instance = instantiateTemplate(templatePreview(template, language), { x: 0, y: 0 }, values);
       } catch (issue) {
         setError(
           issue instanceof RangeError
