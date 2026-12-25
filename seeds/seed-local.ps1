@@ -115,10 +115,11 @@ try {
     $confirmation = Read-Host 'Is this your personal development database, and may it receive test data? [y/N]'
     if ($confirmation.Trim() -notmatch '^(y|yes)$') { Write-Host 'Cancelled before writing.'; exit 0 }
 
-    $env:SEED_TEST_PASSWORD = Read-Password 'New test login password (8-32 characters)'
+    Write-Host 'First import: choose a test login password. Rerun: enter the ORIGINAL test login password; existing passwords will not change.'
+    $env:SEED_TEST_PASSWORD = Read-Password 'Test login password (first import: 8-32 characters; rerun: original password)'
     $env:MYSQL_SEED_TARGET = 'local-dev'
     & $npmCommand run db:seed
-    if ($LASTEXITCODE -ne 0) { throw 'Seed did not complete. Review the error above before retrying.' }
+    if ($LASTEXITCODE -ne 0) { throw 'Seed or its post-import check failed; data may already exist. Review the message above. Do not reset the database.' }
     & $npmCommand run db:seed:check
     if ($LASTEXITCODE -ne 0) { throw 'Seed check failed. Seed may already have committed.' }
 } finally {

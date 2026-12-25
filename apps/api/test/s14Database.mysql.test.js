@@ -136,6 +136,10 @@ test('S14 isolated schema, access mode, and formal member ACL', {skip:!enabled},
       const executor={execute(...args){calls++;return db.execute(...args);}};
       assert.deepEqual(await acl.getBoardRoles(executor,batch),batch.map((_,i)=>single[i%4]));
       assert.equal(calls,2);
+      calls = 0;
+      const listed = await acl.listBoards(executor, actor);
+      assert.equal(listed.find(row => row.id === board)?.accessRole ?? null, expected);
+      assert.equal(calls, 4);
     };
     await checkBatch('editor');
     await checkInviteRegistration(db,board,owner);

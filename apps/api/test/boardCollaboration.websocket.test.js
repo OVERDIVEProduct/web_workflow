@@ -2,6 +2,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { EventEmitter } from 'node:events';
 import { RunStore } from '../src/runStore.js';
 import { attachRunEventsGateway } from '../src/runEventsGateway.js';
 import { runWorkflow } from '../../worker/src/engine.js';
@@ -109,6 +110,31 @@ function awarenessPacket(entries) { const data = encoding.createEncoder(); encod
     encoding.writeVarString(data, JSON.stringify(state));
 } const message = encoding.createEncoder(); encoding.writeVarUint(message, 1); encoding.writeVarUint8Array(message, encoding.toUint8Array(data)); return encoding.toUint8Array(message); }
 
+test('idle eviction waits for room work and a reconnect cancels the pending release', async () => {
+  const state = empty();
+  const rooms = new BoardCollaborationRooms({
+    async loadCollaborationState() { return { ...state, board: {}, modules: [] }; },
+    async persistCollaborativeUpdate() { assert.fail('Idle room must not write'); },
+  }, { idleRoomMs: 20 });
+  const socket = Object.assign(new EventEmitter(), {
+    readyState: WebSocket.OPEN, bufferedAmount: 0, send() {}, close() {},
+  });
+  try {
+    const room = await rooms.open(A, {});
+    const pending = Promise.withResolvers();
+    room.tail = pending.promise;
+    await pause(50);
+    assert.equal(room.invalid, false);
+    rooms.attach(A, room, socket);
+    pending.resolve();
+    await pause(50);
+    assert.equal(room.invalid, false);
+    socket.emit('close');
+    await pause(50);
+    assert.equal(room.doc.isDestroyed, true);
+  } finally { rooms.close(); }
+});
+
 test('a cold room restores its saved snapshot and replays only the later journal', async () => {
   const state = empty();
   const actor = { userId: 'owner' };
@@ -134,7 +160,7 @@ test('a cold room restores its saved snapshot and replays only the later journal
     },
   };
   const rooms = new BoardCollaborationRooms(service, { snapshotInterval: 2 });
-  const restarted = new BoardCollaborationRooms(service, { snapshotInterval: 2 });
+  const restarted = new BoardCollaborationRooms(service, { snapshotInterval: 2, idleRoomMs: 30 });
   const client = new Y.Doc();
   try {
     const room = await rooms.open(A, actor);
@@ -150,6 +176,16 @@ test('a cold room restores its saved snapshot and replays only the later journal
     const restored = await restarted.open(A, actor);
     assert.equal(restored.updateSeq, 3);
     assert.deepEqual([...restored.doc.getMap('nodes').keys()].sort(), ['one', 'three', 'two']);
+    await pause(80);
+    assert.equal(restored.invalid, true);
+    assert.equal(restored.doc.isDestroyed, true);
+    const reopened = await restarted.open(A, actor);
+    assert.equal(reopened.updateCount, 1);
+    const vector = Y.encodeStateVector(client);
+    note(client, 'four');
+    await restarted.submitUpdate(A, reopened, Y.encodeStateAsUpdate(client, vector), actor);
+    assert.equal(state.snapshot.throughUpdateSeq, 4);
+    assert.equal(state.updates.length, 4);
   } finally {
     rooms.close();
     restarted.close();

@@ -144,3 +144,36 @@ test('row proofs require both content and counts, only verified ledger transitio
   assert.throws(()=>compareProof(before,after),/schema_migrations/);
   compareProof(before,after,{allowLedgerChange:true});
 });
+
+
+test('retention removes only older complete backups for the same database',async()=>{
+  const {mkdtemp,mkdir,writeFile,readdir,rm} = await import('node:fs/promises');
+  const {join,resolve,dirname} = await import('node:path');
+  const {pruneBackups,fileDigest} = await import('../../../scripts/database/local-backup.mjs');
+  const {tmpdir} = await import('node:os');
+  const {realpath} = await import('node:fs/promises');
+  const parent = await realpath(tmpdir());
+  const base = await mkdtemp(join(parent,'overdrive-retention-'));
+  const target = {uuid:'test-instance',port:3306,database:'overdrive'};
+  const make = async (name,date,complete=true,identity=target) => {
+    const dir=join(base,name); await mkdir(dir);
+    await writeFile(join(dir,'overdrive.sql'),'fixture');
+    const receipt={target:identity,planId:'test',sha256:await fileDigest(join(dir,'overdrive.sql')),createdAt:date,finishedAt:date};
+    for(const kind of complete ? ['backup','restore','applied'] : ['backup'])
+      await writeFile(join(dir,kind+'.receipt.json'),JSON.stringify(receipt));
+    return dir;
+  };
+  try {
+    await make('2026-01-01T00-00-00-000Z-old','2026-01-01');
+    await make('2026-01-02T00-00-00-000Z-failed','2026-01-02',false);
+    await make('2026-01-03T00-00-00-000Z-other','2026-01-03',true,{...target,uuid:'other'});
+    const latest=await make('2026-01-04T00-00-00-000Z-latest','2026-01-04');
+    assert.equal(await pruneBackups(latest,target),1);
+    assert.equal((await readdir(base)).length,3);
+    assert.equal(await pruneBackups(latest,target),0);
+    await writeFile(join(latest,'overdrive.sql'),'changed');
+    await assert.rejects(pruneBackups(latest,target));
+  } finally {
+    if(dirname(resolve(base))===parent) await rm(base,{recursive:true,force:true});
+  }
+});

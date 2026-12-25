@@ -130,7 +130,7 @@ runBoardTest('S23 import/export feedback, retries and uncertain writes',async br
   await expect(create).toBeDisabled();
   await close();
   await page.getByText('Open export',{exact:true}).click();
-  const download=dialog.getByRole('button',{name:'Export committed server version'});
+  const download=dialog.getByRole('button',{name:'Download backup'});
   response={status:403,json:{error:'SQL private details'}};
   await download.click();
   await expect(alert).toContainText('permissions');
