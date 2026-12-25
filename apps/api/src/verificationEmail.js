@@ -15,17 +15,27 @@ export function isEmailConfigured() {
 function smtpResponse(socket) {
   return new Promise((resolve, reject) => {
     let buffer = '';
+    const cleanup = () => {
+      clearTimeout(timer);
+      socket.off('data', onData);
+      socket.off('error', onError);
+      socket.off('close', onClose);
+    };
+    const onError = error => { cleanup(); reject(error); };
+    const onClose = () => onError(new Error('SMTP connection closed'));
+    const timer = setTimeout(() => { onError(new Error('SMTP response timeout')); socket.destroy(); }, 15000);
     const onData = chunk => {
       buffer += chunk.toString('utf8');
       const lines = buffer.split(/\r?\n/);
       buffer = lines.pop() ?? '';
       const last = lines.at(-1) ?? '';
       if (/^\d{3} /.test(last)) {
-        socket.off('data', onData);
+        cleanup();
         resolve({ code: Number(last.slice(0, 3)), text: lines.join('\n') });
       }
     };
-    socket.once('error', reject);
+    socket.once('error', onError);
+    socket.once('close', onClose);
     socket.on('data', onData);
   });
 }
@@ -33,38 +43,47 @@ function smtpResponse(socket) {
 async function smtpCommand(socket, command, expected) {
   socket.write(`${command}\r\n`);
   const response = await smtpResponse(socket);
-  if (!expected.includes(response.code)) throw new Error(`SMTP command failed (${response.code})`);
+  if (!expected.includes(response.code)) throw Object.assign(new Error(`SMTP command failed (${response.code})`), { smtpRejected: response.code >= 400 && response.code <= 599 });
   return response;
 }
 
 async function openSmtpConnection() {
-  let socket = await new Promise((resolve, reject) => {
-    const connection = smtpSecure
-      ? tls.connect({ host: smtpHost, port: smtpPort, servername: smtpHost }, () => resolve(connection))
-      : net.createConnection({ host: smtpHost, port: smtpPort }, () => resolve(connection));
-    connection.once('error', reject);
-  });
-  await smtpResponse(socket);
-  await smtpCommand(socket, `EHLO localhost`, [250]);
-  if (!smtpSecure) {
-    await smtpCommand(socket, 'STARTTLS', [220]);
-    socket = await new Promise((resolve, reject) => {
-      const secureSocket = tls.connect({ socket, servername: smtpHost }, () => resolve(secureSocket));
-      secureSocket.once('error', reject);
-    });
+  let socket = smtpSecure
+    ? tls.connect({ host: smtpHost, port: smtpPort, servername: smtpHost })
+    : net.createConnection({ host: smtpHost, port: smtpPort });
+  // Keep socket errors handled between commands as well.
+  const guard = connection => {
+    connection.on('error', () => {});
+    connection.setTimeout(15000, () => connection.destroy(new Error('SMTP connection timeout')));
+    return connection;
+  };
+  guard(socket);
+  try {
+    await smtpResponse(socket);
     await smtpCommand(socket, 'EHLO localhost', [250]);
-  }
-  if (smtpUser) {
-    await smtpCommand(socket, 'AUTH LOGIN', [334]);
-    await smtpCommand(socket, Buffer.from(smtpUser).toString('base64'), [334]);
-    await smtpCommand(socket, Buffer.from(smtpPassword).toString('base64'), [235]);
-  }
-  return socket;
+    if (!smtpSecure) {
+      await smtpCommand(socket, 'STARTTLS', [220]);
+      socket = await new Promise((resolve, reject) => {
+        const secureSocket = tls.connect({ socket, servername: smtpHost }, () => resolve(secureSocket));
+        guard(secureSocket);
+        secureSocket.once('error', reject);
+      });
+      await smtpCommand(socket, 'EHLO localhost', [250]);
+    }
+    if (smtpUser) {
+      await smtpCommand(socket, 'AUTH LOGIN', [334]);
+      await smtpCommand(socket, Buffer.from(smtpUser).toString('base64'), [334]);
+      await smtpCommand(socket, Buffer.from(smtpPassword).toString('base64'), [235]);
+    }
+    return socket;
+  } catch (error) { socket.destroy(); throw error; }
 }
 
-async function sendSmtpMessage({ to, subject, body }) {
-  const socket = await openSmtpConnection();
+export async function sendSmtpMessage({ to, subject, body }, { connect = openSmtpConnection } = {}) {
+  let socket;
+  let submitted = false;
   try {
+    socket = await connect();
     await smtpCommand(socket, `MAIL FROM:<${smtpFrom.match(/<([^>]+)>/)?.[1] ?? smtpFrom}>`, [250]);
     await smtpCommand(socket, `RCPT TO:<${to}>`, [250, 251]);
     await smtpCommand(socket, 'DATA', [354]);
@@ -80,10 +99,15 @@ async function sendSmtpMessage({ to, subject, body }) {
       body.replace(/^\./gm, '..'),
       '.',
     ].join('\r\n');
+    submitted = true;
     await smtpCommand(socket, message, [250]);
-    await smtpCommand(socket, 'QUIT', [221, 250]);
+    // DATA acceptance is authoritative; a failed QUIT must not revoke the link.
+    socket.write('QUIT\r\n');
+  } catch (error) {
+    error.definitelyNotSent = !submitted || error.smtpRejected === true;
+    throw error;
   } finally {
-    socket.destroy();
+    socket?.destroy();
   }
 }
 

@@ -1,5 +1,6 @@
 import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
+import { normalizeIp } from '../../packages/shared/src/clientIp.js';
 
 const mainApiTarget = process.env.OVERDRIVE_MAIN_API_PROXY_TARGET ?? 'http://127.0.0.1:8787';
 // Collaboration uses the same authenticated API gateway as board requests.
@@ -29,6 +30,19 @@ export default defineConfig({
         target: mainApiTarget,
         changeOrigin: true,
         rewrite: (path) => path.replace(/^\/backend/, '') || '/',
+        configure(proxy) {
+          proxy.on('proxyReq', (outgoing, request) => {
+            const peer = normalizeIp(request.socket.remoteAddress);
+            const cloudflare = process.env.OVERDRIVE_CLOUDFLARE_INGRESS === '1' &&
+              (peer === '127.0.0.1' || peer === '::1');
+            const source = cloudflare ? normalizeIp(request.headers['cf-connecting-ip']) : peer;
+            outgoing.removeHeader('forwarded');
+            outgoing.removeHeader('x-forwarded-for');
+            outgoing.removeHeader('cf-connecting-ip');
+            outgoing.removeHeader('x-overdrive-client-ip');
+            if (source) outgoing.setHeader('x-overdrive-client-ip', source);
+          });
+        },
       },
       '^/collab(?:/|$)': {
         target: collaborationApiTarget,

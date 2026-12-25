@@ -64,6 +64,7 @@ test('S13: exact UTF-8 byte limit and invalid UTF-8 are checked before parsing',
 test('S13: deployment manifests use the single schema installer and exact shared origins', () => {
   const root = new URL('../../../', import.meta.url);
   const compose = readFileSync(new URL('infra/compose.yaml', root), 'utf8');
+  const localCompose = readFileSync(new URL('infra/compose.local.yaml', root), 'utf8');
   const nginx = readFileSync(new URL('infra/nginx/default.conf', root), 'utf8');
   const startup = readFileSync(new URL('scripts/start-local.ps1', root), 'utf8');
   const init = [...compose.matchAll(/source: \.\.\/mysql\/([^\n]+)\n\s+target: \/docker-entrypoint-initdb\.d\/(\d+)-[^\n]+/g)];
@@ -73,8 +74,9 @@ test('S13: deployment manifests use the single schema installer and exact shared
   const origins = [...compose.matchAll(/^\s*OVERDRIVE_BOARD_ALLOWED_ORIGINS: "([^"]+)"/gm)].map(m => m[1]);
   assert.equal(origins.length, 2);
   assert.equal(origins[0], origins[1]);
-  assert.match(origins[0], /127\.0\.0\.1:\$\{OVERDRIVE_WEB_PORT:-8088\}/);
-  assert.match(origins[0], /localhost:\$\{OVERDRIVE_WEB_PORT:-8088\}/);
+  assert.equal(origins[0], '${OVERDRIVE_BOARD_ALLOWED_ORIGINS:-}');
+  assert.match(localCompose, /127\.0\.0\.1:\$\{OVERDRIVE_WEB_PORT:-8088\}/);
+  assert.match(localCompose, /localhost:\$\{OVERDRIVE_WEB_PORT:-8088\}/);
   assert.doesNotMatch(origins[0], /\*/);
   assert.match(startup, /\$env:API_CORS_ORIGIN = "http:\/\/127\.0\.0\.1:\$WebPort,http:\/\/localhost:\$WebPort"/);
   assert.doesNotMatch(startup, /\$env:API_CORS_ORIGIN\s*=\s*['"]\*['"]/);

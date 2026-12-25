@@ -1,9 +1,36 @@
 export const translations = {
   "zh-TW": {
-    presentationBoard: "白板展示", presentationExit: "退出展示", presentationView: "展示視角",
-    presentationZoomIn: "放大", presentationZoomOut: "縮小", presentationZoomLevel: "目前縮放比例",
-    presentationFit: "適應畫面", presentationPreview: "白板預覽", presentationContent: "白板內容預覽",
-    presentationInvalid: "無法顯示目前的頁面範圍。", presentationMeasuring: "正在量測白板內容…", presentationEmpty: "目前白板尚無可預覽的內容",
+    csrfOriginDenied: "目前網站來源未獲授權，請從正式網站入口重新開啟後再試。",
+    resetHome: "OVERDRIVE 官網首頁",
+    resetForgotTitle: "忘記密碼",
+    resetInstructions: "輸入註冊 Email，申請密碼重設連結。",
+    resetEmail: "電子郵件",
+    resetAccepted:
+      "如果此 Email 已註冊且符合寄送條件，我們會寄送重設連結。連結 15 分鐘內有效，且只能使用一次。若已收到信件，可繼續使用先前的有效連結。",
+    resetCooldown: "請於 {seconds} 秒後再試，期間請先查看收件匣及垃圾郵件。",
+    resetLimited: "此網路來源的請求過於頻繁，請稍後再試。",
+    resetInvalid: "請求格式無效，請檢查 Email 後再試。",
+    resetUnavailable: "目前無法受理重設請求，請稍後再試。",
+    resetSubmitting: "送出中…",
+    resetSend: "寄送重設連結",
+    resetBack: "返回登入",
+    authLoginRetry: "登入嘗試次數過多，請於 {seconds} 秒後再試。",
+    authRegisterRetry: "註冊嘗試次數過多，請於 {seconds} 秒後再試。",
+    authBusyRetry: "帳號服務忙碌中，請於 {seconds} 秒後再試。",
+    authInvalidRequest: "帳號資料格式無效或超過大小上限，請檢查後再試。",
+    authRetryReady: "現在可以重新嘗試。",
+    presentationBoard: "白板展示",
+    presentationExit: "退出展示",
+    presentationView: "展示視角",
+    presentationZoomIn: "放大",
+    presentationZoomOut: "縮小",
+    presentationZoomLevel: "目前縮放比例",
+    presentationFit: "適應畫面",
+    presentationPreview: "白板預覽",
+    presentationContent: "白板內容預覽",
+    presentationInvalid: "無法顯示目前的頁面範圍。",
+    presentationMeasuring: "正在量測白板內容…",
+    presentationEmpty: "目前白板尚無可預覽的內容",
     noticeCenter: "通知中心",
     noticeUnreadLabel: "通知中心，{count} 則未讀",
     noticeAll: "全部",
@@ -111,8 +138,10 @@ export const translations = {
     editorAccountCopy: "另存至帳號",
     editorLocalCopy: "另存本機白板",
     editorConfirmed: "MySQL 已確認儲存 · Workflow R{revision}",
-    editorTextDraft: "文字尚未儲存，請點畫布空白處或按 Ctrl / ⌘ + Enter 完成編輯。",
-    editorReadOnlyDraft: "目前無法儲存這段文字。請先複製草稿，再按 Esc 取消編輯。",
+    editorTextDraft:
+      "文字尚未儲存，請點畫布空白處或按 Ctrl / ⌘ + Enter 完成編輯。",
+    editorReadOnlyDraft:
+      "目前無法儲存這段文字。請先複製草稿，再按 Esc 取消編輯。",
     editorDisconnected: "協作未連線 · 不保證儲存，勿關閉頁面",
     editorWaitingSync: "等待 Yjs 同步",
     editorWaitingSave: "等待 MySQL 確認儲存",
@@ -124,7 +153,8 @@ export const translations = {
     editorJsonBackup: "下載目前畫面 JSON 備份",
     editorSnapshotError: "無法讀取或儲存本機白板快照。",
     editorSaveFirst: "請先保存本機白板。",
-    editorTemplateDisconnected: "即時 WebSocket 尚未連線（Room: {room}），範本可離線操作。",
+    editorTemplateDisconnected:
+      "即時 WebSocket 尚未連線（Room: {room}），範本可離線操作。",
     editorTemplateLoading: "WebSocket 已連線，正在載入測試白板…",
     editorTemplateOnline: "即時協作已同步 · {count} 人在線",
     editorStyleSettings: "樣式修改",
@@ -229,7 +259,8 @@ export const translations = {
     editorUngroupHint: "解除後可個別編輯物件與連接線。",
     editorStickyPlaceholder: "雙擊輸入內容...",
     editorFinishComposition: "輸入法仍在組字，請先完成選字再鎖定。",
-    editorTextSaveError: "文字尚未儲存，請確認白板權限、連線或協作者的修改。可先複製輸入內容。",
+    editorTextSaveError:
+      "文字尚未儲存，請確認白板權限、連線或協作者的修改。可先複製輸入內容。",
     editorReadOnly: "唯讀",
     editorEnterToFinish: "Enter 完成編輯",
     editorCtrlEnterToFinish: "Ctrl+Enter 完成編輯",
@@ -240,7 +271,8 @@ export const translations = {
     editorTextContentMarkdown: "文字內容（Markdown）",
     editorTypeHere: "請輸入內容文字",
     editorOpenLink: "開啟連結",
-    editorEnlargeTheShapeOrShortenTheText: "文字空間不足，請放大形狀或減少文字。",
+    editorEnlargeTheShapeOrShortenTheText:
+      "文字空間不足，請放大形狀或減少文字。",
     editorReadOnlyTemplate: "白板唯讀，無法套用範本",
     editorCheckingAccess: "確認權限中",
     editorUnlocked: "已解鎖",
@@ -259,7 +291,8 @@ export const translations = {
     editorHeight: "高度",
     editorMoveGroup: "移動群組",
     editorDragToMoveTheGroup: "拖曳以移動群組",
-    editorResizeSelectionError: "請只選取白板形狀、文字、便利貼或範本物件後縮放。",
+    editorResizeSelectionError:
+      "請只選取白板形狀、文字、便利貼或範本物件後縮放。",
     editorUnlockBoardEditing: "解除個人白板鎖定",
     editorLockBoardEditing: "鎖定個人白板編輯",
     editorAddTimelineStage: "新增時間階段",
@@ -494,10 +527,13 @@ export const translations = {
     roleViewer: "檢視者",
     sendInvitation: "發送邀請",
     currentTeamMembers: "目前團隊成員",
-    teamMemberRemovalWarning: "移除此成員後，與本團隊身分相關的專案及白板個別授權將一併失效。重新加入後需重新授權。",
+    teamMemberRemovalWarning:
+      "移除此成員後，與本團隊身分相關的專案及白板個別授權將一併失效。重新加入後需重新授權。",
     teamDataRefreshFailed: "無法載入最新資料，尚未送出的邀請內容已保留。",
-    teamChangesSavedRefreshFailed: "變更已儲存，但無法載入最新資料。請稍後重試。",
-    teamInvitationUnconfirmed: "無法確認邀請是否已送出。請重試載入清單，確認後再發送。",
+    teamChangesSavedRefreshFailed:
+      "變更已儲存，但無法載入最新資料。請稍後重試。",
+    teamInvitationUnconfirmed:
+      "無法確認邀請是否已送出。請重試載入清單，確認後再發送。",
     teamInvitationPending: "此成員已有待接受的團隊邀請。",
     teamRoleForEmail: "{email} 的團隊角色",
     confirmRemoveEmail: "確認移除 {email}？",
@@ -519,7 +555,8 @@ export const translations = {
     currentProjectMembersCount: "目前專案成員（{count}）",
     projectMemberConflict: "成員權限已變更，請確認最新資料後再儲存。",
     reloadProjectMembers: "重新載入成員",
-    discardProjectMemberChanges: "重新載入會捨棄尚未儲存的成員變更。確定要繼續嗎？",
+    discardProjectMemberChanges:
+      "重新載入會捨棄尚未儲存的成員變更。確定要繼續嗎？",
     projectMemberReloadFailed: "無法載入最新成員，已保留您的變更。請稍後重試。",
     memberEmailUnregistered: "此 Email 尚未註冊，請對方先完成註冊。",
     projectMemberLimit: "專案最多可個別授權 200 位成員。",
@@ -625,9 +662,11 @@ export const translations = {
     cancelNodeRun: "取消執行",
     testThisNode: "測試到此節點",
     runBusy: "目前有多個工作流程正在執行，請稍後再試。",
-    runResultLimit: "本次結果超過容量上限。請減少來源資料，或在上游加入 Limit 節點後再試。",
+    runResultLimit:
+      "本次結果超過容量上限。請減少來源資料，或在上游加入 Limit 節點後再試。",
     runTimeout: "執行逾時。請檢查 HTTP 回應時間與輸入筆數後再試。",
-    runRevisionConflict: "白板版本已變更或尚未同步。請確認最新內容並等候儲存完成後再執行。",
+    runRevisionConflict:
+      "白板版本已變更或尚未同步。請確認最新內容並等候儲存完成後再執行。",
     runHistory: "歷史執行",
     reusedResult: "沿用上游結果",
     resultReceived: "收到 {input} 筆",
@@ -646,7 +685,8 @@ export const translations = {
     runCancelled: "本次執行已取消。",
     nodeRunning: "節點正在執行…",
     runFailed: "執行失敗，請查看錯誤訊息。",
-    noActualInput: "尚未收到輸入資料。請先執行到此節點，或選擇上游節點查看輸出。",
+    noActualInput:
+      "尚未收到輸入資料。請先執行到此節點，或選擇上游節點查看輸出。",
     missingUpstream: "這次執行沒有此上游節點的紀錄。",
     chooseUpstreamRun: "請選擇上游 Run，確認要查看哪一次的輸出。",
     upstreamUnavailable: "上游執行狀態為 {status}，沒有可用的輸出。",
@@ -655,10 +695,13 @@ export const translations = {
     upstreamPreview: "上游預覽，這個節點尚未收到資料",
     browseUpstream: "正在查看上游輸出，實際輸入保持不變",
     runNotStarted: "未取得新的執行結果。",
-    invalidStepInput: "測試輸入必須是 JSON 陣列，例如 [{\"json\":{\"price\":10}}]。",
+    invalidStepInput:
+      '測試輸入必須是 JSON 陣列，例如 [{"json":{"price":10}}]。',
     nodeConfigInvalidJson: "請輸入有效的 JSON 物件，並確認引號和括號成對。",
-    nodeConfigInvalidSetFields: "請檢查 Set 的 fields 陣列。每一列都需要非空白的 name，使用表達式時也要確認 value 有效。",
-    nodeConfigInvalidSortFields: "請檢查 Sort 的 fields 陣列。每一列都需要有效的 field 路徑，例如 price。",
+    nodeConfigInvalidSetFields:
+      "請檢查 Set 的 fields 陣列。每一列都需要非空白的 name，使用表達式時也要確認 value 有效。",
+    nodeConfigInvalidSortFields:
+      "請檢查 Sort 的 fields 陣列。每一列都需要有效的 field 路徑，例如 price。",
     stepCancelled: "已停止等待單節點結果。已送出的 HTTP 請求可能仍在進行。",
     resultExpired: "這筆執行紀錄已失效，請選擇其他批次。",
     outsideRun: "本次僅測試到其他節點，這個節點未執行。",
@@ -666,8 +709,10 @@ export const translations = {
     testToSeeResult: "按「測試到此節點」查看結果。",
     pinResult: "釘選資料",
     unpinResult: "取消釘選",
-    pinDisclosure: "釘選會儲存這次所有分支的結果，協作者也能看到。請先確認內容可分享。",
-    pinnedNotice: "已釘選輸出。白板執行時會沿用這份資料，取消釘選後再執行可取得新結果。",
+    pinDisclosure:
+      "釘選會儲存這次所有分支的結果，協作者也能看到。請先確認內容可分享。",
+    pinnedNotice:
+      "已釘選輸出。白板執行時會沿用這份資料，取消釘選後再執行可取得新結果。",
     filterNone: "全部資料都未通過篩選。請核對條件及輸入欄位。",
     httpMultiple: "本次有 {count} 筆輸入，HTTP Request 預設會逐筆發送請求。",
     resultCopied: "已複製",
@@ -869,37 +914,52 @@ export const translations = {
     permissionCheckPassed: "權限檢查通過。",
     cannotMoveResolvePermission: "無法移動，請先處理權限問題。",
     transferInvalidJson: "檔案不是有效的 JSON，請選擇完整的白板匯出檔。",
-    transferInvalidDocument: "JSON 結構無效，請選擇 OVERDRIVE 匯出的白板 JSON。",
+    transferInvalidDocument:
+      "JSON 結構無效，請選擇 OVERDRIVE 匯出的白板 JSON。",
     transferInvalidFormat: "檔案格式不是 OVERDRIVE 白板 JSON，請確認檔案來源。",
-    transferUnsupportedVersion: "不支援此白板 JSON 版本，請更新程式或重新匯出。",
-    transferInvalidBoard: "白板名稱或設定格式無效，請確認名稱為 1 至 120 個字元且尺寸在允許範圍內。",
+    transferUnsupportedVersion:
+      "不支援此白板 JSON 版本，請更新程式或重新匯出。",
+    transferInvalidBoard:
+      "白板名稱或設定格式無效，請確認名稱為 1 至 120 個字元且尺寸在允許範圍內。",
     transferInvalidGraph: "白板必須包含有效的 nodes 和 edges 陣列。",
     transferInvalidNode: "白板包含格式錯誤或重複的物件 ID，請修正後再匯入。",
     transferUnsupportedNode: "白板含有不支援的物件類型，請使用相容版本匯出。",
-    transferInvalidEdge: "白板包含無效連線或重複 ID，請確認連線兩端的物件都存在。",
+    transferInvalidEdge:
+      "白板包含無效連線或重複 ID，請確認連線兩端的物件都存在。",
     transferInvalidGroup: "白板群組含有無效或不存在的物件參照。",
     transferSensitiveData: "JSON 含有敏感欄位、帳密或憑證，請移除後再匯入。",
     transferInvalidModule: "白板模組資料不完整或格式無效，請重新匯出。",
     transferUnsupportedModule: "無法安全匯入未知模組，請使用相容版本匯出。",
-    transferUnsupportedModuleVersion: "不支援此白板模組版本，請更新程式或重新匯出。",
+    transferUnsupportedModuleVersion:
+      "不支援此白板模組版本，請更新程式或重新匯出。",
     transferUnsupportedAssets: "此版本不支援內嵌附件，請移除 assets 後再匯入。",
-    transferInvalidReferences: "跨模組參照格式無效或與實際連線不一致，請重新匯出。",
+    transferInvalidReferences:
+      "跨模組參照格式無效或與實際連線不一致，請重新匯出。",
     transferImportTooLarge: "匯入檔超過 8 MB 上限，請縮小檔案後再選擇。",
-    transferExportTooLarge: "匯出檔超過 8 MB 上限，請減少白板資料或取消勾選「包含已固定的節點結果」後再試。",
-    transferSessionExpired: "登入狀態已失效或變更，請重新登入。若剛才正在匯入，請先核對白板清單。",
-    transferNotAllowed: "目前無法執行此操作，請確認白板權限、匯入位置及網站入口。",
+    transferExportTooLarge:
+      "匯出檔超過 8 MB 上限，請減少白板資料或取消勾選「包含已固定的節點結果」後再試。",
+    transferSessionExpired:
+      "登入狀態已失效或變更，請重新登入。若剛才正在匯入，請先核對白板清單。",
+    transferNotAllowed:
+      "目前無法執行此操作，請確認白板權限、匯入位置及網站入口。",
     transferNotFound: "找不到白板或匯入位置，請重新整理並確認存取權限。",
     transferConflict: "白板狀態已變更，請重新整理並確認後再操作。",
     transferRateLimited: "操作過於頻繁，請稍後再試。",
-    transferImportRejected: "伺服器拒絕此白板檔案，請確認內容與版本相容後再匯入。",
-    transferImportUnconfirmed: "無法確認匯入結果。請先關閉視窗並重新整理白板清單，確認是否已建立，再決定是否重新匯入。",
+    transferImportRejected:
+      "伺服器拒絕此白板檔案，請確認內容與版本相容後再匯入。",
+    transferImportUnconfirmed:
+      "無法確認匯入結果。請先關閉視窗並重新整理白板清單，確認是否已建立，再決定是否重新匯入。",
     transferExportFailed: "無法取得白板匯出資料，請檢查連線並稍後重試。",
-    transferInvalidExport: "伺服器回傳的匯出資料無效，尚未開始下載。請重新整理後再試。",
+    transferInvalidExport:
+      "伺服器回傳的匯出資料無效，尚未開始下載。請重新整理後再試。",
     transferFileReadFailed: "無法讀取檔案，請確認檔案可存取後重新選擇。",
     transferDownloadFailed: "無法開始下載，請檢查瀏覽器的下載設定後再試。",
-    transferLocalImportFailed: "無法將新白板儲存至此瀏覽器，請檢查可用儲存空間並保留原檔案。",
-    transferPermissionChanged: "目前無法匯入，請確認白板連線、鎖定狀態及編輯權限。",
-    transferSavePending: "目前白板尚未確認儲存，請等待儲存完成或先保留備份，再操作匯入匯出。",
+    transferLocalImportFailed:
+      "無法將新白板儲存至此瀏覽器，請檢查可用儲存空間並保留原檔案。",
+    transferPermissionChanged:
+      "目前無法匯入，請確認白板連線、鎖定狀態及編輯權限。",
+    transferSavePending:
+      "目前白板尚未確認儲存，請等待儲存完成或先保留備份，再操作匯入匯出。",
     transferReadingFile: "正在讀取並檢查白板檔案…",
     transferExporting: "正在準備匯出檔案…",
     transferPreviewLabel: "匯入白板圖像預覽",
@@ -908,7 +968,8 @@ export const translations = {
     transferPreviewLoading: "正在載入白板預覽…",
     transferPreviewFailed: "無法顯示預覽，仍可查看文字資訊及匯入。",
     transferPreviewEmpty: "此白板沒有可預覽的內容。",
-    transferImportLocalComplete: "匯入完成，已建立本機草稿；不會與其他裝置同步。",
+    transferImportLocalComplete:
+      "匯入完成，已建立本機草稿；不會與其他裝置同步。",
     transferImportServerComplete: "匯入完成，伺服器已建立新白板。",
     transferDismiss: "知道了",
     fileTooLarge: "檔案超過 8 MB 上限。",
@@ -923,8 +984,7 @@ export const translations = {
     exportPinData: "包含已固定的節點結果",
     boardJsonExportExclusions:
       "備份不包含留言、執行紀錄或分享權限。分享檔案前，請確認沒有帳密或其他私人資料。",
-    serverExportVersionNotice:
-      "這份備份會使用白板已儲存的內容。",
+    serverExportVersionNotice: "這份備份會使用白板已儲存的內容。",
     exportServerVersion: "下載備份檔",
     downloadCurrentJson: "下載備份檔",
     boardJsonImportDescription:
@@ -936,11 +996,9 @@ export const translations = {
     edgeGroupCount: "連線 {edges} · 群組 {groups}",
     newServerIdsNotice: "會建立獨立的新白板，原白板不會改變。",
     newLocalIdsNotice: "會建立獨立的新白板，原白板不會改變。",
-    serverImportNotice:
-      "新白板會儲存在網站中，存取權限依建立位置決定。",
+    serverImportNotice: "新白板會儲存在網站中，存取權限依建立位置決定。",
     localImportNotice: "新白板只儲存在這個瀏覽器，不會同步到其他裝置。",
-    importExclusionsNotice:
-      "不會匯入留言或執行紀錄，也不會自動執行工作流程。",
+    importExclusionsNotice: "不會匯入留言或執行紀錄，也不會自動執行工作流程。",
     creating: "建立中…",
     selectTeam: "選擇團隊",
     owner: "擁有者",
@@ -1033,8 +1091,10 @@ export const translations = {
     passwordMismatch: "新密碼與確認密碼不一致。",
     passwordUpdated: "密碼已更新。",
     passwordUpdateFailed: "密碼更新失敗，請再試一次。",
-    googlePasswordNotice: "此帳號使用 Google 登入，目前尚未設定網站密碼。輸入新密碼即可新增密碼登入方式。",
-    signInOrRegisterToEditProfile: "請先登入或使用 Google 驗證帳號，才能編輯個人資訊。",
+    googlePasswordNotice:
+      "此帳號使用 Google 登入，目前尚未設定網站密碼。輸入新密碼即可新增密碼登入方式。",
+    signInOrRegisterToEditProfile:
+      "請先登入或使用 Google 驗證帳號，才能編輯個人資訊。",
     goToSignIn: "前往登入",
     loadingAccountInformation: "正在載入帳號資訊…",
     avatarAlt: "{name} 的頭像",
@@ -1053,10 +1113,46 @@ export const translations = {
     logoutFailed: "登出失敗。",
   },
   en: {
-    presentationBoard: "Board presentation", presentationExit: "Exit presentation", presentationView: "Presentation view",
-    presentationZoomIn: "Zoom in", presentationZoomOut: "Zoom out", presentationZoomLevel: "Current zoom level",
-    presentationFit: "Fit to screen", presentationPreview: "Board preview", presentationContent: "Board content preview",
-    presentationInvalid: "Unable to display the current page area.", presentationMeasuring: "Measuring board content…", presentationEmpty: "There is no board content to preview yet",
+    csrfOriginDenied:
+      "This website origin is not authorized. Open the official website and try again.",
+    resetHome: "OVERDRIVE home",
+    resetForgotTitle: "Forgot password",
+    resetInstructions:
+      "Enter your registered email to request a password reset link.",
+    resetEmail: "Email",
+    resetAccepted:
+      "If this email is registered and eligible, we will send a reset link. Links expire after 15 minutes and can be used once. You can continue using a previous link that is still valid.",
+    resetCooldown:
+      "Try again in {seconds} seconds. Meanwhile, check your inbox and spam folder.",
+    resetLimited:
+      "Too many requests from this network. Please try again later.",
+    resetInvalid: "Invalid request. Check your email and try again.",
+    resetUnavailable:
+      "Password reset requests are temporarily unavailable. Please try again later.",
+    resetSubmitting: "Submitting…",
+    resetSend: "Send reset link",
+    resetBack: "Back to sign in",
+    authLoginRetry:
+      "Too many sign-in attempts. Try again in {seconds} seconds.",
+    authRegisterRetry:
+      "Too many registration attempts. Try again in {seconds} seconds.",
+    authBusyRetry:
+      "The account service is busy. Try again in {seconds} seconds.",
+    authInvalidRequest:
+      "Account details are invalid or too large. Check them and try again.",
+    authRetryReady: "You can try again now.",
+    presentationBoard: "Board presentation",
+    presentationExit: "Exit presentation",
+    presentationView: "Presentation view",
+    presentationZoomIn: "Zoom in",
+    presentationZoomOut: "Zoom out",
+    presentationZoomLevel: "Current zoom level",
+    presentationFit: "Fit to screen",
+    presentationPreview: "Board preview",
+    presentationContent: "Board content preview",
+    presentationInvalid: "Unable to display the current page area.",
+    presentationMeasuring: "Measuring board content…",
+    presentationEmpty: "There is no board content to preview yet",
     noticeCenter: "Notifications",
     noticeUnreadLabel: "Notifications, {count} unread",
     noticeAll: "All",
@@ -1072,7 +1168,8 @@ export const translations = {
     noticeLoading: "Loading…",
     noticeEmpty: "No notifications",
     noticeLogin: "Please sign in again",
-    noticeError: "Unable to load notifications. Check your access or try again later.",
+    noticeError:
+      "Unable to load notifications. Check your access or try again later.",
     noticeReviewError: "You cannot review access requests for this board.",
     noticeBoardInvited: "Board invitation received",
     noticeTeamInvited: "Team invitation received",
@@ -1113,7 +1210,8 @@ export const translations = {
     commentActions: "Comment actions",
     commentEdit: "Edit comment",
     commentDelete: "Delete comment",
-    commentResolvedNote: "This comment is resolved. Reopen it to continue the discussion.",
+    commentResolvedNote:
+      "This comment is resolved. Reopen it to continue the discussion.",
     commentReplyPlaceholder: "Write a reply...",
     commentSubmitReply: "Send reply",
     commentToday: "Today {time}",
@@ -1154,8 +1252,10 @@ export const translations = {
     templateOnboarding: "Onboarding",
     templateExperience: "Experience",
     templateFeedback: "Feedback",
-    editorRoomConnected: "Room connected. A canvas backup is stored locally in IndexedDB.",
-    editorRoomOffline: "Disconnected. Check your connection and export a JSON backup.",
+    editorRoomConnected:
+      "Room connected. A canvas backup is stored locally in IndexedDB.",
+    editorRoomOffline:
+      "Disconnected. Check your connection and export a JSON backup.",
     editorLocalSaved: "Saved locally in IndexedDB (excluding comments)",
     editorLocalError: "Local save failed. Export a JSON backup.",
     editorLocalSaving: "Saving locally…",
@@ -1164,9 +1264,12 @@ export const translations = {
     editorAccountCopy: "Save to account",
     editorLocalCopy: "Save a local copy",
     editorConfirmed: "Saved to MySQL · Workflow R{revision}",
-    editorTextDraft: "Unsaved text. Click the blank canvas or press Ctrl / ⌘ + Enter to finish editing.",
-    editorReadOnlyDraft: "This text cannot be saved right now. Copy your draft before pressing Esc to cancel.",
-    editorDisconnected: "Disconnected. Changes may be unsaved. Keep this page open.",
+    editorTextDraft:
+      "Unsaved text. Click the blank canvas or press Ctrl / ⌘ + Enter to finish editing.",
+    editorReadOnlyDraft:
+      "This text cannot be saved right now. Copy your draft before pressing Esc to cancel.",
+    editorDisconnected:
+      "Disconnected. Changes may be unsaved. Keep this page open.",
     editorWaitingSync: "Waiting for Yjs sync",
     editorWaitingSave: "Waiting for MySQL confirmation",
     editorGuestLimited: "Guest editor (no run or management access)",
@@ -1177,7 +1280,8 @@ export const translations = {
     editorJsonBackup: "Download JSON backup",
     editorSnapshotError: "Unable to read or save the local board snapshot.",
     editorSaveFirst: "Save the local board first.",
-    editorTemplateDisconnected: "WebSocket disconnected (room {room}). Templates work offline.",
+    editorTemplateDisconnected:
+      "WebSocket disconnected (room {room}). Templates work offline.",
     editorTemplateLoading: "WebSocket connected. Loading the test board…",
     editorTemplateOnline: "Synced · {count} online",
     editorStyleSettings: "Style settings",
@@ -1273,7 +1377,8 @@ export const translations = {
     editorDragAStickyNoteOntoTheBoard: "Drag a sticky note onto the board",
     editorDragToBoard: "Drag to board",
     editorFinishTypingTheGroupName: "Finish typing the group name.",
-    editorGroupEditConflict: "The group changed or cannot be edited. Copy the name and review the latest changes.",
+    editorGroupEditConflict:
+      "The group changed or cannot be edited. Copy the name and review the latest changes.",
     editorEnterAGroupName: "Enter a group name.",
     editorGroupSettings: "Group settings",
     editorGroupName: "Group name",
@@ -1282,18 +1387,21 @@ export const translations = {
     editorUngroupHint: "Ungroup to edit objects and connections individually.",
     editorStickyPlaceholder: "Double-click to type...",
     editorFinishComposition: "Finish composing text before locking the board.",
-    editorTextSaveError: "Text was not saved. Copy your text, then check permissions, connectivity and changes by collaborators.",
+    editorTextSaveError:
+      "Text was not saved. Copy your text, then check permissions, connectivity and changes by collaborators.",
     editorReadOnly: "Read-only",
     editorEnterToFinish: "Enter to finish",
     editorCtrlEnterToFinish: "Ctrl+Enter to finish",
-    editorStickyEditHint: "Double-click to edit the sticky note (Markdown supported)",
+    editorStickyEditHint:
+      "Double-click to edit the sticky note (Markdown supported)",
     editorTextEditHint: "Double-click to edit text (Markdown supported)",
     editorStickyNoteContentMarkdown: "Sticky note content (Markdown)",
     editorShapeTextMarkdown: "Shape text (Markdown)",
     editorTextContentMarkdown: "Text content (Markdown)",
     editorTypeHere: "Type here",
     editorOpenLink: "Open link",
-    editorEnlargeTheShapeOrShortenTheText: "Enlarge the shape or shorten the text.",
+    editorEnlargeTheShapeOrShortenTheText:
+      "Enlarge the shape or shorten the text.",
     editorReadOnlyTemplate: "Read-only board. Templates cannot be applied.",
     editorCheckingAccess: "Checking access",
     editorUnlocked: "Unlocked",
@@ -1301,8 +1409,10 @@ export const translations = {
     editorTimeline: "Timeline",
     editorLearningMap: "Learning Map",
     editorUserJourneyMap: "User Journey Map",
-    editorClickToPlaceOrPressEscToCancel: "Click to place or press Esc to cancel.",
-    editorTemplateChooseHint: "Choose a template, then click the canvas to place it.",
+    editorClickToPlaceOrPressEscToCancel:
+      "Click to place or press Esc to cancel.",
+    editorTemplateChooseHint:
+      "Choose a template, then click the canvas to place it.",
     editorTemplateSyncHint: "Templates sync with others in this room.",
     editorTemplateOfflineHint: "Offline changes sync when you reconnect.",
     editorCouldNotVerifyTemplateAccess: "Could not verify template access.",
@@ -1312,7 +1422,8 @@ export const translations = {
     editorHeight: "Height",
     editorMoveGroup: "Move group",
     editorDragToMoveTheGroup: "Drag to move the group",
-    editorResizeSelectionError: "Select only shapes, text, sticky notes or template objects to resize.",
+    editorResizeSelectionError:
+      "Select only shapes, text, sticky notes or template objects to resize.",
     editorUnlockBoardEditing: "Unlock board editing",
     editorLockBoardEditing: "Lock board editing",
     editorAddTimelineStage: "Add timeline stage",
@@ -1330,7 +1441,8 @@ export const translations = {
     editorGroup: "Group",
     editorSelection: "Selection",
     editorResizeKindDirection: "Resize {kind} ({direction})",
-    editorResizeSelectionHint: "Drag to resize selection. Shift keeps proportions. Esc cancels.",
+    editorResizeSelectionHint:
+      "Drag to resize selection. Shift keeps proportions. Esc cancels.",
     editorResizeHint: "Drag to resize. Shift keeps proportions. Esc cancels.",
     editorSideConnectionType: "{side} connection ({type})",
     editorAddMatchingKindSide: "Add matching {kind} ({side})",
@@ -1338,7 +1450,8 @@ export const translations = {
     editorAddRowSide: "Add row ({side})",
     editorAddFlowchartObjectSide: "Add flowchart object ({side})",
     editorAddMatchingObjectSide: "Add matching object ({side})",
-    editorAddAndConnectMatchingObjectSide: "Add and connect matching object ({side})",
+    editorAddAndConnectMatchingObjectSide:
+      "Add and connect matching object ({side})",
     editorAddSubtopicOnLeft: "Add subtopic on left",
     editorAddSubtopicOnRight: "Add subtopic on right",
     editorAddSiblingTopicAbove: "Add sibling topic above",
@@ -1514,7 +1627,8 @@ export const translations = {
     sortAZ: "Name A–Z",
     sortZA: "Name Z–A",
     teamView: "Team view",
-    duplicateResourceName: "This name already exists. Please use a different name.",
+    duplicateResourceName:
+      "This name already exists. Please use a different name.",
     nameRequired: "Enter a name.",
     projectOwnerMustBeTeamMember:
       "The project owner must be a member of the selected team.",
@@ -1549,10 +1663,14 @@ export const translations = {
     roleViewer: "Viewer",
     sendInvitation: "Send invitation",
     currentTeamMembers: "Current team members",
-    teamMemberRemovalWarning: "Removing this member revokes their individual project and board permissions tied to this team. If they rejoin, you’ll need to grant those permissions again.",
-    teamDataRefreshFailed: "Could not refresh the data. Your unsent invitation is still here.",
-    teamChangesSavedRefreshFailed: "Changes saved, but the latest data could not be loaded. Try again later.",
-    teamInvitationUnconfirmed: "We couldn’t confirm whether the invitation was sent. Retry loading the list before sending it again.",
+    teamMemberRemovalWarning:
+      "Removing this member revokes their individual project and board permissions tied to this team. If they rejoin, you’ll need to grant those permissions again.",
+    teamDataRefreshFailed:
+      "Could not refresh the data. Your unsent invitation is still here.",
+    teamChangesSavedRefreshFailed:
+      "Changes saved, but the latest data could not be loaded. Try again later.",
+    teamInvitationUnconfirmed:
+      "We couldn’t confirm whether the invitation was sent. Retry loading the list before sending it again.",
     teamInvitationPending: "This member already has a pending team invitation.",
     teamRoleForEmail: "Team role for {email}",
     confirmRemoveEmail: "Remove {email}?",
@@ -1572,12 +1690,17 @@ export const translations = {
       "Member permissions apply only to this project and do not change team roles. Changes are saved on the server. External members must have a registered account.",
     projectMemberList: "Project member list",
     currentProjectMembersCount: "Current project members ({count})",
-    projectMemberConflict: "Member permissions have changed. Review the latest list before saving.",
+    projectMemberConflict:
+      "Member permissions have changed. Review the latest list before saving.",
     reloadProjectMembers: "Reload members",
-    discardProjectMemberChanges: "Reloading will discard unsaved member changes. Continue?",
-    projectMemberReloadFailed: "Could not reload members. Your changes are still here. Please try again.",
-    memberEmailUnregistered: "This email is not registered. Ask them to register first.",
-    projectMemberLimit: "You can assign individual permissions to up to 200 project members.",
+    discardProjectMemberChanges:
+      "Reloading will discard unsaved member changes. Continue?",
+    projectMemberReloadFailed:
+      "Could not reload members. Your changes are still here. Please try again.",
+    memberEmailUnregistered:
+      "This email is not registered. Ask them to register first.",
+    projectMemberLimit:
+      "You can assign individual permissions to up to 200 project members.",
     projectOwner: "Project owner",
     inheritedFromTeam: "Inherited from team",
     projectPermissionForEmail: "Project permission for {email}",
@@ -1688,9 +1811,12 @@ export const translations = {
     cancelNodeRun: "Cancel run",
     testThisNode: "Run to this node",
     runBusy: "Several workflows are already running. Try again shortly.",
-    runResultLimit: "This result exceeds the size limit. Reduce the source data or add a Limit node upstream and retry.",
-    runTimeout: "The run timed out. Check HTTP response times and the input size before retrying.",
-    runRevisionConflict: "The board has changed or is still syncing. Review it and wait for saving to finish before running again.",
+    runResultLimit:
+      "This result exceeds the size limit. Reduce the source data or add a Limit node upstream and retry.",
+    runTimeout:
+      "The run timed out. Check HTTP response times and the input size before retrying.",
+    runRevisionConflict:
+      "The board has changed or is still syncing. Review it and wait for saving to finish before running again.",
     runHistory: "Run history",
     reusedResult: "Reused upstream result",
     resultReceived: "Received {input} items",
@@ -1705,11 +1831,13 @@ export const translations = {
     terminalReceived: "Data received at Output",
     usedPinnedResult: "This run used pinned data",
     invalidRunData: "This run has missing or invalid data. Run it again.",
-    discardedOnly: "Only Kept items continue to the next node. Discarded items are for review only.",
+    discardedOnly:
+      "Only Kept items continue to the next node. Discarded items are for review only.",
     runCancelled: "This run was cancelled.",
     nodeRunning: "Running this node…",
     runFailed: "The run failed. Check the error details.",
-    noActualInput: "No input received yet. Run to this node or select an upstream node to view its output.",
+    noActualInput:
+      "No input received yet. Run to this node or select an upstream node to view its output.",
     missingUpstream: "This run has no record for the selected upstream node.",
     chooseUpstreamRun: "Choose an upstream run to view its output.",
     upstreamUnavailable: "Upstream status is {status}. No output is available.",
@@ -1718,21 +1846,31 @@ export const translations = {
     upstreamPreview: "Upstream preview. This node has not received input yet.",
     browseUpstream: "Viewing upstream output. The actual input is unchanged.",
     runNotStarted: "No new result is available.",
-    invalidStepInput: "Enter a JSON array for test input, such as [{\"json\":{\"price\":10}}].",
-    nodeConfigInvalidJson: "Enter a valid JSON object. Check that quotes and brackets match.",
-    nodeConfigInvalidSetFields: "Check the Set fields array. Each row needs a nonempty name and a valid value when using an expression.",
-    nodeConfigInvalidSortFields: "Check the Sort fields array. Each row needs a valid field path, such as price.",
-    stepCancelled: "Stopped waiting for this step. HTTP requests already sent may still be in progress.",
+    invalidStepInput:
+      'Enter a JSON array for test input, such as [{"json":{"price":10}}].',
+    nodeConfigInvalidJson:
+      "Enter a valid JSON object. Check that quotes and brackets match.",
+    nodeConfigInvalidSetFields:
+      "Check the Set fields array. Each row needs a nonempty name and a valid value when using an expression.",
+    nodeConfigInvalidSortFields:
+      "Check the Sort fields array. Each row needs a valid field path, such as price.",
+    stepCancelled:
+      "Stopped waiting for this step. HTTP requests already sent may still be in progress.",
     resultExpired: "This run is no longer available. Select another run.",
     outsideRun: "This partial run did not execute this node.",
-    nodeNotReached: "No data reached this node. Check upstream conditions and connections.",
+    nodeNotReached:
+      "No data reached this node. Check upstream conditions and connections.",
     testToSeeResult: "Run to this node to see its result.",
     pinResult: "Pin data",
     unpinResult: "Unpin data",
-    pinDisclosure: "Pinning saves all branches from this step and shares them with collaborators. Check the data first.",
-    pinnedNotice: "Output pinned. Board runs reuse this data. Unpin and run again to get fresh results.",
-    filterNone: "No items passed the filter. Check the conditions and input fields.",
-    httpMultiple: "HTTP Request sends a request per item by default. This run had {count} input items.",
+    pinDisclosure:
+      "Pinning saves all branches from this step and shares them with collaborators. Check the data first.",
+    pinnedNotice:
+      "Output pinned. Board runs reuse this data. Unpin and run again to get fresh results.",
+    filterNone:
+      "No items passed the filter. Check the conditions and input fields.",
+    httpMultiple:
+      "HTTP Request sends a request per item by default. This run had {count} input items.",
     resultCopied: "Copied",
     resultCopyFailed: "Could not copy. Select the text and copy it manually.",
     noResultData: "No data yet",
@@ -1803,7 +1941,8 @@ export const translations = {
       "Board comments (temporarily stored on this page; not saved)",
     httpNodeSettings: "Node settings",
     httpTimeoutMs: "Timeout (ms)",
-    httpSettingsHint: "Node settings are saved automatically. Input and output data are excluded.",
+    httpSettingsHint:
+      "Node settings are saved automatically. Input and output data are excluded.",
     httpResetYouBike: "Reset to YouBike defaults",
     collaborationRunCount: "Run history · {count} in progress",
     collaborationRunHistory: "Run history",
@@ -1822,11 +1961,13 @@ export const translations = {
     runNodeMissing: "This node did not run in this execution.",
     runNodePending: "This node has not run yet.",
     runSelectNode: "Select a node on the left to view its input and output.",
-    runCancelConfirm: "Cancel this run? Completed external actions cannot be undone.",
+    runCancelConfirm:
+      "Cancel this run? Completed external actions cannot be undone.",
     runStarting: "Starting",
     runNotice: "Run notice",
     runHistoryUnavailable: "History unavailable",
-    runChooseOtherHistory: "This run is no longer available. Select another run.",
+    runChooseOtherHistory:
+      "This run is no longer available. Select another run.",
     runStatusQueued: "Queued",
     runStatusRunning: "Running",
     runStatusSuccess: "Succeeded",
@@ -1834,7 +1975,8 @@ export const translations = {
     runStatusCancelled: "Cancelled",
     runExecutor: "Run by {name}",
     runFinishTime: "Finished at {time}",
-    runUnavailableHint: "Run history is temporary and may expire or become unavailable after a service restart.",
+    runUnavailableHint:
+      "Run history is temporary and may expire or become unavailable after a service restart.",
     cancelledBy: "Cancelled by: {name}",
     nodeCount: "{count} nodes",
     nodeProgress: "{current}/{total} nodes",
@@ -1885,17 +2027,23 @@ export const translations = {
       "Team roles apply by default; individual settings override permissions for this board.",
     boardCreator: "Board creator",
     boardPermissionForEmail: "Board permission for {email}",
-    boardOwnerPermissionLocked: "You can't change the board owner's permissions here.",
-    boardSelfPermissionLocked: "You can't change your own board permissions here.",
-    boardMemberSelectionRequired: "Select this member before setting their board permissions.",
-    boardSharingDenied: "You don't have permission to manage sharing for this board.",
+    boardOwnerPermissionLocked:
+      "You can't change the board owner's permissions here.",
+    boardSelfPermissionLocked:
+      "You can't change your own board permissions here.",
+    boardMemberSelectionRequired:
+      "Select this member before setting their board permissions.",
+    boardSharingDenied:
+      "You don't have permission to manage sharing for this board.",
     boardInviteEmailRequired: "Enter the member's email address first.",
     boardInviteChecking: "Checking registration. Please wait.",
     boardInviteRegistered: "This email is registered.",
-    boardInviteCheckFailed: "Unable to check registration right now. Please try again later.",
+    boardInviteCheckFailed:
+      "Unable to check registration right now. Please try again later.",
     boardInviteCheckAgain: "Check again",
     boardInviteSelf: "You cannot invite yourself.",
-    boardInviteTeamMember: "This person is on the team. Set their permissions in the member list.",
+    boardInviteTeamMember:
+      "This person is on the team. Set their permissions in the member list.",
     boardInviteHasAccess: "This person already has access to the board.",
     boardInvitePending: "An invitation is already pending.",
     inheritTeamRole: "Inherit team role",
@@ -1951,52 +2099,86 @@ export const translations = {
     permissionCheckPassed: "Permission check passed.",
     cannotMoveResolvePermission:
       "Cannot move the board. Resolve the permission issue first.",
-    transferInvalidJson: "This file is not valid JSON. Choose a complete board export.",
-    transferInvalidDocument: "The JSON structure is invalid. Choose a board JSON file exported by OVERDRIVE.",
-    transferInvalidFormat: "This is not an OVERDRIVE board JSON file. Check where the file came from.",
-    transferUnsupportedVersion: "This board JSON version is not supported. Update the app or export the board again.",
-    transferInvalidBoard: "The board name or settings are invalid. Use a name of 1–120 characters and supported dimensions.",
-    transferInvalidGraph: "The board must contain valid nodes and edges arrays.",
-    transferInvalidNode: "The board contains invalid objects or duplicate object IDs. Correct them before importing.",
-    transferUnsupportedNode: "The board contains an unsupported object type. Export it with a compatible version.",
-    transferInvalidEdge: "The board contains invalid connections or duplicate IDs. Check that both connected objects exist.",
+    transferInvalidJson:
+      "This file is not valid JSON. Choose a complete board export.",
+    transferInvalidDocument:
+      "The JSON structure is invalid. Choose a board JSON file exported by OVERDRIVE.",
+    transferInvalidFormat:
+      "This is not an OVERDRIVE board JSON file. Check where the file came from.",
+    transferUnsupportedVersion:
+      "This board JSON version is not supported. Update the app or export the board again.",
+    transferInvalidBoard:
+      "The board name or settings are invalid. Use a name of 1–120 characters and supported dimensions.",
+    transferInvalidGraph:
+      "The board must contain valid nodes and edges arrays.",
+    transferInvalidNode:
+      "The board contains invalid objects or duplicate object IDs. Correct them before importing.",
+    transferUnsupportedNode:
+      "The board contains an unsupported object type. Export it with a compatible version.",
+    transferInvalidEdge:
+      "The board contains invalid connections or duplicate IDs. Check that both connected objects exist.",
     transferInvalidGroup: "A board group refers to invalid or missing objects.",
-    transferSensitiveData: "The JSON contains sensitive fields, credentials, or tokens. Remove them before importing.",
-    transferInvalidModule: "A board module is missing data or has an invalid format. Export the board again.",
-    transferUnsupportedModule: "An unknown module cannot be imported safely. Export it with a compatible version.",
-    transferUnsupportedModuleVersion: "This board module version is not supported. Update the app or export the board again.",
-    transferUnsupportedAssets: "This version does not support embedded attachments. Remove assets before importing.",
-    transferInvalidReferences: "Cross-module references are invalid or do not match the connections. Export the board again.",
-    transferImportTooLarge: "The import exceeds the 8 MB limit. Reduce the file size and choose it again.",
-    transferExportTooLarge: "The export exceeds the 8 MB limit. Reduce the board data or clear “Include pinned node results” and try again.",
-    transferSessionExpired: "Your session has expired or changed. Sign in again. If you were importing, check the board list first.",
-    transferNotAllowed: "This action is unavailable. Check your board permissions, import destination, and site address.",
-    transferNotFound: "The board or import destination was not found. Refresh and check your access.",
-    transferConflict: "The board state has changed. Refresh and check it before continuing.",
+    transferSensitiveData:
+      "The JSON contains sensitive fields, credentials, or tokens. Remove them before importing.",
+    transferInvalidModule:
+      "A board module is missing data or has an invalid format. Export the board again.",
+    transferUnsupportedModule:
+      "An unknown module cannot be imported safely. Export it with a compatible version.",
+    transferUnsupportedModuleVersion:
+      "This board module version is not supported. Update the app or export the board again.",
+    transferUnsupportedAssets:
+      "This version does not support embedded attachments. Remove assets before importing.",
+    transferInvalidReferences:
+      "Cross-module references are invalid or do not match the connections. Export the board again.",
+    transferImportTooLarge:
+      "The import exceeds the 8 MB limit. Reduce the file size and choose it again.",
+    transferExportTooLarge:
+      "The export exceeds the 8 MB limit. Reduce the board data or clear “Include pinned node results” and try again.",
+    transferSessionExpired:
+      "Your session has expired or changed. Sign in again. If you were importing, check the board list first.",
+    transferNotAllowed:
+      "This action is unavailable. Check your board permissions, import destination, and site address.",
+    transferNotFound:
+      "The board or import destination was not found. Refresh and check your access.",
+    transferConflict:
+      "The board state has changed. Refresh and check it before continuing.",
     transferRateLimited: "Too many requests. Try again later.",
-    transferImportRejected: "The server rejected this board file. Check its contents and version before importing.",
-    transferImportUnconfirmed: "The import result is unconfirmed. Close this dialog and refresh the board list to check whether a board was created before importing again.",
-    transferExportFailed: "Could not retrieve the board export. Check your connection and try again later.",
-    transferInvalidExport: "The server returned an invalid board export. No download was started. Refresh and try again.",
-    transferFileReadFailed: "Could not read the file. Check that it is accessible and choose it again.",
-    transferDownloadFailed: "Could not start the download. Check your browser download settings and try again.",
-    transferLocalImportFailed: "Could not save the new board in this browser. Check available storage and keep the original file.",
-    transferPermissionChanged: "Import is unavailable. Check the board connection, lock state, and editing permission.",
-    transferSavePending: "The current board has not been confirmed as saved. Wait for saving to finish or keep a backup before importing or exporting.",
+    transferImportRejected:
+      "The server rejected this board file. Check its contents and version before importing.",
+    transferImportUnconfirmed:
+      "The import result is unconfirmed. Close this dialog and refresh the board list to check whether a board was created before importing again.",
+    transferExportFailed:
+      "Could not retrieve the board export. Check your connection and try again later.",
+    transferInvalidExport:
+      "The server returned an invalid board export. No download was started. Refresh and try again.",
+    transferFileReadFailed:
+      "Could not read the file. Check that it is accessible and choose it again.",
+    transferDownloadFailed:
+      "Could not start the download. Check your browser download settings and try again.",
+    transferLocalImportFailed:
+      "Could not save the new board in this browser. Check available storage and keep the original file.",
+    transferPermissionChanged:
+      "Import is unavailable. Check the board connection, lock state, and editing permission.",
+    transferSavePending:
+      "The current board has not been confirmed as saved. Wait for saving to finish or keep a backup before importing or exporting.",
     transferReadingFile: "Reading and checking the board file…",
     transferExporting: "Preparing the export…",
     transferPreviewLabel: "Imported board visual preview",
     transferSummaryLabel: "Imported board information",
     transferNewBoardName: "New board name",
     transferPreviewLoading: "Loading board preview…",
-    transferPreviewFailed: "The preview is unavailable. You can still review the information and import the board.",
+    transferPreviewFailed:
+      "The preview is unavailable. You can still review the information and import the board.",
     transferPreviewEmpty: "This board has no content to preview.",
-    transferImportLocalComplete: "Import complete. A local draft was created and will not sync to other devices.",
-    transferImportServerComplete: "Import complete. A new board was created on the server.",
+    transferImportLocalComplete:
+      "Import complete. A local draft was created and will not sync to other devices.",
+    transferImportServerComplete:
+      "Import complete. A new board was created on the server.",
     transferDismiss: "Got it",
     fileTooLarge: "File exceeds the 8 MB limit.",
     boardJsonReadFailed: "Could not read this board JSON file.",
-    boardJsonDownloaded: "Board JSON download requested. Check your browser downloads.",
+    boardJsonDownloaded:
+      "Board JSON download requested. Check your browser downloads.",
     exportFailed: "Export failed.",
     importFailedNoBoardCreated: "Import failed. No board was created.",
     exportBoardJson: "Export board",
@@ -2006,8 +2188,7 @@ export const translations = {
     exportPinData: "Include pinned node results",
     boardJsonExportExclusions:
       "Comments, execution history, and sharing permissions are excluded. Check for passwords or other private information before sharing the file.",
-    serverExportVersionNotice:
-      "This backup uses your board’s saved content.",
+    serverExportVersionNotice: "This backup uses your board’s saved content.",
     exportServerVersion: "Download backup",
     downloadCurrentJson: "Download backup",
     boardJsonImportDescription:
@@ -2019,7 +2200,8 @@ export const translations = {
     edgeGroupCount: "Connections: {edges} · Groups: {groups}",
     newServerIdsNotice:
       "A separate new board will be created. The original board will stay unchanged.",
-    newLocalIdsNotice: "A separate new board will be created. The original board will stay unchanged.",
+    newLocalIdsNotice:
+      "A separate new board will be created. The original board will stay unchanged.",
     serverImportNotice:
       "The new board will be saved online. Its access permissions depend on where it is created.",
     localImportNotice:
@@ -2074,7 +2256,8 @@ export const translations = {
     boardAffiliation: "Team / project",
     boardAffiliationUnset: "No team or project assigned",
     boardDescription: "Board description",
-    boardDescriptionUnavailable: "Board descriptions cannot currently be saved.",
+    boardDescriptionUnavailable:
+      "Board descriptions cannot currently be saved.",
     boardPriorityUnavailable: "Board priority cannot currently be saved",
     boardCollaboration: "Collaboration",
     boardSharingPermissions: "Sharing and permissions",
@@ -2115,16 +2298,21 @@ export const translations = {
     confirmNewPassword: "Confirm New Password",
     updatePassword: "Update Password",
     updating: "Updating…",
-    passwordRule: "8–32 characters, including at least one uppercase letter, one lowercase letter, and one number.",
+    passwordRule:
+      "8–32 characters, including at least one uppercase letter, one lowercase letter, and one number.",
     passwordLengthError: "Password must be 8–32 characters long.",
-    passwordUppercaseError: "Password must include at least one uppercase letter.",
-    passwordLowercaseError: "Password must include at least one lowercase letter.",
+    passwordUppercaseError:
+      "Password must include at least one uppercase letter.",
+    passwordLowercaseError:
+      "Password must include at least one lowercase letter.",
     passwordNumberError: "Password must include at least one number.",
     passwordMismatch: "The new password and confirmation do not match.",
     passwordUpdated: "Password updated.",
     passwordUpdateFailed: "Could not update your password. Please try again.",
-    googlePasswordNotice: "This account uses Google sign-in and does not have a website password yet. Enter a new password to add password sign-in.",
-    signInOrRegisterToEditProfile: "Sign in or verify your account with Google to edit your profile.",
+    googlePasswordNotice:
+      "This account uses Google sign-in and does not have a website password yet. Enter a new password to add password sign-in.",
+    signInOrRegisterToEditProfile:
+      "Sign in or verify your account with Google to edit your profile.",
     goToSignIn: "Go to sign in",
     loadingAccountInformation: "Loading account information…",
     avatarAlt: "{name}'s avatar",

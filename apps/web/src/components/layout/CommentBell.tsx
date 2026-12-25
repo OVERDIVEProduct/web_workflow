@@ -1,4 +1,5 @@
 import { metadataChanged } from '../../features/workflow/api/metadataEvents';
+import { csrfAwareFetch as fetch } from '../../features/security/csrf';
 import { Bell } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';

@@ -3307,7 +3307,7 @@
     {
       "name": "account_password_resets",
       "collation": "utf8mb4_bin",
-      "ddl": "CREATE TABLE IF NOT EXISTS account_password_resets (\n  id CHAR(36) NOT NULL,\n  user_account_id CHAR(36) NOT NULL,\n  token_hash BINARY(32) NOT NULL,\n  expires_at DATETIME NOT NULL,\n  consumed_at DATETIME NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_password_resets_token (token_hash),\n  KEY ix_password_resets_user_expiry (user_account_id, expires_at),\n  CONSTRAINT fk_password_resets_user FOREIGN KEY (user_account_id) REFERENCES user_accounts(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS account_password_resets (\n  id CHAR(36) NOT NULL,\n  user_account_id CHAR(36) NOT NULL,\n  token_hash BINARY(32) NOT NULL,\n  expires_at DATETIME NOT NULL,\n  consumed_at DATETIME NULL,\n  created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,\n  delivery_status VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL,\n  delivery_updated_at DATETIME(3) NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_password_resets_token (token_hash),\n  KEY ix_password_resets_user_expiry (user_account_id, expires_at),\n  CONSTRAINT fk_password_resets_user FOREIGN KEY (user_account_id) REFERENCES user_accounts(id) ON DELETE CASCADE\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
       "columns": [
         {
           "name": "id",
@@ -3354,6 +3354,24 @@
           "type": "timestamp",
           "nullable": false,
           "default": "CURRENT_TIMESTAMP",
+          "collation": null,
+          "extra": ""
+        },
+        {
+          "name": "delivery_status",
+          "definition": "VARCHAR(16) CHARACTER SET ascii COLLATE ascii_bin NULL",
+          "type": "varchar(16)",
+          "nullable": true,
+          "default": null,
+          "collation": "ascii_bin",
+          "extra": ""
+        },
+        {
+          "name": "delivery_updated_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "default": null,
           "collation": null,
           "extra": ""
         }
@@ -3853,6 +3871,105 @@
         }
       ],
       "checks": []
+    },
+    {
+      "name": "account_password_reset_quotas",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS account_password_reset_quotas (\n  scope VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  subject_hash BINARY(32) NOT NULL,\n  request_until BIGINT UNSIGNED NOT NULL DEFAULT 0,\n  request_count INT UNSIGNED NOT NULL DEFAULT 0,\n  mail_until BIGINT UNSIGNED NOT NULL DEFAULT 0,\n  mail_count INT UNSIGNED NOT NULL DEFAULT 0,\n  next_send_at BIGINT UNSIGNED NOT NULL DEFAULT 0,\n  expires_at BIGINT UNSIGNED NOT NULL DEFAULT 0,\n  PRIMARY KEY (scope, subject_hash),\n  KEY ix_reset_quotas_expiry (expires_at)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "scope",
+          "definition": "VARCHAR(8) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "varchar(8)",
+          "nullable": false,
+          "default": null,
+          "collation": "ascii_bin",
+          "extra": ""
+        },
+        {
+          "name": "subject_hash",
+          "definition": "BINARY(32) NOT NULL",
+          "type": "binary(32)",
+          "nullable": false,
+          "default": null,
+          "collation": null,
+          "extra": ""
+        },
+        {
+          "name": "request_until",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "default": "0",
+          "collation": null,
+          "extra": ""
+        },
+        {
+          "name": "request_count",
+          "definition": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "int unsigned",
+          "nullable": false,
+          "default": "0",
+          "collation": null,
+          "extra": ""
+        },
+        {
+          "name": "mail_until",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "default": "0",
+          "collation": null,
+          "extra": ""
+        },
+        {
+          "name": "mail_count",
+          "definition": "INT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "int unsigned",
+          "nullable": false,
+          "default": "0",
+          "collation": null,
+          "extra": ""
+        },
+        {
+          "name": "next_send_at",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "default": "0",
+          "collation": null,
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "BIGINT UNSIGNED NOT NULL DEFAULT 0",
+          "type": "bigint unsigned",
+          "nullable": false,
+          "default": "0",
+          "collation": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "scope",
+            "subject_hash"
+          ]
+        },
+        {
+          "name": "ix_reset_quotas_expiry",
+          "unique": false,
+          "columns": [
+            "expires_at"
+          ]
+        }
+      ],
+      "foreignKeys": [],
+      "checks": [],
+      "source": "mysql/migrations/016_password_reset_protection.sql"
     }
   ]
 }

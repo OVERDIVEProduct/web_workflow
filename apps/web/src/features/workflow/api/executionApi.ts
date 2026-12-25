@@ -1,4 +1,5 @@
 import { ensureAnonymousSession, captureBoardSessionGeneration, assertBoardSessionGeneration, invalidateBoardSession } from "./anonymousSession";
+import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf';
 const unavailableMessage =
   "無法連線到工作流程執行 API。請確認 npm run dev:execution 已啟動（預設 3001 埠）。";
 
@@ -13,6 +14,7 @@ export async function fetchExecution(base: string, path: string, init: RequestIn
   try {
     response = await fetch(`${executionBase}${path}`, { ...init, ...(path.startsWith("/boards/") ? { credentials: "include", referrerPolicy: "same-origin" } : {}) });
   } catch (error) {
+    if (error instanceof CsrfOriginError) throw error;
     if (init.signal?.aborted) throw error;
     throw new Error(unavailableMessage, { cause: error });
   }

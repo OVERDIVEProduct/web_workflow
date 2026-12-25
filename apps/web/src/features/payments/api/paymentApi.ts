@@ -1,4 +1,5 @@
 import { apiBaseUrl } from '../../profile/api/apiBase';
+import { csrfAwareFetch as fetch } from '../../security/csrf';
 
 export type PaymentOrder = {
   id: string;

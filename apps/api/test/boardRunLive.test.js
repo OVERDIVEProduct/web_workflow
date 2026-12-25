@@ -26,12 +26,12 @@ test('board collaborators can read results; only execution ACL can cancel; isola
       if (!await actor.authorizeBoard({}, boardId, 'workflow:execute')) throw new BoardPersistenceError('BOARD_FORBIDDEN', 'forbidden', 403);
     } },
     boardAclAdapter: { getSession: async (_db, req) => req.headers.actor === 'none' ? null : ({ id: req.headers.actor, display_name: req.headers.actor }), authorizeBoard: async (_db, actor) => ['board-a', 'board-b'].includes(actor.boardId) && Boolean(roles[actor.userId]) && (actor.action === 'board:read' || roles[actor.userId] === 'editor') },
-    boardExecutionOrigins: new Set(), runStore: store,
+    boardExecutionOrigins: new Set(['http://localhost:5173']), runStore: store,
     json: (res, status, body) => Object.assign(res, { status, body }),
   });
   async function call(actor, id, method = 'GET', board = 'board-a', revision) {
     const res = {};
-    await handler({ method, url: revision === undefined ? "/" : `/?revision=${revision}`, headers: { actor } }, res, [null, board, id, method === 'POST' ? '/cancel' : undefined]);
+    await handler({ method, url: revision === undefined ? "/" : `/?revision=${revision}`, headers: { actor, origin: 'http://localhost:5173' } }, res, [null, board, id, method === 'POST' ? '/cancel' : undefined]);
     return res;
   }
   const summary = await call('carol', 'live');

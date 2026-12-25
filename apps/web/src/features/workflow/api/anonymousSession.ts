@@ -1,4 +1,5 @@
 import { metadataRequestTimeoutMs } from './metadataEvents.ts';
+import { csrfAwareFetch as fetch } from '../../security/csrf';
 import { advanceAccountSessionRevision, confirmAccountSession } from '../../profile/accountSessionStore.ts';
 
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || "/backend").replace(/\/$/, "");

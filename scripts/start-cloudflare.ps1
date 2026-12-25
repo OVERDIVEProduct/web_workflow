@@ -24,6 +24,9 @@ trap {
   break
 }
 $previousNodeEnvironment = $env:NODE_ENV
+$cookieEnvironmentKeys = @('GOOGLE_COOKIE_SECURE', 'API_CORS_ORIGIN', 'GOOGLE_OAUTH_FRONTEND_URL', 'GOOGLE_OAUTH_REDIRECT_URI', 'PASSWORD_RESET_FRONTEND_URL', 'APP_PUBLIC_URL', 'OVERDRIVE_BOARD_ALLOWED_ORIGINS', 'OVERDRIVE_CLOUDFLARE_INGRESS')
+$previousCookieEnvironment = @{}
+foreach ($key in $cookieEnvironmentKeys) { $previousCookieEnvironment[$key] = [Environment]::GetEnvironmentVariable($key, 'Process') }
 if ($AnonymousDev -and $previousNodeEnvironment -eq 'production') { throw 'Anonymous development mode cannot run with NODE_ENV=production.' }
 if ($AnonymousDev -and $AnonymousAllowedClientIp.Count -eq 0) {
   throw 'Anonymous Cloudflare mode requires -AnonymousAllowedClientIp with the exact public IP address of each trusted tester.'
@@ -162,8 +165,12 @@ function Wait-ForApi([int]$Port, [int]$Timeout) {
   do {
     try {
       $health = Invoke-WebRequest -Uri "http://127.0.0.1:$Port/healthz" -UseBasicParsing -TimeoutSec 3
-      if ($health.StatusCode -eq 200 -and ($health.Content | ConvertFrom-Json).schemaVersion -eq "V4.2-S14") { return $health.Content }
-    } catch { }
+      $state = $health.Content | ConvertFrom-Json
+      if ($health.StatusCode -eq 200 -and $state.schemaVersion -eq "V4.2-S14") {
+        if ($state.cookieSecurity.secure -ne $true) { throw '[Cookie] 公開 HTTPS API 未啟用 Secure Cookie。 Public HTTPS API requires Secure cookies.' }
+        return $health.Content
+      }
+    } catch { if ($_.Exception.Message -match '^\[Cookie\]') { throw } }
     Start-Sleep -Milliseconds 500
   } while ((Get-Date) -lt $deadline)
   throw "[主 API] 連接埠 $Port 在 $Timeout 秒內未通過 /healthz。請查看 API 視窗，核對 .env 的 MySQL 設定與 S14 版本。"
@@ -319,6 +326,8 @@ if (!$StopOnly) {
 }
 Stop-PreviousCloudflareSession
 if ($StopOnly) { Write-Host 'Project Cloudflare session stopped.'; return }
+if (!$env:AUTH_TRUSTED_PROXIES) { $env:AUTH_TRUSTED_PROXIES = '127.0.0.1,::1' }
+$env:OVERDRIVE_CLOUDFLARE_INGRESS = '1'
 foreach ($service in @(
   @{ Name = '主 API'; Port = $ApiPort },
   @{ Name = '執行服務'; Port = $ExecutionPort },
@@ -375,6 +384,12 @@ $apiUrl = $webUrl.TrimEnd('/') + '/backend'
 # Bind browser requests to this Quick Tunnel's exact public origin.
 $env:PORT = [string]$ApiPort
 $env:API_CORS_ORIGIN = $webUrl
+$env:GOOGLE_COOKIE_SECURE = 'true'
+$env:OVERDRIVE_BOARD_ALLOWED_ORIGINS = $webUrl
+$env:GOOGLE_OAUTH_FRONTEND_URL = $webUrl
+$env:GOOGLE_OAUTH_REDIRECT_URI = "$apiUrl/auth/google/callback"
+$env:PASSWORD_RESET_FRONTEND_URL = "$webUrl/reset-password"
+$env:APP_PUBLIC_URL = $webUrl
 $env:MYSQL_PASSWORD_FILE = $databasePasswordFile
 $env:MYSQL_PASSWORD = $databasePassword
 if ($AnonymousDev) {
@@ -433,5 +448,9 @@ Write-Host 'Keep the Vite, API, execution API, and cloudflared processes running
 } finally {
   try {
     if (!$ready -and $startedProcesses.Count -gt 0) { Stop-PreviousCloudflareSession }
-  } finally { $startupLock.Dispose() }
+  } finally {
+    foreach ($key in $cookieEnvironmentKeys) { [Environment]::SetEnvironmentVariable($key, $previousCookieEnvironment[$key], 'Process') }
+    $env:NODE_ENV = $previousNodeEnvironment
+    $startupLock.Dispose()
+  }
 }
