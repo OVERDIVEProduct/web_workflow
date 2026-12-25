@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { createHash, createPublicKey } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import mysql from 'mysql2/promise';
-import { registerAccount, verifyAccount } from '../apps/api/src/registerAccount.js';
+import { registerAccount } from '../apps/api/src/registerAccount.js';
+import { requireSeedLogin } from './seed-login.mjs';
 import { assertSchemaVersion, schemaContract } from '../apps/api/src/schemaContract.js';
 import { createTeamBoardAclAdapter } from '../apps/api/src/boardModules/teamBoardAcl.js';
 import { splitReactFlowBoardGraph } from '../apps/api/src/boardModules/reactFlowBoardGraph.js';
@@ -63,6 +64,14 @@ async function guard(db) {
 async function seed(db) {
   await db.beginTransaction();
   try {
+    // Validate every existing fixture before inserting any accounts or related rows.
+    for (const name of accountNames) {
+      const [existing] = await query(db,'SELECT id,display_name FROM user_accounts WHERE email=?',[email(name)]);
+      if (existing.length) {
+        assert.equal(existing[0].display_name,`Seed ${name}`,`Email ${email(name)} belongs to another account`);
+        await requireSeedLogin(db,email(name),password);
+      }
+    }
     for (const name of accountNames) {
       const [rows] = await query(db, 'SELECT id,display_name FROM user_accounts WHERE email=?', [email(name)]);
       if (rows.length) {
@@ -153,7 +162,7 @@ async function check(db, expectedRows = accountNames.length) {
       assert.ok(name, `Unexpected fixture account ${account.email}`);
       ids[name] = account.id;
     }
-    if (password) assert.equal((await verifyAccount(db,{email:email('alice'),password})).status,200);
+    if (password) await requireSeedLogin(db,email('alice'),password);
     const acl = createTeamBoardAclAdapter(db);
     const can = (who,boardId,action) => acl.authorizeBoard(db,{boardId,userId:ids[who],email:email(who),action});
     assert.equal(await can('bob',boardIds[1],'board:edit'),true);

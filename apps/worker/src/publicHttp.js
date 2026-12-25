@@ -36,11 +36,11 @@ export function publicHttpFetch(url, init = {}) {
     for (const name of ['host','connection','transfer-encoding','upgrade','proxy-authorization','proxy-connection','content-length','expect','trailer','te']) headers.delete(name);
     if (!headers.has('accept-encoding')) headers.set('accept-encoding','identity');
     const request = (url.protocol === 'https:' ? https : http).request(url, { method: init.method, headers: Object.fromEntries(headers), signal: init.signal, lookup: publicLookup, agent: false }, response => {
-      const encoding = response.headers['content-encoding'];
+      const bodyless = init.method === 'HEAD' || [204,205,304].includes(response.statusCode);
+      const encoding = bodyless ? undefined : response.headers['content-encoding'];
       const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate() : encoding === 'br' ? createBrotliDecompress() : null;
       if (decoder) { response.on('error', e => decoder.destroy(e)); response.pipe(decoder); decoder.on('close', () => response.destroy()); }
       const stream = decoder || response;
-      const bodyless = init.method === 'HEAD' || [204,205,304].includes(response.statusCode);
       if (bodyless) response.resume();
       resolve({ status: response.statusCode, statusText: response.statusMessage, ok: response.statusCode >= 200 && response.statusCode < 300, headers: new Headers(response.headers), body: bodyless ? null : Readable.toWeb(stream), text: async () => '' });
     });

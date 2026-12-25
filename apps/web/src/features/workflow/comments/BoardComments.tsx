@@ -14,6 +14,7 @@ import { t } from "../../preferences/translations";
 import UserAvatar from '../../../components/ui/UserAvatar';
 import { isDefaultAvatar } from '../../profile/defaultAvatar';
 import { boardAvatarSource } from "../api/workflowApi";
+import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
 
 const filters = ["commentAll", "commentUnresolved", "commentResolved"] as const;
 const pageSize = 5;
@@ -64,17 +65,31 @@ export function useBoardComments(store?: CommentStore) {
   return threads;
 }
 
-export const CurrentCommentAvatar = createContext<{ authorId: string; avatar?: string | null; boardId?: string } | undefined>(undefined);
+export const CurrentCommentAvatar = createContext<{
+  authorId: string;
+  avatar?: string | null;
+  boardId?: string;
+  collaborators?: readonly Collaborator[];
+} | undefined>(undefined);
 
 export function Avatar({ author }: { author: CommentAuthor }) {
   const current = useContext(CurrentCommentAvatar);
   const member = author.id.startsWith('account:');
-  const avatar = current?.authorId === author.id && current.avatar !== undefined ? current.avatar : author.avatar;
+  const self = current?.authorId === author.id;
+  const avatar = self && (current.boardId || current.avatar !== undefined) ? current.avatar : author.avatar;
   const thumbnail = avatar?.startsWith("data:image/jpeg;base64,") ? avatar : undefined;
-  const live = member && current?.boardId ? boardAvatarSource(current.boardId, author.id.slice('account:'.length)) : undefined;
-  const fallback = thumbnail ?? (isDefaultAvatar(avatar) ? avatar : undefined);
+  let src = thumbnail;
+  let boardViewer: string | undefined;
+  if (member && current?.boardId && !self) {
+    const accountId = author.id.slice('account:'.length);
+    const online = current.collaborators?.find(peer => peer.accountId === accountId);
+    // A stored comment thumbnail is not proof of the author's current avatar or board access.
+    src = online ? online.avatarUrl : boardAvatarSource(current.boardId, accountId);
+    boardViewer = current.authorId;
+  }
   return <UserAvatar kind={member ? 'member' : 'guest'} identity={author.id}
-    className="board-comment-avatar" src={live ?? thumbnail} fallbackSrc={fallback} width={32} height={32} alt="" />;
+    className="board-comment-avatar" src={src} fallbackSrc={isDefaultAvatar(avatar) ? avatar : undefined}
+    boardViewer={boardViewer} width={32} height={32} alt="" />;
 }
 
 export function CommentBubble({ author }: { author: CommentAuthor }) {

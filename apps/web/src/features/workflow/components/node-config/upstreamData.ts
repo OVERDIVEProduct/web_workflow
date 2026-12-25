@@ -1,4 +1,6 @@
 import { connectableResultPorts } from "../../../../../../../packages/shared/src/filterPorts.js";
+import { t } from "../../../preferences/translations.ts";
+import { validViewerItems } from "../data-viewer/dataViewerUtils.ts";
 import type { SourceRun, StepEntry, ViewerRunGroup } from "./nodeConfigTypes.ts";
 
 export type ViewerEdge = { id: string; source: string; target: string; sourceHandle?: string | null };
@@ -22,6 +24,24 @@ export function upstreamDistances(nodeId: string, edges: readonly ViewerEdge[]) 
   return { ancestors: queue.slice(1), distances };
 }
 
+// A preview is never copied into inputItems. Ambiguous routes and invocations
+// require a choice, even when only one of them produced non-empty data.
+export function directPreview(nodeId: string, edges: readonly ViewerEdge[], runs: readonly SourceRun[],
+  stale?: ReadonlySet<string>, recordedEdges?: readonly ViewerEdge[]) {
+  const incoming = edges.filter(edge => edge.target === nodeId && edge.sourceHandle !== "discarded");
+  if (incoming.length !== 1) return;
+  const edge = incoming[0];
+  const port = edge.sourceHandle || "main";
+  if (stale?.has(edge.source) || edge.source === nodeId) return;
+  if (recordedEdges && !recordedEdges.some(old => old.id === edge.id && old.source === edge.source &&
+    old.target === nodeId && (old.sourceHandle || "main") === port)) return;
+  const matches = runs.filter(r => r.nodeId === edge.source);
+  if (matches.length !== 1 || matches[0].status !== "success") return;
+  const outputs = matches[0].outputItemsByPort;
+  if (!connectableResultPorts(outputs).includes(port) || !validViewerItems(outputs[port])) return;
+  return { sourceId: edge.source, sourceRunId: matches[0].id, port };
+}
+
 /** A selected run/port is never silently substituted by another run/port. */
 export function resolveUpstreamData({ sourceId, sourceRunId, sourcePort, runs, currentRun, edges, nodeId }: {
   sourceId: string; sourceRunId: string; sourcePort: string; runs: readonly SourceRun[];
@@ -40,13 +60,13 @@ export function resolveUpstreamData({ sourceId, sourceRunId, sourcePort, runs, c
   return { sourceRuns, sourceRun, ports, activePort, items };
 }
 
-export function inputEmptyText(sourceId: string, data: ReturnType<typeof resolveUpstreamData>) {
-  if (!sourceId) return "尚無實際 INPUT；請先執行到此節點，或選擇上游節點瀏覽資料。";
-  if (!data.sourceRuns.length) return "此執行批次沒有該上游節點的紀錄。";
-  if (!data.sourceRun) return "請選擇上游 Run；不會自動使用其他執行紀錄。";
-  if (data.sourceRun.status !== "success") return `上游 Run 狀態：${data.sourceRun.status}，沒有有效輸出。`;
-  if (!data.ports.length) return "此 Run 沒有可供下游使用的輸出端口。";
-  return "請選擇上游輸出端口。";
+export function inputEmptyText(sourceId: string, data: ReturnType<typeof resolveUpstreamData>, language: "zh-TW" | "en" = "zh-TW") {
+  if (!sourceId) return t(language, "noActualInput");
+  if (!data.sourceRuns.length) return t(language, "missingUpstream");
+  if (!data.sourceRun) return t(language, "chooseUpstreamRun");
+  if (data.sourceRun.status !== "success") return t(language, "upstreamUnavailable", { status: data.sourceRun.status });
+  if (!data.ports.length) return t(language, "noUpstreamPorts");
+  return t(language, "chooseUpstreamPort");
 }
 
 export function portLabel(port: string) {

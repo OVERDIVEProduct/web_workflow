@@ -118,7 +118,15 @@ try {
     await page.locator('.execution-data').getByText('Stale／待重新測試',{exact:true}).waitFor();
     assert.match(await page.locator('.execution-data').textContent(),/HTTP 200 OK/);
     await buttons.nth(1).click();
+    await buttons.first().locator('.execution-node-arrow').click();
+    assert.equal(await buttons.first().getAttribute('aria-expanded'),'false');
+    assert.equal(await buttons.nth(1).getAttribute('aria-pressed'),'true');
     await buttons.first().click();
+    await buttons.nth(1).locator('.execution-node-name').click();
+    assert.equal(await buttons.nth(1).getAttribute('aria-pressed'),'true');
+    assert.equal(await buttons.nth(1).getAttribute('aria-expanded'),'true');
+    await buttons.first().press('ArrowLeft');
+    assert.equal(await buttons.first().getAttribute('aria-expanded'),'false');
     assert.equal(await buttons.nth(1).getAttribute('aria-pressed'),'true');
     await buttons.nth(1).focus();
     await page.keyboard.press('Space');
@@ -206,6 +214,16 @@ try {
   await page.locator('.execution-history-select select').selectOption('');
   await page.evaluate(()=>window.renderPanel({run:{...window.latestRun,targetNodeId:'unreached'}}));
   await page.getByText('此次沒有資料抵達目標節點。請檢查上游條件與分支輸出。').waitFor();
+
+  // A temporary gap in an active run must not reset a manual selection on reconnect.
+  await page.evaluate(()=>window.renderPanel({run:{...window.latestRun,id:'resumed',status:'running'},followRunId:'resumed',active:true}));
+  await page.locator('.execution-run-status[data-status="running"]').waitFor();
+  await page.locator('.execution-columns aside button').nth(1).click();
+  await page.evaluate(()=>window.renderPanel({run:null,previousRuns:[],pendingMessage:'reconnecting',active:true}));
+  await page.locator('.execution-data').getByText('reconnecting').waitFor();
+  await page.evaluate(()=>window.renderPanel({run:{...window.latestRun,id:'resumed',status:'success'},followRunId:'resumed'}));
+  await page.locator('.execution-run-status[data-status="success"]').waitFor();
+  assert.equal(await page.locator('.execution-columns aside button').nth(1).getAttribute('aria-pressed'),'true');
 
   // Exercise the real CSS cascade, including payment-specific focus rules.
   await page.evaluate(()=>{

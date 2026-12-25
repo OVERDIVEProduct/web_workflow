@@ -10,6 +10,7 @@ try {
   await server.listen();
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
+  for (const context of contexts) await context.routeWebSocket('**/api/boards/**/run-events', socket => socket.close());
   let status = 'queued';
   let allowed = true;
   for (const context of contexts) await context.route('**/api/boards/board-a/runs/live', route => route.fulfill({

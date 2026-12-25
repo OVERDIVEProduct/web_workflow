@@ -1,7 +1,7 @@
 import { assertSchemaStructure, schemaVersion } from '../../apps/api/src/schemaContract.js';
 import { onboardingId, verifiedSql } from './migration-manifest.mjs';
 import { localPlan, printPlan, stepLabel } from './local-plan.mjs';
-import { backup, compareProof, dataProof, fileDigest, rehearse, saveRecord, tools84 } from './local-backup.mjs';
+import { backup, pruneBackups, compareProof, dataProof, fileDigest, rehearse, saveRecord, tools84 } from './local-backup.mjs';
 
 // Keep the lock on the same connection. The released onboarding migration
 // is one exact ALTER, not a procedure. Other raw DDL is never accepted.
@@ -100,8 +100,8 @@ export async function runLocal(db, options, {operation, uuid, confirm, log=conso
   await requireMaintenanceAccess(db,plan.steps);
   for (const step of plan.steps) statementsFor(step);
   const target = plan.identity;
-  if (!await confirm('已核對上述 UUID，這是我的個人開發庫且已停止所有寫入，開始備份與隔離演練？',target.uuid.slice(-6))) return 'cancelled';
-  if (plan.risk==='medium' && !await confirm('已核對欄位修改、相依程式及資料影響，繼續演練？','review')) return 'cancelled';
+  if (!await confirm('請核對上方連線目標與 UUID，確認這是自己的個人開發庫，並關閉 API、Worker、Workbench 等連線。已完成並開始備份與隔離演練？','y')) return 'cancelled';
+  if (plan.risk==='medium' && !await confirm('已核對欄位修改、相依程式及資料影響，繼續演練？','y')) return 'cancelled';
   const tools = tools84();
   return withSchemaLock(db,async()=>{
     await samePlan(db,target,plan);
@@ -139,6 +139,12 @@ export async function runLocal(db, options, {operation, uuid, confirm, log=conso
       compareProof(verified.after,after,{allowLedgerChange:true});
       await saveRecord(copy.dir,'applied.receipt.json',{target,steps,planId:plan.id,sha256:copy.sha256,after,finishedAt:new Date().toISOString()});
       log('升級完成，契約、外鍵與原資料校驗通過。');
+      try {
+        const removed = await pruneBackups(copy.dir,target);
+        log('保留最新 1 份成功備份，已清理 '+removed+' 份同一資料庫的舊成功備份。');
+      } catch {
+        log('升級已成功，但舊備份未能全部清理；最新備份已保留。');
+      }
       return 'applied';
     } catch (err) {
       log(applying ? '已進入 '+applying+'，請維持停寫並保留備份，先查狀態。勿清庫、重跑初始化或手改版本。'

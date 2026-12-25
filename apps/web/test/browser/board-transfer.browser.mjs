@@ -16,10 +16,11 @@ runBoardTest('S23 import/export feedback, retries and uncertain writes',async br
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',isolate);
   await page.route('**/api/auth/board-session',r=>r.fulfill({json:{kind:'member',canCreateServer:true,devAvailable:false,personal:true,principalId:'transfer-owner'}}));
-  let writes=0, exported=0;
+  let writes=0, exported=0, lastImport;
   let response={status:403,json:{error:'SQL driver private password'}};
   await page.route('**/api/boards/import',async r=>{
     writes++;
+    lastImport=r.request().postDataJSON().document;
     if(response.abort)return r.abort('connectionfailed');
     await r.fulfill(response);
   });
@@ -116,21 +117,37 @@ runBoardTest('S23 import/export feedback, retries and uncertain writes',async br
     await expect(alert).toContainText('import result is unconfirmed');
     await expect(create).toBeDisabled();
     await expect(pick).toBeDisabled();
+    await expect(dialog.getByRole('textbox',{name:'New board name'})).toBeDisabled();
     await close();
   }
   // Server import success remains one write even if the parent does not navigate.
-  response={status:201,json:{boardId:'board-imported'}};
+  response={status:409,json:{code:'DUPLICATE_RESOURCE_NAME'}};
   await page.getByText('Open import',{exact:true}).click();
   await pick.setInputFiles(file(fixture));
+  const name=dialog.getByRole('textbox',{name:'New board name'});
+  await expect(name).toHaveValue('Imported');
+  await create.click();
+  await expect(alert).toContainText('already exists');
+  await expect(name).toBeFocused();
+  await expect(create).toBeDisabled();
+  const original=lastImport;
+  await name.fill('   ');
+  await expect(create).toBeDisabled();
+  await name.fill('  下一場 Demo  ');
+  await expect(alert).toHaveCount(0);
+  response={status:201,json:{boardId:'board-imported'}};
   await expect(create).toBeEnabled();
   const before=writes;
   await create.evaluate(b=>{b.click();b.click()});
   await expect(page.locator('#created')).toHaveText('2');
   assert.equal(writes,before+1);
+  assert.equal(lastImport.board.name,'下一場 Demo');
+  assert.deepEqual(lastImport.modules,original.modules);
+  await expect(name).toBeDisabled();
   await expect(create).toBeDisabled();
   await close();
   await page.getByText('Open export',{exact:true}).click();
-  const download=dialog.getByRole('button',{name:'Export committed server version'});
+  const download=dialog.getByRole('button',{name:'Download backup'});
   response={status:403,json:{error:'SQL private details'}};
   await download.click();
   await expect(alert).toContainText('permissions');

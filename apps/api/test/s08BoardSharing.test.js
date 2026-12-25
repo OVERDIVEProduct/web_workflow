@@ -13,11 +13,11 @@ const inviteInput={email:recipient.email,permission:'檢視者'};
 function fixture({scope='personal',verified=true,recipientRole=null,unknown=false,ambiguous=false,sessionChanged=false,failGrant=false,journal}={}){
   const org=scope!=='personal',project=scope==='project';
   const accounts=[{...owner,verified:1},{...recipient,verified:verified?1:0},{...other,verified:1}];
-  let state={invites:[],grants:[],rules:[]};let now=100000000;const events=[],writes=[],reads=[];
+  let state={invites:[],grants:[],rules:[],mode:'團隊成員皆可存取',membershipVersion:'first'};let now=100000000;const events=[],writes=[],reads=[];
   const live=i=>i.status==='待接受'&&(i.deadline===null||i.deadline>now);
   const active=g=>g.revoked_at==null;
   const find=i=>state.invites.find(r=>r.id===i);
-  const context=id=>({id:boardId,teamId:org?'team-a':null,projectId:project?'project-a':null,directTeamId:scope==='team'?'team-a':null,boardOwnerId:org?null:owner.id,creatorId:owner.id,creatorEmail:owner.email,ownerId:org?owner.id:null,teamRole:org?(id===owner.id?'擁有者':id===recipient.id?recipientRole:null):null,projectVisibility:'Public',accessMode:'團隊成員皆可存取'});
+  const context=id=>({id:boardId,teamId:org?'team-a':null,projectId:project?'project-a':null,directTeamId:scope==='team'?'team-a':null,boardOwnerId:org?null:owner.id,creatorId:owner.id,creatorEmail:owner.email,ownerId:org?owner.id:null,teamRole:org?(id===owner.id?'擁有者':id===recipient.id?recipientRole:null):null,projectVisibility:'Public',accessMode:state.mode});
   const pool={async getConnection(){let snap;return {async beginTransaction(){events.push('begin');snap=structuredClone(state);},async commit(){events.push('commit');},async rollback(){events.push('rollback');state=snap;},release(){events.push('release');},execute:pool.execute};},async execute(sql,a=[]){
     const read=r=>[r];const write=()=>{writes.push([sql,a]);return [{affectedRows:1}];};
     reads.push([sql,a]);
@@ -56,10 +56,10 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
     if(sql.startsWith('INSERT INTO board_members')){if(failGrant)throw Error('injected write failure');state.grants=state.grants.filter(g=>!(g.board_id===a[0]&&g.user_id===a[1]));state.grants.push({board_id:a[0],user_id:a[1],source_invitation_id:a[2],role:a[3],revoked_at:null});return write();}
     if(sql.startsWith('UPDATE board_members SET ')){const remove=sql.includes('SET revoked_at'),v=remove?a:a.slice(1);const g=state.grants.find(x=>x.board_id===v[0]&&x.user_id===v[1]&&x.source_invitation_id===v[2]&&active(x));if(!g)return [{affectedRows:0}];if(remove)g.revoked_at=now;else g.role=a[0];return write();}
     if(sql.includes('FROM board_member_rules r JOIN'))return read(state.rules.map(r=>({userId:r[1],email:accounts.find(a=>a.id===r[1])?.email,is_allowed:r[2],permission:r[3]})));
-    if(sql.includes('FROM team_members m JOIN user_accounts'))return read([{userId:owner.id,email:owner.email,role:'擁有者'},...(recipientRole?[{userId:recipient.id,email:recipient.email,role:recipientRole}]:[])]);
+    if(sql.includes('FROM team_members m JOIN user_accounts'))return read([{userId:owner.id,email:owner.email,role:'擁有者'},...(recipientRole?[{userId:recipient.id,email:recipient.email,role:recipientRole,membershipVersion:state.membershipVersion}]:[])]);
     if(sql.includes('FROM board_invitations i JOIN user_accounts'))return read(state.invites.filter(i=>live(i)||state.grants.some(g=>active(g)&&g.source_invitation_id===i.id)).map(i=>({id:i.id,email:accounts.find(a=>a.id===i.invited_user_id)?.email,permission:state.grants.find(g=>active(g)&&g.source_invitation_id===i.id)?.role??i.role,status:i.status})));
     if(sql.includes('FROM board_invitations i JOIN boards b'))return read(state.invites.filter(i=>i.invited_user_id===a[0]&&i.email_snapshot===a[1]&&live(i)));
-    if(sql.startsWith('UPDATE boards SET access_mode='))return write();
+    if(sql.startsWith('UPDATE boards SET access_mode=')){state.mode=a[0];return write();}
     if(sql.startsWith('DELETE FROM board_member_rules')){state.rules=[];return write();}
     if(sql.startsWith('INSERT INTO board_member_rules')){state.rules.push(a);return write();}
     throw Error(`Unexpected SQL: ${sql}`);
@@ -95,7 +95,7 @@ test('S22 registration status is read-only, scoped to current sharing managers a
   await assert.rejects(f.repo.emailRegistration(other,boardId,owner.email),{status:403});
   await assert.rejects(f.repo.emailRegistration(owner,'another-board',recipient.email),{status:403});
   await assert.rejects(fixture({sessionChanged:true}).repo.emailRegistration(owner,boardId,recipient.email),{status:401});
-  await f.repo.updateRules(owner,boardId,{accessMode:'團隊成員皆可存取',allowedMemberIds:[],memberPermissions:[{userId:recipient.id,permission:'檢視者'}]});
+  await f.repo.updateRules(owner,boardId,{version:(await f.repo.sharing(owner,boardId)).version,accessMode:'團隊成員皆可存取',allowedMemberIds:[],memberPermissions:[{userId:recipient.id,permission:'檢視者'}]});
   await assert.rejects(f.repo.emailRegistration(recipient,boardId,owner.email),{status:403});
   assert.equal(f.reads.filter(([sql])=>sql.startsWith('SELECT 1 FROM user_accounts')).length,4);
   f.accounts[2].email='changed@example.com';
@@ -181,7 +181,7 @@ test('S22 account-bound invitation checks ID and current role without manufactur
 });
 test('S22 non-selected member override is discarded on restricted boards',async()=>{
   const f=fixture({scope:'project',recipientRole:'檢視者'});
-  await f.repo.updateRules(owner,boardId,{accessMode:'僅限指定成員',allowedMemberIds:[],memberPermissions:[{userId:recipient.id,permission:'編輯者'}]});
+  await f.repo.updateRules(owner,boardId,{version:(await f.repo.sharing(owner,boardId)).version,accessMode:'僅限指定成員',allowedMemberIds:[],memberPermissions:[{userId:recipient.id,permission:'編輯者'}]});
   assert.deepEqual(f.state.rules,[[boardId,owner.id,1,null]]);
 });
 test('S08 transaction rolls back accepted state on grant failure',async()=>{const f=fixture({failGrant:true});const {id}=await f.repo.invite(owner,boardId,inviteInput);await assert.rejects(f.repo.respond(recipient,id,true),/injected write failure/);assert.equal(f.state.invites[0].status,'待接受');assert.equal(f.state.grants.length,0);assert.ok(f.events.includes('rollback'));});
@@ -191,22 +191,82 @@ test('S08 reject/cancel never grant, role change and revoke target immutable cur
  ({id}=await f.repo.invite(owner,boardId,inviteInput));await f.repo.change(owner,boardId,id,'編輯者',false);await f.repo.respond(recipient,id,true);await f.repo.change(owner,boardId,id,'檢視者',false);assert.equal(f.state.grants[0].role,'檢視者');assert.equal(f.state.invites[2].role,'編輯者');await f.repo.change(owner,boardId,id,undefined,true);assert.ok(f.state.grants[0].revoked_at);assert.equal(f.state.invites[2].status,'已接受');
  const fresh=await f.repo.invite(owner,boardId,inviteInput);await f.repo.respond(recipient,fresh.id,true);await assert.rejects(f.repo.change(owner,boardId,id,'編輯者',false),{status:404});assert.equal(f.state.grants[0].source_invitation_id,fresh.id);assert.equal(f.state.grants[0].role,'檢視者');
 });
-test('S08 internal rule save uses exact member IDs and cannot grant outsider or overwrite direct shares',async()=>{const f=fixture({scope:'project',recipientRole:'檢視者'});await f.repo.updateRules(owner,boardId,{accessMode:'僅限指定成員',allowedMemberIds:[recipient.id],memberPermissions:[{userId:recipient.id,permission:'編輯者'}]});assert.deepEqual(f.state.rules,[[boardId,recipient.id,1,'編輯者'],[boardId,owner.id,1,null]]);await assert.rejects(f.repo.updateRules(owner,boardId,{accessMode:'僅限指定成員',allowedMemberIds:[other.id],memberPermissions:[]}),{status:400});assert.equal(f.state.rules.length,2);assert.equal(f.state.grants.length,0);await assert.rejects(f.repo.updateRules(owner,boardId,{accessMode:'團隊成員皆可存取',allowedMembers:[recipient.email],memberPermissions:[]}),{status:400});});
+test('S08 internal rule save uses exact member IDs and cannot grant outsider or overwrite direct shares',async()=>{
+  const f=fixture({scope:'project',recipientRole:'檢視者'});
+  const initial=await f.repo.sharing(owner,boardId);
+  await f.repo.updateRules(owner,boardId,{version:initial.version,accessMode:'僅限指定成員',allowedMemberIds:[recipient.id],memberPermissions:[{userId:recipient.id,permission:'編輯者'}]});
+  assert.deepEqual(f.state.rules,[[boardId,recipient.id,1,'編輯者'],[boardId,owner.id,1,null]]);
+  const {version}=await f.repo.sharing(owner,boardId);
+  await assert.rejects(f.repo.updateRules(owner,boardId,{version,accessMode:'僅限指定成員',allowedMemberIds:[other.id],memberPermissions:[]}),{status:400});
+  assert.equal(f.state.rules.length,2);
+  assert.equal(f.state.grants.length,0);
+  await assert.rejects(f.repo.updateRules(owner,boardId,{version,accessMode:'團隊成員皆可存取',allowedMembers:[recipient.email],memberPermissions:[]}),{status:400});
+});
+test('03 missing or stale version rejects the complete form, even after a rejoin with no overrides',async()=>{
+  const f=fixture({scope:'team',recipientRole:'檢視者'});
+  const initial=await f.repo.sharing(owner,boardId);
+  const update={accessMode:'僅限指定成員',allowedMemberIds:[recipient.id],memberPermissions:[]};
+  await assert.rejects(f.repo.updateRules(owner,boardId,update),{status:409});
+  f.state.membershipVersion='second';
+  await assert.rejects(f.repo.updateRules(owner,boardId,{...update,version:initial.version}),{status:409});
+  assert.deepEqual(f.writes,[]);
+  const fresh=await f.repo.sharing(owner,boardId);
+  await f.repo.updateRules(owner,boardId,{...update,version:fresh.version});
+  assert.equal(f.state.mode,'僅限指定成員');
+});
+test('11 locked owner and self rules reject role and selection changes before writes',async()=>{
+  const f=fixture({scope:'team',recipientRole:'編輯者'});
+  const initial=await f.repo.sharing(owner,boardId);
+  for(const [actor,target,reason] of [[owner,owner,/擁有者/],[recipient,owner,/擁有者/],[recipient,recipient,/自己/]]){
+    const rule={userId:target.id,permission:'檢視者'};
+    await assert.rejects(f.repo.updateRules(actor,boardId,{...initial,memberPermissions:[rule]}),{status:403,message:reason});
+    await assert.rejects(f.repo.updateRules(actor,boardId,{...initial,allowedMemberIds:[target.id]}),{status:403,message:reason});
+  }
+  assert.deepEqual(f.writes,[]);
+  const override={userId:recipient.id,permission:'編輯者'};
+  await f.repo.updateRules(owner,boardId,{...initial,memberPermissions:[override]});
+  const session=await f.repo.sharing(recipient,boardId);
+  await assert.rejects(f.repo.updateRules(recipient,boardId,{...session,memberPermissions:[]}),{status:403});
+  await f.repo.updateRules(recipient,boardId,{...session,accessMode:'僅限指定成員'});
+  assert.deepEqual(f.state.rules,[[boardId,recipient.id,1,'編輯者']]);
+  const selected=await f.repo.sharing(owner,boardId);
+  await f.repo.updateRules(owner,boardId,{...selected,allowedMemberIds:[]});
+  assert.deepEqual(f.state.rules,[[boardId,owner.id,1,null]]);
+});
+test('11 mode changes retain existing protected rules without exposing or changing hidden overrides',async()=>{
+  const f=fixture({scope:'team',recipientRole:'管理員'});
+  // A role set before promotion is now read-only, even though it has no effect.
+  f.state.rules.push([boardId,recipient.id,0,'編輯者']);
+  const initial=await f.repo.sharing(owner,boardId);
+  assert.equal(initial.members.find(m=>m.userId===recipient.id).currentRole,'owner');
+  await assert.rejects(f.repo.updateRules(owner,boardId,{...initial,accessMode:'僅限指定成員',memberPermissions:[]}),{status:403});
+  await f.repo.updateRules(owner,boardId,{...initial,accessMode:'僅限指定成員'});
+  const restricted=await f.repo.sharing(owner,boardId);
+  assert.deepEqual(restricted.allowedMemberIds,[owner.id]);
+  assert.deepEqual(restricted.memberPermissions,[]);
+  await assert.rejects(f.repo.updateRules(owner,boardId,{...restricted,allowedMemberIds:[owner.id,recipient.id]}),{status:403});
+  await assert.rejects(f.repo.updateRules(owner,boardId,{...restricted,memberPermissions:[{userId:recipient.id,permission:'檢視者'}]}),{status:403});
+  await f.repo.updateRules(owner,boardId,{...restricted,accessMode:'團隊成員皆可存取',allowedMemberIds:[]});
+  const all=await f.repo.sharing(owner,boardId);
+  assert.deepEqual(all.allowedMemberIds,[owner.id]);
+  assert.deepEqual(all.memberPermissions,initial.memberPermissions);
+});
 test('S08 personal direct grants list and authorize by stable ID (not reused email), viewer/edit/delete distinction',async()=>{
  const acl=createTeamBoardAclAdapter({});let permission='檢視者';const calls=[];
- const db={async execute(s,a){calls.push([s,a]);if(s.startsWith('SELECT project_id'))return [[{projectId:null,directTeamId:null}]];if(s.includes('owner_user_id = ?')&&s.includes('FROM boards WHERE'))return [a[1]===owner.id?[{id:boardId}]:[]];if(s.includes('FROM boards b')&&s.includes('owner_user_id = ?')&&s.includes('b.project_id IS NULL'))return [a[0]===owner.id?[{id:boardId,accessRole:'owner'}]:[]];if(s.includes('FROM board_members i JOIN boards'))return [a[0]===recipient.id&&permission?[{id:boardId,projectId:null,directTeamId:null,creatorId:owner.id}]:[]];if(s.includes('FROM boards b LEFT JOIN projects'))return [[]];if(s.includes('SELECT role AS permission FROM board_members'))return [a[1]===recipient.id&&permission?[{permission}]:[]];throw Error(s);}};
+ const db={async execute(s,a){calls.push([s,a]);if(s.startsWith('SELECT project_id'))return [[{projectId:null,directTeamId:null}]];if(s.includes('owner_user_id = ?')&&s.includes('FROM boards WHERE'))return [a[1]===owner.id?[{id:boardId}]:[]];if(s.includes('FROM boards b')&&s.includes('owner_user_id = ?')&&s.includes('b.project_id IS NULL'))return [a[0]===owner.id?[{id:boardId,accessRole:'owner'}]:[]];if(s.includes('FROM board_members i JOIN boards'))return [a[0]===recipient.id&&permission?[{id:boardId,projectId:null,directTeamId:null,creatorId:owner.id,guestPermission:permission}]:[]];if(s.includes('FROM boards b LEFT JOIN projects'))return [[]];if(s.includes('SELECT role AS permission FROM board_members'))return [a[1]===recipient.id&&permission?[{permission}]:[]];throw Error(s);}};
  const r={boardId,userId:recipient.id,email:'changed@invalid.example'};assert.equal(await acl.getBoardRole(db,r),'guest-viewer');assert.equal(await acl.authorizeBoard(db,{...r,action:'board:read'}),true);assert.equal(await acl.authorizeBoard(db,{...r,action:'board:edit'}),false);assert.equal(await acl.authorizeBoard(db,{...r,action:'board:delete'}),false);const list=await acl.listBoards(db,r);assert.equal(list.length,1);assert.equal(list[0].isDirectShare,true);assert.equal(list[0].canMove,false);
  assert.equal(await acl.authorizeBoard(db,{...r,userId:other.id,email:recipient.email,action:'board:read'}),false);permission='編輯者';assert.equal(await acl.authorizeBoard(db,{...r,action:'workflow:execute'}),true);permission=null;assert.equal(await acl.authorizeBoard(db,{...r,action:'board:read'}),false);assert.ok(calls.every(([s])=>!s.includes('board_team_guest_invitations')));
 });
 test('sharing follows the effective board role and rechecks it for mutations', async () => {
  const rules = { accessMode:'團隊成員皆可存取', allowedMemberIds:[], memberPermissions:[] };
  const internal = fixture({scope:'project',recipientRole:'編輯者'});
- assert.equal((await internal.repo.sharing(recipient,boardId)).teamId,'team-a');
- await internal.repo.updateRules(recipient,boardId,rules);
- await internal.repo.updateRules(owner,boardId,{...rules, memberPermissions:[{userId:recipient.id,permission:'檢視者'}]});
+ const initial=await internal.repo.sharing(recipient,boardId);
+ assert.equal(initial.teamId,'team-a');
+ await internal.repo.updateRules(recipient,boardId,{...rules,version:initial.version});
+ await internal.repo.updateRules(owner,boardId,{...rules,version:initial.version,memberPermissions:[{userId:recipient.id,permission:'檢視者'}]});
  const count = internal.writes.length;
  await assert.rejects(internal.repo.sharing(recipient,boardId),{status:403});
- await assert.rejects(internal.repo.updateRules(recipient,boardId,rules),{status:403});
+ await assert.rejects(internal.repo.updateRules(recipient,boardId,{...rules,version:initial.version}),{status:403});
  assert.equal(internal.writes.length,count);
 
  const personal = fixture();

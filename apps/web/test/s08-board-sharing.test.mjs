@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBoardRegistration, inviteBoardGuest, updateBoardGuest, revokeBoardGuest, fetchBoardSharing, fetchBoardGuestInvitations, respondBoardGuestInvitation } from '../src/features/workflow/api/boardSharing.ts';
 import { normalizeServerBoard, filterBoardList } from '../src/features/workflow/boardState.ts';
+import { boardInviteFailure, boardRecipientIssue, sharingFailure } from '../src/features/workflow/sharingFeedback.ts';
 const key='overdrive:registered-account-id';
 function setup(t,id='a'){
   const oldStorage=globalThis.localStorage,oldFetch=globalThis.fetch;
@@ -49,6 +50,42 @@ test('S22 registration failures, malformed responses and account changes are nev
   await assert.rejects(check());
   globalThis.fetch=async()=>{store.set(key,'b');return Response.json({accountId:'a',registered:true});};
   await assert.rejects(check());
+});
+test('11 only known conflicts block a registered recipient, preserving expired and external project eligibility',()=>{
+  const email='person@example.test';
+  const data={ accountId:'self', members:[], guests:[] };
+  const issue=()=>boardRecipientIssue(email,undefined,data);
+  assert.equal(boardRecipientIssue(email,email.toUpperCase(),data),'boardInviteSelf');
+  assert.equal(issue(),undefined);
+  data.members.push({userId:'self',email});
+  assert.equal(issue(),'boardInviteSelf');
+  data.members[0].userId='other';
+  assert.equal(issue(),'boardInviteTeamMember');
+  data.members=[];
+  const guest={email:email.toUpperCase(),status:'待接受',expiresAt:null};
+  data.guests.push(guest);
+  assert.equal(issue(),'boardInvitePending');
+  guest.expiresAt='2000-01-01T00:00:00Z';
+  assert.equal(issue(),undefined);
+  guest.status='已接受';
+  assert.equal(issue(),'boardInviteHasAccess');
+  guest.status='已拒絕';
+  assert.equal(issue(),undefined);
+});
+test('11 bilingual sharing feedback covers API conflicts and access control without exposing unknown errors',()=>{
+  for(const [message,text] of [
+    ['不能邀請自己。','You cannot invite yourself.'],
+    ['已發送邀請，正在等待對方接受。','An invitation is already pending.'],
+    ['此會員已有白板存取權限。','already has access'],
+    ['只有白板擁有者與內部編輯者可管理分享。','permission to manage sharing'],
+  ]){
+    const issue=new Error(message);
+    assert.ok(boardInviteFailure(issue,'en').includes(text));
+    assert.ok(boardInviteFailure(issue,'zh-TW').includes(message.includes('管理分享')?'管理此白板分享':message));
+  }
+  assert.ok(!boardInviteFailure(new Error('internal error'),'en').includes('internal error'));
+  assert.match(sharingFailure('save',new Error('無法在此變更自己的白板權限。'),'en'),/your own board permissions/);
+  assert.match(sharingFailure('save',new Error('無法在此變更白板擁有者的權限。'),'en'),/board owner/);
 });
 test('S08 invite sends role, five deadline values, cookie and immutable session expectation',async t=>{
   const {calls}=setup(t);

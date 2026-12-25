@@ -14,7 +14,7 @@ test('S06 project privacy and role matrix, including departed internal member',(
   const a=projectAccess({...base,...ctx},actor.id);assert.equal(a.canView,view);assert.equal(a.canManage,manage);assert.equal(a.canCreateBoard,manage);
  }
 });
-function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=null,ownerFound=true,visibility='Private',failOn=null,journal}={}){
+function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=[],joinVersion=null,ownerFound=true,visibility='Private',failOn=null,journal}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
  if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
  if(sql==='SELECT id,name FROM projects WHERE team_id=?'){assert.equal(a[0],'team');return [names];}
@@ -27,10 +27,15 @@ function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',mem
  if(sql==='SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE')return [board?[{id:'active-board'}]:[]];
  if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NULL')){assert.match(sql,/FOR UPDATE/);return [board?[{id:'active-board'}]:[]];}
  if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NOT NULL')){assert.match(sql,/FOR UPDATE/);return [deletedBoards.map(id=>({id}))];}
- if(sql.startsWith('SELECT u.email,m.role'))return [[]];
- if(sql.startsWith('SELECT u.id,tm.user_id'))return [[{id:outsider.id,teamUserId:null,emailVerified:verified}]];
- if(sql.startsWith('SELECT source,role'))return [existing?[existing]:[]];
- if(sql.startsWith('SELECT pm.user_id'))return [[]];
+ if(sql.startsWith('SELECT u.email,pm.user_id')){
+  if(sql.endsWith('FOR UPDATE'))events.push('lock-grants');
+  return [existing];
+ }
+ if(sql.startsWith('SELECT id FROM user_accounts WHERE LOWER(email)'))return [[{id:outsider.id}]];
+ if(sql.startsWith('SELECT u.id,m.user_id')){
+  assert.match(sql,/FOR UPDATE$/);
+  return [[{id:outsider.id,teamUserId:joinVersion===null?null:outsider.id,membershipVersion:joinVersion,emailVerified:verified}]];
+ }
  if(/^(INSERT|UPDATE|DELETE)/.test(sql)){writes.push({sql,a});if(sql===failOn)throw Error('synthetic cleanup failure');return [{affectedRows:1}];}
  throw Error('Unknown SQL '+sql);
  }};return {repo:createProjectRepository(p,{journal}),writes,events};
@@ -82,13 +87,84 @@ test('S06 rename, visibility and guarded cross-team move',async()=>{
  const f=fixture();await f.repo.update(owner,'project',{...data,name:'Changed',privacy:'Public'});assert.deepEqual(f.writes[0].a,['team','Changed','',null,owner.id,'Public','project']);
  const g=fixture({board:true});await assert.rejects(g.repo.update(owner,'project',{...data,teamId:'other'}),{status:409});assert.equal(g.writes.length,0);
 });
+const externalGrant={userId:outsider.id,email:outsider.email,source:'external',role:'檢視者',membershipVersion:null};
+const teamGrant={userId:viewer.id,email:viewer.email,source:'team',role:'檢視者',membershipVersion:1};
+const addition={email:outsider.email,role:'檢視者',expected:null,userId:null,membershipVersion:null};
+const edit=(grant,role)=>({userId:grant.userId,expected:{role:grant.role,source:grant.source,membershipVersion:grant.membershipVersion},role});
+const save=(f,...changes)=>f.repo.patchMembers(owner,'project',{teamId:'team',changes});
 test('S06 external assignment accepts registered unverified recipient; external editor cannot manage grants',async()=>{
- const input={members:[{email:outsider.email,role:'檢視者'}]};
- const f=fixture();await f.repo.replaceMembers(owner,'project',input);assert.deepEqual(f.writes[0].a,['project',outsider.id,'檢視者','external']);
- const g=fixture({verified:true});await g.repo.replaceMembers(owner,'project',input);assert.deepEqual(g.writes[0].a,['project',outsider.id,'檢視者','external']);
- const h=fixture({existing:{source:'external',role:'檢視者'}});await h.repo.replaceMembers(owner,'project',input);assert.equal(h.writes.length,1);
- const j=fixture({memberSource:'external',memberRole:'編輯者'});await assert.rejects(j.repo.replaceMembers(outsider,'project',input),{status:403});assert.equal(j.writes.length,0);
- const k=fixture({verified:true});await assert.rejects(k.repo.replaceMembers(owner,'project',{members:[...input.members,...input.members]}),{status:400});assert.equal(k.writes.length,0);
+ for(const verified of [false,true]){
+  const f=fixture({verified});
+  await save(f,{...addition,source:'team'});
+  assert.deepEqual(f.writes[0].a,['project',outsider.id,'檢視者','external']);
+  assert.doesNotMatch(f.writes[0].sql,/ON DUPLICATE/);
+ }
+ const h=fixture({existing:[externalGrant]});
+ await save(h,edit(externalGrant,'編輯者'));
+ assert.deepEqual(h.writes,[{sql:'UPDATE project_members SET role=? WHERE project_id=? AND user_id=?',a:['編輯者','project',outsider.id]}]);
+ const j=fixture({memberSource:'external',memberRole:'編輯者'});
+ await assert.rejects(j.repo.patchMembers(outsider,'project',{teamId:'team',changes:[addition]}),{status:403});
+ assert.equal(j.writes.length,0);
+ const k=fixture({verified:true});await assert.rejects(save(k,addition,addition),{status:400});assert.equal(k.writes.length,0);
+});
+test('S06 PATCH only writes changed IDs, with locked reads and an audit of affected users',async()=>{
+ const audit=[];
+ const f=fixture({existing:[externalGrant,teamGrant],journal:{
+  async capture(db,type,id,affected){audit.push([type,id,affected]);return 'before';},
+  async append(db,event){audit.push([event.action,event.before]);},
+ }});
+ const project=await f.repo.get(owner,'project');
+ assert.deepEqual(project.memberGrants,[externalGrant,teamGrant]);
+ assert.deepEqual((await f.repo.members(owner,'project')),project.memberGrants);
+ await save(f,edit(teamGrant,null));
+ assert.deepEqual(f.events,['begin','lock-team','lock-project','lock-grants','commit','release']);
+ assert.deepEqual(f.writes,[{sql:'DELETE FROM project_members WHERE project_id=? AND user_id=?',a:['project',viewer.id]}]);
+ assert.deepEqual(audit,[['project','project',[viewer.id]],['project.members.changed','before']]);
+});
+test('S06 no-op requests preserve concurrent data and do not emit audit/permission events',async()=>{
+ const f=fixture({existing:[externalGrant,teamGrant],journal:{capture:assert.fail,append:assert.fail}});
+ await save(f);
+ await save(f,edit(teamGrant,teamGrant.role));
+ assert.deepEqual(f.writes,[]);
+ await assert.rejects(f.repo.patchMembers(viewer,'project',{teamId:'team',changes:[]}),{status:404});
+});
+test('S06 conflicting original role, source, existence or membership version rolls back the entire batch',async()=>{
+ for(const [existing,change] of [
+  [[{...teamGrant,role:'編輯者'}],edit(teamGrant,null)],
+  [[{...teamGrant,source:'external',membershipVersion:null}],edit(teamGrant,'編輯者')],
+  [[{...teamGrant,membershipVersion:2}],edit(teamGrant,'編輯者')],
+  [[],edit(teamGrant,'編輯者')],
+  [[externalGrant],addition],
+ ]){
+  const f=fixture({existing:[...existing,{...teamGrant,userId:'other'}]});
+  await assert.rejects(save(f,edit({...teamGrant,userId:'other'},null),change),{status:409,code:'PROJECT_MEMBER_CONFLICT'});
+  assert.deepEqual(f.writes,[]);
+  assert.deepEqual(f.events.slice(-2),['rollback','release']);
+ }
+});
+test('S06 additions verify stable team identity and join version and preserve all validation limits',async()=>{
+ const f=fixture({joinVersion:2});
+ const teamAdd={...addition,userId:outsider.id,membershipVersion:2};
+ for(const stale of [addition,{...teamAdd,userId:'forged'},{...teamAdd,membershipVersion:1}]) {
+  await assert.rejects(save(f,stale),{status:409});
+ }
+ for(const bad of [{role:'admin'},{role:null},{email:'invalid'},{email:'a'.repeat(250)+'@long.test'},{expected:undefined}]){
+  await assert.rejects(save(f,{...teamAdd,...bad}),{status:400});
+ }
+ assert.deepEqual(f.writes,[]);
+ await save(f,teamAdd);
+ assert.deepEqual(f.writes[0].a,['project',outsider.id,'檢視者','team']);
+ const full=fixture({existing:Array.from({length:200},(_,i)=>({...teamGrant,userId:String(i)}))});
+ await assert.rejects(save(full,addition),{status:400,code:'PROJECT_MEMBER_LIMIT'});
+ assert.deepEqual(full.writes,[]);
+ await save(full,edit({...teamGrant,userId:'1'},null),addition);
+ assert.equal(full.writes.length,2);
+});
+test('S06 an audit failure rolls back all grant writes', async()=>{
+ const f=fixture({existing:[teamGrant],journal:{capture:()=>({}),append:()=>{throw Error('journal error');}}});
+ await assert.rejects(save(f,edit(teamGrant,null),addition),/journal error/);
+ assert.equal(f.writes.length,2);
+ assert.deepEqual(f.events.slice(-2),['rollback','release']);
 });
 test('project board access follows visibility before applying board permissions',async()=>{
  const db=ctx=>({async execute(s){if(s.startsWith('SELECT project_id'))return [[{projectId:'project'}]];if(s.includes('FROM boards b')&&s.includes('COALESCE'))return [[{...base,creatorId:owner.id,teamRole:'檢視者',accessMode:'團隊成員皆可存取',...ctx}]];if(s.includes('board_member_rules'))return [[]];if(s.includes('board_members'))throw Error('Internal member must not fall back to guest');throw Error(s);}});
@@ -157,7 +233,14 @@ test('S06 HTTP routes require valid session, allowed origin and expected account
  const calls=[];const repository=new Proxy({}, {get:(_,name)=>async(...args)=>{calls.push([name,args]);return {ok:true};}});const pool={async execute(s,a){assert.match(s,/FROM account_sessions/);return [a[0].equals(hashSessionToken('s06'))?[owner]:[]];}};
  const origin='http://localhost:5173',server=createServer((req,res)=>void handleProjectRequest({req,res,pool,pathname:new URL(req.url,'http://x').pathname,allowedOrigins:new Set([origin]),repository}));await new Promise(r=>server.listen(0,'127.0.0.1',r));const url=`http://127.0.0.1:${server.address().port}`,headers={cookie:'overdrive_account_session=s06',origin,'content-type':'application/json'};
  try{assert.equal((await fetch(url+'/api/projects')).status,401);const send=(path,method,account=owner.id,h=headers)=>fetch(url+path,{method,headers:h,...(method==='GET'?{}:{body:JSON.stringify({expectedAccountId:account})})});assert.equal((await send('/api/projects','POST',viewer.id)).status,409);assert.equal((await send('/api/projects','POST',owner.id,{...headers,origin:'https://invalid.example'})).status,403);assert.equal(calls.length,0);
- for(const [p,m,n] of [['/api/projects','GET','list'],['/api/projects','POST','create'],['/api/projects/project','GET','get'],['/api/projects/project','PATCH','update'],['/api/projects/project','DELETE','remove'],['/api/projects/project/members','GET','members'],['/api/projects/project/members','PUT','replaceMembers']]){assert.ok((await send(p,m)).ok);assert.equal(calls.at(-1)[0],n);assert.equal(calls.at(-1)[1][0].id,owner.id);}
+ const memberPath='/api/projects/project/members';
+ assert.equal((await send(memberPath,'PUT')).status,405);
+ const switched=await send(memberPath,'PATCH',viewer.id);
+ assert.equal(switched.status,409);
+ assert.equal((await switched.json()).code,'TEAM_SESSION_CHANGED');
+ assert.equal((await send(memberPath,'PATCH',owner.id,{...headers,origin:'https://invalid.example'})).status,403);
+ assert.equal(calls.length,0);
+ for(const [p,m,n] of [['/api/projects','GET','list'],['/api/projects','POST','create'],['/api/projects/project','GET','get'],['/api/projects/project','PATCH','update'],['/api/projects/project','DELETE','remove'],['/api/projects/project/members','GET','members'],['/api/projects/project/members','PATCH','patchMembers']]){assert.ok((await send(p,m)).ok);assert.equal(calls.at(-1)[0],n);assert.equal(calls.at(-1)[1][0].id,owner.id);}
  }finally{await new Promise(r=>server.close(r));}
 });
 test('S06.13 owner inheritance stores NULL without copying team owner; explicit valid owner remains allowed',async()=>{const f=fixture();await f.repo.create(owner,{...data,ownerEmail:''});assert.equal(f.writes[0].a[5],null);const g=fixture();await g.repo.create(owner,data);assert.equal(g.writes[0].a[5],owner.id);});

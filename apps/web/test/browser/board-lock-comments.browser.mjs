@@ -1,6 +1,48 @@
 import assert from "node:assert/strict";
 import { expect } from "playwright/test";
 import { runBoardTest, BASE, isolate } from "./board-lock-support.mjs";
+
+runBoardTest("comment avatars skip defaults and scope offline lookups to the viewer and board", async browser => {
+  const ctx = await browser.newContext();
+  await ctx.route("**/*", isolate);
+  await ctx.routeWebSocket("**/collab/**", ws => ws.close());
+  const page = await ctx.newPage();
+  const misses = [];
+  await page.route("**/avatars/**", route => {
+    const url = new URL(route.request().url());
+    if (url.search) return route.fulfill({ body: '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>', contentType: "image/svg+xml" });
+    misses.push(url.pathname);
+    return route.fulfill({ status: 404 });
+  });
+  await page.goto(BASE + "/workflows/demo");
+  await page.evaluate(async () => {
+    const { mountAvatars } = await import("/test/browser/board-avatar-fixture.tsx");
+    window.showAvatars = mountAvatars();
+  });
+  const render = options => page.evaluate(options => window.showAvatars(options), options);
+  const peer = page.locator("#avatar-probe img").nth(1);
+  await render({});
+  await expect(peer).toHaveAttribute("src", /userimag/);
+  await render({ version: 1 });
+  await expect(peer).toHaveAttribute("src", /avatars\/.*v=1$/);
+  assert.equal(misses.length, 0);
+  await render({ online: false });
+  await expect.poll(() => misses.length).toBe(1);
+  await render({ online: false, sequence: 1 });
+  await render({ viewer: "00000000-0000-4000-8000-000000000003", online: false });
+  await expect.poll(() => misses.length).toBe(2);
+  await render({ board: "board-B", online: false });
+  await expect.poll(() => misses.length).toBe(3);
+  await render({ version: 2 });
+  await expect(peer).toHaveAttribute("src", /avatars\/.*v=2$/);
+  await render({});
+  await expect(peer).toHaveAttribute("src", /userimag/);
+  await page.clock.setFixedTime(new Date(Date.now() + 31_000));
+  await render({ online: false });
+  await expect.poll(() => misses.length).toBe(4);
+  assert.deepEqual(misses.map(path => path.split("/").at(-3)), ["board-A", "board-A", "board-B", "board-A"]);
+});
+
 runBoardTest("board-lock-comments", async (browser) => {
   const ctx = await browser.newContext({
     viewport: { width: 1440, height: 900 },

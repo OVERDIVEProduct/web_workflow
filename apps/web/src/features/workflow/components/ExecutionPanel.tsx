@@ -1,5 +1,10 @@
 import type { ExecutionVersion } from "../api/executionSnapshot";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
+import { isTerminalRun } from "../api/runLifecycle";
+import { completionSelection, resultKind, resultSummary, runMessage } from "./executionResults";
+import { validViewerItems } from "./data-viewer/dataViewerUtils";
 import { executableNodeKinds, getNodeDefinition } from "../nodes/registry";
 import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
 
@@ -9,6 +14,8 @@ type NodeRun = {
   id: string;
   runId?: string;
   nodeId: string;
+  nodeType?: string;
+  usedPinnedData?: boolean;
   sourceEdgeId?: string | null;
   sourceNodeRunId?: string | null;
   status: string;
@@ -32,10 +39,11 @@ export type WorkflowRun = {
   targetNodeId?: string;
   snapshotVersion?: ExecutionVersion;
   snapshot?: { nodes: WorkflowNode[]; edges: WorkflowEdge[] };
+  nodeLabels?: Record<string, string>;
   nodeRuns: NodeRun[];
 };
 
-function nodeTitle(run: WorkflowRun | null | undefined, nodeId: string) {
+function nodeTitle(run: WorkflowRun | null | undefined, { nodeId, nodeType }: NodeRun) {
   const snapshot = run?.snapshot?.nodes.find(node => node.id === nodeId);
   // Starter boards used shorter ID prefixes before full kind names.
   const legacyKind = nodeId.startsWith("trigger-") ? "manualTrigger"
@@ -44,11 +52,12 @@ function nodeTitle(run: WorkflowRun | null | undefined, nodeId: string) {
       const definition = getNodeDefinition(kind);
       return definition?.name === nodeId || definition?.displayName === nodeId;
     });
-  const kind = snapshot?.type ?? executableNodeKinds.find(kind =>
+  const kind = nodeType ?? snapshot?.type ?? executableNodeKinds.find(kind =>
     nodeId === kind || nodeId.startsWith(`${kind}-`) || nodeId.startsWith(`${kind}_`) || nodeId.startsWith(`${kind}:`)) ?? legacyKind;
   const definition = getNodeDefinition(kind);
   const typeName = definition?.name ?? kind ?? "未知節點";
-  const label = snapshot?.data.label?.trim();
+  const rawLabel = snapshot?.data.label ?? run?.nodeLabels?.[nodeId];
+  const label = typeof rawLabel === "string" ? rawLabel.trim() : "";
   const defaults = ["新節點", definition?.creationLabel, definition?.initialLabel, definition?.displayName, typeName];
   return label && !defaults.includes(label) ? `${typeName} · ${label}` : typeName;
 }
@@ -62,17 +71,26 @@ export default function ExecutionPanel({
   onRetry,
   staleNodeIds,
   staleByRun,
+  followRunId,
+  requestedNodeId,
+  pendingMessage,
 }: {
   run: WorkflowRun | null;
   previousRuns: readonly WorkflowRun[];
   error: string;
   onClose: () => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   active: boolean;
   onRetry?: () => void;
   staleNodeIds: ReadonlySet<string>;
   staleByRun?: ReadonlyMap<string, ReadonlySet<string>>;
+  followRunId?: string;
+  requestedNodeId?: string;
+  pendingMessage?: string;
 }) {
+  const { language } = usePreferences();
+  const [handledRunId, setHandledRunId] = useState<string>();
+  const list = useRef<HTMLElement>(null);
   const [selectedRunId, setSelectedRunId] = useState("");
   const [selected, setSelected] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
@@ -86,31 +104,67 @@ export default function ExecutionPanel({
   const displayedStale = browsingHistory ? staleByRun?.get(selectedRunId) : staleNodeIds;
   const batchId = displayedRun?.id ?? null;
   const [selectionBatch, setSelectionBatch] = useState(batchId);
-  if (selectionBatch !== batchId) {
+  if (selectionBatch !== batchId && !pendingMessage) {
     setSelectionBatch(batchId);
     setSelected(null);
     setExpanded(new Set());
   }
   const current = selected ? displayedRun?.nodeRuns.find(n => n.id === selected) : undefined;
+  const kind = current && displayedRun ? resultKind(displayedRun, current) : undefined;
+  const ready = run && run.id === followRunId && isTerminalRun(run.status);
+  const runError = runMessage(language, displayedRun?.errorCode, displayedRun?.error);
+  useEffect(() => {
+    if (!run || browsingHistory || handledRunId === run.id || (!requestedNodeId && !ready)) return;
+    // A direct canvas request must not silently select a different node or batch.
+    const id = requestedNodeId
+      ? run.nodeRuns.slice().reverse().find(entry => entry.nodeId === requestedNodeId)?.id
+      : completionSelection(run);
+    if (!id) return;
+    setHandledRunId(run.id);
+    setSelected(id);
+    setExpanded(new Set([id]));
+  }, [run, ready, browsingHistory, handledRunId, requestedNodeId]);
+  useEffect(() => {
+    if (selected) list.current?.querySelector("button.active")?.scrollIntoView({ block: "nearest" });
+  }, [selected, batchId]);
+
+  function chooseNode(id: string, collapse: boolean) {
+    // Manual selection (including collapse) takes priority over later completion.
+    if (!browsingHistory && displayedRun) setHandledRunId(displayedRun.id);
+    const next = new Set(expanded);
+    if (collapse) {
+      next.delete(id);
+      if (selected === id) setSelected(null);
+    } else {
+      next.add(id);
+      setSelected(id);
+    }
+    setExpanded(next);
+  }
+
   return (
     <div className="execution-panel nowheel nodrag nopan" onWheel={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
       <header>
         <strong>Workflow Execution</strong>
-        <span className="execution-run-status" data-status={displayedError ? "error" : displayedRun?.status}>{displayedError ? "狀態／請求提示" : displayedRun?.status || (browsingHistory ? "歷史紀錄已不可用" : active ? "啟動中" : "尚無執行")}</span>
-        <button onClick={onCancel} disabled={browsingHistory || !active}>
+        <span className="execution-run-status" data-status={displayedError ? "error" : displayedRun?.status}>
+          {displayedError ? t(language, "runNotice") : displayedRun?.status || pendingMessage ||
+            t(language, browsingHistory ? "runHistoryUnavailable" : active ? "runStarting" : "noRunResults")}
+        </span>
+        {onCancel && <button onClick={onCancel} disabled={browsingHistory || !active}>
           Stop
-        </button>
-        {onRetry && <button onClick={onRetry}>重新查詢</button>}
-        <button onClick={onClose}>關閉</button>
+        </button>}
+        {onRetry && <button onClick={onRetry}>{t(language, "editorRetry")}</button>}
+        <button onClick={onClose}>{t(language, "close")}</button>
       </header>
       <div className="execution-summary">
-        {displayedRun?.executorName && <p>執行者：{displayedRun.executorName}</p>}
-        {displayedRun?.finishedAt && <p>完成時間：{new Date(displayedRun.finishedAt).toLocaleString()}</p>}
+        {displayedRun?.executorName && <p>{t(language, "runExecutor", { name: displayedRun.executorName })}</p>}
+        {displayedRun?.finishedAt && <p>{t(language, "runFinishTime", { time: new Date(displayedRun.finishedAt).toLocaleString(language) })}</p>}
       </div>
       {(earlierRuns.length > 0 || browsingHistory) && (
-        <label className="execution-history-select">
-          歷史執行
+        <div className="execution-history-select">
+          {t(language, "runHistory")}
           <select
+            aria-label={t(language, "runHistory")}
             value={selectedRunId}
             onChange={(event) => {
               setSelectedRunId(event.target.value);
@@ -118,7 +172,7 @@ export default function ExecutionPanel({
               setExpanded(new Set());
             }}
           >
-            <option value="">最新執行</option>
+            <option value="">{t(language, "latestRun")}</option>
             {browsingHistory && !historicalRun && <option value={selectedRunId}>紀錄已不可用 · {selectedRunId.slice(0, 8)}</option>}
             {earlierRuns.map((entry) => (
               <option key={entry.id} value={entry.id}>
@@ -126,31 +180,33 @@ export default function ExecutionPanel({
               </option>
             ))}
           </select>
-        </label>
+          {browsingHistory && ready && handledRunId !== run.id &&
+            <button type="button" onClick={() => setSelectedRunId("")}>{t(language, "showNewResult")}</button>}
+        </div>
       )}
       <div className="execution-columns">
-        <aside aria-label="執行節點">
+        <aside ref={list} aria-label={t(language, "executionNodes")}>
           {displayedRun?.nodeRuns.map((n, i) => (
             <button
               key={n.id}
               className={n.id === current?.id ? "active" : ""}
               aria-expanded={expanded.has(n.id)}
               aria-pressed={n.id === current?.id}
-              onClick={() => {
-                const next = new Set(expanded);
-                if (next.has(n.id)) {
-                  next.delete(n.id);
-                  if (selected === n.id) setSelected(null);
-                } else {
-                  next.add(n.id);
-                  setSelected(n.id);
-                }
-                setExpanded(next);
+              onClick={event => {
+                // Clicking an open, inactive row selects it. Its arrow can still collapse it independently.
+                const arrow = event.target instanceof Element && event.target.classList.contains("execution-node-arrow");
+                chooseNode(n.id, expanded.has(n.id) && (selected === n.id || arrow));
+              }}
+              onKeyDown={event => {
+                if (event.key !== "ArrowLeft" || !expanded.has(n.id)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                chooseNode(n.id, true);
               }}
             >
               <span className="execution-node-heading">
                 <span className="execution-node-label">
-                  <span className="execution-node-name">{i + 1}. {nodeTitle(displayedRun, n.nodeId)}</span>
+                  <span className="execution-node-name">{i + 1}. {nodeTitle(displayedRun, n)}</span>
                   <span className="execution-node-status"> · {n.status}</span>
                 </span>
                 <span className="execution-node-arrow" aria-hidden="true">{expanded.has(n.id) ? "▲" : "▼"}</span>
@@ -162,42 +218,54 @@ export default function ExecutionPanel({
         <div className="execution-data">
           {current ? (
             <div key={`${displayedRun?.id}:${current.id}`}>
-              <b>{nodeTitle(displayedRun, current.nodeId)}</b>
+              <b>{nodeTitle(displayedRun, current)}</b>
               <p>
-                {current.status} · {current.durationMs ?? "—"} ms
+                {current.status} · {current.durationMs ?? "—"} ms {resultSummary(language, kind, current)}
               </p>
-              {current.reused && <p>沿用上游結果</p>}
+              {current.reused && <p>{t(language, "reusedResult")}</p>}
+              {current.usedPinnedData && <p>{t(language, "usedPinnedResult")}</p>}
               {displayedStale?.has(current.nodeId) && <p>Stale／待重新測試</p>}
               {current.error && <p>{current.error}</p>}
               {current.httpResponses?.map((response, index) => <p key={index}>HTTP {response.statusCode} {response.statusText} · {response.durationMs} ms · {response.responseBytes} bytes · {response.contentType}</p>)}
-              <b>Input</b>
+              {kind !== "manualTrigger" && <>
+              <b>{kind === "output" ? t(language, "terminalReceived") : "Input"}</b>
               <NodeDataViewer
                 preferenceKey={`execution:${current.nodeId}:input`}
-                items={current.inputItems}
-                emptyText="尚無輸入資料"
+                items={validViewerItems(current.inputItems) ? current.inputItems : null}
+                emptyText={t(language, "invalidRunData")}
               />
+              </>}
+              {kind !== "output" && <>
               <b>Output</b>
-              {Object.entries(current.outputItemsByPort).map(
+              {current.status === "success" && Object.entries(current.outputItemsByPort).map(
                 ([port, items]) => (
                   <section key={port}>
-                    <strong>{port}</strong>
-                    <NodeDataViewer preferenceKey={`execution:${current.nodeId}:output:${port}`} items={items} emptyText="尚無輸出資料" />
+                    <strong>{kind === "filter" && port === "main" ? "Kept" : port}</strong>
+                    {port === "discarded" && <p>{t(language, "discardedOnly")}</p>}
+                    <NodeDataViewer preferenceKey={`execution:${current.nodeId}:output:${port}`} items={validViewerItems(items) ? items : null} emptyText={t(language, "invalidRunData")} />
                   </section>
                 ),
               )}
-              {Object.keys(current.outputItemsByPort).length === 0 && (
-                <p>目前沒有輸出資料。</p>
-              )}
+              {current.status !== "success" || !Object.keys(current.outputItemsByPort).length
+                ? <p>{t(language, current.status === "cancelled" ? "runCancelled" : current.status === "running" ? "nodeRunning" : current.status === "failed" ? "runFailed" : "invalidRunData")}</p>
+                : null}
+              </>}
             </div>
           ) : (
-            <p>{browsingHistory && !historicalRun ? "此歷史紀錄已不可用，請選擇其他執行批次。" : "尚無選定的節點執行紀錄"}</p>
+            <p>{displayedError ? null : pendingMessage ||
+              (browsingHistory && !historicalRun ? t(language, "runChooseOtherHistory")
+                : requestedNodeId && displayedRun && handledRunId !== displayedRun.id
+                  ? t(language, isTerminalRun(displayedRun.status) ? "runNodeMissing" : "runNodePending")
+                  : displayedRun?.status === "failed" ? t(language, "runFailed")
+                  : displayedRun?.status === "cancelled" ? t(language, "runCancelled")
+                  : t(language, "runSelectNode"))}</p>
           )}
         </div>
       </div>
       <footer className="execution-footer">
-        {displayedRun?.cancelledByName && <p>取消者：{displayedRun.cancelledByName}</p>}
+        {displayedRun?.cancelledByName && <p>{t(language, "cancelledBy", { name: displayedRun.cancelledByName })}</p>}
         {error && <p role="alert" className="execution-error">{browsingHistory ? `最新執行：${error}` : error}</p>}
-        {displayedRun?.error && <p className="execution-error">{displayedRun.error}</p>}
+        {runError && <p role="alert" className="execution-error">{runError}</p>}
         {displayedRun?.status === "success" &&
           displayedRun.targetNodeId &&
           !displayedRun.nodeRuns.some((node) => node.nodeId === displayedRun.targetNodeId) && (
@@ -206,7 +274,7 @@ export default function ExecutionPanel({
             </p>
           )}
         {displayedRun?.snapshotVersion && <p>執行快照：Board R{displayedRun.snapshotVersion.boardRevision} · Workflow R{displayedRun.snapshotVersion.workflowRevision}</p>}
-        <p>執行紀錄為暫存，過期或服務重啟後可能無法取得。</p>
+        <p>{t(language, "runUnavailableHint")}</p>
       </footer>
     </div>
   );

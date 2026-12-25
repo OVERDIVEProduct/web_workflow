@@ -28,7 +28,7 @@ export default function StickyNoteNode({
   isConnectable,
 }: NodeProps<WorkflowNode>) {
   const { language } = usePreferences();
-  const { finishText, commitText, canEdit, canResize, canResizeShape, resizeShape, stopCapture, onEditingChange, readOnly } = useStickyNoteActions();
+  const { finishText, commitText, canEdit, canResize, canResizeShape, resizeShape, stopCapture, onEditingChange, onDraftChange, readOnly } = useStickyNoteActions();
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
   const geometry = data.templateGeometry;
@@ -144,6 +144,23 @@ export default function StickyNoteNode({
     return () => onEditingChange(undefined);
   }, [editing, id, onEditingChange]);
 
+  // Until blur or explicit confirmation the graph has no knowledge of this draft.
+  // Report only dirty transitions, never each keystroke or unfinished IME text.
+  const dirty = editing && draft !== original.current;
+  useLayoutEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    onDraftChange?.(true);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      onDraftChange?.(false);
+    };
+  }, [dirty, onDraftChange]);
+
   useEffect(() => {
     if (!editing) return;
     inputRef.current?.focus(requestedEdit ? { preventScroll: true } : undefined);
@@ -172,7 +189,7 @@ export default function StickyNoteNode({
 
   const finish = () => {
     const input = inputRef.current;
-    if (!editing || !input) return false;
+    if (!editing || !input || readOnly) return false;
     if (composing.current) {
       window.alert(t(language, "editorFinishComposition"));
       input.focus({ preventScroll: true });
@@ -236,6 +253,7 @@ export default function StickyNoteNode({
           ref={inputRef}
           aria-label={kind === "sticky" ? t(language, "editorStickyNoteContentMarkdown") : kind === "shape" ? t(language, "editorShapeTextMarkdown") : t(language, "editorTextContentMarkdown")}
           className="sticky-note-input nodrag nopan nowheel"
+          readOnly={readOnly}
           value={draft}
           aria-describedby={shape && textFull ? `shape-text-limit-${id}` : undefined}
           onPaste={event => {
@@ -276,7 +294,7 @@ export default function StickyNoteNode({
               event.preventDefault();
               setDraft(data.label);
               setEditing(false);
-              if (requestedEdit) commitText(id, data.label);
+              if (requestedEdit && !readOnly) commitText(id, data.label);
             }
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey || (geometry && !event.shiftKey))) {
               event.preventDefault();

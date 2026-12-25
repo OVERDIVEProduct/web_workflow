@@ -1,13 +1,21 @@
 import { RotateCcw } from "lucide-react";
+import { useId } from "react";
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 import type { Config } from "./httpRequestTypes";
-import { defaults } from "./httpRequestUtils";
 
-export default function HttpRequestNodeSettings({ config, update }: { config: Config; update: (patch: Partial<Config>) => void }) {
+export default function HttpRequestNodeSettings({ config, update, onReset }: {
+  config: Config;
+  update: (patch: Partial<Config>) => void;
+  onReset: () => void;
+}) {
+  const { language } = usePreferences();
+  const timeoutId = useId();
   return <>
-    <h3>Node Settings</h3>
-    <label>Timeout (ms)</label>
-    <input type="number" min={1000} max={60000} value={config.timeout} onChange={(event) => update({ timeout: Number(event.target.value) })} />
-    <p className="hint">設定由共用節點設定頁儲存；INPUT 和 OUTPUT 不會寫入節點設定。</p>
-    <button className="add" onClick={() => update(defaults())}><RotateCcw size={15} /> 重設為 YouBike 預設</button>
+    <h3>{t(language, "httpNodeSettings")}</h3>
+    <label htmlFor={timeoutId}>{t(language, "httpTimeoutMs")}</label>
+    <input id={timeoutId} type="number" min={1000} max={60000} value={config.timeout} onChange={(event) => update({ timeout: Number(event.target.value) })} />
+    <p className="hint">{t(language, "httpSettingsHint")}</p>
+    <button type="button" className="add" onClick={onReset}><RotateCcw size={15} /> {t(language, "httpResetYouBike")}</button>
   </>;
 }

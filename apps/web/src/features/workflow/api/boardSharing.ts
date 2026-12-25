@@ -8,7 +8,7 @@ export type BoardInviteDuration = '24h' | '3d' | '7d' | '30d' | 'forever';
 export type BoardSharing = {
   accountId: string;
   boardName: string;
-  version?: string;
+  version: string;
   teamId: string | null;
   accessMode: '團隊成員皆可存取' | '僅限指定成員';
   allowedMembers: string[];

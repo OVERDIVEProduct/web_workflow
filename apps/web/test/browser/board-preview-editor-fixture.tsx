@@ -38,7 +38,11 @@ window.fetch = async (input, init) => {
   if (method !== "GET") writes++;
   if (url.pathname.endsWith("/api/auth/board-session")) return Response.json({ kind: "member", principalId: "preview-user", canCreateServer: true });
   if (url.pathname.endsWith("/sharing")) return Response.json({ accountId: "preview-user" });
+  if (url.pathname.endsWith("/runs/live") || url.pathname.endsWith("/runs/history")) return Response.json({ runs: [] });
   for (const id of ["test", "empty"]) {
+    if (url.pathname.endsWith("/api/boards/" + id + "/access")) return Response.json({
+      boardId: id, accountId: "preview-user", projectId: null, directTeamId: null, accessRole: "owner",
+    });
     if (url.pathname.endsWith("/api/boards/" + id)) return Response.json({
       board: { id, name: id, accessRole: "owner" }, moduleRevisions: { canvas: 1, workflow: 1 },
       graph: id === "test" ? { nodes, edges } : { nodes: [], edges: [] },
@@ -108,20 +112,20 @@ async function run() {
       for (const edge of [...edges, ...template.edges]) doc.getMap("edges").set(edge.id, JSON.stringify(edge));
     });
     await waitFor(() => document.querySelector(".editor-wrap .template-annotation"), "template data on real board");
-    checkHeader("Execute Workflow");
+    checkHeader("執行工作流程");
     const launch = button("預覽");
     const style = getComputedStyle(launch);
     assert(style.backgroundColor === "rgb(255, 255, 255)" && style.borderTopWidth === "3px"
       && style.height === getComputedStyle(button("分享")).height, "secondary appearance");
 
-    button("Execute Workflow").click();
+    button("執行工作流程").click();
     await waitFor(() => !!document.querySelector(".editor-run-cancel"), "Stop state");
-    checkHeader("Stop");
+    checkHeader("停止執行");
     runStatus = "success";
     await waitFor(() => !document.querySelector(".editor-run-cancel"), "run finished");
     button("關閉").click();
     await waitFor(() => !!document.querySelector(".editor-run-history"), "View execution state");
-    checkHeader("View execution");
+    checkHeader("查看執行紀錄");
 
     const editor = query(".workflow-editor-layout .editor-wrap");
     const viewport = query(".workflow-editor-layout .react-flow__viewport");

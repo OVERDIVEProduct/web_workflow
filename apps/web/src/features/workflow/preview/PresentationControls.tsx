@@ -1,3 +1,5 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useLayoutEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import { ControlButton, type Viewport } from "@xyflow/react";
 import { Maximize, Minus, Plus } from "lucide-react";
@@ -20,6 +22,7 @@ function scaleAt(view: Viewport, factor: number, x: number, y: number) {
 }
 
 export default function PresentationControls({ viewport, setManual, ready, onFit }: Props) {
+  const { language } = usePreferences();
   const pane = useRef<HTMLDivElement>(null);
   const drag = useRef<{ id: number; x: number; y: number } | null>(null);
 
@@ -74,13 +77,13 @@ export default function PresentationControls({ viewport, setManual, ready, onFit
       }}
       onLostPointerCapture={() => { drag.current = null; }}
     />
-    <div className="board-presentation-controls react-flow__controls horizontal" role="group" aria-label="展示視角">
-      <ControlButton type="button" title="放大" aria-label="放大" disabled={!ready || viewport.zoom >= 2}
+    <div className="board-presentation-controls react-flow__controls horizontal" role="group" aria-label={t(language, "presentationView")}>
+      <ControlButton type="button" title={t(language, "presentationZoomIn")} aria-label={t(language, "presentationZoomIn")} disabled={!ready || viewport.zoom >= 2}
         onClick={() => zoomBy(1.2)}><Plus /></ControlButton>
-      <ControlButton type="button" title="縮小" aria-label="縮小" disabled={!ready || viewport.zoom <= 0.05}
+      <ControlButton type="button" title={t(language, "presentationZoomOut")} aria-label={t(language, "presentationZoomOut")} disabled={!ready || viewport.zoom <= 0.05}
         onClick={() => zoomBy(1 / 1.2)}><Minus /></ControlButton>
-      <output aria-label="目前縮放比例">{percent < 1 ? Number(percent.toPrecision(2)) : Math.round(percent)}%</output>
-      <ControlButton type="button" title="適應畫面" aria-label="適應畫面"
+      <output aria-label={t(language, "presentationZoomLevel")}>{percent < 1 ? Number(percent.toPrecision(2)) : Math.round(percent)}%</output>
+      <ControlButton type="button" title={t(language, "presentationFit")} aria-label={t(language, "presentationFit")}
         onClick={onFit}><Maximize /></ControlButton>
     </div>
   </>;

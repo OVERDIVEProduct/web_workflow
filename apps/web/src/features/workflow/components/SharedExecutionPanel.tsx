@@ -2,70 +2,98 @@ import { useEffect, useRef, useState } from 'react';
 import ExecutionPanel, { type WorkflowRun } from './ExecutionPanel';
 import { watchRunEvents } from '../api/runEventWatch';
 import { fetchExecution, readExecutionJson } from '../api/executionApi';
+import { isTerminalRun } from '../api/runLifecycle';
+import { usePreferences } from '../../preferences/preferences';
+import { t, type TranslationKey } from '../../preferences/translations';
+import { hasRunResult } from './executionResults';
 
 // A separate read-only result viewer: never feed another user's results into
 // local execution history, reusable upstream cache, Pin Data or the Yjs document.
-export default function SharedExecutionPanel({ base, boardId, runId, canCancel, onClose }: {
+export default function SharedExecutionPanel({ base, boardId, runId, canCancel, onClose, follow, nodeId, paused }: {
   base: string; boardId: string; runId: string; canCancel: boolean; onClose: () => void;
+  follow?: boolean; nodeId?: string; paused?: boolean;
 }) {
   const [run, setRun] = useState<WorkflowRun | null>(null);
-  const [error, setError] = useState('');
+  const { language } = usePreferences();
+  const [error, setError] = useState<TranslationKey>();
   const [cancelling, setCancelling] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const refreshRun = useRef<(() => Promise<void>) | undefined>(undefined);
   const path = `/boards/${encodeURIComponent(boardId)}/runs/${encodeURIComponent(runId)}`;
   useEffect(() => {
+    if (paused) {
+      setRun(null);
+      setError(undefined);
+      setCancelling(false);
+      return;
+    }
     const controller = new AbortController();
+    const unavailable = (reason: TranslationKey) => {
+      setRun(null);
+      setCancelling(false);
+      setError(reason);
+      return null;
+    };
     let revision: number | undefined;
     let terminal = false;
     const poll = async () => {
-      let delay = !terminal && document.visibilityState === 'visible' ? 1200 : 5000;
       try {
-        const response = await fetchExecution(base, revision === undefined ? path : `${path}?revision=${revision}`, { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+        const response = await fetchExecution(base, revision === undefined ? path : `${path}?revision=${revision}`, {
+          signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
+        });
         if (controller.signal.aborted) return;
-        if ([401, 403, 404].includes(response.status)) {
-          setRun(null); setError('執行紀錄已過期或沒有存取權限。'); return null;
-        }
-        if (!response.ok) throw Error('無法查詢執行結果。');
+        if ([401, 403].includes(response.status)) return unavailable('runAccessLost');
+        if ([404, 410].includes(response.status)) return unavailable('runExpired');
+        if (!response.ok) throw Error('Run request failed');
         const value = await readExecutionJson(response);
         if (controller.signal.aborted) return;
-        if (value.id !== runId) throw Error('執行結果格式錯誤。');
+        if (value.id !== runId || (value.unchanged && revision === undefined)) return unavailable('invalidRunData');
         if (!value.unchanged) {
-          if (!Array.isArray(value.nodeRuns)) throw Error('執行結果格式錯誤。');
+          if (!hasRunResult(value, runId)) return unavailable('invalidRunData');
           revision = typeof value.revision === 'number' ? value.revision : undefined;
           setRun(value);
-          terminal = ['success', 'failed', 'cancelled'].includes(value.status);
+          terminal = isTerminalRun(value.status);
           if (terminal) setCancelling(false);
         }
-        setError('');
+        setError(undefined);
+        return !terminal && document.visibilityState === 'visible' ? 1200 : 5000;
       } catch {
         if (controller.signal.aborted) return;
-        revision = undefined; setRun(null); setCancelling(false); setError('無法查詢執行結果，稍後重試。'); delay = -5000;
+        revision = undefined;
+        unavailable('runRetrying');
+        return -5000;
       }
-      return delay;
     };
-    const stop = watchRunEvents({base, boardId, runId, poll, onDenied: () => {controller.abort(); setRun(null); setCancelling(false); setError("執行紀錄已過期或沒有存取權限。");}});
+    const stop = watchRunEvents({base, boardId, runId, poll, onDenied: () => {
+      controller.abort();
+      unavailable('runAccessLost');
+    }});
     refreshRun.current = stop.refresh;
     return () => { refreshRun.current = undefined; controller.abort(); stop(); };
-  }, [base, boardId, path, runId, attempt]);
+  }, [base, boardId, path, runId, attempt, paused]);
   const active = Boolean(run && ['queued', 'running'].includes(run.status));
   async function cancel() {
-    if (!canCancel || !active || cancelling || !window.confirm('確定取消這次執行？已完成的外部操作不會復原。')) return;
+    if (!canCancel || !active || cancelling || !window.confirm(t(language, 'runCancelConfirm'))) return;
     const refresh = refreshRun.current;
     setCancelling(true);
     try {
       const response = await fetchExecution(base, `${path}/cancel`, { method: 'POST', signal: AbortSignal.timeout(10000) });
-      if (!response.ok) throw Error('無法取消執行。');
+      if (!response.ok) throw Error('Cancellation rejected');
       const result = await readExecutionJson(response);
       if (refreshRun.current !== refresh) return;
       if (!result.cancelling) setCancelling(false);
       void refresh?.();
     } catch {
       if (refreshRun.current !== refresh) return;
-      setCancelling(false); setError('無法取消執行，請確認權限及連線。');
+      setCancelling(false); setError('cancelExecutionFailed');
     }
   }
-  return <ExecutionPanel run={run} previousRuns={[]} error={error} onClose={onClose}
-    onCancel={() => void cancel()} active={active && canCancel && !cancelling}
-    staleNodeIds={new Set()} onRetry={error ? () => setAttempt(value => value + 1) : undefined} />;
+  const pendingMessage = paused ? t(language, 'runReconnecting')
+    : error === 'runRetrying' ? t(language, error) : !run && !error ? t(language, 'runLoading') : undefined;
+  return <ExecutionPanel key={nodeId} run={paused ? null : run} previousRuns={[]}
+    requestedNodeId={nodeId} followRunId={follow ? runId : undefined} pendingMessage={pendingMessage}
+    error={error && !pendingMessage ? t(language, error) : ''} onClose={onClose}
+    onCancel={canCancel ? () => void cancel() : undefined} active={active && !cancelling && !paused}
+    staleNodeIds={new Set()} onRetry={error === 'runRetrying' || error === 'cancelExecutionFailed'
+      ? () => setAttempt(value => value + 1) : undefined} />;
 }

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { runBoardTest, LIVE, db } from './board-lock-support.mjs';
+import { checkTeamDraft } from './team-management-checks.mjs';
+import { checkProjectMembers } from './project-members.mjs';
 
 // Reuse the existing isolated MySQL 8.4 launcher. No arbitrary database or remote URL.
 runBoardTest('S22 四會員分享、即時撤權、通知與申請審核', async (browser) => {
@@ -10,9 +12,10 @@ runBoardTest('S22 四會員分享、即時撤權、通知與申請審核', async
     origin: LIVE,
     legacy: (id, userId) => db('s22-rule', id, userId),
     expire: (id) => db('s22-expire', id),
+    readGrants: id => db('project-grants', id),
   });
 });
-async function checkSharing({ browser, origin, legacy, expire, pic = async () => {} }) {
+async function checkSharing({ browser, origin, legacy, expire, readGrants, pic = async () => {} }) {
   assert.equal(new URL(origin).hostname, '127.0.0.1');
   const errors = [];
   const pass = (...ids) => console.log('PASS', ...ids);
@@ -94,22 +97,29 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   await members.getByRole('textbox', { name: '邀請會員 Email' }).fill(D.email);
   await btn(members, '發送邀請').click();
   await feedback(a, '已發送邀請');
-  await manageTeam();
+  await members.getByRole('listitem').filter({ hasText: D.email }).waitFor();
   await btn(members, '撤銷').click();
   await btn(members.getByRole('dialog'), '撤銷').click();
   await feedback(members, '已撤銷邀請');
   assert.equal((await D.call('team-invitations')).invitations.length, 0);
+  await checkTeamDraft({ page: a, dialog: members, team, member: B, invitee: D });
   await btn(members, '關閉').click();
   console.log('PASS team invite, accept and revoke feedback');
   pass('02');
   const projectId = (await A.call('projects', 'POST', { name: '夏季產品企劃', teamId: team })).id;
-  const external = (role) =>
-    A.call('projects/' + projectId + '/members', 'PUT', { members: [{ email: D.email, role }] });
+  const external = async (role) => {
+    const path = 'projects/' + projectId + '/members';
+    const old = (await A.call(path)).members.find(member => member.userId === D.id);
+    const change = old
+      ? { userId: D.id, expected: { role: old.role, source: old.source, membershipVersion: old.membershipVersion }, role }
+      : { email: D.email, userId: null, membershipVersion: null, expected: null, role };
+    await A.call(path, 'PATCH', { teamId: team, changes: [change] });
+  };
   await external(viewer);
   pass('04');
   await external(editor);
   pass('05');
-  await A.call('projects/' + projectId + '/members', 'PUT', { members: [] });
+  await external(null);
   const graph = {
     nodes: [
       {
@@ -129,8 +139,9 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   const role = async (x, value) =>
     assert.equal((await x.call(base + '/access', 'GET', {}, value ? [200] : [403])).accessRole, value);
   const share = () => A.call(base + '/sharing');
-  const rules = (allow, permission) =>
+  const rules = async (allow, permission) =>
     A.call(base + '/sharing', 'PUT', {
+      version: (await share()).version,
       accessMode: '僅限指定成員',
       allowedMemberIds: allow ? [B.id] : [],
       memberPermissions: [{ userId: B.id, permission }],
@@ -172,16 +183,28 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   assert.equal(await controls.last().inputValue(), '24h');
   assert.deepEqual(await controls.last().locator('option').evaluateAll(opts => opts.map(o => o.value)),
     ['24h','3d','7d','30d','forever']);
+  await controls.first().selectOption(editor);
+  await controls.last().selectOption('7d');
+  const blocked = async (message) => {
+    assert.ok(await submit.isEnabled());
+    await submit.click();
+    await dialog.locator('#board-invite-status').filter({ hasText: message }).waitFor();
+    await address.press('Enter');
+    assert.equal(creates.length, 0);
+  };
   for (const invalid of ['', C.name[0], C.name, 'ming', 'ming@', 'ming@gmail', 'ming@gmail.']) {
     await address.fill(invalid);
     await address.blur();
     await wait(700);
-    assert.ok(await submit.isDisabled());
+    await blocked(invalid ? '請輸入有效的 Email。' : '請先輸入成員 Email。');
     assert.equal(await unregistered.count() + await registered.count(), 0);
     assert.equal(await dialog.locator('.share-match').count(), 0);
   }
   await dialog.getByText('請輸入有效的 Email。').waitFor();
   assert.equal(checks.length, 0);
+  await address.clear();
+  assert.equal(await controls.first().inputValue(), editor);
+  assert.equal(await controls.last().inputValue(), '7d');
   await address.fill(C.email);
   await btn(dialog, '關閉').click();
   await wait(750);
@@ -218,7 +241,7 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   assert.equal(checks.length, 1);
   const elapsed = checks[0].at - stopTyping;
   assert.ok(elapsed >= 550, 'lookup started before debounce');
-  assert.ok(await submit.isDisabled());
+  await blocked('此 Email 尚未註冊');
   console.log('PASS rapid C/D/E typing: 1 lookup after', elapsed, 'ms');
   // Release an old positive result only after the current negative result is visible.
   let releaseOld;
@@ -229,7 +252,7 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   }, { times: 1 });
   try {
     await Promise.all([a.waitForRequest(checkUrl), address.fill(C.email)]);
-    assert.ok(await submit.isDisabled());
+    await blocked('正在確認會員資料，請稍候。');
     assert.equal(await unregistered.count(), 0);
     await address.fill(D.email);
     await check(E, false);
@@ -238,18 +261,18 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   }
   await wait(700);
   assert.ok(await unregistered.isVisible());
-  assert.ok(await submit.isDisabled());
+  await blocked('此 Email 尚未註冊');
   assert.equal(checks.length, 3);
   await a.route(checkUrl, route => route.fulfill({ status: 503, json: {} }), { times: 1 });
   await address.fill(C.email);
   await dialog.getByText('暫時無法確認會員資格，請稍後再試。').waitFor();
-  assert.ok(await submit.isDisabled());
+  await blocked('暫時無法確認會員資格');
   assert.equal(await unregistered.count(), 0);
   await btn(dialog, '重新確認').click();
   await registered.waitFor();
   assert.ok(await submit.isEnabled());
   await address.fill('ming@');
-  assert.ok(await submit.isDisabled());
+  await blocked('請輸入有效的 Email。');
   assert.equal(await registered.count(), 0);
   assert.equal((await share()).guests.length, 0);
   console.log('PASS stale response, 503, retry, immediate invalidation and no grants');
@@ -277,7 +300,6 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   await btn(guestC, '撤銷邀請').waitFor();
   assert.equal(await guestC.locator('select').inputValue(), editor);
   await check(C.email, true);
-  a.off('request', monitor);
   await controls.first().selectOption(viewer);
   await submit.click();
   await feedback(dialog, '已發送邀請，正在等待對方接受。', 'alert');
@@ -289,6 +311,8 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
     await submit.click();
     await feedback(dialog, reason, 'alert');
   }
+  assert.equal(creates.length, 1, 'Duplicate, own and team member addresses do not trigger a create');
+  a.off('request', monitor);
   await role(B, 'editor');
   await address.clear();
   const invite = (await C.call('board-guest-invitations')).invitations[0];
@@ -654,7 +678,7 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   await box.click();
   await btn(dialog.getByRole('dialog'), '移除權限').click();
   await b.getByText('你已無法存取此白板', { exact: true }).waitFor();
-  await feedback(review, /管理分享|沒有存取權限|找不到白板/, 'alert');
+  await feedback(review, '您沒有管理此白板分享的權限。', 'alert');
   assert.equal(await review.locator('.share-row').count(), 0);
   assert.equal(await review.getByText(/產品規劃白板/).count(), 0);
   const removedNotices = (await notices(B, '&filter=requests')).items.filter(i => i.resourceId === board);
@@ -667,8 +691,14 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   assert.equal(await review.count(), 0);
   await reviewer.close();
   console.log('PASS private review denial and revoked reviewer cannot read the review area');
-  await member.locator('select:disabled').waitFor();
-  assert.equal(await member.locator('select').inputValue(), '');
+  const lockedRole = member.locator('button[aria-disabled=true]');
+  await lockedRole.waitFor();
+  assert.equal(await lockedRole.textContent(), '沿用團隊角色');
+  await lockedRole.press('Enter');
+  await feedback(dialog, '請先勾選此成員，再設定白板權限。', 'alert');
+  assert.equal(await member.locator('select').count(), 0);
+  assert.equal(await box.isChecked(), false);
+  await role(B);
   await box.click();
   await member.locator('select:enabled').waitFor();
   assert.equal(await box.isChecked(), true);
@@ -729,6 +759,7 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
 
   // Project and individual grants are independent. Only the final loss should remove access.
   await A.call(base + '/sharing', 'PUT', {
+    version: (await share()).version,
     accessMode: '團隊成員皆可存取',
     allowedMemberIds: [],
     memberPermissions: [],
@@ -743,7 +774,7 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   await modify(direct.id);
   await role(D, 'guest-viewer');
   assert.equal((await status(D))[0], 'permission.viewer');
-  await A.call('projects/' + projectId + '/members', 'PUT', { members: [] });
+  await external(null);
   await role(D);
   assert.equal((await status(D))[0], 'permission.removed');
   console.log('PASS surviving project grant and final inherited revocation');
@@ -813,5 +844,11 @@ async function checkSharing({ browser, origin, legacy, expire, pic = async () =>
   }
   console.log('PASS switching accounts in another tab removes the previous manager’s dialog and canvas');
 
+  // Registration allows four simultaneous password checks per API process.
+  const [alice, bob, carol, david] = await Promise.all(
+    ['Alice', 'Bob', 'Carol', 'David'].map((name, i) => register(name, 'project-' + i)),
+  );
+  const mona = await register('Mona', 'project-4');
+  await checkProjectMembers({ origin, users: { A: alice, B: bob, C: carol, D: david, M: mona }, readGrants });
   assert.deepEqual(errors, []);
 }

@@ -1,4 +1,6 @@
 import type { UserPreferences } from '../preferences/preferences';
+import { t, type TranslationKey } from '../preferences/translations.ts';
+import type { BoardSharing } from './api/boardSharing';
 
 type Language = UserPreferences['language'];
 
@@ -22,22 +24,38 @@ export function sharingSuccess(action: SharingAction, language: Language) {
   return messages[action][language === 'en' ? 2 : 0];
 }
 
-const boardInviteErrors = new Map([
-  ['不能邀請自己。', 'You cannot invite yourself.'],
-  ['此會員已是團隊成員，請至成員名單設定權限。', 'This person is on the team. Set their permissions in the member list.'],
-  ['此會員已有白板存取權限。', 'This person already has access to the board.'],
-  ['已發送邀請，正在等待對方接受。', 'An invitation is already pending.'],
-  ['此 Email 尚未註冊，請對方先完成註冊。', 'This email is not registered. Ask them to register first.'],
-  ['請輸入有效的 Email。', 'Enter a valid email address.'],
-  ['只有白板擁有者與內部編輯者可管理分享。', 'You do not have permission to manage sharing.'],
-  ['會員工作階段已變更，請重新整理。', 'Your session has changed. Refresh the page.'],
+// Only block recipients already known to be ineligible. Project access alone
+// does not preclude a separate board invitation. The server checks again.
+export function boardRecipientIssue(
+  email: string, ownEmail: string | undefined, sharing: Pick<BoardSharing, 'members' | 'guests' | 'accountId'>,
+): TranslationKey | undefined {
+  if (email === ownEmail?.trim().toLowerCase()) return 'boardInviteSelf';
+  const member = sharing.members.find(m => m.email.toLowerCase() === email);
+  if (member) return member.userId === sharing.accountId ? 'boardInviteSelf' : 'boardInviteTeamMember';
+  for (const guest of sharing.guests) {
+    if (guest.email.toLowerCase() !== email) continue;
+    if (guest.status === '已接受') return 'boardInviteHasAccess';
+    if (guest.status === '待接受' && (!guest.expiresAt || Date.parse(guest.expiresAt) > Date.now()))
+      return 'boardInvitePending';
+  }
+}
+
+const boardInviteErrors = new Map<string, TranslationKey>([
+  ['不能邀請自己。', 'boardInviteSelf'],
+  ['此會員已是團隊成員，請至成員名單設定權限。', 'boardInviteTeamMember'],
+  ['此會員已有白板存取權限。', 'boardInviteHasAccess'],
+  ['已發送邀請，正在等待對方接受。', 'boardInvitePending'],
+  ['此 Email 尚未註冊，請對方先完成註冊。', 'memberEmailUnregistered'],
+  ['請輸入有效的 Email。', 'validEmailRequired'],
+  ['只有白板擁有者與內部編輯者可管理分享。', 'boardSharingDenied'],
+  ['會員工作階段已變更，請重新整理。', 'accountSessionChanged'],
 ]);
 
 export function boardInviteFailure(issue: unknown, language: Language) {
   const status = (issue as { status?: number } | null)?.status;
   if (status === 401 || (status && status >= 500)) return sharingFailure('invite', issue, language);
-  if (issue instanceof Error && boardInviteErrors.has(issue.message))
-    return sharingFailure('invite', language === 'en' ? new Error(boardInviteErrors.get(issue.message)) : issue, language);
+  const key = issue instanceof Error && boardInviteErrors.get(issue.message);
+  if (key) return sharingFailure('invite', new Error(t(language, key)), language);
   return sharingFailure('invite', undefined, language);
 }
 
@@ -51,7 +69,9 @@ export function sharingFailure(action: SharingAction, issue: unknown, language: 
   } else if (status && status >= 500) {
     detail = en ? 'Refresh and check the result before trying again.' : '服務暫時異常，請先重新整理並確認結果再重試。';
   } else if (issue instanceof Error && !(issue instanceof TypeError) && issue.name === 'Error' && issue.message) {
-    detail = issue.message;
+    const restriction = ['boardSelfPermissionLocked', 'boardOwnerPermissionLocked', 'boardMemberSelectionRequired'] as const;
+    const key = restriction.find(k => issue.message === t('zh-TW', k));
+    detail = key ? t(language, key) : issue.message;
   } else {
     detail = en ? 'Check your connection and refresh before retrying.' : '請檢查網路連線，重新整理並確認結果後再重試。';
   }

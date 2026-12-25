@@ -55,6 +55,18 @@ export function validateExpression(text) {
   try { return typeof text === 'string' && tokens(text).length > 0; } catch { return false; }
 }
 
+// Preserve offsets so transfer can find URL delimiters outside quoted field names.
+export function maskExpressionTokens(text) {
+  let parts;
+  try { parts = tokens(text); } catch { return text; }
+  let masked = '', offset = 0;
+  for (const {start, end} of parts) {
+    masked += text.slice(offset, start) + 'x'.repeat(end - start);
+    offset = end;
+  }
+  return masked + text.slice(offset);
+}
+
 function readPath(value, path) {
   return path.reduce((current, segment) => current !== null && typeof current === 'object' &&
     (typeof segment !== 'number' || Array.isArray(current)) && Object.hasOwn(current, segment) ? current[segment] : undefined, value);

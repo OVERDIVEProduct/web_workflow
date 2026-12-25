@@ -1,4 +1,6 @@
 import { useRef, useState } from "react";
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 import type { WorkflowNode } from "../../types/workflow";
 import { getNodeDefinition } from "../../nodes/registry";
 import { invalidFieldValue } from "../../nodes/shared/FieldValue";
@@ -32,24 +34,34 @@ export function useNodeConfigDraft({
   const appliedConfig = useRef(config);
   const expectedConfig = useRef<Config>({ ...node.data.config });
   const definition = getNodeDefinition(node.type);
+  const { language } = usePreferences();
+  const hasFieldRows = node.type === "set" || node.type === "sort";
 
   const update = (patch: Config) => {
     setConfig((current) => ({ ...current, ...patch }));
     onError("");
   };
 
+  const parseAdvanced = (): Config => {
+    let parsed: unknown;
+    try { parsed = JSON.parse(raw); }
+    catch { throw Error(t(language, "nodeConfigInvalidJson")); }
+    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
+      throw Error(t(language, "nodeConfigInvalidJson"));
+    return parsed as Config;
+  };
+
   const prepareConfig = () => {
-    let next = configRef.current;
-    if (jsonMode) {
-      const parsed: unknown = JSON.parse(raw);
-      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed))
-        throw Error("設定必須是 JSON 物件");
-      next = parsed as Config;
-    } else if (node.type === "manualTrigger") {
+    let next = jsonMode ? parseAdvanced() : configRef.current;
+    if (!jsonMode && node.type === "manualTrigger") {
       next = { ...next, initialItems: JSON.parse(initialText) };
     }
     const prepared = definition?.prepareConfig(next);
-    if (prepared?.error) throw Error(prepared.error);
+    if (prepared?.error) {
+      if (jsonMode && hasFieldRows)
+        throw Error(t(language, node.type === "set" ? "nodeConfigInvalidSetFields" : "nodeConfigInvalidSortFields"));
+      throw Error(prepared.error);
+    }
     return prepared?.config ?? next;
   };
 
@@ -106,18 +118,18 @@ export function useNodeConfigDraft({
       return;
     }
     try {
-      const next: unknown = JSON.parse(raw);
-      if (!next || typeof next !== "object" || Array.isArray(next)) throw Error("設定必須是 JSON 物件");
-      if (Object.hasOwn(next, "conditionVersion")) {
-        const prepared = definition?.prepareConfig(next as Config);
+      // Set and Sort render each row directly. Apply the same checks as autosave before mounting the form.
+      const next = hasFieldRows ? prepareConfig() : parseAdvanced();
+      if (!hasFieldRows && Object.hasOwn(next, "conditionVersion")) {
+        const prepared = definition?.prepareConfig(next);
         if (prepared?.error) throw Error(prepared.error);
       }
-      setConfig(next as Config);
-      if (node.type === "manualTrigger") setInitialText(JSON.stringify((next as Config).initialItems ?? [{}], null, 2));
+      setConfig(next);
+      if (node.type === "manualTrigger") setInitialText(JSON.stringify(next.initialItems ?? [{}], null, 2));
       setJsonMode(false);
       onError("");
     } catch (cause) {
-      onError(cause instanceof Error ? cause.message : "JSON 格式錯誤");
+      onError(cause instanceof Error ? cause.message : t(language, "nodeConfigInvalidJson"));
     }
   };
 

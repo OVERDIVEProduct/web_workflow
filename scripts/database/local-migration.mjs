@@ -82,7 +82,7 @@ export async function localCommand([operation,...rest], shell=process.env) {
   if (!options.password) options.password = await ask('本機 MySQL 密碼（不顯示）　',true);
   if (!options.password) throw Error('未提供密碼，已停止。');
   const confirm = async (text,expected) => {
-    const prompt = /^[0-9a-f]{6}$/i.test(expected) ? '輸入上方 UUID 最後 6 碼確認' : '輸入 '+expected+' 確認';
+    const prompt = '請輸入 '+expected+' 再按 Enter 繼續';
     return (await ask(text+' '+prompt+'，直接按 Enter 取消　')).trim().toLowerCase()===expected.toLowerCase();
   };
   const db = await mysql.createConnection(options);

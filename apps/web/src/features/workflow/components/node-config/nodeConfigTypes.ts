@@ -6,6 +6,8 @@ export type RunEntry = {
   finishedAt?: string;
   errorCode?: string;
   reused?: boolean;
+  usedPinnedData?: boolean;
+  nodeType?: string;
   stepConfigKey?: string;
   snapshotVersion?: ExecutionVersion;
   status: string;

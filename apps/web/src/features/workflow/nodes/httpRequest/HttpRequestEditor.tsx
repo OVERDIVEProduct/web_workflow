@@ -52,6 +52,8 @@ export default function HttpRequestEditor({ workflowId, nodeId, onClose, initial
   const context = parsed.value && typeof parsed.value === "object" && !Array.isArray(parsed.value) ? parsed.value as Record<string, unknown> : {};
 
   const update = (patch: Partial<Config>) => setConfig((current) => ({ ...current, ...patch }));
+  // Only reset forces fixed modes. Older saved expressions can omit their mode.
+  const resetYouBike = () => setConfig({ ...defaults(), urlMode: "fixed", bodyMode: "fixed" });
   useEffect(() => { if (embedded) onConfigChangeRef.current?.(config); }, [config, embedded]);
   useEffect(() => {
     if (embedded) return;
@@ -78,7 +80,7 @@ export default function HttpRequestEditor({ workflowId, nodeId, onClose, initial
           <div className="panel-heading middle"><div className="tabs">{(["Parameters", "Settings"] as const).map((item) => <button key={item} className={tab === item ? "chosen" : ""} onClick={() => setTab(item)}>{item}</button>)}</div>
             <div><button className="execute" disabled={status === "running"} onClick={run}><Play size={14} fill="white" /> Execute step</button>{status === "running" && <button className="cancel" onClick={cancel}>Cancel</button>}</div>
           </div>
-          <div className="config-scroll">{(embedded ? activeTab : tab) === "Parameters" ? <HttpRequestParametersPanel config={config} update={update} embedded={embedded} onExpressionPreview={() => {setExpression(config.url);setPreviewFixed(inferValueMode(config.url,config.urlMode)==="fixed");setPreview(true);}} /> : <HttpRequestNodeSettings config={config} update={update} />}</div>
+          <div className="config-scroll">{(embedded ? activeTab : tab) === "Parameters" ? <HttpRequestParametersPanel config={config} update={update} embedded={embedded} onExpressionPreview={() => {setExpression(config.url);setPreviewFixed(inferValueMode(config.url,config.urlMode)==="fixed");setPreview(true);}} /> : <HttpRequestNodeSettings config={config} update={update} onReset={resetYouBike} />}</div>
         </section>
         <HttpRequestResultPanel result={result} status={status} error={error} context={context} resetToken={pageReset} />
       </div>

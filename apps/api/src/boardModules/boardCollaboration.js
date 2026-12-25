@@ -125,7 +125,8 @@ export class BoardCollaborationRooms {
   #deleted = new Set();
   #closed = false;
 
-  constructor(service, { snapshotInterval = SNAPSHOT_INTERVAL, onBroadcast } = {}) {
+  constructor(service, { snapshotInterval = SNAPSHOT_INTERVAL, idleRoomMs = 300_000, onBroadcast } = {}) {
+    this.idleRoomMs = idleRoomMs;
     this.service = service;
     this.snapshotInterval = snapshotInterval;
     this.pipeline = createBoardYjsPersistencePipeline(service, {
@@ -173,6 +174,7 @@ export class BoardCollaborationRooms {
     if (current) {
       await this.service.loadBoard(boardId, actor);
       if (current.invalid || this.#rooms.get(boardId) !== current) return this.open(boardId, actor);
+      this.#scheduleRelease(current);
       return current;
     }
     const loading = this.#rooms.get(`loading:${boardId}`);
@@ -220,7 +222,8 @@ export class BoardCollaborationRooms {
         },
         snapshotRevision: Number(recovery.snapshot?.revision ?? 0), updateSeq: Number(recovery.updates.at(-1)?.updateSeq ?? recovery.snapshot?.throughUpdateSeq ?? 0),
         boardRevision: Number(board.revision ?? 0),
-        updateCount: 0, updateBytes: 0, tail: Promise.resolve(), awareness: new awarenessProtocol.Awareness(doc), clientOwners: new Map(),
+        boardId, updateCount: recovery.updates.length, updateBytes: replayBytes,
+        tail: Promise.resolve(), awareness: new awarenessProtocol.Awareness(doc), clientOwners: new Map(),
       };
       diagnostic("yjs.recovered", {
         boardId, updateCount: recovery.updates.length, updateBytes: replayBytes,
@@ -239,6 +242,7 @@ export class BoardCollaborationRooms {
         for (const socket of room.connections) if (socket !== origin && socket.readyState === WebSocket.OPEN) sendCollaborationFrame(socket, message);
       });
       this.#rooms.set(boardId, room);
+      this.#scheduleRelease(room);
       return room;
     })();
     this.#rooms.set(`loading:${boardId}`, promise);
@@ -246,8 +250,25 @@ export class BoardCollaborationRooms {
     finally { this.#rooms.delete(`loading:${boardId}`); }
   }
 
+  #scheduleRelease(room) {
+    if (room.invalid || room.connections.size) return;
+    clearTimeout(room.idleTimer);
+    const timer = setTimeout(async () => {
+      // Wait for durable writes and snapshots, including work queued while waiting.
+      const tail = room.tail;
+      await tail;
+      if (room.invalid || room.idleTimer !== timer || room.connections.size) return;
+      if (tail !== room.tail) return this.#scheduleRelease(room);
+      this.#invalidate(room.boardId, room);
+    }, this.idleRoomMs);
+    room.idleTimer = timer;
+    timer.unref?.();
+  }
+
   attach(boardId, room, socket) {
     if (room.invalid) { socket.close(1012, "Room must reconnect"); return; }
+    clearTimeout(room.idleTimer);
+    room.idleTimer = undefined;
     room.connections.add(socket);
     socket.awarenessClientIds = new Set();
     // Raw Yjs updates can contain comments even if the viewer hides its UI.
@@ -277,6 +298,7 @@ export class BoardCollaborationRooms {
     for (const id of owned) room.clientOwners.delete(id);
     socket.awarenessClientIds?.clear();
     if (!room.invalid && owned.length) awarenessProtocol.removeAwarenessStates(room.awareness, owned, socket);
+    this.#scheduleRelease(room);
   }
 
   #disconnect(room, socket, code, reason) {
@@ -405,6 +427,7 @@ export class BoardCollaborationRooms {
 
   #invalidate(boardId, room, code = 1012) {
     if (room.invalid) return;
+    clearTimeout(room.idleTimer);
     room.invalid = true;
     if (this.#rooms.get(boardId) === room) this.#rooms.delete(boardId);
     for (const socket of room.connections) {
@@ -445,6 +468,7 @@ export class BoardCollaborationRooms {
     this.#closed = true;
     for (const [key, room] of this.#rooms) {
       if (key.startsWith("loading:")) continue;
+      clearTimeout(room.idleTimer);
       room.invalid = true;
       for (const socket of room.connections) {
         awarenessProtocol.removeAwarenessStates(room.awareness, [...(socket.awarenessClientIds ?? [])], socket);
@@ -486,6 +510,7 @@ export class BoardCollaborationRooms {
     this.#deleted.add(boardId);
     const room = this.#rooms.get(boardId);
     if (!room || room instanceof Promise) { this.#rooms.delete(`loading:${boardId}`); this.#rooms.delete(boardId); return; }
+    clearTimeout(room.idleTimer);
     room.invalid = true;
     for (const socket of room.connections) {
       awarenessProtocol.removeAwarenessStates(room.awareness, [...(socket.awarenessClientIds ?? [])], socket);

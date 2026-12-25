@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { usePreferences } from '../preferences/preferences';
 import { t } from '../preferences/translations';
 
-export default function TeamDialog({ title, action, onClose, onSubmit, children, disabled = false, danger = false }: {
+export default function TeamDialog({ title, action, onClose, onSubmit, children, disabled = false, danger = false, closeOnSubmit = true }: {
   title: string;
   action: string;
   onClose: () => void;
@@ -10,6 +10,7 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
   children: ReactNode;
   disabled?: boolean;
   danger?: boolean;
+  closeOnSubmit?: boolean;
 }) {
   const { language } = usePreferences();
   const ref = useRef<HTMLDialogElement>(null);
@@ -19,12 +20,12 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (loading) return;
+    if (loading || disabled) return;
     setLoading(true);
     setError('');
     try {
       await onSubmit(new FormData(event.currentTarget));
-      onClose();
+      if (closeOnSubmit) onClose();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t(language, 'saveFailedRetry'));
     } finally {

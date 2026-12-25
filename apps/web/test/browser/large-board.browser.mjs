@@ -11,6 +11,7 @@ import { localBoards } from './board-lock-local.mjs';
 
 const production = process.argv.includes('--production');
 const mixed = process.argv.includes('--mixed');
+const drag = process.argv.includes('--drag');
 const noEdges = process.argv.includes('--no-edges');
 const visibleOnly = process.argv.includes('--visible-only');
 const captureTrace = process.argv.includes('--trace');
@@ -161,6 +162,27 @@ try {
       ...frames,commits:production ? null : commits.length,
       reactDurationMs:production ? null : commits.reduce((sum,item)=>sum+item.actualDuration,0),
       taskDurationMs,longTasks:longTasks.length,maxLongTaskMs:Math.max(0,...longTasks),heapAfterGcBytes:usedSize}));
+    if (drag) {
+      // Pick a visible note whose center is not covered by another node or panel.
+      await page.waitForTimeout(300);
+      const target = await page.evaluate(() => {
+        for (const node of document.querySelectorAll('.react-flow__node-stickyNote')) {
+          const box = node.getBoundingClientRect();
+          const x = box.x + box.width / 2, y = box.y + box.height / 2;
+          if (x < 250 || y < 160 || x > innerWidth - 250 || y > innerHeight - 200) continue;
+          if (node.contains(document.elementFromPoint(x, y))) return { id: node.dataset.id, x, y };
+        }
+      });
+      assert(target, 'Expected a visible draggable note');
+      await page.mouse.move(target.x, target.y);
+      const startDrag = performance.now();
+      await page.mouse.down();
+      await page.mouse.move(target.x + 80, target.y + 50, { steps: 10 });
+      await page.mouse.up();
+      const moved = await page.locator(`.react-flow__node[data-id="${target.id}"]`).boundingBox();
+      assert(moved && moved.x + moved.width / 2 > target.x + 20, 'Drag must move the note');
+      console.log(JSON.stringify({ objects: size, dragMs: performance.now() - startDrag }));
+    }
     if (checkViewport) {
       await page.evaluate(async () => {
         await window.fixtureFlow.setViewport({x:0,y:0,zoom:1});
