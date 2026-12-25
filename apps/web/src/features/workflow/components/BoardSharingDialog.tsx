@@ -14,8 +14,9 @@ import {
   type Permission,
 } from '../api/boardSharing';
 import { metadataChanged } from '../api/metadataEvents';
-import { boardInviteFailure, sharingFailure, sharingSuccess, type SharingAction } from '../sharingFeedback';
+import { boardInviteFailure, boardRecipientIssue, sharingFailure, sharingSuccess, type SharingAction } from '../sharingFeedback';
 import { accountChanged, getRegisteredAccountId } from '../../profile/api/registrationApi';
+import { getAccountSession } from '../../profile/accountSessionStore';
 import { ROUTES } from '../../../app/routes';
 import { usePreferences } from '../../preferences/preferences';
 import { t } from '../../preferences/translations';
@@ -54,6 +55,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
   const { language } = usePreferences();
   const tr = (zh: string, en: string) => (language === 'en' ? en : zh);
   const ref = useRef<HTMLDialogElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
   const reviewRow = useRef<HTMLDivElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const located = useRef(false);
@@ -87,9 +89,11 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
       if (ticket !== epoch.current) return;
       setSharing(undefined);
       confirm(undefined);
-      setLoadError(issue instanceof Error ? issue.message : '無法取得分享設定');
+      setLoadError((issue as { status?: number })?.status === 403
+        ? t(language, 'boardSharingDenied')
+        : issue instanceof Error ? issue.message : t(language, 'shareSettingsLoadFailed'));
     }
-  }, [boardId, principal, confirm]);
+  }, [boardId, principal, confirm, language]);
   useEffect(() => {
     ref.current?.showModal();
     void reload();
@@ -132,15 +136,22 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
       try {
         const registered = await checkBoardRegistration(boardId, email, principal, signal);
         if (!signal.aborted) setCheck({ email, status: registered ? 'registered' : 'unregistered' });
-      } catch {
-        if (!signal.aborted) setCheck({ email, status: 'error' });
+      } catch (issue) {
+        if (signal.aborted) return;
+        const status = (issue as { status?: number })?.status;
+        if (status === 401 || status === 403) {
+          ++epoch.current;
+          setSharing(undefined);
+          confirm(undefined);
+          setLoadError(t(language, status === 403 ? 'boardSharingDenied' : 'accountSessionChanged'));
+        } else setCheck({ email, status: 'error' });
       }
     }, 600);
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [boardId, email, principal, registration, canCheck]);
+  }, [boardId, email, principal, registration, canCheck, confirm, language]);
 
   function changeAddress(value: string) {
     if (invitationEmail(value) !== email) setCheck(undefined);
@@ -175,16 +186,32 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
     confirm({ title, detail: `「${boardName}」 · ${who}`, label, execute: () => void run(task, action) });
   }
   const restricted = sharing?.accessMode === '僅限指定成員';
-  const fixed = (m: BoardSharing['members'][number]) => m.currentRole === 'owner';
-  const canInvite = !!email && registration === 'registered';
+  function submitInvitation() {
+    if (pending.current || !sharing) return;
+    setError('');
+    setNotice('');
+    if (!email) {
+      setShowInvalid(true);
+      emailInput.current?.focus();
+      return;
+    }
+    // The inline status also covers the debounce interval, failures and retries.
+    if (registration !== 'registered') return;
+    const session = getAccountSession();
+    const ownEmail = session.status === 'member' && session.profile.id === principal ? session.profile.email : undefined;
+    const issue = boardRecipientIssue(email, ownEmail, sharing);
+    if (issue) {
+      setError(t(language, issue));
+      return;
+    }
+    void run(() => inviteBoardGuest(boardId, email, permission, duration, principal), 'invite');
+  }
   function registrationMessage() {
-    if (!email) return showInvalid ? t(language, 'validEmailRequired') : '';
-    if (registration === 'registered') return tr('此 Email 已註冊。', 'This email is registered.');
-    if (registration === 'unregistered')
-      return tr('此 Email 尚未註冊，請對方先完成註冊。', 'This email is not registered. Ask them to register first.');
-    if (registration === 'error')
-      return tr('暫時無法確認會員資格，請稍後再試。', 'Unable to check registration right now. Please try again later.');
-    return tr('正在確認會員資格…', 'Checking registration…');
+    if (!email) return showInvalid ? t(language, address.trim() ? 'validEmailRequired' : 'boardInviteEmailRequired') : '';
+    if (registration === 'registered') return t(language, 'boardInviteRegistered');
+    if (registration === 'unregistered') return t(language, 'memberEmailUnregistered');
+    if (registration === 'error') return t(language, 'boardInviteCheckFailed');
+    return t(language, 'boardInviteChecking');
   }
   function saveRule(id: string, allow: boolean, role?: Permission, mode = sharing!.accessMode) {
     const data = sharing!;
@@ -288,12 +315,13 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
             noValidate
             onSubmit={(event) => {
               event.preventDefault();
-              if (canInvite) void run(() => inviteBoardGuest(boardId, email, permission, duration, principal), 'invite');
+              submitInvitation();
             }}
           >
             <label>
               {t(language, 'inviteMember')}
               <input
+                ref={emailInput}
                 className="field-control"
                 type="email"
                 required
@@ -304,14 +332,13 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                 value={address}
                 maxLength={254}
                 onChange={(e) => changeAddress(e.target.value)}
-                onBlur={() => setShowInvalid(!!address.trim() && !email)}
+                onBlur={() => { if (address.trim() && !email) setShowInvalid(true); }}
               />
             </label>
             <label>
               {t(language, 'boardPermission')}
               <select
                 className="field-control"
-                disabled={!canInvite}
                 value={permission}
                 onChange={(e) => setPermission(e.target.value as Permission)}
               >
@@ -322,7 +349,6 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
               {t(language, 'invitationDuration')}
               <select
                 className="field-control"
-                disabled={!canInvite}
                 value={duration}
                 onChange={(e) => setDuration(e.target.value as BoardInviteDuration)}
               >
@@ -333,14 +359,14 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                 <option value="forever">{t(language, 'neverExpires')}</option>
               </select>
             </label>
-            <button type="submit" className="primary-button" disabled={!canInvite}>
+            <button type="submit" className="primary-button">
               {t(language, 'sendInvitation')}
             </button>
             <div className="share-email-status">
               <span id="board-invite-status" role="status">{registrationMessage()}</span>
               {registration === 'error' && (
                 <button type="button" className="team-secondary" onClick={() => setCheck(undefined)}>
-                  {tr('重新確認', 'Check again')}
+                  {t(language, 'boardInviteCheckAgain')}
                 </button>
               )}
             </div>
@@ -377,18 +403,33 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
           )}
           <h3>{t(language, 'authorizedMembers')}</h3>
           {sharing.members.map((m) => {
-            const locked = fixed(m) || m.userId === principal;
-            const checked = sharing.allowedMemberIds.includes(m.userId) || locked;
+            const locked = m.currentRole === 'owner' ? 'boardOwnerPermissionLocked'
+              : m.userId === principal ? 'boardSelfPermissionLocked' : undefined;
+            const checked = sharing.allowedMemberIds.includes(m.userId) || !!locked;
+            const restriction = locked ?? (restricted && !checked ? 'boardMemberSelectionRequired' : undefined);
+            const roleLabelText = t(language, 'boardPermissionForEmail', { email: m.email });
             const role = sharing.memberPermissions.find((p) => p.userId === m.userId)?.permission;
+            const roleText = t(language, role === '編輯者' ? 'roleEditor' : role === '檢視者' ? 'roleViewer' : 'inheritTeamRole');
+            const explain = () => {
+              if (restriction && !pending.current) {
+                setNotice('');
+                setError(t(language, restriction));
+              }
+            };
             return (
               <div className="share-row" key={m.userId}>
                 {restricted && (
                   <input
                     aria-label={m.email}
                     type="checkbox"
-                    disabled={locked}
+                    aria-disabled={locked ? true : undefined}
+                    readOnly={!!locked}
                     checked={checked}
-                    onChange={(e) =>
+                    onClick={locked ? (event) => { event.preventDefault(); explain(); } : undefined}
+                    onKeyDown={locked ? (event) => {
+                      if (event.key === 'Enter') { event.preventDefault(); explain(); }
+                    } : undefined}
+                    onChange={locked ? undefined : (e) =>
                       e.target.checked
                         ? void run(() => saveRule(m.userId, true))
                         : verify(
@@ -404,18 +445,29 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                   person={m}
                   detail={tr('團隊', 'Team ') + m.role + ' · ' + tr('白板', 'Board ') + roleLabel(m.currentRole)}
                 />
-                <select
-                  aria-label={t(language, 'boardPermissionForEmail', { email: m.email })}
-                  disabled={locked || (restricted && !checked)}
-                  value={restricted && !checked ? '' : (role ?? '')}
-                  onChange={(e) => {
-                    const value = e.target.value as Permission;
-                    void run(() => saveRule(m.userId, checked, value));
-                  }}
-                >
-                  <option value="">{t(language, 'inheritTeamRole')}</option>
-                  {choices}
-                </select>
+                {restriction ? (
+                  <button
+                    type="button"
+                    className="share-restricted-role"
+                    aria-label={roleLabelText}
+                    aria-disabled="true"
+                    onClick={explain}
+                  >
+                    {roleText}
+                  </button>
+                ) : (
+                  <select
+                    aria-label={roleLabelText}
+                    value={role ?? ''}
+                    onChange={(e) => {
+                      const value = e.target.value as Permission;
+                      void run(() => saveRule(m.userId, checked, value));
+                    }}
+                  >
+                    <option value="">{t(language, 'inheritTeamRole')}</option>
+                    {choices}
+                  </select>
+                )}
               </div>
             );
           })}

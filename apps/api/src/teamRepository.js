@@ -1,6 +1,7 @@
 import { checkName, prepareNameWrite } from './resourceNames.js';
 import { randomUUID } from 'node:crypto';
 import { projectAccess } from "./projectAccess.js";
+import { membershipVersionSql } from './teamMembership.js';
 
 const managers = new Set(['擁有者','管理員','owner','admin']);
 const editors = new Set(['編輯者','editor','成員','member']);
@@ -29,6 +30,16 @@ export function invitationDays(value='7d') {
   if(typeof value!=='string'||!Object.hasOwn(teamInvitationDays,value)) fail(400,'邀請期限無效。');
   return teamInvitationDays[value];
 }
+// Called under the team lock, on removal or before inserting a missing membership.
+// Only board_member_rules belong to a team roster. Independent shares live in board_members.
+async function expireTeamGrants(db,teamId,userId) {
+  await db.execute(`DELETE pm FROM project_members pm JOIN projects p ON p.id=pm.project_id
+    WHERE pm.user_id=? AND pm.source='team' AND p.team_id=?`,[userId,teamId]);
+  await db.execute(`DELETE r FROM board_member_rules r JOIN boards b ON b.id=r.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    WHERE r.user_id=? AND COALESCE(b.direct_team_id,p.team_id)=?`,[userId,teamId]);
+}
+
 export function createTeamRepository(pool, {journal}={}) {
   async function transaction(work, nameWrite=false) {
     const db=await pool.getConnection();
@@ -59,7 +70,7 @@ export function createTeamRepository(pool, {journal}={}) {
     for(const t of teams) {
       const guard=`EXISTS (SELECT 1 FROM teams a LEFT JOIN team_members m ON m.team_id=a.id AND m.user_id=? WHERE a.id=? AND (a.owner_user_id=? OR m.user_id IS NOT NULL))`;
       const args=[t.id,actor.id,t.id,actor.id];
-      const roster=await rows(pool,`SELECT m.user_id AS userId,u.email,u.display_name AS name,m.role,m.created_at AS createdAt FROM team_members m JOIN user_accounts u ON u.id=m.user_id WHERE m.team_id=? AND ${guard} ORDER BY u.email`,args);
+      const roster=await rows(pool,`SELECT m.user_id AS userId,u.email,u.display_name AS name,m.role,m.created_at AS createdAt,${membershipVersionSql} AS membershipVersion FROM team_members m JOIN user_accounts u ON u.id=m.user_id WHERE m.team_id=? AND ${guard} ORDER BY u.email`,args);
       t.members=roster.map(m=>({...m,role:m.userId===t.ownerUserId?'擁有者':roleLabel(m.role),rawRole:m.role,createdAt:ms(m.createdAt)}));
       const projects=await rows(pool,`SELECT p.id,p.team_id AS teamId,p.name,p.description,p.priority,p.created_at AS createdAt,p.visibility AS projectVisibility,p.owner_user_id AS projectOwnerId,pm.role AS projectRole,pm.source AS projectMemberSource,t.owner_user_id AS ownerId,tm.role AS teamRole FROM projects p LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=? JOIN teams t ON t.id=p.team_id LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=? WHERE p.team_id=? AND (t.owner_user_id=? OR tm.user_id IS NOT NULL) ORDER BY p.created_at DESC`,[actor.id,actor.id,t.id,actor.id]);
       t.projects=projects.filter(p=>projectAccess(p,actor.id).canView);
@@ -112,8 +123,10 @@ export function createTeamRepository(pool, {journal}={}) {
     if(userId===team.owner_user_id||userId===actor.id||managers.has(target.role)) fail(403,'不能修改擁有者、管理者或自己的團隊角色。');
     if(removeMember && await one(db,'SELECT id FROM projects WHERE team_id=? AND owner_user_id=? LIMIT 1 FOR UPDATE',[id,userId])) fail(409,'此成員仍是專案擁有者，請先重新指派。');
     const before=await capture(db,id,[userId]);
-    if(removeMember) await db.execute('DELETE FROM team_members WHERE team_id=? AND user_id=?',[id,userId]);
-    else await db.execute('UPDATE team_members SET role=? WHERE team_id=? AND user_id=?',[role,id,userId]);
+    if(removeMember) {
+      await expireTeamGrants(db,id,userId);
+      await db.execute('DELETE FROM team_members WHERE team_id=? AND user_id=?',[id,userId]);
+    } else await db.execute('UPDATE team_members SET role=? WHERE team_id=? AND user_id=?',[role,id,userId]);
     await record(db,actor,id,removeMember?'team.member.removed':'team.member.role.changed',before,{userId,oldRole:target.role,newRole:removeMember?null:role});
     return {ok:true};
   });}
@@ -122,17 +135,20 @@ export function createTeamRepository(pool, {journal}={}) {
   async function inbox(actor) {return rows(pool,`SELECT i.id,i.team_id AS teamId,t.name AS teamName,i.invitee_email AS email,i.role,i.status,i.created_at AS createdAt,i.expires_at AS expiresAt,(${verifiedEmail}) AS emailVerified, 1 AS canAccept
     FROM team_invitations i JOIN teams t ON t.id=i.team_id JOIN user_accounts u ON u.id=?
     WHERE (i.invited_user_id=u.id OR (i.invited_user_id IS NULL AND i.invitee_email=LOWER(u.email) AND ${verifiedEmail})) AND i.invitee_email=LOWER(u.email) AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) ORDER BY i.created_at DESC`,[actor.id]);}
-  async function respond(actor,inviteId,accept) {return transaction(async db=>{
-    // Read only the routing ID, then acquire the team lock before the invitation lock (same order as sender).
-    const route=await one(db,'SELECT team_id FROM team_invitations WHERE id=?',[inviteId]);
+  async function respond(actor,inviteId,accept) {
+    // Resolve routing outside the transaction so its consistent reads start after the team lock.
+    const route=await one(pool,'SELECT team_id FROM team_invitations WHERE id=?',[inviteId]);
     if(!route) fail(404,'找不到有效邀請。');
+    return transaction(async db=>{
     await lockTeam(db,route.team_id);
     const item=await one(db,`SELECT i.*,u.email AS current_email,(${verifiedEmail}) AS email_verified FROM team_invitations i JOIN user_accounts u ON u.id=? WHERE i.id=? AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) FOR UPDATE`,[actor.id,inviteId]);
-    if(!item||item.invitee_email!==normalizeTeamEmail(item.current_email)||(item.invited_user_id?item.invited_user_id!==actor.id:!item.email_verified)) fail(404,'找不到有效邀請。');
+    if(!item||item.team_id!==route.team_id||item.invitee_email!==normalizeTeamEmail(item.current_email)||(item.invited_user_id?item.invited_user_id!==actor.id:!item.email_verified)) fail(404,'找不到有效邀請。');
     const before=await capture(db,item.team_id,accept?[actor.id]:undefined);
     if(accept) {
       if(!validRoles.has(item.role)) fail(409,'邀請角色無效。');
-      if(await one(db,'SELECT 1 FROM team_members WHERE team_id=? AND user_id=?',[item.team_id,actor.id])) fail(409,'已是團隊成員，不能重複接受。');
+      if(await one(db,'SELECT 1 FROM team_members WHERE team_id=? AND user_id=? FOR UPDATE',[item.team_id,actor.id])) fail(409,'已是團隊成員，不能重複接受。');
+      // Older versions left orphaned team grants behind. Never run on a role change.
+      await expireTeamGrants(db,item.team_id,actor.id);
       await db.execute('INSERT INTO team_members(team_id,email,role,user_id) VALUES (?,?,?,?)',[item.team_id,item.invitee_email,item.role,actor.id]);
     }
     if(accept&&!item.email_verified) {

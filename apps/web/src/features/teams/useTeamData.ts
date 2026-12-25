@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { readTeamData, refreshTeamData, teamDataChanged, teamStatus } from './teamStore.ts';
+import { getTeamInvitations, invalidateTeamManagement, readTeamData, refreshTeamData, resetTeamData, teamDataChanged, teamStatus, type Team, type TeamInvitation } from './teamStore.ts';
 export function useTeamData() {
   const [,render]=useState(0);
   useEffect(()=>{
@@ -11,4 +11,65 @@ export function useTeamData() {
     return()=>{window.removeEventListener(teamDataChanged,update);window.removeEventListener('focus',focus);};
   },[]);
   return {data:readTeamData(),...teamStatus()};
+}
+
+// Expiration itself does not emit a metadata event. Re-render at the next
+// deadline, including for an inbox or confirmation left open in another tab.
+export function usePendingTeamInvitations(invitations: TeamInvitation[] = []) {
+  const [tick, render] = useState(0);
+  const now = Date.now();
+  const pending = invitations.filter(item => item.status === 'pending' &&
+    (!item.expiresAt || Date.parse(item.expiresAt) > now));
+  const next = pending.reduce((time, item) => item.expiresAt ? Math.min(time, Date.parse(item.expiresAt)) : time, Infinity);
+  useEffect(() => {
+    if (!Number.isFinite(next)) return;
+    const timer = window.setTimeout(() => render(n => n + 1), Math.min(2_147_483_647, next - Date.now() + 1));
+    return () => window.clearTimeout(timer);
+  }, [next, tick]);
+  return pending;
+}
+
+export function useTeamManagement(team: Team, loading: boolean, onClose: () => void) {
+  // Publish each roster together with a subsequent manager-only invitation read.
+  // Do not combine a new roster with an old set of revoke buttons.
+  const [snapshot, setSnapshot] = useState({ members: team.members, invitations: [] as TeamInvitation[] });
+  const [failed, setFailed] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [unconfirmed, setUnconfirmed] = useState(false);
+  useEffect(() => {
+    if (loading) return;
+    let active = true;
+    setChecking(true);
+    void getTeamInvitations(team.id).then(invitations => {
+      if (!active) return;
+      setSnapshot({ members: team.members, invitations });
+      setFailed(false);
+      setUnconfirmed(false);
+    }).catch(issue => {
+      if (!active) return;
+      if (issue.status === 401) {
+        resetTeamData(issue.message);
+      } else if (issue.status === 403 || issue.status === 404) {
+        onClose();
+        invalidateTeamManagement(team, issue.status);
+      } else {
+        setFailed(true);
+      }
+    }).finally(() => { if (active) setChecking(false); });
+    return () => { active = false; };
+  }, [team, loading, onClose]);
+
+  // AppLayout already refreshes the store on metadata, focus and visibility
+  // changes. Cover missed events only while the management dialog is visible.
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      if (document.visibilityState === 'visible') void refreshTeamData();
+    }, 30_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return {
+    members: snapshot.members,
+    invitations: usePendingTeamInvitations(snapshot.invitations),
+    failed, unconfirmed, setUnconfirmed, checking: loading || checking,
+  };
 }

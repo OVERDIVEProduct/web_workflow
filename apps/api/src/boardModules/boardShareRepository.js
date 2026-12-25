@@ -2,6 +2,7 @@ import { boardRequests, avatarSql } from './boardAccessRequests.js';
 import { createHash, randomUUID } from 'node:crypto';
 import { createTeamBoardAclAdapter } from './teamBoardAcl.js';
 import { teamVerifiedEmailSql, invitationDays } from '../teamRepository.js';
+import { membershipVersionSql } from '../teamMembership.js';
 import { isValidEmail } from '../registerAccount.js';
 
 import { boardAccessMode } from './boardAccessMode.js';
@@ -22,7 +23,12 @@ function invitationEmail(value) {
 export function boardInvitationDays(value = '24h') { return invitationDays(value); }
 
 const readRules=async(db,boardId)=>await rows(db,`SELECT r.user_id AS userId,LOWER(u.email) AS email,r.is_allowed,r.role_override AS permission FROM board_member_rules r JOIN user_accounts u ON u.id=r.user_id WHERE r.board_id=? ORDER BY u.email`,[boardId]);
-const version=(mode,rules)=>createHash("sha256").update(JSON.stringify([mode,rules])).digest("hex");
+const readMembers=(db,teamId)=>rows(db,`SELECT m.user_id AS userId,LOWER(u.email) AS email,m.role,u.display_name AS name,${avatarSql},${membershipVersionSql} AS membershipVersion
+  FROM team_members m JOIN user_accounts u ON u.id=m.user_id WHERE m.team_id=? ORDER BY u.email`,[teamId]);
+// Even a board without overrides must reject an old form after someone leaves and rejoins.
+const version=(mode,rules,teamId,members)=>createHash('sha256').update(JSON.stringify([
+  mode,rules,teamId,members.map(m=>[m.userId,m.membershipVersion])
+])).digest('hex');
 async function context(db, boardId, userId, accessModeStorage) {
   return one(db, `SELECT b.created_by_user_id AS creatorId,
       b.owner_user_id AS boardOwnerId,b.name AS boardName,u.email AS creatorEmail,COALESCE(b.direct_team_id,p.team_id) AS teamId,
@@ -102,7 +108,9 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
     return transaction(boardId,actor,async(db,a)=>{
     const b=await manager(db,boardId,a);
     const rules=await readRules(db,boardId);
-    const members=b.teamId?await rows(db,`SELECT m.user_id AS userId,LOWER(u.email) AS email,m.role,u.display_name AS name,${avatarSql} FROM team_members m JOIN user_accounts u ON u.id=m.user_id WHERE m.team_id=? ORDER BY u.email`,[b.teamId]):[];
+    const members=b.teamId?await readMembers(db,b.teamId):[];
+    const revision=version(b.accessMode,rules,b.teamId,members);
+    for(const member of members) delete member.membershipVersion;
     // Display current active grant, not the invitation's former role, and retain history in MySQL.
     const guests=await rows(db,`SELECT i.id,i.invited_user_id AS userId,u.email,COALESCE(m.role,i.role) AS permission,
       i.status,i.expires_at AS expiresAt,i.created_at AS createdAt,u.display_name AS name,${avatarSql} FROM board_invitations i JOIN user_accounts u ON u.id=i.invited_user_id
@@ -116,7 +124,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
     const roles = await acl.getBoardRoles(db, subjects);
     const byId = new Map(subjects.map(({userId},i) => [userId, roles[i]]));
     for(const person of people) person.currentRole = byId.get(person.userId);
-    return {boardName:b.boardName,version:version(b.accessMode,rules),requests:pendingRequests,teamId:b.teamId??null,accessMode:b.accessMode,allowedMemberIds:rules.filter(r=>Number(r.is_allowed)===1).map(r=>r.userId),allowedMembers:rules.filter(r=>Number(r.is_allowed)===1).map(r=>r.email),memberPermissions:rules.filter(r=>r.permission&&(b.accessMode!==RESTRICTED||Number(r.is_allowed)===1)).map(({userId,email,permission})=>({userId,email,permission})),createdByEmail:normalizeShareEmail(b.creatorEmail),creatorId:b.creatorId,members,guests,staleRules:rules.filter(r=>!memberIds.has(r.userId)).map(({userId,email})=>({userId,email}))};
+    return {boardName:b.boardName,version:revision,requests:pendingRequests,teamId:b.teamId??null,accessMode:b.accessMode,allowedMemberIds:rules.filter(r=>Number(r.is_allowed)===1).map(r=>r.userId),allowedMembers:rules.filter(r=>Number(r.is_allowed)===1).map(r=>r.email),memberPermissions:rules.filter(r=>r.permission&&(b.accessMode!==RESTRICTED||Number(r.is_allowed)===1)).map(({userId,email,permission})=>({userId,email,permission})),createdByEmail:normalizeShareEmail(b.creatorEmail),creatorId:b.creatorId,members,guests,staleRules:rules.filter(r=>!memberIds.has(r.userId)).map(({userId,email})=>({userId,email}))};
     });
   }
   async function updateRules(actor,boardId,body){
@@ -124,22 +132,44 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       const b=await manager(db,boardId,a),mode=body.accessMode;
       if(!b.teamId)fail(400,'未分類白板不設定團隊內部權限。');
       if(![TEAM_ACCESS,RESTRICTED].includes(mode))fail(400,'白板存取模式無效。');
-      if(body.version!==undefined&&body.version!==version(b.accessMode,await readRules(db,boardId)))fail(409,'權限已變更，請依最新設定重新操作。');
+      const rules=await readRules(db,boardId);
+      const members=await readMembers(db,b.teamId);
+      if(body.version!==version(b.accessMode,rules,b.teamId,members))fail(409,'權限已變更，請依最新設定重新操作。');
       // Never turn a stale email from a previously loaded roster into a new member ID.
       const allowed=body.allowedMemberIds,overrides=body.memberPermissions;
       const validId=id=>typeof id==='string'&&id.length>0&&id.length<=36;
       if(!Array.isArray(allowed)||!Array.isArray(overrides)||allowed.length+overrides.length>1000||allowed.some(id=>!validId(id))||overrides.some(r=>!validId(r?.userId)))fail(400,'成員權限必須以會員 ID 指定。');
       const map=new Map();
       const add=(id,patch)=>map.set(id,{...(map.get(id)??{allowed:0,role:null}),...patch});
-      for(const id of allowed)add(id,{allowed:1});for(const r of overrides){
-        const role=validRole(r.permission);
-        if(mode!==RESTRICTED||map.has(r.userId))add(r.userId,{role});
+      for(const id of allowed)add(id,{allowed:1});
+      for(const r of overrides)add(r.userId,{role:validRole(r.permission)});
+      // Check both new and omitted rows against the same effective owner ACL
+      // as sharing(). A manager can be promoted while an old rule still exists.
+      const previous=new Map(rules.map(r=>[r.userId,r]));
+      const affected=members.filter(m=>previous.has(m.userId)||map.has(m.userId));
+      const roles=await acl.getBoardRoles(db,affected.map(({userId,email})=>({boardId,userId,email})));
+      const locked=new Set();
+      for(const [index,{userId}] of affected.entries()){
+        const owner=roles[index]==='owner';
+        if(!owner&&userId!==a.id)continue;
+        const old=previous.get(userId),next=map.get(userId);
+        const selected=Number(old?.is_allowed)===1;
+        const shownRole=b.accessMode===RESTRICTED&&!selected?null:(old?.permission??null);
+        const autoSelect=mode===RESTRICTED&&userId===a.id;
+        const clearingList=b.accessMode===RESTRICTED&&mode===TEAM_ACCESS&&!next?.allowed;
+        if(shownRole!==(next?.role??null)||(!autoSelect&&!clearingList&&selected!==Boolean(next?.allowed)))
+          fail(403,owner?'無法在此變更白板擁有者的權限。':'無法在此變更自己的白板權限。');
+        // Preserve locked rows even if a mode switch hides their values.
+        locked.add(userId);
+        if(old)add(userId,{allowed:Number(selected),role:old.permission});
       }
       if(mode===RESTRICTED)add(a.id,{allowed:1});
+      const memberIds=new Set(members.map(m=>m.userId));
       const prepared=[];
       for(const [id,rule] of map){
-        const c=await context(db,boardId,id,accessModeStorage);
-        if(!c||!(c.teamRole||c.ownerId===id))fail(400,'只能設定目前團隊成員；請移除已離隊的舊規則。');
+        if(mode===RESTRICTED&&!rule.allowed&&!locked.has(id))continue;
+        if(!memberIds.has(id)&&!(id===b.ownerId&&id===a.id&&mode===RESTRICTED&&!rule.role))
+          fail(400,'只能設定目前團隊成員；請移除已離隊的舊規則。');
         prepared.push([boardId,id,rule.allowed,rule.role]);
       }
       await accessModeStorage.write(db,boardId,mode);
