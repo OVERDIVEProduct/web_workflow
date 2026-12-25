@@ -23,7 +23,7 @@ try {
   const results = new Map();
   let empty = false;
   let rejectRun = false;
-  const fetchImpl = url => empty
+  let fetchImpl = url => empty
     ? new Response(JSON.stringify({ products: [{ price: 12, active: false }] }))
     : fetchProducts(url);
   await page.route("**/*", async route => {
@@ -48,16 +48,18 @@ try {
   await page.routeWebSocket("**/*", ws => ws.close());
   await page.goto(base + "workflows/demo");
   await page.locator(".editor-run-button").waitFor();
-  await page.evaluate(async graph => {
-    const { createLocalBoard } = await import("/src/features/workflow/boards.ts");
-    const id = "local-s21";
-    graph.nodes.forEach((n, i) => {
-      n.position = { x: 120 + i % 3 * 310, y: 120 + Math.floor(i / 3) * 180 };
-      n.data.label = n.type;
-    });
-    await createLocalBoard({ id, name: "S21", storage: "local", owner: "self", createdAt: 1 }, { ...graph, id });
-  }, chain());
-  await page.goto(base + "workflows/local-s21");
+  const loadBoard = async (id, graph) => {
+    await page.evaluate(async ({ id, graph }) => {
+      const { createLocalBoard } = await import("/src/features/workflow/boards.ts");
+      graph.nodes.forEach((n, i) => {
+        n.position = { x: 120 + i % 3 * 310, y: 120 + Math.floor(i / 3) * 180 };
+        n.data.label = n.type;
+      });
+      await createLocalBoard({ id, name: "S21", storage: "local", owner: "self", createdAt: 1 }, { ...graph, id });
+    }, { id, graph });
+    await page.goto(base + "workflows/" + id);
+  };
+  await loadBoard("local-s21", chain());
   const open = id => page.locator('.react-flow__node[data-id="' + id + '"]').dblclick();
   const start = () => page.locator(".editor-run-button").click();
   const close = () => page.locator(".execution-panel header button").last().click();
@@ -153,8 +155,59 @@ try {
   await expect(detail.locator(".dv-json")).toBeVisible();
   await expect(page.locator(".execution-run-status")).toHaveText("success");
   await expect(page.locator(".execution-error")).toContainText("最新執行");
+
+  // An imported HTTP node can contain hidden flags that are not editable in the form.
+  rejectRun = false;
+  const stations = [{ sarea: "大安區", available_rent_bikes: 7 }, { sarea: "信義區", available_rent_bikes: 10 }];
+  const requests = [];
+  fetchImpl = async (url, init) => {
+    requests.push({ url: url.href, method: init.method, headers: init.headers, body: init.body });
+    return Response.json(stations);
+  };
+  await loadBoard("local-youbike", {
+    nodes: [
+      { id: "t", type: "manualTrigger", data: { config: { initialItems: [{}] } } },
+      { id: "h", type: "httpRequest", data: { config: {
+        method: "POST", url: "{{$json.url}}", urlMode: "expression", keepResponseAsOneItem: true,
+        bodyEnabled: true, bodyMode: "expression", body: "{{$json.data}}", timeout: 5000,
+        headers: [{ id: "hdr", name: "X-Old", value: "old" }], query: [{ id: "q", name: "old", value: "1" }],
+      } } },
+      { id: "f", type: "filter", data: { config: { field: "sarea", operator: "eq", value: "大安區" } } },
+      { id: "out", type: "output", data: { config: {} } },
+    ],
+    edges: [["t","h"], ["h","f"], ["f","out"]].map(([source, target]) => ({ id: source + target, source, target, sourceHandle: "main" })),
+  });
+  await open("h");
+  const urlMode = page.getByRole("group", { name: "URL模式" });
+  await expect(urlMode.getByText("Expression", { exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".nce-tabs").getByText("Settings").click();
+  await page.getByRole("button", { name: "重設為 YouBike 預設" }).click();
+  await expect(page.locator(".nce-save-notice")).toHaveText("設定已套用");
+  await back();
+  await open("h");
+  await expect(urlMode.getByText("Fixed", { exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".nce-tabs").getByText("Settings").click();
+  await page.evaluate(async () => (await import("/src/features/preferences/preferences.ts")).updatePreferences({ language: "en" }));
+  await expect(page.getByRole("button", { name: "Reset to YouBike defaults" })).toBeVisible();
+  await expect(page.getByRole("spinbutton", { name: "Timeout (ms)" })).toHaveValue("30000");
+  await back();
+  await start();
+  await expect(selected).toContainText("Output");
+  assert.deepEqual(requests, [{
+    url: "https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json",
+    method: "GET", headers: { Accept: "application/json" }, body: undefined,
+  }]);
+  const resetRun = [...results.values()].at(-1);
+  const config = resetRun.snapshot.nodes.find(node => node.id === "h").data.config;
+  assert.equal(config.urlMode, "fixed");
+  assert.equal(config.bodyMode, "fixed");
+  assert.equal(config.bodyEnabled, false);
+  assert.equal(config.timeout, 30000);
+  assert.ok(!Object.hasOwn(config, "keepResponseAsOneItem"));
+  assert.deepEqual(resetRun.nodeRuns.find(n => n.nodeId === "h").outputItemsByPort.main.map(i => i.json), stations);
+  assert.deepEqual(resetRun.nodeRuns.find(n => n.nodeId === "out").inputItems.map(i => i.json), [stations[0]]);
   assert.deepEqual(errors, []);
-  console.log("PASS S21: nine-node Worker results, repeated terminal nodes, skipped branch, history, preview, Filter and pins");
+  console.log("PASS S21: nine-node Worker results, repeated terminal nodes, skipped branch, history, preview, Filter, pins and YouBike reset");
 } finally {
   await browser?.close();
   await server.close();

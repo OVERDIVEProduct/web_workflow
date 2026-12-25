@@ -402,7 +402,7 @@ runBoardTest("board-lock-tools", async (browser) => {
         },
       );
       async function checkHeader() {
-        await expect(button("執行工作流程")).toBeEnabled({
+        await expect(button(role.endsWith("viewer") ? "尚無執行結果" : "執行工作流程")).toBeEnabled({
           enabled: execute,
         });
         if (sharing) await expect(button("分享")).toBeEnabled();
@@ -425,6 +425,8 @@ runBoardTest("board-lock-tools", async (browser) => {
             },
           }),
       );
+      await context.route("**/api/boards/" + bid + "/runs/live", route =>
+        route.fulfill({ json: { runs: [] } }));
       await page.goto(BASE + "/workflows/" + bid);
       await sticky.waitFor();
       await expect(page.locator(".editor-durability-status")).toHaveAttribute(

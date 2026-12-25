@@ -207,6 +207,16 @@ try {
   await page.evaluate(()=>window.renderPanel({run:{...window.latestRun,targetNodeId:'unreached'}}));
   await page.getByText('此次沒有資料抵達目標節點。請檢查上游條件與分支輸出。').waitFor();
 
+  // A temporary gap in an active run must not reset a manual selection on reconnect.
+  await page.evaluate(()=>window.renderPanel({run:{...window.latestRun,id:'resumed',status:'running'},followRunId:'resumed',active:true}));
+  await page.locator('.execution-run-status[data-status="running"]').waitFor();
+  await page.locator('.execution-columns aside button').nth(1).click();
+  await page.evaluate(()=>window.renderPanel({run:null,previousRuns:[],pendingMessage:'reconnecting',active:true}));
+  await page.locator('.execution-data').getByText('reconnecting').waitFor();
+  await page.evaluate(()=>window.renderPanel({run:{...window.latestRun,id:'resumed',status:'success'},followRunId:'resumed'}));
+  await page.locator('.execution-run-status[data-status="success"]').waitFor();
+  assert.equal(await page.locator('.execution-columns aside button').nth(1).getAttribute('aria-pressed'),'true');
+
   // Exercise the real CSS cascade, including payment-specific focus rules.
   await page.evaluate(()=>{
     document.querySelector('#root').style.display='none';

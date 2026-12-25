@@ -731,6 +731,48 @@
 .editor-run-live-list button[aria-pressed="true"] { background: var(--surface-active); }
 .editor-run-live-list p { margin: 8px; font-size: 12px; }
 .app-shell-editor .editor-run-button { width: 187px; height: 37px; flex: 0 0 187px; padding: 0 16px; border-radius: 8px; font: 500 18px/22px var(--font-inter); letter-spacing: 0; white-space: nowrap; }
+.app-shell-editor .editor-run-button:disabled { font-size: 14px; padding-inline: 6px; white-space: normal; line-height: 16px; }
+.editor-run-split { display: flex; position: relative; flex: 0 0 187px; }
+.app-shell-editor .editor-run-split .editor-run-button { flex: 1; width: 150px; padding-inline: 4px; border-radius: 8px 0 0 8px; }
+.editor-run-more {
+  display: grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  cursor: pointer;
+  list-style: none;
+  background: var(--accent);
+  color: var(--text-primary);
+  border-left: 1px solid var(--accent-hover);
+  border-radius: 0 8px 8px 0;
+}
+.editor-run-more::-webkit-details-marker { display: none; }
+.editor-run-more:hover, details[open] > .editor-run-more { background: var(--accent-hover); }
+.editor-run-alternate {
+  position: absolute;
+  z-index: 20;
+  right: 0;
+  top: calc(100% + 6px);
+  width: 100%;
+  padding: 10px;
+  background: var(--surface);
+  border: 1px solid var(--surface-active);
+  border-radius: 8px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.editor-run-alternate:hover, .editor-run-live-list button:hover { background: var(--surface-active); }
+
+/* Keep the viewer's permission button and the split action on screen together. */
+@media (max-width: 1199px) {
+  .app-shell-editor .topbar:has(.editor-run-live) {
+    height: auto;
+    min-height: 60px;
+    flex-wrap: wrap;
+    padding-block: 8px;
+  }
+  .workflow-header-actions:has(.editor-run-live) { flex-wrap: wrap; }
+}
 
 @media (max-width: 740px) {
   .app-shell-editor .topbar { height: auto; min-height: 60px; flex-wrap: wrap; padding-block: 8px; }

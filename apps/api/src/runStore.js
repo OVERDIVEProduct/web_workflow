@@ -118,7 +118,10 @@ export class RunStore {
     const entries = [...this.records.values()].filter(e => e.owner.boardId === boardId);
     const active = entries.filter(e => e.completedAt === null);
     const remaining = Math.max(0, limit - active.length);
-    const recent = remaining ? entries.filter(e => e.completedAt !== null).slice(-remaining) : [];
+    // A slower run can finish after a newer run. Apply the limit after sorting,
+    // so the last entry matches the most recently completed result in history.
+    const recent = remaining ? entries.filter(e => e.completedAt !== null)
+      .sort((a, b) => a.completedAt - b.completedAt).slice(-remaining) : [];
     return (limit > 0 ? [...active, ...recent].slice(-limit) : []).map(e => structuredClone(e.summary));
   }
   history(owner, workflowId, { successfulOnly = false, limit = 10, maxBytes = this.maxRunBytes * 2 } = {}) {

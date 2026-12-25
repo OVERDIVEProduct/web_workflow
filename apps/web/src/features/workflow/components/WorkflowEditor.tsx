@@ -69,7 +69,8 @@ import {
 import { useCommentIdentity } from "../comments/useCommentIdentity";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import SharedExecutionPanel from "./SharedExecutionPanel";
-import { useBoardRunSummaries } from "../api/useBoardRunSummaries";
+import { useBoardRunSummaries, type BoardRunSummary } from "../api/useBoardRunSummaries";
+import { RunAction, RunHistoryMenu } from "./WorkflowRunControls";
 import {
   getRegisteredAccountId,
   accountChanged,
@@ -1194,10 +1195,15 @@ function WorkflowEditorContent({
     (memberSession?.kind !== "member" || !memberSession.personal) &&
     !authorizedMetadata.projectId &&
     !authorizedMetadata.directTeamId;
+  const { runs: sharedRuns, status: summaryStatus } = useBoardRunSummaries(
+    API_BASE, workflowId, useBoardSnapshotExecution && !boardDeleted && !anonymousGuestEditor,
+  );
+  const executionSuspended = useBoardSnapshotExecution && (Boolean(pause) || (checkRole && syncPaused));
+  const executionDenied = boardAccess === "denied" || boardDeleted || anonymousGuestEditor || summaryStatus === "denied";
   const canExecute =
     mayExecute(boardAccess, ready, templateTest) &&
     !readOnlyBoard &&
-    !anonymousGuestEditor;
+    !executionDenied;
   const executionGraph = useMemo(() => {
     const graph = { nodes, edges };
     return withoutAnnotations(graph);
@@ -1259,24 +1265,27 @@ function WorkflowEditorContent({
     if (!hasTrigger) setCanvasError("");
   }, [hasTrigger]);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
-  const sharedRuns = useBoardRunSummaries(
-    API_BASE,
-    workflowId,
-    useBoardSnapshotExecution && !boardDeleted,
-  );
-  const [sharedDetailId, setSharedDetailId] = useState<string | null>(null);
+  const [sharedDetail, setSharedDetail] = useState<{
+    id: string; follow: boolean; nodeId?: string;
+  } | null>(null);
+  const sharedDetailId = sharedDetail?.id;
+  const latestRun = sharedRuns.at(-1);
+  const inProgress = sharedRuns.filter(entry => !isTerminalRun(entry.status)).at(-1);
+  const viewSharedRun = (entry: BoardRunSummary, nodeId?: string) => {
+    if (executionDenied || executionSuspended) return;
+    setSharedDetail({ id: entry.id, nodeId, follow: entry.id === latestRun?.id || !isTerminalRun(entry.status) });
+    setExecutionOpen(false);
+  };
   useEffect(() => {
-    setSharedDetailId(null);
-  }, [workflowId, useBoardSnapshotExecution, boardDeleted]);
+    setSharedDetail(null);
+  }, [workflowId, useBoardSnapshotExecution, executionDenied]);
   const sharedRun = useMemo(() => {
     if (sharedDetailId) return sharedRuns.find(entry => entry.id === sharedDetailId) ?? null;
     if (activeRunId || executionOpen) return null;
-    const active = sharedRuns.filter(entry => entry.id !== run?.id && !isTerminalRun(entry.status));
-    const latest = sharedRuns.at(-1);
-    if (active.length) return active.at(-1);
+    if (inProgress && inProgress.id !== run?.id) return inProgress;
     // Do not paint an older collaborator's result over a newer local run.
-    return !run || (latest?.createdAt ?? "") > (run.createdAt ?? "") ? latest : null;
-  }, [activeRunId, run, sharedDetailId, sharedRuns, executionOpen]);
+    return !run || (latestRun?.finishedAt ?? latestRun?.createdAt ?? "") > (run.finishedAt ?? run.createdAt ?? "") ? latestRun : null;
+  }, [activeRunId, run, sharedDetailId, sharedRuns, executionOpen, inProgress, latestRun]);
   useEffect(() => {
     if (!boardDeleted) return;
     if (!demoRoom) return deny("deleted");
@@ -1300,22 +1309,43 @@ function WorkflowEditorContent({
   const startingController = useRef<AbortController | null>(null);
   useEffect(() => () => startingController.current?.abort(), []);
   const [previousRuns, setPreviousRuns] = useState<WorkflowRun[]>([]);
-  // Only the server returns results belonging to this board and principal.
-  // Keep the local token in tab sessionStorage, not raw execution data.
+  const resumeId = useRef<string | null>(null);
+  const [retryHistory, setRetryHistory] = useState(0);
+  const listedRuns = useRef(new Set<string>());
   useEffect(() => {
-    if (
-      boardAccess === "denied" ||
-      readOnlyBoard ||
-      anonymousGuestEditor ||
-      boardDeleted
-    ) {
+    if (summaryStatus !== "ready" || !canExecute) return;
+    const before = listedRuns.current;
+    listedRuns.current = new Set(sharedRuns.map(entry => entry.id));
+    // A removal notification can mean expiry or just a full summary list.
+    // Revalidate the exact result only when it disappears, not on every event.
+    const emptied = before.size > 0 && sharedRuns.length === 0;
+    if (run && isTerminalRun(run.status) && (emptied || before.has(run.id)) && !listedRuns.current.has(run.id)) {
+      resumeId.current = run.id;
+      setRetryHistory(value => value + 1);
+    }
+  }, [summaryStatus, sharedRuns, run, canExecute]);
+  // A temporary transport pause is not a role change. Keep only the run IDs.
+  // The active watcher resumes via GET; completed results come from authorized history.
+  useLayoutEffect(() => {
+    if (executionDenied || viewerProjection) {
+      resumeId.current = null;
+      startingController.current?.abort();
       setPreviousRuns([]);
       setRun(null);
       setActiveRunId(null);
       setPollPaused(false);
+      setExecutionOpen(false);
+      setRunError("");
       savePendingRun(workflowId, sessionStorage, null);
-      return;
+    } else if (executionSuspended) {
+      if (run && !activeRunId) resumeId.current = run.id;
+      setPreviousRuns([]);
+      setRun(null);
     }
+  }, [workflowId, executionDenied, viewerProjection, executionSuspended, run, activeRunId]);
+  // Only the server returns results belonging to this board and principal.
+  // Keep the local token in tab sessionStorage, not raw execution data.
+  useEffect(() => {
     // Demo runs are synchronous, in-memory results; never restore/poll formal or legacy runs.
     if (demoMode || !canExecute) return;
     if (!restoredRun.current) {
@@ -1330,6 +1360,15 @@ function WorkflowEditorContent({
       }
     }
     const controller = new AbortController();
+    const restore = resumeId.current;
+    const restoring = () => !!restore && resumeId.current === restore && !controller.signal.aborted;
+    const failRestore = (status: number, remaining: WorkflowRun[] = []) => {
+      if (!restoring()) return;
+      resumeId.current = null;
+      setRun(null);
+      setPreviousRuns(status === 401 || status === 403 ? [] : remaining);
+      setRunError(t(language, status === 401 || status === 403 ? "runAccessLost" : "runExpired"));
+    };
     const path = useBoardSnapshotExecution
       ? `/boards/${encodeURIComponent(workflowId)}/runs/history`
       : `/runs/history?workflowId=${encodeURIComponent(workflowId)}`;
@@ -1342,17 +1381,38 @@ function WorkflowEditorContent({
           ]),
           headers: { "x-execution-session": executionSession },
         });
-        if (!response.ok) return;
+        if ([401, 403, 404, 410].includes(response.status)) return failRestore(response.status);
+        if (!response.ok) throw Error("History unavailable");
         const data = await readExecutionJson(response);
-        if (controller.signal.aborted || !Array.isArray(data.runs)) return;
+        if (controller.signal.aborted) return;
+        if (!Array.isArray(data.runs)) throw Error("Invalid history");
         const entries = (data.runs as WorkflowRun[]).filter(
           (entry) =>
             hasRunResult(entry) && isTerminalRun(entry.status),
         );
-        setPreviousRuns((old) => mergeRunHistory(old, entries));
-        if (!runStartedHere.current && entries.length) setRun(entries.at(-1)!);
+        if (restore) {
+          if (!restoring()) return;
+          let result = entries.find(entry => entry.id === restore);
+          if (!result) {
+            // The history response is capped by count and bytes. Check the exact ID
+            // before reporting expiry, never substitute another collaborator's run.
+            const detail = await fetchExecution(API_BASE,
+              `/boards/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(restore)}`,
+              { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+            if ([401, 403, 404, 410].includes(detail.status)) return failRestore(detail.status, entries);
+            if (!detail.ok) throw Error("Run unavailable");
+            const value = await readExecutionJson(detail);
+            if (!restoring()) return;
+            if (!hasRunResult(value, restore) || !isTerminalRun(value.status)) return failRestore(404);
+            result = value as WorkflowRun;
+          }
+          resumeId.current = null;
+          setRunError("");
+          setRun(result);
+        } else if (!runStartedHere.current && entries.length) setRun(entries.at(-1)!);
+        setPreviousRuns((old) => mergeRunHistory(restore ? [] : old, entries));
       } catch {
-        /* history is optional; do not prevent editing or execution */
+        if (restoring()) setRunError(t(language, "runRestoreFailed"));
       }
     })();
     return () => controller.abort();
@@ -1366,6 +1426,7 @@ function WorkflowEditorContent({
     anonymousGuestEditor,
     boardDeleted,
     demoMode,
+    retryHistory,
   ]);
   const executing =
     startingRun ||
@@ -1607,6 +1668,7 @@ function WorkflowEditorContent({
         return false;
       const controller = new AbortController();
       startingController.current = controller;
+      resumeId.current = null;
       runStartedHere.current = true;
       setPollPaused(false);
       setStartingRun(true);
@@ -1645,7 +1707,7 @@ function WorkflowEditorContent({
           if (controller.signal.aborted) return false;
           if (!hasRunResult(result)) throw Error(t(language, "invalidRunData"));
           setRun(result as WorkflowRun);
-          setSharedDetailId(null);
+          setSharedDetail(null);
           setFollowRunId(targetNodeId ? undefined : result.id);
           setPreviousRuns((history) =>
             mergeRunHistory(history, [result as WorkflowRun]),
@@ -1720,7 +1782,7 @@ function WorkflowEditorContent({
         });
         setActiveRunId(result.data.runId);
         setActiveRunBoardId(useBoardSnapshotExecution ? workflowId : null);
-        setSharedDetailId(null);
+        setSharedDetail(null);
         setFollowRunId(targetNodeId ? undefined : result.data.runId);
         setExecutionOpen(!targetNodeId);
       } catch (error) {
@@ -1733,7 +1795,7 @@ function WorkflowEditorContent({
               : String(error),
         );
         if (!targetNodeId) {
-          setSharedDetailId(null);
+          setSharedDetail(null);
           setFollowRunId(undefined);
           setRun(null);
           setExecutionOpen(true);
@@ -1839,7 +1901,7 @@ function WorkflowEditorContent({
     }
   }, [activeRunId, activeRunBoardId, executionSession]);
   useEffect(() => {
-    if (!activeRunId || pollPaused) return;
+    if (!activeRunId || pollPaused || executionSuspended || executionDenied || viewerProjection) return;
     const controller = new AbortController();
     let failures = 0;
     const poll = async () => {
@@ -1861,8 +1923,8 @@ function WorkflowEditorContent({
         if (!res.ok && pollFailure(res.status) === "stop") {
           setRunError(
             res.status === 401 || res.status === 403
-              ? t(language, "executionPermissionExpired")
-              : t(language, "executionUnavailable"),
+              ? t(language, "runAccessLost")
+              : t(language, "runExpired"),
           );
           setActiveRunId(null);
           savePendingRun(workflowId, sessionStorage, null);
@@ -1915,7 +1977,7 @@ function WorkflowEditorContent({
         setPreviousRuns([]);
         setActiveRunId(null);
         savePendingRun(workflowId, sessionStorage, null);
-        setRunError(t(language, "executionPermissionOrRecordExpired"));
+        setRunError(t(language, "runAccessLost"));
       },
     });
     return () => {
@@ -1928,6 +1990,9 @@ function WorkflowEditorContent({
     executionSession,
     pollPaused,
     pollAttempt,
+    executionSuspended,
+    executionDenied,
+    viewerProjection,
     workflowId,
   ]);
 
@@ -4681,50 +4746,8 @@ function WorkflowEditorContent({
                         demoMode={demoMode}
                         demoRoom={demoRoom}
                       />
-                      {sharedRuns.length > 0 && (
-                        <details className="editor-run-live">
-                          <summary>
-                            {t(language, "collaborationRunCount", {
-                              count: sharedRuns.filter(
-                                (entry) =>
-                                  entry.status === "queued" ||
-                                  entry.status === "running",
-                              ).length,
-                            })}
-                          </summary>
-                          <div className="editor-run-live-list">
-                            {sharedRuns
-                              .slice()
-                              .reverse()
-                              .map((entry) => (
-                                <button
-                                  key={entry.id}
-                                  type="button"
-                                  aria-pressed={sharedRun?.id === entry.id}
-                                  onClick={() => {
-                                    setFollowRunId(undefined);
-                                    setSharedDetailId(entry.id);
-                                    setExecutionOpen(false);
-                                  }}
-                                >
-                                  {entry.executorName} · {entry.status}
-                                  {entry.cancelledByName
-                                    ? ` · ${t(language, "cancelledBy", { name: entry.cancelledByName })}`
-                                    : ""}{" "}
-                                  ·{" "}
-                                  {t(language, "nodeProgress", {
-                                    current: entry.nodes.length,
-                                    total: executionGraph.nodes.filter(
-                                      (node) => node.type !== "stickyNote",
-                                    ).length,
-                                  })}{" "}
-                                  · {entry.id.slice(0, 8)}
-                                </button>
-                              ))}
-                            <p>{t(language, "viewExecutionRecordNotice")}</p>
-                          </div>
-                        </details>
-                      )}
+                      <RunHistoryMenu runs={sharedRuns} selected={sharedRun?.id}
+                        nodeCount={executionGraph.nodes.length} onView={viewSharedRun} />
                       <button
                         type="button"
                         className="editor-invite editor-preview-button"
@@ -4734,23 +4757,15 @@ function WorkflowEditorContent({
                       >
                         {t(language, "preview")}
                       </button>
-                      {executing ? (
-                        <button
-                          type="button"
-                          className="editor-run-cancel"
-                          onClick={() => void cancelWorkflow()}
-                        >
-                          {t(language, "stopExecution")}
-                        </button>
-                      ) : (run || previousRuns.length > 0) && !executionOpen ? (
+                      {!executing && (run || previousRuns.length > 0) && !executionOpen && (
                         <button
                           type="button"
                           className="editor-run-history"
-                          onClick={() => { setSharedDetailId(null); setFollowRunId(undefined); setExecutionOpen(true); }}
+                          onClick={() => { setSharedDetail(null); setFollowRunId(undefined); setExecutionOpen(true); }}
                         >
-                          {t(language, "viewExecution")}
+                          {t(language, sharedRuns.length ? "personalRunHistory" : "viewExecution")}
                         </button>
-                      ) : null}
+                      )}
                       {pollPaused && (
                         <button
                           type="button"
@@ -4762,14 +4777,22 @@ function WorkflowEditorContent({
                           {t(language, "requeryExecution")}
                         </button>
                       )}
-                      <button
-                        type="button"
-                        className="primary-button editor-run-button"
-                        disabled={!canExecute || executing}
-                        onClick={() => void startWorkflow()}
-                      >
-                        {t(language, "executeWorkflow")}
-                      </button>
+                      <RunAction
+                        runningHere={executing}
+                        canStart={canExecute}
+                        viewer={viewerProjection}
+                        progress={inProgress}
+                        latest={latestRun}
+                        unavailable={executionDenied ? t(language, "runAccessLost")
+                          : executionSuspended ? t(language, "runReconnecting")
+                          : !useBoardSnapshotExecution ? undefined
+                          : summaryStatus === "loading" ? t(language, "runLoading")
+                          : summaryStatus === "retrying" ? t(language, "runRetrying")
+                          : summaryStatus === "unavailable" ? t(language, "runExpired") : undefined}
+                        onView={viewSharedRun}
+                        onStart={() => void startWorkflow()}
+                        onCancel={() => void cancelWorkflow()}
+                      />
                     </>,
                     workflowHeader,
                   )}
@@ -5030,6 +5053,16 @@ function WorkflowEditorContent({
                         );
                     }}
                     onNodeDoubleClick={(_, node) => {
+                      if (viewerProjection && useBoardSnapshotExecution && node.type !== "stickyNote") {
+                        if (executionSuspended || executionDenied) return;
+                        // A selected batch can outlive the capped list of recent runs.
+                        if (sharedDetail) setSharedDetail({ ...sharedDetail, nodeId: node.id });
+                        else {
+                          const target = inProgress ?? latestRun;
+                          if (target) viewSharedRun(target, node.id);
+                        }
+                        return;
+                      }
                       if (
                         ready &&
                         !readOnlyBoard &&
@@ -5660,36 +5693,37 @@ function WorkflowEditorContent({
                       }
                     />
                   )}
-                  {sharedDetailId &&
-                    useBoardSnapshotExecution &&
-                    !boardDeleted &&
-                    !executionOpen && (
-                      <SharedExecutionPanel
-                        key={`${workflowId}:${sharedDetailId}`}
-                        base={API_BASE}
-                        boardId={workflowId}
-                        runId={sharedDetailId}
-                        canCancel={canExecute}
-                        onClose={() => setSharedDetailId(null)}
-                      />
-                    )}
+                  {sharedDetail && useBoardSnapshotExecution && !executionDenied && !executionOpen && (
+                    <SharedExecutionPanel
+                      key={`${workflowId}:${sharedDetail.id}`}
+                      base={API_BASE}
+                      boardId={workflowId}
+                      runId={sharedDetail.id}
+                      nodeId={sharedDetail.nodeId}
+                      follow={sharedDetail.follow}
+                      paused={executionSuspended}
+                      canCancel={canExecute}
+                      onClose={() => setSharedDetail(null)}
+                    />
+                  )}
                   {executionOpen && (
                     <ExecutionPanel
                       followRunId={followRunId}
                       run={run}
                       previousRuns={previousRuns}
                       error={runError}
+                      pendingMessage={executionSuspended ? t(language, "runReconnecting")
+                        : !runError && (resumeId.current || (activeRunId && !run)) ? t(language, "runLoading") : undefined}
                       onClose={() => { setExecutionOpen(false); setFollowRunId(undefined); }}
-                      onCancel={() => void cancelWorkflow()}
+                      onCancel={canExecute ? () => void cancelWorkflow() : undefined}
                       active={executing}
-                      onRetry={
-                        pollPaused
-                          ? () => {
-                              setPollPaused(false);
-                              setPollAttempt((n) => n + 1);
-                            }
-                          : undefined
-                      }
+                      onRetry={pollPaused ? () => {
+                        setPollPaused(false);
+                        setPollAttempt(n => n + 1);
+                      } : resumeId.current && runError ? () => {
+                        setRunError("");
+                        setRetryHistory(n => n + 1);
+                      } : undefined}
                       staleNodeIds={staleNodeIds}
                       staleByRun={
                         new Map(

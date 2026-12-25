@@ -123,6 +123,17 @@ test('shared results retain first cancellation actor, reject cross-board access,
   assert.equal(store.getBoardRun('first', 'board-a', owner('b')), undefined);
 });
 
+test('latest completed board run is chosen by completion order, even after a later start was cancelled', () => {
+  let now = 0;
+  const store = new RunStore({ now: () => ++now });
+  begin(store, 'slow');
+  begin(store, 'second', owner('b'));
+  complete(store, 'second', 'cancelled');
+  complete(store, 'slow');
+  assert.deepEqual(store.boardSummaries('board-a').map(r => r.id), ['second', 'slow']);
+  assert.equal(store.boardSummaries('board-a', { limit: 1 })[0].id, 'slow');
+});
+
 test('board summaries prioritize active runs when the recent capacity is exhausted', () => {
   const store = new RunStore();
   begin(store, 'old'); complete(store, 'old');

@@ -70,17 +70,21 @@ export default function ExecutionPanel({
   staleNodeIds,
   staleByRun,
   followRunId,
+  requestedNodeId,
+  pendingMessage,
 }: {
   run: WorkflowRun | null;
   previousRuns: readonly WorkflowRun[];
   error: string;
   onClose: () => void;
-  onCancel: () => void;
+  onCancel?: () => void;
   active: boolean;
   onRetry?: () => void;
   staleNodeIds: ReadonlySet<string>;
   staleByRun?: ReadonlyMap<string, ReadonlySet<string>>;
   followRunId?: string;
+  requestedNodeId?: string;
+  pendingMessage?: string;
 }) {
   const { language } = usePreferences();
   const [handledRunId, setHandledRunId] = useState<string>();
@@ -98,7 +102,7 @@ export default function ExecutionPanel({
   const displayedStale = browsingHistory ? staleByRun?.get(selectedRunId) : staleNodeIds;
   const batchId = displayedRun?.id ?? null;
   const [selectionBatch, setSelectionBatch] = useState(batchId);
-  if (selectionBatch !== batchId) {
+  if (selectionBatch !== batchId && !pendingMessage) {
     setSelectionBatch(batchId);
     setSelected(null);
     setExpanded(new Set());
@@ -108,13 +112,16 @@ export default function ExecutionPanel({
   const ready = run && run.id === followRunId && isTerminalRun(run.status);
   const runError = runMessage(language, displayedRun?.errorCode, displayedRun?.error);
   useEffect(() => {
-    if (!run || !ready || browsingHistory || handledRunId === run.id) return;
-    setHandledRunId(run.id);
-    const id = completionSelection(run);
+    if (!run || browsingHistory || handledRunId === run.id || (!requestedNodeId && !ready)) return;
+    // A direct canvas request must not silently select a different node or batch.
+    const id = requestedNodeId
+      ? run.nodeRuns.slice().reverse().find(entry => entry.nodeId === requestedNodeId)?.id
+      : completionSelection(run);
     if (!id) return;
+    setHandledRunId(run.id);
     setSelected(id);
     setExpanded(new Set([id]));
-  }, [run, ready, browsingHistory, handledRunId]);
+  }, [run, ready, browsingHistory, handledRunId, requestedNodeId]);
   useEffect(() => {
     if (selected) list.current?.querySelector("button.active")?.scrollIntoView({ block: "nearest" });
   }, [selected, batchId]);
@@ -122,16 +129,19 @@ export default function ExecutionPanel({
     <div className="execution-panel nowheel nodrag nopan" onWheel={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
       <header>
         <strong>Workflow Execution</strong>
-        <span className="execution-run-status" data-status={displayedError ? "error" : displayedRun?.status}>{displayedError ? "狀態／請求提示" : displayedRun?.status || (browsingHistory ? "歷史紀錄已不可用" : active ? "啟動中" : "尚無執行")}</span>
-        <button onClick={onCancel} disabled={browsingHistory || !active}>
+        <span className="execution-run-status" data-status={displayedError ? "error" : displayedRun?.status}>
+          {displayedError ? t(language, "runNotice") : displayedRun?.status || pendingMessage ||
+            t(language, browsingHistory ? "runHistoryUnavailable" : active ? "runStarting" : "noRunResults")}
+        </span>
+        {onCancel && <button onClick={onCancel} disabled={browsingHistory || !active}>
           Stop
-        </button>
-        {onRetry && <button onClick={onRetry}>重新查詢</button>}
+        </button>}
+        {onRetry && <button onClick={onRetry}>{t(language, "editorRetry")}</button>}
         <button onClick={onClose}>{t(language, "close")}</button>
       </header>
       <div className="execution-summary">
-        {displayedRun?.executorName && <p>執行者：{displayedRun.executorName}</p>}
-        {displayedRun?.finishedAt && <p>完成時間：{new Date(displayedRun.finishedAt).toLocaleString()}</p>}
+        {displayedRun?.executorName && <p>{t(language, "runExecutor", { name: displayedRun.executorName })}</p>}
+        {displayedRun?.finishedAt && <p>{t(language, "runFinishTime", { time: new Date(displayedRun.finishedAt).toLocaleString(language) })}</p>}
       </div>
       {(earlierRuns.length > 0 || browsingHistory) && (
         <div className="execution-history-select">
@@ -166,6 +176,8 @@ export default function ExecutionPanel({
               aria-expanded={expanded.has(n.id)}
               aria-pressed={n.id === current?.id}
               onClick={() => {
+                // Manual selection (including collapse) takes priority over later completion.
+                if (!browsingHistory) setHandledRunId(displayedRun.id);
                 const next = new Set(expanded);
                 if (next.has(n.id)) {
                   next.delete(n.id);
@@ -225,12 +237,18 @@ export default function ExecutionPanel({
               </>}
             </div>
           ) : (
-            <p>{browsingHistory && !historicalRun ? "此歷史紀錄已不可用，請選擇其他執行批次。" : "尚無選定的節點執行紀錄"}</p>
+            <p>{displayedError ? null : pendingMessage ||
+              (browsingHistory && !historicalRun ? t(language, "runChooseOtherHistory")
+                : requestedNodeId && displayedRun && handledRunId !== displayedRun.id
+                  ? t(language, isTerminalRun(displayedRun.status) ? "runNodeMissing" : "runNodePending")
+                  : displayedRun?.status === "failed" ? t(language, "runFailed")
+                  : displayedRun?.status === "cancelled" ? t(language, "runCancelled")
+                  : t(language, "runSelectNode"))}</p>
           )}
         </div>
       </div>
       <footer className="execution-footer">
-        {displayedRun?.cancelledByName && <p>取消者：{displayedRun.cancelledByName}</p>}
+        {displayedRun?.cancelledByName && <p>{t(language, "cancelledBy", { name: displayedRun.cancelledByName })}</p>}
         {error && <p role="alert" className="execution-error">{browsingHistory ? `最新執行：${error}` : error}</p>}
         {runError && <p role="alert" className="execution-error">{runError}</p>}
         {displayedRun?.status === "success" &&
@@ -241,7 +259,7 @@ export default function ExecutionPanel({
             </p>
           )}
         {displayedRun?.snapshotVersion && <p>執行快照：Board R{displayedRun.snapshotVersion.boardRevision} · Workflow R{displayedRun.snapshotVersion.workflowRevision}</p>}
-        <p>執行紀錄為暫存，過期或服務重啟後可能無法取得。</p>
+        <p>{t(language, "runUnavailableHint")}</p>
       </footer>
     </div>
   );
