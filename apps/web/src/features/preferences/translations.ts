@@ -1,5 +1,9 @@
 export const translations = {
   "zh-TW": {
+    presentationBoard: "白板展示", presentationExit: "退出展示", presentationView: "展示視角",
+    presentationZoomIn: "放大", presentationZoomOut: "縮小", presentationZoomLevel: "目前縮放比例",
+    presentationFit: "適應畫面", presentationPreview: "白板預覽", presentationContent: "白板內容預覽",
+    presentationInvalid: "無法顯示目前的頁面範圍。", presentationMeasuring: "正在量測白板內容…", presentationEmpty: "目前白板尚無可預覽的內容",
     noticeCenter: "通知中心",
     noticeUnreadLabel: "通知中心，{count} 則未讀",
     noticeAll: "全部",
@@ -943,6 +947,10 @@ export const translations = {
     logoutFailed: "登出失敗。",
   },
   en: {
+    presentationBoard: "Board presentation", presentationExit: "Exit presentation", presentationView: "Presentation view",
+    presentationZoomIn: "Zoom in", presentationZoomOut: "Zoom out", presentationZoomLevel: "Current zoom level",
+    presentationFit: "Fit to screen", presentationPreview: "Board preview", presentationContent: "Board content preview",
+    presentationInvalid: "Unable to display the current page area.", presentationMeasuring: "Measuring board content…", presentationEmpty: "There is no board content to preview yet",
     noticeCenter: "Notifications",
     noticeUnreadLabel: "Notifications, {count} unread",
     noticeAll: "All",

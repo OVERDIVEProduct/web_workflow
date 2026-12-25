@@ -6,7 +6,8 @@ import StickyNoteNode from "../../src/features/workflow/nodes/StickyNoteNode";
 import WorkflowNodeCard from "../../src/features/workflow/nodes/WorkflowNodeCard";
 import ArrowEdge from "../../src/features/workflow/components/ArrowEdge";
 import { instantiateTemplate } from "../../src/features/workflow/templates/instantiate";
-import { boardTemplates } from "../../src/features/workflow/templates/catalog";
+import { boardTemplates, templatePreview } from "../../src/features/workflow/templates/catalog";
+import { updatePreferences } from "../../src/features/preferences/preferences";
 import type { WorkflowNode, WorkflowEdge } from "../../src/features/workflow/types/workflow";
 import "../../src/styles/global.css";
 import "../../src/features/workflow/components/editorChrome.css";
@@ -156,6 +157,19 @@ async function run() {
     < Number(getComputedStyle(element('[data-id="note"]')).zIndex), "frame stays behind note");
   await checkButtons();
   for (const preset of boardTemplates) {
+    const translated = templatePreview(preset, "en");
+    const chinese = instantiateTemplate(templatePreview(preset, "zh-TW"), { x: 0, y: 0 });
+    const english = instantiateTemplate(translated, { x: 0, y: 0 });
+    assert(chinese.nodes.map(node => node.data.label).join("|") === preset.nodes.map(node => node.label).join("|"), preset.id + " Chinese labels");
+    assert(english.nodes.map(node => node.data.label).join("|") === translated.nodes.map(node => node.label).join("|"), preset.id + " English labels");
+    assert(english.edges.map(edge => edge.label).join("|") === translated.edges.map(edge => edge.label).join("|"), preset.id + " English edge labels");
+    assert(english.nodes.some((node, index) => node.data.label !== chinese.nodes[index].data.label), preset.id + " translated content");
+    assert(JSON.stringify(translated.nodes.map(({ label, ...node }) => node)) === JSON.stringify(preset.nodes.map(({ label, ...node }) => node)), preset.id + " layout unchanged");
+    assert(JSON.stringify(translated.edges.map(({ label, ...edge }) => edge)) === JSON.stringify(preset.edges.map(({ label, ...edge }) => edge)), preset.id + " connections unchanged");
+    english.nodes[0].data.label = "Edited by user";
+    flushSync(() => updatePreferences({ language: "en" }));
+    flushSync(() => updatePreferences({ language: "zh-TW" }));
+    assert(english.nodes[0].data.label === "Edited by user", preset.id + " edited text preserved");
     const board = instantiateTemplate(preset, { x: -400, y: 100 });
     show(board.nodes, board.edges);
     await waitFor(() => canvas().dataset.ready === "true"
@@ -184,6 +198,12 @@ async function run() {
   await waitFor(() => rootElement.textContent!.includes("目前白板尚無可預覽的內容"), "empty board");
   assert(control("放大").disabled && control("縮小").disabled, "empty board");
   control("適應畫面").click();
+  flushSync(() => updatePreferences({ language: "en" }));
+  assert(element(".board-preview-exit").textContent === "Exit presentation", "English exit button");
+  assert(element('[aria-label="Presentation view"]') && control("Zoom in").disabled && control("Zoom out").disabled, "English controls");
+  assert(rootElement.textContent!.includes("There is no board content to preview yet"), "English empty state");
+  flushSync(() => updatePreferences({ language: "zh-TW" }));
+  assert(element(".board-preview-exit").textContent === "退出展示", "Chinese exit button");
   element<HTMLButtonElement>(".board-preview-exit").click();
   assert(closeCount === 1, "close callback");
 }

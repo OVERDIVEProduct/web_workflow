@@ -1,3 +1,5 @@
+import { usePreferences } from "../../preferences/preferences";
+import { t } from "../../preferences/translations";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Background, ReactFlow, ReactFlowProvider, type EdgeTypes, type NodeTypes, type Viewport } from "@xyflow/react";
 import { StickyNoteActionsProvider } from "../nodes/StickyNoteActions";
@@ -28,6 +30,7 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
   thumbnail?: boolean;
   onReadyChange?: (ready: boolean) => void;
 }) {
+  const { language } = usePreferences();
   const areaRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLDivElement>(null);
   const remeasure = useRef<() => void>(null);
@@ -141,12 +144,12 @@ export default function BoardPreviewCanvas({ nodes, edges, nodeTypes, edgeTypes,
   const representable = Number.isFinite(viewport.x) && Number.isFinite(viewport.y) && Number.isFinite(viewport.zoom) && viewport.zoom > 0;
   const visible = representable && (!!ready || (!!manual && bounds === undefined));
   useEffect(() => { onReadyChange?.(visible); }, [visible, onReadyChange]);
-  const status = layout.status === "invalid" || !representable ? "無法顯示目前的頁面範圍。"
-    : bounds === undefined && !manual ? "正在量測白板內容…" : bounds === null ? "目前白板尚無可預覽的內容" : null;
+  const status = layout.status === "invalid" || !representable ? t(language, "presentationInvalid")
+    : bounds === undefined && !manual ? t(language, "presentationMeasuring") : bounds === null ? t(language, "presentationEmpty") : null;
 
   return (
     <div className={`board-preview-stage${thumbnail ? ' board-thumbnail-stage' : ''}`}>
-      <div ref={areaRef} className="board-preview-area" aria-label="白板內容預覽">
+      <div ref={areaRef} className="board-preview-area" aria-label={t(language, "presentationContent")}>
         <div ref={canvasRef} className="board-preview-flow editor-wrap" inert data-ready={visible} style={visible && clip && display ? {
           left: display.x + clip.x * display.displayScale,
           top: display.y + clip.y * display.displayScale,

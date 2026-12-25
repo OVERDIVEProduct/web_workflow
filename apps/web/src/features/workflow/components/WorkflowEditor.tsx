@@ -3451,7 +3451,7 @@ function WorkflowEditorContent({
         x: event.clientX,
         y: event.clientY,
       });
-      const instance = instantiateTemplate(placementTemplate, point);
+      const instance = instantiateTemplate(templatePreview(placementTemplate, language), point);
       doAction({
         nodes: [
           ...nodesRef.current,
