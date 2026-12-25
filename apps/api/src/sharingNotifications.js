@@ -53,18 +53,42 @@ export async function recordSharingEvents(
 
 // An expired invitation may have no subsequent writer. Materialize once on inbox refresh.
 async function expired(db, userId) {
-  for (const [type, table, scope, status] of [
-    ['board', 'board_invitations', 'board_id', "'待接受','已逾期'"],
-    ['team', 'team_invitations', 'team_id', "'pending','expired'"],
-  ]) {
+  // Serialize inbox refreshes for one recipient before opening the consistent read snapshot.
+  await db.execute('SELECT id FROM user_accounts WHERE id=? FOR UPDATE', [userId]);
+  // A standalone SELECT avoids INSERT ... SELECT taking shared gap locks on missing event keys.
+  const missing = await query(db,
+    `SELECT i.kind, i.resourceId, i.id, CAST(i.expires_at AS CHAR) AS created FROM (
+       SELECT 'board.expired' AS kind, board_id AS resourceId, id, expires_at FROM board_invitations
+       WHERE invited_user_id=? AND status IN ('待接受','已逾期') AND expires_at<=CURRENT_TIMESTAMP(3)
+       UNION ALL
+       SELECT 'team.expired', team_id, id, expires_at FROM team_invitations
+       WHERE invited_user_id=? AND status IN ('pending','expired') AND expires_at<=CURRENT_TIMESTAMP(3)
+     ) i
+     WHERE NOT EXISTS (SELECT 1 FROM notifications n
+       WHERE n.recipient_id=? AND n.event_kind=i.kind AND n.event_key=i.id)
+     ORDER BY i.kind, i.id`,
+    [userId, userId, userId],
+  );
+  const batchSize = 100;
+  for (let offset = 0; offset < missing.length; offset += batchSize) {
+    const batch = missing.slice(offset, offset + batchSize);
     await db.execute(
       `INSERT INTO notifications(recipient_id,event_kind,resource_id,event_key,created_at)
-      SELECT i.invited_user_id,?,i.${scope},i.id,i.expires_at FROM ${table} i
-      WHERE i.invited_user_id=? AND i.status IN (${status}) AND i.expires_at<=CURRENT_TIMESTAMP(3)
-      AND NOT EXISTS (SELECT 1 FROM notifications n WHERE n.recipient_id=? AND n.event_kind=? AND n.event_key=i.id)
-      ON DUPLICATE KEY UPDATE id=notifications.id`,
-      [type + '.expired', userId, userId, type + '.expired'],
+       VALUES ${batch.map(() => '(?,?,?,?,?)').join(',')}
+       ON DUPLICATE KEY UPDATE id=id`,
+      batch.flatMap(row => [userId, row.kind, row.resourceId, row.id, row.created]),
     );
+  }
+}
+
+export async function loadNotificationInbox(repository, user, options) {
+  const load = () => repository.transaction(db => notificationInbox(db, user, options));
+  try {
+    return await load();
+  } catch (error) {
+    // InnoDB rolled back the whole transaction. Retry only this idempotent inbox operation once.
+    if (error.code !== 'ER_LOCK_DEADLOCK') throw error;
+    return load();
   }
 }
 

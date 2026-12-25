@@ -4,7 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { createAccountSession, getAccountSession } from '../src/accountSessions.js';
 import mysql from 'mysql2/promise';
 import { commentEvents, inbox, notifyComments } from '../src/commentNotifications.js';
-import { notificationInbox } from '../src/sharingNotifications.js';
+import { loadNotificationInbox, notificationInbox } from '../src/sharingNotifications.js';
 import { MysqlCommentRepository } from '../src/boardModules/mysqlCommentRepository.js';
 import { createMemberBoardAclAdapter } from '../src/boardModules/memberAccessPolicy.js';
 
@@ -18,6 +18,26 @@ test('only new live messages and actual transitions produce events', () => {
   assert.deepEqual(commentEvents([root, { ...root, comment_id: 'a' }, { ...root, is_deleted: 1 }], changes)
     .map(e => e.kind), ['created','reply','resolved','reopened']);
   assert.deepEqual(commentEvents([], []), []);
+});
+
+test('inbox retries a rolled-back deadlock once and propagates other failures', async () => {
+  for (const [failures, attemptsExpected, error] of [
+    [['ER_LOCK_DEADLOCK'], 2],
+    [['ER_LOCK_DEADLOCK', 'ER_LOCK_DEADLOCK'], 2, 'ER_LOCK_DEADLOCK'],
+    [['ER_LOCK_WAIT_TIMEOUT'], 1, 'ER_LOCK_WAIT_TIMEOUT'],
+  ]) {
+    let attempts = 0;
+    const result = { unread: 0, items: [] };
+    const repository = { async transaction() {
+      const code = failures[attempts++];
+      if (code) throw Object.assign(new Error(code), { code });
+      return result;
+    } };
+    const load = () => loadNotificationInbox(repository, { id: 'recipient' }, { filter: 'all' });
+    if (error) await assert.rejects(load(), { code: error });
+    else assert.equal(await load(), result);
+    assert.equal(attempts, attemptsExpected);
+  }
 });
 
 // Only a disposable socket container or a UUID-pinned isolated loopback instance.

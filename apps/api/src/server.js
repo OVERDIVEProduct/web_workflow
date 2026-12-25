@@ -1,6 +1,6 @@
 import { onboarding } from "./onboarding.js";
 import { withRequestDiagnostics, flushDiagnostics, diagnostic, observeServer, diagnosticsEnabled, recordClientEvent } from "./diagnostics/log.js";
-import { notificationInbox } from './sharingNotifications.js';
+import { loadNotificationInbox } from './sharingNotifications.js';
 import { inbox } from "./commentNotifications.js";
 import { createMetadataFeed } from './metadataFeed.js';
 import { attachDemoRooms } from './demoRooms.js';
@@ -256,8 +256,8 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       if (!['all','unread','comments','permissions','invitations','requests'].includes(filter)
         || (post && read!=='all' && !/^[cn][1-9][0-9]{0,19}$/.test(read))
         || [before,commentBefore].some(id=>id&&!/^[1-9][0-9]{0,19}$/.test(id)) || board?.length>128) return sendJson(res,400,{});
-      const result=await boardPersistence.repository.transaction(db=>notificationInbox(db,session,
-        {read,filter,board,before,commentBefore,countOnly:!post&&params.has('count')}));
+      const result=await loadNotificationInbox(boardPersistence.repository,session,
+        {read,filter,board,before,commentBefore,countOnly:!post&&params.has('count')});
       return sendJson(res,result?200:404,result??{});
     }
     if (url.pathname === "/api/comment-notifications") {
