@@ -583,6 +583,7 @@ function WorkflowEditorContent({
   const beforeStyleLock = useRef<() => boolean>(null);
   const finishText = useRef<(() => boolean) | null>(null);
   const [editingAnnotationId, setEditingAnnotationId] = useState<string>();
+  const [hasTextDraft, setHasTextDraft] = useState(false);
   const [edgePanelId, setEdgePanelId] = useState<string | null>(null);
   const [draftKind, setDraftKind] = useState<AnnotationKind>();
   const [draftStyles, setDraftStyles] = useState<
@@ -2908,6 +2909,7 @@ function WorkflowEditorContent({
       canResizeShape: selectedNodes.length === 1,
       stopCapture,
       onEditingChange: setEditingAnnotationId,
+      onDraftChange: setHasTextDraft,
     }),
     [
       canEditAnnotation,
@@ -4632,6 +4634,7 @@ function WorkflowEditorContent({
         authorId: commentAuthor.id,
         avatar: latestAvatar,
         boardId: mode === "server" ? workflowId : undefined,
+        collaborators: collab.collaborators,
       }}
     >
       <CommentDrafts.Provider value={commentConfirm.drafts}>
@@ -6024,9 +6027,11 @@ function WorkflowEditorContent({
                   <div
                     className="editor-durability-status"
                     role="status"
-                    data-saved={localPersistence.status === "saved"}
+                    data-saved={!hasTextDraft && localPersistence.status === "saved"}
                   >
-                    {demoRoom
+                    {hasTextDraft
+                      ? t(language, "editorTextDraft")
+                      : demoRoom
                       ? collab.connected
                         ? t(language, "editorRoomConnected")
                         : t(language, "editorRoomOffline")
@@ -6129,9 +6134,11 @@ function WorkflowEditorContent({
                     <div
                       className="editor-durability-status"
                       role="status"
-                      data-saved={collab.durability.saved}
+                      data-saved={!hasTextDraft && collab.durability.saved}
                     >
-                      {collab.durability.saved
+                      {hasTextDraft
+                        ? t(language, "editorTextDraft")
+                        : collab.durability.saved
                         ? t(language, "editorConfirmed", { revision: collab.durability.receipt?.moduleRevisions.workflow ?? 0 })
                         : !collab.connected
                           ? t(language, "editorDisconnected")

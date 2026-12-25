@@ -231,7 +231,7 @@ function collaborationUrl() {
   return resolveCollaborationUrl("/collab");
 }
 
-export type Collaborator = { clientId: number; name: string; isSelf: boolean; avatarUrl?: string; defaultAvatarUrl?: string; color?: string; cursor?: { x: number; y: number } };
+export type Collaborator = { clientId: number; name: string; isSelf: boolean; accountId?: string; avatarUrl?: string; defaultAvatarUrl?: string; color?: string; cursor?: { x: number; y: number } };
 type CollaborationConnectionStatus = "connecting" | "connected" | "disconnected" | "error" | "disabled";
 
 export function useCollaborativeWorkflow(
@@ -447,7 +447,9 @@ export function useCollaborativeWorkflow(
           color: isSelf && anonymous ? anonymous.color : typeof state.user?.color === "string" && /^#[0-9a-f]{6}$/i.test(state.user.color) ? state.user.color : undefined,
           cursor: state.cursor && Number.isFinite(state.cursor.x) && Number.isFinite(state.cursor.y)
             && Math.abs(state.cursor.x) < 1e7 && Math.abs(state.cursor.y) < 1e7 ? { x: Number(state.cursor.x), y: Number(state.cursor.y) } : undefined,
-          avatarUrl: (isSelf || state.user?.hasAvatar === true) ? memberAvatar ?? localAvatar : undefined,
+          accountId: memberAvatar ? memberId : undefined,
+          // Our local awareness is not echoed back with the server's hasAvatar flag.
+          avatarUrl: (isSelf ? !!state.user?.avatarVersion : state.user?.hasAvatar === true) ? memberAvatar ?? localAvatar : undefined,
           defaultAvatarUrl: memberAvatar ? defaultAvatar('member', memberId)
             : isDefaultAvatar(state.user?.defaultAvatarUrl) ? state.user.defaultAvatarUrl : undefined,
         };

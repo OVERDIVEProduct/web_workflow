@@ -95,7 +95,15 @@ export class RunStore {
     // The execution snapshot includes raw node configuration (including request credentials).
     // Peers need results, not the executor's configuration or reusable execution cache.
     const { snapshot, ...peerFields } = entry.value;
-    const result = structuredClone(sameOwner(entry.owner, principal) ? entry.value : peerFields);
+    const isExecutor = sameOwner(entry.owner, principal);
+    const result = structuredClone(isExecutor ? entry.value : peerFields);
+    if (!isExecutor && snapshot?.nodes?.length && result.nodeRuns?.length) {
+      // Share only the execution-time label, once per executed node, even for repeated inputs.
+      const executed = new Set(result.nodeRuns.map(item => item.nodeId));
+      result.nodeLabels = Object.fromEntries(snapshot.nodes
+        .filter(node => executed.has(node.id) && typeof node.data?.label === 'string')
+        .map(node => [node.id, node.data.label]));
+    }
     return { ...result, revision: entry.revision, executorName: entry.executorName || '協作者', cancelledByName: entry.cancelledByName };
   }
   cancelBoardRun(id, boardId, actorName) {

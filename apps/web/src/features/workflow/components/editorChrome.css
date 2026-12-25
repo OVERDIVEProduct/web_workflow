@@ -803,6 +803,8 @@
 .board-transfer-check, .board-transfer-file { display: flex; align-items: center; gap: 9px; margin: 18px 0; font-size: 14px; }
 .board-transfer-file { align-items: flex-start; flex-direction: column; }
 .board-transfer-note { color: #666; }
+.board-transfer-name { display: grid; min-width: 0; gap: 4px; }
+.board-transfer-name input { width: 100%; min-width: 0; }
 .board-transfer-preview { display: grid; gap: 7px; margin: 14px 0; padding: 14px; border: 1px solid #e7e7ec; border-radius: 9px; font-size: 13px; }
 .board-transfer-dialog-import { display: flex; flex-direction: column; max-height: calc(100dvh - 40px); overflow: hidden; }
 .board-transfer-dialog-import > :not(.board-transfer-preview) { flex-shrink: 0; }

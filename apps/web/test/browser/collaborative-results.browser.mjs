@@ -207,8 +207,16 @@ try {
   await viaRest;
   for (const page of [a, c]) {
     await status(page, "success");
-    await expect(active(page)).toContainText("Output");
+    await expect(active(page)).toContainText("Output · Result");
     await expect(detail(page)).toContainText("top-5");
+    // The auto-expanded Output must be selectable again with a single click.
+    const rows = panel(page).locator("aside button");
+    await rows.nth(1).click();
+    await expect(detail(page)).toContainText("· Rank");
+    await expect(rows.last()).toHaveAttribute("aria-expanded", "true");
+    await rows.last().click();
+    await expect(rows.last()).toHaveAttribute("aria-pressed", "true");
+    await expect(detail(page)).toContainText("Output · Result");
   }
   assert.equal(sockets.get("Carol"), viewerSocket);
   blockViewerEvents = false;
@@ -280,6 +288,7 @@ try {
   await records.locator("summary").click();
   await records.locator("button").first().click();
   await expect(detail(b)).toContainText("top-5");
+  await expect(detail(b)).toContainText("Output · Result");
   // The summaries are limited to eight. Falling out of this list is not expiry.
   const rechecked = a.waitForResponse(response => response.ok() && response.url() === runsUrl + "/history");
   for (let index = 0; index < 8; index++) {

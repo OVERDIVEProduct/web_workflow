@@ -10,6 +10,7 @@ type Actions = {
   resizeShape?: (id: string, rect: ShapeRect, resizing?: boolean) => void;
   stopCapture: () => void;
   onEditingChange: (id: string | undefined) => void;
+  onDraftChange?: (dirty: boolean) => void;
   canEdit?: (id: string) => boolean;
 };
 const Context = createContext<Actions | null>(null);

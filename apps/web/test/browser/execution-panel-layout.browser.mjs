@@ -118,7 +118,15 @@ try {
     await page.locator('.execution-data').getByText('Stale／待重新測試',{exact:true}).waitFor();
     assert.match(await page.locator('.execution-data').textContent(),/HTTP 200 OK/);
     await buttons.nth(1).click();
+    await buttons.first().locator('.execution-node-arrow').click();
+    assert.equal(await buttons.first().getAttribute('aria-expanded'),'false');
+    assert.equal(await buttons.nth(1).getAttribute('aria-pressed'),'true');
     await buttons.first().click();
+    await buttons.nth(1).locator('.execution-node-name').click();
+    assert.equal(await buttons.nth(1).getAttribute('aria-pressed'),'true');
+    assert.equal(await buttons.nth(1).getAttribute('aria-expanded'),'true');
+    await buttons.first().press('ArrowLeft');
+    assert.equal(await buttons.first().getAttribute('aria-expanded'),'false');
     assert.equal(await buttons.nth(1).getAttribute('aria-pressed'),'true');
     await buttons.nth(1).focus();
     await page.keyboard.press('Space');

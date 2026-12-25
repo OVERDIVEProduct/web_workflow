@@ -115,6 +115,19 @@ runBoardTest("board-lock-tools", async (browser) => {
   );
   await toggle(false);
   await sticky.dblclick();
+  const saveStatus = page.locator(".editor-durability-status");
+  const guarded = () => page.evaluate(() =>
+    !window.dispatchEvent(new Event("beforeunload", { cancelable: true })),
+  );
+  await expect(saveStatus).toHaveAttribute("data-saved", "true");
+  assert.equal(await guarded(), false);
+  await editor.fill("測試未儲存");
+  await expect(saveStatus).toContainText("文字尚未儲存");
+  await expect(saveStatus).toHaveAttribute("data-saved", "false");
+  assert.equal(await guarded(), true);
+  await editor.fill("sticky");
+  await expect(saveStatus).toHaveAttribute("data-saved", "true");
+  assert.equal(await guarded(), false);
   await editor.fill("有效文字");
   await toggle(true);
   await expect(sticky).toContainText("有效文字");
@@ -123,6 +136,8 @@ runBoardTest("board-lock-tools", async (browser) => {
   await editor.fill("取消");
   await editor.press("Escape");
   await expect(sticky).toContainText("有效文字");
+  await expect(saveStatus).toHaveAttribute("data-saved", "true");
+  assert.equal(await guarded(), false);
   await sticky.dblclick();
   await editor.fill("失焦");
   await editor.blur();
@@ -149,9 +164,13 @@ runBoardTest("board-lock-tools", async (browser) => {
     JSON.stringify(alerts),
   );
   await expect(editor).toHaveValue("輸入");
+  await expect(saveStatus).toContainText("文字尚未儲存");
+  assert.equal(await guarded(), true);
   await cdp.send("Input.insertText", { text: "輸入完成" });
   await toggle(true);
   await expect(sticky).toContainText("輸入完成");
+  await expect(saveStatus).toHaveAttribute("data-saved", "true");
+  assert.equal(await guarded(), false);
   console.log("PASS text, Escape, Blur, Enter, IME and lock order");
   await page.waitForTimeout(750);
   const before = await graph();

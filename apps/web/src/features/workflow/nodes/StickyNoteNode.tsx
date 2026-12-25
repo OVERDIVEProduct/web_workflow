@@ -28,7 +28,7 @@ export default function StickyNoteNode({
   isConnectable,
 }: NodeProps<WorkflowNode>) {
   const { language } = usePreferences();
-  const { finishText, commitText, canEdit, canResize, canResizeShape, resizeShape, stopCapture, onEditingChange, readOnly } = useStickyNoteActions();
+  const { finishText, commitText, canEdit, canResize, canResizeShape, resizeShape, stopCapture, onEditingChange, onDraftChange, readOnly } = useStickyNoteActions();
   const requestedEdit = useContext(TemplateEditRequestContext) === id;
   const { kind = "sticky", ...appearance } = (data.config ?? {}) as AnnotationStyle;
   const geometry = data.templateGeometry;
@@ -143,6 +143,23 @@ export default function StickyNoteNode({
     onEditingChange(id);
     return () => onEditingChange(undefined);
   }, [editing, id, onEditingChange]);
+
+  // Until blur or explicit confirmation the graph has no knowledge of this draft.
+  // Report only dirty transitions, never each keystroke or unfinished IME text.
+  const dirty = editing && draft !== original.current;
+  useLayoutEffect(() => {
+    if (!dirty) return;
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = "";
+    };
+    onDraftChange?.(true);
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      window.removeEventListener("beforeunload", warn);
+      onDraftChange?.(false);
+    };
+  }, [dirty, onDraftChange]);
 
   useEffect(() => {
     if (!editing) return;

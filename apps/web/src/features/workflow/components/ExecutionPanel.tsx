@@ -39,6 +39,7 @@ export type WorkflowRun = {
   targetNodeId?: string;
   snapshotVersion?: ExecutionVersion;
   snapshot?: { nodes: WorkflowNode[]; edges: WorkflowEdge[] };
+  nodeLabels?: Record<string, string>;
   nodeRuns: NodeRun[];
 };
 
@@ -55,7 +56,8 @@ function nodeTitle(run: WorkflowRun | null | undefined, { nodeId, nodeType }: No
     nodeId === kind || nodeId.startsWith(`${kind}-`) || nodeId.startsWith(`${kind}_`) || nodeId.startsWith(`${kind}:`)) ?? legacyKind;
   const definition = getNodeDefinition(kind);
   const typeName = definition?.name ?? kind ?? "未知節點";
-  const label = snapshot?.data.label?.trim();
+  const rawLabel = snapshot?.data.label ?? run?.nodeLabels?.[nodeId];
+  const label = typeof rawLabel === "string" ? rawLabel.trim() : "";
   const defaults = ["新節點", definition?.creationLabel, definition?.initialLabel, definition?.displayName, typeName];
   return label && !defaults.includes(label) ? `${typeName} · ${label}` : typeName;
 }
@@ -125,6 +127,21 @@ export default function ExecutionPanel({
   useEffect(() => {
     if (selected) list.current?.querySelector("button.active")?.scrollIntoView({ block: "nearest" });
   }, [selected, batchId]);
+
+  function chooseNode(id: string, collapse: boolean) {
+    // Manual selection (including collapse) takes priority over later completion.
+    if (!browsingHistory && displayedRun) setHandledRunId(displayedRun.id);
+    const next = new Set(expanded);
+    if (collapse) {
+      next.delete(id);
+      if (selected === id) setSelected(null);
+    } else {
+      next.add(id);
+      setSelected(id);
+    }
+    setExpanded(next);
+  }
+
   return (
     <div className="execution-panel nowheel nodrag nopan" onWheel={event => event.stopPropagation()} onPointerDown={event => event.stopPropagation()}>
       <header>
@@ -175,18 +192,16 @@ export default function ExecutionPanel({
               className={n.id === current?.id ? "active" : ""}
               aria-expanded={expanded.has(n.id)}
               aria-pressed={n.id === current?.id}
-              onClick={() => {
-                // Manual selection (including collapse) takes priority over later completion.
-                if (!browsingHistory) setHandledRunId(displayedRun.id);
-                const next = new Set(expanded);
-                if (next.has(n.id)) {
-                  next.delete(n.id);
-                  if (selected === n.id) setSelected(null);
-                } else {
-                  next.add(n.id);
-                  setSelected(n.id);
-                }
-                setExpanded(next);
+              onClick={event => {
+                // Clicking an open, inactive row selects it. Its arrow can still collapse it independently.
+                const arrow = event.target instanceof Element && event.target.classList.contains("execution-node-arrow");
+                chooseNode(n.id, expanded.has(n.id) && (selected === n.id || arrow));
+              }}
+              onKeyDown={event => {
+                if (event.key !== "ArrowLeft" || !expanded.has(n.id)) return;
+                event.preventDefault();
+                event.stopPropagation();
+                chooseNode(n.id, true);
               }}
             >
               <span className="execution-node-heading">
