@@ -4,14 +4,15 @@ import { getRegisteredAccountId } from '../profile/api/registrationApi.ts';
 import { apiBaseUrl } from '../profile/api/apiBase.ts';
 
 export type Role = '擁有者' | '編輯者' | '檢視者';
-export type Member = { email: string; name?: string; role: Role; userId?: string; rawRole?: string; projectId?: string; teamNote?: string };
+export type Member = { email: string; name?: string; role: Role; userId?: string; membershipVersion?: number; rawRole?: string; projectId?: string; teamNote?: string };
 export type TeamPrivacy = 'Workspace' | 'Private';
 export type ProjectPrivacy = 'Public' | 'Private';
 export type ProjectPriority = 'high' | 'medium' | 'low' | null;
 export type ProjectMemberRole = Extract<Role, '編輯者' | '檢視者'>;
 export type ExternalProjectMember = { email: string; role: ProjectMemberRole };
+export type ProjectGrant = ExternalProjectMember & { userId: string; source: 'team' | 'external'; membershipVersion: number | null };
 export type Team = { id: string; name: string; owner: string; ownerEmail?: string; ownerUserId?: string; createdAt: number; members: Member[]; privacy?: TeamPrivacy; description?: string; canManage?: boolean; canDelete?: boolean; accessRole?: Role; projects?: Project[] };
-export type Project = { id: string; teamId: string; name: string; description: string; createdAt: number; ownerEmail?: string; privacy?: ProjectPrivacy; priority: ProjectPriority; authorizedMemberEmails?: string[]; authorizedMemberRoles?: Record<string, ProjectMemberRole>; externalMembers?: ExternalProjectMember[]; legacyMemberAssignmentsMigrated?: boolean; teamName?: string; ownerUserId?: string | null; canManage?: boolean; canManageMembers?: boolean; canCreateBoard?: boolean; accessRole?: Role };
+export type Project = { id: string; teamId: string; name: string; description: string; createdAt: number; ownerEmail?: string; privacy?: ProjectPrivacy; priority: ProjectPriority; memberGrants?: ProjectGrant[]; authorizedMemberEmails?: string[]; authorizedMemberRoles?: Record<string, ProjectMemberRole>; externalMembers?: ExternalProjectMember[]; legacyMemberAssignmentsMigrated?: boolean; teamName?: string; ownerUserId?: string | null; canManage?: boolean; canManageMembers?: boolean; canCreateBoard?: boolean; accessRole?: Role };
 export type TeamInvitation = { id: string; teamId: string; teamName?: string; email: string; role?: ProjectMemberRole; createdAt: number; status: 'pending' | 'accepted' | 'rejected' | 'revoked' | 'expired'; expiresAt?: string | null };
 export type TeamData = { teams: Team[]; projects: Project[]; invitations?: TeamInvitation[] };
 const key = 'overdrive:team-preview';
@@ -41,31 +42,63 @@ export function hasLegacyProjectsForTeam(teamId:string):boolean {
   }catch{return true;}
 }
 export function teamStatus(){return {loading,ready,error};}
-export function resetTeamData(){generation++;identityGeneration++;accountId=null;teams=[];projects=[];invitations=[];pending=undefined;pendingAccount=null;loading=false;ready=false;error='';publish();}
+// Do not offer the management menu from a cached roster after an explicit denial,
+// even if the next GET /teams is unavailable.
+export function invalidateTeamManagement(team: Team, status: 403 | 404) {
+  if (!teams.includes(team) || accountId !== getRegisteredAccountId()) return;
+  teams = status === 404 ? teams.filter(item => item !== team) :
+    teams.map(item => item === team ? { ...item, canManage: false, canDelete: false } : item);
+  void refreshTeamData(true);
+}
+export function resetTeamData(reason=''){generation++;identityGeneration++;accountId=null;teams=[];projects=[];invitations=[];pending=undefined;pendingAccount=null;loading=false;ready=false;error=reason;publish();}
 async function request(path:string, method='GET', body:Record<string,unknown>={}) {
   const id=getRegisteredAccountId();if(!id)throw Error('請先登入。');
   const epoch=identityGeneration;
-  const res=await fetch(`${apiBaseUrl}${path}`,{method,credentials:'include',cache:'no-store',...(method==='GET'?{signal:AbortSignal.timeout(metadataRequestTimeoutMs)}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,expectedAccountId:id})})});
-  const result=await res.json().catch(()=>null);
+  const timed = method === 'GET' || /^\/api\/teams\/[^/]+\/(members|invitations)/.test(path);
+  const res=await fetch(`${apiBaseUrl}${path}`,{method,credentials:'include',cache:'no-store',
+    signal: timed ? AbortSignal.timeout(metadataRequestTimeoutMs) : undefined,
+    ...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,expectedAccountId:id})})});
+  const result=await res.json().catch(issue=>{if(res.ok)throw issue;return null;});
   if(epoch!==identityGeneration||getRegisteredAccountId()!==id)throw Error('會員已切換。');
   if(!res.ok){
     checkNameResponse(result);
-    if(res.status===401&&method!=='GET')resetTeamData();
-    throw Object.assign(Error(result?.error??`團隊服務錯誤（HTTP ${res.status}）`),{status:res.status});
+    if(method!=='GET' && (res.status===401 || result?.code==='TEAM_SESSION_CHANGED'))resetTeamData();
+    throw Object.assign(Error(result?.error??`團隊服務錯誤（HTTP ${res.status}）`),{status:res.status,code:result?.code});
   }
-  if(method==='GET'&&result?.accountId!==id)throw Error('登入會員與伺服器不一致。');
+  if(method==='GET'&&result?.accountId!==id)throw Object.assign(Error('登入會員與伺服器不一致。'),{status:401});
   return result;
 }
 export function refreshTeamData(force=false): Promise<void> {
   const id=getRegisteredAccountId();if(!id){resetTeamData();return Promise.resolve();}
   if(pending&&pendingAccount===id&&!force)return pending;
-  if(accountId!==id){teams=[];projects=[];invitations=[];accountId=id;ready=false;}
-  const epoch=++generation;loading=true;error='';pendingAccount=id;publish();
-  const promise=Promise.all([request('/api/teams'),request('/api/team-invitations'),request('/api/projects')]).then(([a,b,c])=>{
+  if(accountId!==id){teams=[];projects=[];invitations=[];accountId=id;ready=false;error='';}
+  const epoch=++generation;loading=true;pendingAccount=id;publish();
+  // Refresh independently. A temporary failure must not hide a newer permission
+  // change from another endpoint or unmount a dialog backed by a valid roster.
+  let failure = '';
+  async function readList<T>(path:string, field:string):Promise<T[] | undefined> {
+    try {
+      const result = await request(path);
+      if (!Array.isArray(result[field])) throw Error('團隊資料格式錯誤。');
+      return result[field];
+    } catch (issue) {
+      const status = (issue as {status?:number}).status;
+      if (status === 401 || status === 403) throw issue;
+      failure ||= issue instanceof Error ? issue.message : '無法載入團隊。';
+    }
+  }
+  const promise=Promise.all([
+    readList<Team>('/api/teams','teams'),
+    readList<TeamInvitation>('/api/team-invitations','invitations'),
+    readList<Project>('/api/projects','projects'),
+  ]).then(([roster,inbox,items])=>{
     if(epoch!==generation||getRegisteredAccountId()!==id)return;
-    if(!Array.isArray(a.teams)||!Array.isArray(b.invitations)||!Array.isArray(c.projects))throw Error('團隊資料格式錯誤。');
-    teams=a.teams;invitations=b.invitations;projects=c.projects;ready=true;
-  }).catch(e=>{if(epoch===generation&&getRegisteredAccountId()===id){teams=[];projects=[];invitations=[];ready=false;error=e instanceof Error?e.message:'無法載入團隊。';}}).finally(()=>{
+    teams=roster??teams;invitations=inbox??invitations;projects=items??projects;
+    error=failure;
+    ready ||= !failure;
+  }).catch(issue=>{
+    if(epoch===generation&&getRegisteredAccountId()===id)resetTeamData(issue.message);
+  }).finally(()=>{
     if(epoch===generation){loading=false;pending=undefined;pendingAccount=null;publish();}
   });
   pending=promise;return promise;
@@ -88,5 +121,9 @@ export async function mutateTeam(path:string,method:string,body:Record<string,un
   await refreshTeamData();
 }
 export async function mutateProject(path:string,method:string,body:Record<string,unknown>={}){return mutateTeam(path,method,body);}
-export async function getTeamInvitations(id:string):Promise<TeamInvitation[]>{const result=await request(`/api/teams/${encodeURIComponent(id)}/invitations`);return result.invitations;}
+export async function getTeamInvitations(id:string):Promise<TeamInvitation[]>{
+  const result=await request(`/api/teams/${encodeURIComponent(id)}/invitations`);
+  if(!Array.isArray(result.invitations))throw Error('團隊資料格式錯誤。');
+  return result.invitations;
+}
 export function makeTeamId() { return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`; }

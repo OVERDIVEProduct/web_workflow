@@ -15,7 +15,7 @@ export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,jo
       if(!allowedOrigins.has(req.headers.origin))return reply(res,403,{error:'來源未授權。'});
       body=await readJsonBody(req,32768);
       if(!body||typeof body!=='object'||Array.isArray(body))return reply(res,400,{error:'資料格式錯誤。'});
-      if(body.expectedAccountId!==actor.id)return reply(res,409,{error:'會員工作階段已變更，請重新整理。'});
+      if(body.expectedAccountId!==actor.id)return reply(res,409,{code:'TEAM_SESSION_CHANGED',error:'會員工作階段已變更，請重新整理。'});
     }
     if(inbox) {
       if(!inbox[1]&&method==='GET')return reply(res,200,{accountId:actor.id,invitations:await repository.inbox(actor)});

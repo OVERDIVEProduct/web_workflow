@@ -54,6 +54,10 @@ try {
     console.log(JSON.stringify({a,b,guests,id:result.boardId}));
   } else if (action === "s22-ready") {
     console.log("true");
+  } else if (action === "project-grants") {
+    console.log(JSON.stringify(await query(
+      "SELECT user_id AS userId,role,source FROM project_members WHERE project_id=?", [boardId],
+    )));
   } else if (action === "s22-notice-pages") {
     const recipient = email;
     const [member] = await query("SELECT user_id FROM board_members WHERE board_id=? AND user_id=? AND revoked_at IS NULL", [boardId,recipient]);

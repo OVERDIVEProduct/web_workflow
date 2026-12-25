@@ -67,8 +67,11 @@ test('S01 creator and existing team managers retain legitimate sharing managemen
     const {pool,writes} = fixture(options);
     await serve((req,res) => handleBoardSharingRequest({req,res,pathname:new URL(req.url,'http://local').pathname,pool,allowedOrigins:new Set([origin])}), async base => {
       const path = `${base}/api/boards/${boardId}/sharing`;
-      assert.equal((await fetch(path,{headers})).status,200);
-      assert.equal((await fetch(path,{method:'PUT',headers,body:JSON.stringify({expectedAccountId:userId,accessMode:'團隊成員皆可存取',allowedMemberIds:[],memberPermissions:[]})})).status,200);
+      const current=await fetch(path,{headers});
+      assert.equal(current.status,200);
+      const save=version=>fetch(path,{method:'PUT',headers,body:JSON.stringify({expectedAccountId:userId,version,accessMode:'團隊成員皆可存取',allowedMemberIds:[],memberPermissions:[]})});
+      assert.equal((await save()).status,409);
+      assert.equal((await save((await current.json()).version)).status,200);
     });
     assert.ok(writes.length > 0);
   }

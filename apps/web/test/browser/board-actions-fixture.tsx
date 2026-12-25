@@ -6,6 +6,7 @@ import { FloatingMenuProvider } from '../../src/components/ui/FloatingMenu';
 import TeamProjectsPage from '../../src/pages/TeamProjectsPage';
 import TeamsPage from '../../src/pages/TeamsPage';
 import { EditorHeaderActions } from '../../src/features/workflow/components/EditorChrome';
+import BoardSharingDialog from '../../src/features/workflow/components/BoardSharingDialog';
 import { normalizeServerBoard } from '../../src/features/workflow/boardState';
 import { updatePreferences } from '../../src/features/preferences/preferences';
 import '../../src/styles/global.css';
@@ -67,6 +68,18 @@ window.fetch = async (input, options) => {
     return Response.json({ accountId, registered: body.email === 'member@example.test' });
   }
   if (pathname.endsWith('/sharing') && failReload) return Response.json({}, { status: 503 });
+  if (pathname.endsWith('/sharing') && screenshot === 'sharing-restrictions') {
+    if (options?.method === 'PUT') output.textContent = 'Unexpected permission change';
+    return Response.json({
+      accountId, teamId: 't0', version: 'initial', accessMode: '僅限指定成員', allowedMemberIds: [accountId],
+      memberPermissions: [], staleRules: [], requests: [], guests: [],
+      members: [
+        { userId: 'owner', email: 'owner@example.test', currentRole: 'owner', role: '擁有者' },
+        { userId: accountId, email: 'self@example.test', currentRole: 'editor', role: '編輯者' },
+        { userId: 'viewer', email: 'viewer@example.test', currentRole: null, role: '檢視者' },
+      ],
+    });
+  }
   if (pathname.endsWith('/sharing')) return Response.json({
     accountId, teamId: null, accessMode: '僅限指定成員', allowedMemberIds: [], memberPermissions: [],
     staleRules: [], members: [], requests: [], guests: invite ? [{ id: 'invitation', ...invite, status: '待接受', expiresAt: null }] : [],
@@ -106,6 +119,10 @@ const searches = () => [...document.querySelectorAll<HTMLInputElement>('input[ty
 const moveButton = () => [...document.querySelectorAll<HTMLButtonElement>('dialog button[type="submit"]')][0];
 
 async function run() {
+  if (screenshot === 'sharing-restrictions') {
+    mount(<BoardSharingDialog boardId={board.id} onClose={() => root.unmount()} />);
+    return;
+  }
   const projectBoard = normalizeServerBoard({
     id: 'project-card', name: '專案白板', teamName: '設計團隊', projectName: '夏季企劃', isFavorite: true,
   });
@@ -237,7 +254,7 @@ async function run() {
   assert(document.querySelector('dialog')?.textContent?.includes(board.name), 'Sharing displays board name');
   assert(document.querySelectorAll('select option').length === 7, 'Two roles and five invite durations');
   input(email, 'member@example.test');
-  await until(() => button('發送邀請')?.disabled === false, 'Registration confirmed');
+  await until(() => document.getElementById('board-invite-status')?.textContent === '此 Email 已註冊。', 'Registration confirmed');
   await click('發送邀請');
   await until(() => document.querySelector('.share-feedback[role=alert]')?.textContent?.includes('發送邀請失敗'), 'Send failure');
   assert(!document.body.textContent?.includes('Internal diagnostic'), 'Service internals are not shown');
@@ -257,12 +274,15 @@ async function run() {
   const field = document.querySelector<HTMLInputElement>('.share-invite input')!;
   input(field, 'unknown@example.test');
   await until(() => status()?.includes('not registered'), 'Unregistered address');
-  assert(button('Send invitation')?.disabled, 'Unknown email cannot be invited');
+  assert(button('Send invitation')?.disabled === false, 'Unknown email still allows feedback');
+  await click('Send invitation');
+  assert(inviteWrites === 2 && status()?.includes('not registered'), 'Unknown email cannot be invited');
   input(field, 'member@example.test');
   await until(() => status() === 'This email is registered.', 'Registered address');
   input(field, 'offline@example.test');
   await until(() => button('Check again'), 'Registration retry after network failure');
-  assert(status()?.includes('Unable to check') && button('Send invitation')?.disabled, 'Network failure blocks sending');
+  await click('Send invitation');
+  assert(status()?.includes('Unable to check') && inviteWrites === 2, 'Network failure blocks sending');
   input(field, 'waiting@example.test');
   await until(() => pendingCheck, 'Registration in progress');
   await click('Close');
