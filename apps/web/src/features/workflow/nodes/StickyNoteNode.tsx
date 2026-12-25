@@ -189,7 +189,7 @@ export default function StickyNoteNode({
 
   const finish = () => {
     const input = inputRef.current;
-    if (!editing || !input) return false;
+    if (!editing || !input || readOnly) return false;
     if (composing.current) {
       window.alert(t(language, "editorFinishComposition"));
       input.focus({ preventScroll: true });
@@ -253,6 +253,7 @@ export default function StickyNoteNode({
           ref={inputRef}
           aria-label={kind === "sticky" ? t(language, "editorStickyNoteContentMarkdown") : kind === "shape" ? t(language, "editorShapeTextMarkdown") : t(language, "editorTextContentMarkdown")}
           className="sticky-note-input nodrag nopan nowheel"
+          readOnly={readOnly}
           value={draft}
           aria-describedby={shape && textFull ? `shape-text-limit-${id}` : undefined}
           onPaste={event => {
@@ -293,7 +294,7 @@ export default function StickyNoteNode({
               event.preventDefault();
               setDraft(data.label);
               setEditing(false);
-              if (requestedEdit) commitText(id, data.label);
+              if (requestedEdit && !readOnly) commitText(id, data.label);
             }
             if (event.key === "Enter" && (event.ctrlKey || event.metaKey || (geometry && !event.shiftKey))) {
               event.preventDefault();

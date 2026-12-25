@@ -6030,7 +6030,7 @@ function WorkflowEditorContent({
                     data-saved={!hasTextDraft && localPersistence.status === "saved"}
                   >
                     {hasTextDraft
-                      ? t(language, "editorTextDraft")
+                      ? t(language, canEditBoard ? "editorTextDraft" : "editorReadOnlyDraft")
                       : demoRoom
                       ? collab.connected
                         ? t(language, "editorRoomConnected")
@@ -6137,7 +6137,7 @@ function WorkflowEditorContent({
                       data-saved={!hasTextDraft && collab.durability.saved}
                     >
                       {hasTextDraft
-                        ? t(language, "editorTextDraft")
+                        ? t(language, canEditBoard ? "editorTextDraft" : "editorReadOnlyDraft")
                         : collab.durability.saved
                         ? t(language, "editorConfirmed", { revision: collab.durability.receipt?.moduleRevisions.workflow ?? 0 })
                         : !collab.connected
