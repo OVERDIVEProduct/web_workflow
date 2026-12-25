@@ -10,7 +10,16 @@ test('board collaborators can read results; only execution ACL can cancel; isola
   const first = new AbortController(), second = new AbortController();
   store.begin({ id: 'run-a', owner, workflowId: 'board-a', controller: first, executorName: 'Alice' });
   store.begin({ id: 'run-b', owner: { ...owner, id: 'bob' }, workflowId: 'board-a', controller: second, executorName: 'Bob' });
-  store.update('run-a', { status: 'running', snapshot: { nodes: [{ data: { config: { headers: 'internal-credential' } } }] }, nodeRuns: [{ nodeId: 'n1', status: 'success', inputItems: [{ value: 'input-data' }], outputItemsByPort: { main: [{ value: 'output-data' }] } }] });
+  const snapshot = { nodes: [
+    { id: 'n1', data: { label: '借車推薦', config: { headers: 'internal-credential' } } },
+    { id: 'unused', data: { label: 'not-executed' } },
+    { id: 'n2', data: { label: { token: 'not-a-string' } } },
+  ] };
+  store.update('run-a', { status: 'running', snapshot, nodeRuns: [
+    { nodeId: 'n1', status: 'success', inputItems: [{ value: 'input-data' }], outputItemsByPort: { main: [{ value: 'output-data' }] } },
+    { nodeId: 'n2', status: 'running', inputItems: [], outputItemsByPort: {} },
+  ] });
+  snapshot.nodes[0].data.label = 'Renamed after starting';
   const roles = { alice: 'editor', bob: 'editor', carol: 'viewer' };
   const handler = createBoardRunHandler({
     mysqlPool: {}, boardPersistence: { repository: { transaction: fn => fn({}) }, async assertWorkflowExecutionAccess(boardId, actor) {
@@ -28,16 +37,19 @@ test('board collaborators can read results; only execution ACL can cancel; isola
   const summary = await call('carol', 'live');
   assert.equal(summary.status, 200);
   assert.equal(summary.body.runs[0].executorName, 'Alice');
-  assert.doesNotMatch(JSON.stringify(summary.body), /input-data|output-data|internal-credential/);
+  assert.doesNotMatch(JSON.stringify(summary.body), /input-data|output-data|internal-credential|借車推薦/);
   for (const actor of ['bob', 'carol']) {
     const result = await call(actor, 'run-a');
     assert.equal(result.status, 200);
     assert.equal(result.body.nodeRuns[0].inputItems[0].value, 'input-data');
     assert.equal(result.body.nodeRuns[0].outputItemsByPort.main[0].value, 'output-data');
     assert.equal(result.body.snapshot, undefined);
+    assert.deepEqual(result.body.nodeLabels, { n1: '借車推薦' });
+    assert.doesNotMatch(JSON.stringify(result.body), /internal-credential|not-executed|not-a-string/);
   }
   const own = await call('alice', 'run-a');
-  assert.ok(own.body.snapshot);
+  assert.equal(own.body.snapshot.nodes[0].data.label, '借車推薦');
+  assert.equal(own.body.nodeLabels, undefined);
   assert.deepEqual((await call('carol', 'run-a', 'GET', 'board-a', own.body.revision)).body, { id: 'run-a', unchanged: true, revision: own.body.revision });
   assert.equal((await call('carol', 'run-a', 'POST')).status, 403);
   assert.equal((await call('bob', 'run-a', 'GET', 'board-b')).status, 404);

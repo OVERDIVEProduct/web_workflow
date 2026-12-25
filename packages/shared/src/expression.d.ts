@@ -1,5 +1,6 @@
 export function parseExpressionPath(path: string): (string | number)[];
 export function validateExpression(text: unknown): boolean;
+export function maskExpressionTokens(text: string): string;
 export function resolveExpression(raw: unknown, json: unknown, runId?: string, context?: object): unknown;
 export function previewExpression(raw: string, item: unknown, context?: {
   sourceNodeRunId?: string | null;

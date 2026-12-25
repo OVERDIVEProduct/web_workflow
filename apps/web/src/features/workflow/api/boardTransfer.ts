@@ -1,5 +1,6 @@
 import { BoardTransferError, type TransferMessage } from "./boardTransferFeedback.ts";
 import { remapBoardGraphIds } from "../../../../../../packages/shared/src/boardGraphRemap.js";
+import { sanitizeTransferUrl, sensitiveHeader, sensitiveKey } from "../../../../../../packages/shared/src/boardTransferUrl.js";
 import { markTemplateGraph } from '../../../../../../packages/shared/src/templateAccess.js';
 import type { WorkflowEdge, WorkflowNode, TemplateGroup } from "../types/workflow";
 
@@ -7,8 +8,6 @@ export const BOARD_JSON_FORMAT = "overdrive.board";
 export const BOARD_JSON_SCHEMA_VERSION = 1;
 export const MAX_BOARD_JSON_BYTES = 8 * 1024 * 1024;
 const WORKFLOW_NODE_TYPES = new Set(["manualTrigger", "httpRequest", "filter", "set", "sort", "limit", "if", "output", "splitOut"]);
-const sensitiveKey = /(?:password|passwd|secret|credential|authorization|cookie|private[_-]?key|api[_-]?(?:key|token)|access[_-]?token|refresh[_-]?token|(?:^|[_-])token(?:$|[_-]))/i;
-const sensitiveHeader = /^(?:authorization|proxy-authorization|cookie|set-cookie|x-api-key|api-key|x-auth-token|x-access-token|.*(?:token|secret|api[-_]?key))$/i;
 const bearerToken = /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi;
 const knownToken = /\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs])-[-A-Za-z0-9_]{12,}\b/g;
 
@@ -80,28 +79,12 @@ function headerName(value: unknown): string {
   const candidate = typeof value.name === "string" ? value.name : typeof value.key === "string" ? value.key : "";
   return candidate.trim();
 }
-function hasUnsafeUrl(value: string): boolean {
-  try { const url = new URL(value); if (url.username || url.password) return true;
-    for (const key of url.searchParams.keys()) if (sensitiveKey.test(key) || sensitiveHeader.test(key)) return true;
-    return false; } catch { return false; }
-}
-function sanitizeUrl(value: string): string {
-  try {
-    const url = new URL(value);
-    url.username = "";
-    url.password = "";
-    for (const key of Array.from(url.searchParams.keys())) {
-      if (sensitiveKey.test(key) || sensitiveHeader.test(key)) url.searchParams.delete(key);
-    }
-    return url.href;
-  } catch { return value; }
-}
-function sanitize(value: unknown, includePinnedData: boolean, key = ""): unknown {
+function sanitize(value: unknown, includePinnedData: boolean, key = "", fixed = false): unknown {
   if (key && sensitiveKey.test(key)) return undefined;
   if (key === "pinnedData" && !includePinnedData) return undefined;
   if (typeof value === "string") {
     let result = value.replace(bearerToken, "Bearer [REDACTED]").replace(knownToken, "[REDACTED]");
-    if (/(?:url|uri|endpoint)/i.test(key)) result = sanitizeUrl(result);
+    if (/(?:url|uri|endpoint)/i.test(key)) result = sanitizeTransferUrl(result, fixed);
     return result;
   }
   if (Array.isArray(value)) {
@@ -116,22 +99,22 @@ function sanitize(value: unknown, includePinnedData: boolean, key = ""): unknown
     }
     return Object.fromEntries(Object.entries(value)
       .filter(([name]) => !sensitiveHeader.test(name))
-      .map(([name, item]) => [name, sanitize(item, includePinnedData, name)])
+      .map(([name, item]) => [name, sanitize(item, includePinnedData, name, name === "url" && value.urlMode === "fixed")])
       .filter(([, item]) => item !== undefined));
   }
   return Object.fromEntries(Object.entries(value)
     .filter(([name]) => !(name === "pinnedData" && !includePinnedData) && !sensitiveKey.test(name))
-    .map(([name, item]) => [name, sanitize(item, includePinnedData, name)])
+    .map(([name, item]) => [name, sanitize(item, includePinnedData, name, name === "url" && value.urlMode === "fixed")])
     .filter(([, item]) => item !== undefined));
 }
-function assertNoSensitiveData(value: unknown, key = "") {
+function assertNoSensitiveData(value: unknown, key = "", fixed = false) {
   if (key && sensitiveKey.test(key)) fail("transferSensitiveData");
   if (typeof value === "string") {
     const containsToken = bearerToken.test(value) || knownToken.test(value);
     bearerToken.lastIndex = 0;
     knownToken.lastIndex = 0;
     if (containsToken) fail("transferSensitiveData");
-    if (/(?:url|uri|endpoint)/i.test(key) && hasUnsafeUrl(value)) {
+    if (/(?:url|uri|endpoint)/i.test(key) && sanitizeTransferUrl(value, fixed) !== value) {
       fail("transferSensitiveData");
     }
     return;
@@ -149,7 +132,7 @@ function assertNoSensitiveData(value: unknown, key = "") {
     if (key.toLowerCase() === "headers") {
       for (const name of Object.keys(value)) if (sensitiveHeader.test(name)) fail("transferSensitiveData");
     }
-    for (const [name, item] of Object.entries(value)) assertNoSensitiveData(item, name);
+    for (const [name, item] of Object.entries(value)) assertNoSensitiveData(item, name, name === "url" && value.urlMode === "fixed");
   }
 }
 function splitGraph(graph: TransferGraph) {

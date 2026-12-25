@@ -106,6 +106,8 @@ try {
  }
  // Modifier keys do not alter the meaning of a Value; keyboard selection is retained.
  await value().click({modifiers:['Alt']});
+ // A config-only save must not consume the user's pending selection.
+ await page.locator('.nce-save-notice').filter({hasText:'設定已套用'}).waitFor();
  await page.getByRole('button',{name:'套用選取欄位至欄位值',exact:true}).click();await check('2','Fixed');
  await index().focus();await index().press('Enter');
  await page.getByRole('button',{name:'套用選取欄位至欄位值',exact:true}).click();await check('{{ $json.values[1] }}','Expression');

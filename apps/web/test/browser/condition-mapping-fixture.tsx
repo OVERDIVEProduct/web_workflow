@@ -12,6 +12,9 @@ const items = [
   { json: { price: 150, stock: 12, name: 'B', identifier: '00888', template: 'plain', active: true, nested: { 'order.total': [ { '總 金額': 12 } ] } } },
   { json: { price: 300, stock: 30, name: 'C', identifier: '00007', template: 'ordinary', active: true, nested: { 'order.total': [ { '總 金額': 30 } ] } } },
 ];
+// Autosaving the target's config does not replace the source run in the editor.
+// Keep its items stable so a save cannot simulate a new drag/drop origin.
+const mappingItems = items.map(i => ({json:{...i.json, url:'https://httpbin.org/anything', values:[1,2], count:2}}));
 const source = { id: 'trigger-run', nodeId: 'trigger', status: 'success', inputItems: [], outputItemsByPort: { main: items } };
 const branchRun1 = { id: 'branch-run-1', nodeId: 'branch', status: 'success', inputItems: items, outputItemsByPort: { true: items, false: items.slice(0, 1) } };
 const branchRun2 = { id: 'branch-run-2', nodeId: 'branch', status: 'success', inputItems: items, outputItemsByPort: { true: items, false: items.slice(1) } };
@@ -20,7 +23,7 @@ function Fixture() {
   const requested = params.get('kind');
   const kind = (['filter','if','set','sort','limit','splitOut','httpRequest'].includes(requested ?? '') ? requested : 'filter') as WorkflowNodeKind;
   const s8 = params.get('scenario') === 's8';
-  const inputItems = params.get('scenario') === 's9' ? items.map(i => ({json:{...i.json, url:'https://httpbin.org/anything', values:[1,2], count:2}})) : items;
+  const inputItems = params.get('scenario') === 's9' ? mappingItems : items;
   const currentRun = { id: 'target-run', nodeId: 'node', sourceNodeRunId: branchRun2.id, sourceEdgeId: 'branch-node', status: 'success', inputItems, outputItemsByPort: kind === 'if' ? { true: items, false: [] } : { main: items } };
   const edges = [{ id: 'trigger-branch', source: 'trigger', target: 'branch' }, { id: 'branch-node', source: 'branch', target: 'node', sourceHandle: 'true' }];
   const olderBranch = { ...branchRun1, id: 'old-branch', outputItemsByPort: { true: [{json:{price:999}}], false: [] } };

@@ -123,12 +123,40 @@ test('shared results retain first cancellation actor, reject cross-board access,
   assert.equal(store.getBoardRun('first', 'board-a', owner('b')), undefined);
 });
 
+test('latest completed board run is chosen by completion order, even after a later start was cancelled', () => {
+  let now = 0;
+  const store = new RunStore({ now: () => ++now });
+  begin(store, 'slow');
+  begin(store, 'second', owner('b'));
+  complete(store, 'second', 'cancelled');
+  complete(store, 'slow');
+  assert.deepEqual(store.boardSummaries('board-a').map(r => r.id), ['second', 'slow']);
+  assert.equal(store.boardSummaries('board-a', { limit: 1 })[0].id, 'slow');
+});
+
 test('board summaries prioritize active runs when the recent capacity is exhausted', () => {
   const store = new RunStore();
   begin(store, 'old'); complete(store, 'old');
   begin(store, 'active');
   assert.deepEqual(store.boardSummaries('board-a', { limit: 1 }).map(r => r.id), ['active']);
   assert.deepEqual(store.boardSummaries('board-a', { limit: 0 }), []);
+});
+
+test('reusing a node input charges its full UTF-8 size at each status and enforces the result limit', () => {
+  const inputItems = [{ json: { value: '測試🙂'.repeat(200) } }];
+  const store = new RunStore({ maxRunBytes: 4000 });
+  begin(store, 'input');
+  function update(status, outputItemsByPort) {
+    const node = { nodeId: 'a', status, inputItems, outputItemsByPort };
+    store.update('input', { status, nodeRuns: [node] }, { ownedSnapshot: true, immutableNodes: true });
+    return store.get('input', owner());
+  }
+  const running = update('running', {});
+  assert.equal(store.bytes, Buffer.byteLength(JSON.stringify(running)));
+  const result = update('success', { main: inputItems });
+  assert.equal(result.errorCode, 'RUN_RESULT_LIMIT');
+  assert.deepEqual(result.nodeRuns, []);
+  assert.deepEqual(running.nodeRuns[0].inputItems, inputItems);
 });
 
 test('shared immutable node snapshots keep exact UTF-8 byte accounting and isolated reads', () => {

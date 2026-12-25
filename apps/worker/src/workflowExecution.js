@@ -51,20 +51,22 @@ export async function runWorkflow(graph, {
   };
   // Scheduler can mark a terminal status before final timestamps/error codes are set.
   // Only the internal RunStore consumer opts into sharing snapshots between events.
-  const completedSnapshots = immutableEventNodes && onEvent ? new WeakMap() : null;
-  const eventGraph = completedSnapshots ? clone(snapshot) : undefined;
+  const eventSnapshots = immutableEventNodes && onEvent ? new WeakMap() : null;
+  const eventGraph = eventSnapshots ? clone(snapshot) : undefined;
   const notify = (final = false) => {
     if (!onEvent || (!final && run.status !== "running")) return;
-    if (!completedSnapshots) { onEvent(clone(run)); return; }
+    if (!eventSnapshots) { onEvent(clone(run)); return; }
     const { nodeRuns, snapshot: _snapshot, ...metadata } = run;
     onEvent({ ...clone(metadata), snapshot: eventGraph, nodeRuns: nodeRuns.map(node => {
-      if (node.status === "running") return clone(node);
-      let snapshot = completedSnapshots.get(node);
-      if (!snapshot) {
-        snapshot = clone(node);
-        completedSnapshots.set(node, snapshot);
-      }
-      return snapshot;
+      const previous = eventSnapshots.get(node);
+      if (previous && previous.status !== "running") return previous;
+      // The scheduler captures inputItems before invoking the node. Only the
+      // status and outputs change between the start and completion events.
+      const current = previous
+        ? { ...clone({ ...node, inputItems: undefined }), inputItems: previous.inputItems }
+        : clone(node);
+      eventSnapshots.set(node, current);
+      return current;
     }) });
   };
   notify();

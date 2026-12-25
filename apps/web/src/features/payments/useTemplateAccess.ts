@@ -3,6 +3,9 @@ import { accountChanged, getRegisteredAccountId } from '../profile/api/registrat
 import { loadTemplateEntitlements, PaymentApiError, type TemplateEntitlements } from './api/paymentApi';
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
 
+const emptyUnlocks: string[] = [];
+Object.freeze(emptyUnlocks);
+
 const cacheKey = (account: string) => `overdrive:template-entitlements:stage:${account}`;
 function cached(account: string | null): TemplateEntitlements | null {
   if (!account) return null;
@@ -67,7 +70,7 @@ export function useTemplateAccess(enabled = true) {
     };
   }, [refresh]);
   const unlocked = grant?.accountId === account && getRegisteredAccountId() === account &&
-    (status === 'ready' || (!online && status !== 'anonymous')) ? grant?.unlocked ?? [] : [];
+    (status === 'ready' || (!online && status !== 'anonymous')) ? grant?.unlocked ?? emptyUnlocks : emptyUnlocks;
   return { account, online, status, error, unlocked, checkoutEnabled: grant?.checkoutEnabled === true,
     environment: grant?.environment, refresh };
 }

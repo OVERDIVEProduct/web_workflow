@@ -42,6 +42,7 @@ export class RunStore {
     this.bytes = 0;
     this.listeners = new Set();
     this.immutableNodeSizes = new WeakMap();
+    this.immutableInputSizes = new WeakMap();
     this.immutableGraphSizes = new WeakMap();
   }
   subscribe(listener) { this.listeners.add(listener); return () => this.listeners.delete(listener); }
@@ -94,7 +95,15 @@ export class RunStore {
     // The execution snapshot includes raw node configuration (including request credentials).
     // Peers need results, not the executor's configuration or reusable execution cache.
     const { snapshot, ...peerFields } = entry.value;
-    const result = structuredClone(sameOwner(entry.owner, principal) ? entry.value : peerFields);
+    const isExecutor = sameOwner(entry.owner, principal);
+    const result = structuredClone(isExecutor ? entry.value : peerFields);
+    if (!isExecutor && snapshot?.nodes?.length && result.nodeRuns?.length) {
+      // Share only the execution-time label, once per executed node, even for repeated inputs.
+      const executed = new Set(result.nodeRuns.map(item => item.nodeId));
+      result.nodeLabels = Object.fromEntries(snapshot.nodes
+        .filter(node => executed.has(node.id) && typeof node.data?.label === 'string')
+        .map(node => [node.id, node.data.label]));
+    }
     return { ...result, revision: entry.revision, executorName: entry.executorName || '協作者', cancelledByName: entry.cancelledByName };
   }
   cancelBoardRun(id, boardId, actorName) {
@@ -117,7 +126,10 @@ export class RunStore {
     const entries = [...this.records.values()].filter(e => e.owner.boardId === boardId);
     const active = entries.filter(e => e.completedAt === null);
     const remaining = Math.max(0, limit - active.length);
-    const recent = remaining ? entries.filter(e => e.completedAt !== null).slice(-remaining) : [];
+    // A slower run can finish after a newer run. Apply the limit after sorting,
+    // so the last entry matches the most recently completed result in history.
+    const recent = remaining ? entries.filter(e => e.completedAt !== null)
+      .sort((a, b) => a.completedAt - b.completedAt).slice(-remaining) : [];
     return (limit > 0 ? [...active, ...recent].slice(-limit) : []).map(e => structuredClone(e.summary));
   }
   history(owner, workflowId, { successfulOnly = false, limit = 10, maxBytes = this.maxRunBytes * 2 } = {}) {
@@ -150,7 +162,14 @@ export class RunStore {
       for (const node of nodes) {
         let nodeBytes = this.immutableNodeSizes.get(node);
         if (nodeBytes === undefined) {
-          nodeBytes = sizeOf(node);
+          if (Array.isArray(node.inputItems)) {
+            const inputBytes = this.immutableInputSizes.get(node.inputItems) ?? sizeOf(node.inputItems);
+            this.immutableInputSizes.set(node.inputItems, inputBytes);
+            // Replace just the two bytes of the empty array with its actual JSON size.
+            nodeBytes = sizeOf({ ...node, inputItems: [] }) - 2 + inputBytes;
+          } else {
+            nodeBytes = sizeOf(node);
+          }
           this.immutableNodeSizes.set(node, nodeBytes);
         }
         bytes += nodeBytes;
