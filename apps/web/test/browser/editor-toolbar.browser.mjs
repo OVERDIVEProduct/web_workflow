@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { createServer } from 'vite';
 import { chromium } from 'playwright';
+import { expect } from 'playwright/test';
 
 const fixture = 'virtual:editor-toolbar-test';
 const fixtureId = '\0' + fixture;
@@ -100,10 +101,11 @@ try {
   await button('匯出白板 JSON').click();
   assert.deepEqual(await page.evaluate(() => window.toolbarActions), ['pan', 'sticky', 'text', 'shape', 'comment', 'template', 'nodes', 'import', 'export']);
   await page.evaluate(() => window.setToolbarOptions({ readOnly: true }));
-  for (const name of ['新增便條紙', '文字', '圖形', '匯入白板 JSON']) assert.equal(await button(name).isDisabled(), true);
-  assert.equal(await button('移動畫布').isEnabled(), true);
-  assert.equal(await button('匯出白板 JSON').isEnabled(), true);
+  for (const name of ['新增便條紙', '文字', '圖形', '匯入白板 JSON']) await expect(button(name)).toBeDisabled();
+  await expect(button('移動畫布')).toBeEnabled();
+  await expect(button('匯出白板 JSON')).toBeEnabled();
   await page.evaluate(() => window.setToolbarOptions({ readOnly: false }));
+  await expect(button('新增便條紙')).toBeEnabled();
 
   if (process.env.TOOLBAR_SCREENSHOT_DIR) {
     await mkdir(process.env.TOOLBAR_SCREENSHOT_DIR, { recursive: true });

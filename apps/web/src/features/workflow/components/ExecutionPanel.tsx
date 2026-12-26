@@ -5,7 +5,7 @@ import { t } from "../../preferences/translations";
 import { isTerminalRun } from "../api/runLifecycle";
 import { completionSelection, resultKind, resultSummary, runMessage } from "./executionResults";
 import { validViewerItems } from "./data-viewer/dataViewerUtils";
-import { executableNodeKinds, getNodeDefinition } from "../nodes/registry";
+import { executableNodeKinds, getNodeDefinition, isTriggerNode } from "../nodes/registry";
 import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
 
 import type { WorkflowEdge, WorkflowNode } from "../types/workflow";
@@ -225,9 +225,9 @@ export default function ExecutionPanel({
               {current.reused && <p>{t(language, "reusedResult")}</p>}
               {current.usedPinnedData && <p>{t(language, "usedPinnedResult")}</p>}
               {displayedStale?.has(current.nodeId) && <p>Stale／待重新測試</p>}
-              {current.error && <p>{current.error}</p>}
+              {current.error && <p>{runMessage(language, undefined, current.error)}</p>}
               {current.httpResponses?.map((response, index) => <p key={index}>HTTP {response.statusCode} {response.statusText} · {response.durationMs} ms · {response.responseBytes} bytes · {response.contentType}</p>)}
-              {kind !== "manualTrigger" && <>
+              {!isTriggerNode(kind) && <>
               <b>{kind === "output" ? t(language, "terminalReceived") : "Input"}</b>
               <NodeDataViewer
                 preferenceKey={`execution:${current.nodeId}:input`}

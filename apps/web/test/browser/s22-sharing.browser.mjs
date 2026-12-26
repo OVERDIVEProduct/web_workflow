@@ -590,20 +590,21 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await c.getByText('你已取得編輯權限').waitFor();
   await btn(c, '我知道了').click();
   await B.context.setOffline(true);
-  await b.getByText('網路連線中斷，正在重新連線。', { exact: true }).first().waitFor();
+  const offlineStatus = b.getByRole('status').filter({ hasText: '網路連線中斷，恢復連線後會自動重試。' });
+  await offlineStatus.waitFor();
   assert.ok(await btn(b, '執行工作流程').first().isDisabled());
   await B.context.setOffline(false);
-  await b.getByText('網路連線中斷，正在重新連線。', { exact: true }).first().waitFor({ state: 'hidden' });
+  await offlineStatus.waitFor({ state: 'hidden' });
   await role(B, 'editor');
   pass('24');
   const recheck = '**/api/' + base + '/access';
   await b.route(recheck, (route) => route.fulfill({ status: 503, json: {} }));
   await b.evaluate(() => window.dispatchEvent(new Event('overdrive:metadata-invalidated')));
-  const temporary = b.getByText('暫時無法確認白板權限，請稍後重試。', { exact: true });
+  const temporary = b.getByRole('status').filter({ hasText: '暫時無法確認白板權限，稍後將自動重試。' });
   await temporary.waitFor();
   assert.ok(await btn(b, '執行工作流程').first().isDisabled());
   await b.unroute(recheck);
-  await b.evaluate(() => window.dispatchEvent(new Event('overdrive:metadata-invalidated')));
+  await btn(temporary, '重新確認權限').click();
   await temporary.waitFor({ state: 'hidden' });
   await b.locator('.editor-run-button:enabled').waitFor();
   console.log('PASS temporary 503 and recovery');
@@ -754,7 +755,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   assert.ok(reqB.some((i) => i.kind === 'permission.editor'));
   console.log('PASS simultaneous acceptance and filters');
   await B.call('auth/logout', 'POST');
-  await b.getByText('登入已過期，請重新登入。', { exact: true }).first().waitFor();
+  await b.getByText(/^登入已過期(，請重新登入。|或帳號已變更，請重新確認登入狀態。)$/).first().waitFor();
+  await b.locator('.react-flow__node').first().waitFor({ state: 'detached' });
   pass('25');
 
   // Project and individual grants are independent. Only the final loss should remove access.

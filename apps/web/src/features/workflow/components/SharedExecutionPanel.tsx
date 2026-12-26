@@ -9,9 +9,9 @@ import { hasRunResult } from './executionResults';
 
 // A separate read-only result viewer: never feed another user's results into
 // local execution history, reusable upstream cache, Pin Data or the Yjs document.
-export default function SharedExecutionPanel({ base, boardId, runId, canCancel, onClose, follow, nodeId, paused }: {
+export default function SharedExecutionPanel({ base, boardId, runId, canCancel, onClose, follow, nodeId, paused, onAccessLost, recoveryKey }: {
   base: string; boardId: string; runId: string; canCancel: boolean; onClose: () => void;
-  follow?: boolean; nodeId?: string; paused?: boolean;
+  follow?: boolean; nodeId?: string; paused?: boolean; onAccessLost?: () => void; recoveryKey?: number;
 }) {
   const [run, setRun] = useState<WorkflowRun | null>(null);
   const { language } = usePreferences();
@@ -40,7 +40,7 @@ export default function SharedExecutionPanel({ base, boardId, runId, canCancel, 
       try {
         const response = await fetchExecution(base, revision === undefined ? path : `${path}?revision=${revision}`, {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]),
-        });
+        }, onAccessLost);
         if (controller.signal.aborted) return;
         if ([401, 403].includes(response.status)) return unavailable('runAccessLost');
         if ([404, 410].includes(response.status)) return unavailable('runExpired');
@@ -65,12 +65,14 @@ export default function SharedExecutionPanel({ base, boardId, runId, canCancel, 
       }
     };
     const stop = watchRunEvents({base, boardId, runId, poll, onDenied: () => {
+      if (controller.signal.aborted) return;
       controller.abort();
       unavailable('runAccessLost');
+      onAccessLost?.();
     }});
     refreshRun.current = stop.refresh;
     return () => { refreshRun.current = undefined; controller.abort(); stop(); };
-  }, [base, boardId, path, runId, attempt, paused]);
+  }, [base, boardId, path, runId, attempt, paused, onAccessLost, recoveryKey]);
   const active = Boolean(run && ['queued', 'running'].includes(run.status));
   async function cancel() {
     if (!canCancel || !active || cancelling || !window.confirm(t(language, 'runCancelConfirm'))) return;

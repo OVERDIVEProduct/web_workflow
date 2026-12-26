@@ -24,12 +24,11 @@ import {
 import {
   captureExecutionPayload,
   submitConfirmedExecution,
+  type BroadcastConsent,
 } from "../api/executionSnapshot";
-import { metadataChanged } from "../api/metadataEvents";
+import { useBoardRecovery } from "./useBoardRecovery";
 import {
   getBoardSession,
-  boardSessionChanged,
-  currentBoardSession,
   type BoardSession,
 } from "../api/anonymousSession";
 import { readLocalDocument, addLocalDocument } from "../localBoardStore";
@@ -71,9 +70,9 @@ import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import SharedExecutionPanel from "./SharedExecutionPanel";
 import { useBoardRunSummaries, type BoardRunSummary } from "../api/useBoardRunSummaries";
 import { RunAction, RunHistoryMenu } from "./WorkflowRunControls";
+import { AutomaticTriggers } from "./AutomaticTriggers";
 import {
   getRegisteredAccountId,
-  accountChanged,
 } from "../../profile/api/registrationApi";
 import { usePreferences } from "../../preferences/preferences";
 import { t } from "../../preferences/translations";
@@ -113,7 +112,6 @@ import {
 } from "../nodes/WorkflowNodeCard";
 import {
   getNodeDefinition,
-  getTriggerDefinition,
   isTriggerNode,
 } from "../nodes/registry";
 import {
@@ -200,16 +198,17 @@ import {
   useCollaborativeWorkflow,
   type Graph,
 } from "../collaboration/useCollaborativeWorkflow";
-import type {
-  WorkflowNode,
-  WorkflowEdge,
-  WorkflowNodeKind,
-  WorkflowDocument,
-  TemplateGroup,
+import {
+  isAutomaticTrigger,
+  type WorkflowNode,
+  type WorkflowEdge,
+  type WorkflowNodeKind,
+  type WorkflowDocument,
+  type TemplateGroup,
 } from "../types/workflow";
 import {
   exportBoardJsonFromServer,
-  fetchBoardAccess,
+  type BoardAccess,
   fetchWorkflowDocument,
   importBoardJsonToServer,
 } from "../api/workflowApi";
@@ -264,6 +263,14 @@ function loadDocument(
     /* 使用範例 */
   }
 }
+// Check only locally requested edits and history previews. Peer updates have already committed.
+function confirmWebhookRemoval(before: Graph, after: Graph, language: Parameters<typeof t>[0]) {
+  if (before.nodes === after.nodes) return true;
+  const removed = before.nodes.some(node => node.type === "webhookTrigger" &&
+    !after.nodes.some(next => next.id === node.id && next.type === node.type));
+  return !removed || window.confirm(t(language, "autoDeleteNodeConfirm"));
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
@@ -700,74 +707,23 @@ function WorkflowEditorContent({
       active = false;
     };
   }, [workflowId, templateTest, explicitLocalDraft, demoRoom?.id, demoMode]);
-  const [pause, setPause] = useState<AccessFailure>();
   const [application, setApplication] = useState(false);
   const [change, setChange] = useState<{viewer:boolean; saved:string}>();
   const previousRole = useRef<Board["accessRole"]>(undefined);
   const savedStatus = useRef("");
   const confirmedRevision = useRef<number | undefined>(undefined);
-  const accessCheck = useRef(0);
-  const refreshRole = useCallback(async () => {
-    const accountId = getRegisteredAccountId();
-    if (!accountId || boardAccess !== "authorized") return false;
-    const ticket = ++accessCheck.current;
-    try {
-      const value = await fetchBoardAccess(workflowId, accountId);
-      if (ticket !== accessCheck.current) return false;
-      if (getRegisteredAccountId() !== accountId) {
-        deny("expired");
-        return false;
-      }
-      setAuthorizedMetadata(old => old && ({
-        ...old, accessRole:value.accessRole, projectId:value.projectId??undefined,
-        directTeamId:value.directTeamId??undefined,
-      }));
-      setRemoteProjectId(value.projectId);
-      setPause(undefined);
-      return true;
-    } catch (error) {
-      if (ticket !== accessCheck.current) return false;
-      const cause = accessFailure(error, true);
-      if (cause === "network" || cause === "server") setPause(cause);
-      else deny(cause);
-      return false;
-    }
-  }, [workflowId, boardAccess, deny]);
-  useEffect(() => {
-    if (templateTest || explicitLocalDraft || boardAccess !== "authorized") return;
-    const accountId = getRegisteredAccountId();
-    if (!accountId) return;
-    const identity = () => {
-      if (getRegisteredAccountId() !== accountId ||
-          currentBoardSession()?.kind !== "member" ||
-          currentBoardSession()?.principalId !== accountId) {
-        ++accessCheck.current;
-        deny("expired");
-      }
-    };
-    const refresh = () => { void refreshRole() };
-    const offline = () => { ++accessCheck.current; setPause("network") };
-    window.addEventListener(metadataChanged, refresh);
-    window.addEventListener("online", refresh);
-    window.addEventListener("offline", offline);
-    window.addEventListener(boardSessionChanged, identity);
-    window.addEventListener(accountChanged, identity);
-    window.addEventListener("storage", identity);
-    return () => {
-      ++accessCheck.current;
-      window.removeEventListener(metadataChanged, refresh);
-      window.removeEventListener("online", refresh);
-      window.removeEventListener("offline", offline);
-      window.removeEventListener(boardSessionChanged, identity);
-      window.removeEventListener(accountChanged, identity);
-      window.removeEventListener("storage", identity);
-    };
-  }, [templateTest, explicitLocalDraft, boardAccess, refreshRole, deny]);
-  useEffect(()=>{
-    if(!pause)return;
-    const timer=window.setInterval(()=>void refreshRole(),10000);
-    return ()=>clearInterval(timer);
-  },[pause,refreshRole]);
+  const checkRole = boardAccess === "authorized" && !templateTest && !explicitLocalDraft && Boolean(getRegisteredAccountId());
+  const applyAccess = useCallback((value: BoardAccess) => {
+    setAuthorizedMetadata(old => old && ({
+      ...old, accessRole: value.accessRole, projectId: value.projectId ?? undefined,
+      directTeamId: value.directTeamId ?? undefined,
+    }));
+    setRemoteProjectId(value.projectId);
+  }, []);
+  const { pause, shield, refreshRole, recover, recoveryKey, recoverRuns, runsPaused, retryRuns } = useBoardRecovery(
+    workflowId, checkRole, applyAccess, deny,
+  );
+  const recoverAccess = checkRole ? recoverRuns : undefined;
   const initialization = readWorkflowInitialization(workflowId, templateTest);
   const isLocalDraft = explicitLocalDraft;
   const collaborationTemplatesEnabled =
@@ -929,7 +885,6 @@ function WorkflowEditorContent({
 
   // Only refresh authorization. Graph synchronization belongs to Yjs.
   const unlocking = useRef(false);
-  const checkRole = boardAccess === "authorized" && Boolean(getRegisteredAccountId());
   const viewerProjection =
     demoRoom?.role === "viewer" ||
     authorizedMetadata?.accessRole === "viewer" ||
@@ -943,6 +898,9 @@ function WorkflowEditorContent({
     [boardAccess, authorizedMetadata?.accessRole, connectionEpoch].join(":"),
   );
   const toolMode = isBoardLocked ? "pan" : chosenTool;
+  const canConfigureDiscord = useBoardSnapshotExecution && !demoMode && canEditBoard &&
+    memberSession?.kind === "member" &&
+    (authorizedMetadata?.accessRole === "owner" || authorizedMetadata?.accessRole === "editor");
   const previousTool = useRef(chosenTool);
   const collab = useCollaborativeWorkflow(
     workflowId,
@@ -958,6 +916,8 @@ function WorkflowEditorContent({
     mayWrite,
     demoRoom,
     viewerProjection,
+    recoveryKey,
+    checkRole ? recover : undefined,
   );
   useLayoutEffect(() => {
     const role = authorizedMetadata?.accessRole;
@@ -973,18 +933,7 @@ function WorkflowEditorContent({
       + (collab.durability.saved ? " · 已確認儲存" : " · 最新變更尚未確認");
   }, [authorizedMetadata?.accessRole, viewerProjection, collab.durability]);
   useEffect(() => {
-    if (!checkRole) return;
-    const check = () => {
-      if (!unlocking.current) void refreshRole();
-    };
-    check();
-    window.addEventListener("focus", check);
-    const timer = window.setInterval(check, 30000);
-    return () => {
-      accessCheck.current++;
-      window.removeEventListener("focus", check);
-      window.clearInterval(timer);
-    };
+    if (checkRole && collab.connected && !unlocking.current) void refreshRole();
   }, [checkRole, collab.connected, refreshRole]);
   useLayoutEffect(() => {
     if (boardAccess === "authorized") setConnectionEpoch((value) => value + 1);
@@ -1197,13 +1146,14 @@ function WorkflowEditorContent({
     !authorizedMetadata.projectId &&
     !authorizedMetadata.directTeamId;
   const { runs: sharedRuns, status: summaryStatus } = useBoardRunSummaries(
-    API_BASE, workflowId, useBoardSnapshotExecution && !boardDeleted && !anonymousGuestEditor,
+    API_BASE, workflowId, useBoardSnapshotExecution && !boardDeleted && !anonymousGuestEditor && !shield && !runsPaused,
+    recoveryKey, recoverAccess,
   );
-  const executionSuspended = useBoardSnapshotExecution && (Boolean(pause) || (checkRole && syncPaused));
-  const executionDenied = boardAccess === "denied" || boardDeleted || anonymousGuestEditor || summaryStatus === "denied";
+  const executionSuspended = useBoardSnapshotExecution && (runsPaused || Boolean(pause) || (checkRole && syncPaused));
+  const executionDenied = boardAccess === "denied" || boardDeleted || anonymousGuestEditor || (!pause && summaryStatus === "denied");
   const canExecute =
     mayExecute(boardAccess, ready, templateTest) &&
-    !readOnlyBoard &&
+    !readOnlyBoard && !runsPaused &&
     !executionDenied;
   const executionGraph = useMemo(() => {
     const graph = { nodes, edges };
@@ -1262,6 +1212,7 @@ function WorkflowEditorContent({
 
   const [boardAccessError, setBoardAccessError] = useState("");
   const hasTrigger = nodes.some((node) => isTriggerNode(node.type));
+  const automaticTrigger = nodes.find(node => isAutomaticTrigger(node.type));
   useEffect(() => {
     if (!hasTrigger) setCanvasError("");
   }, [hasTrigger]);
@@ -1381,7 +1332,8 @@ function WorkflowEditorContent({
             AbortSignal.timeout(10000),
           ]),
           headers: { "x-execution-session": executionSession },
-        });
+        }, recoverAccess);
+        if (recoverAccess && [401, 403].includes(response.status)) return;
         if ([401, 403, 404, 410].includes(response.status)) return failRestore(response.status);
         if (!response.ok) throw Error("History unavailable");
         const data = await readExecutionJson(response);
@@ -1399,7 +1351,8 @@ function WorkflowEditorContent({
             // before reporting expiry, never substitute another collaborator's run.
             const detail = await fetchExecution(API_BASE,
               `/boards/${encodeURIComponent(workflowId)}/runs/${encodeURIComponent(restore)}`,
-              { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) });
+              { signal: AbortSignal.any([controller.signal, AbortSignal.timeout(10000)]) }, recoverAccess);
+            if (recoverAccess && [401, 403].includes(detail.status)) return;
             if ([401, 403, 404, 410].includes(detail.status)) return failRestore(detail.status, entries);
             if (!detail.ok) throw Error("Run unavailable");
             const value = await readExecutionJson(detail);
@@ -1428,6 +1381,8 @@ function WorkflowEditorContent({
     boardDeleted,
     demoMode,
     retryHistory,
+    recoverAccess,
+    recoveryKey,
   ]);
   const executing =
     startingRun ||
@@ -1534,6 +1489,7 @@ function WorkflowEditorContent({
         setUnlockTemplateId(issue.templateId);
         return;
       }
+      if (!confirmWebhookRemoval(previous, next, language)) return;
       applyGraph(next);
       publish(next, previous);
     },
@@ -1541,6 +1497,7 @@ function WorkflowEditorContent({
       mayWrite,
       applyGraph,
       publish,
+      language,
       boardAccess,
       templateTest,
       mode,
@@ -1558,7 +1515,7 @@ function WorkflowEditorContent({
       setUnlockTemplateId(issue.templateId);
       return false;
     }
-    return true;
+    return confirmWebhookRemoval(before, after, language);
   };
 
   const canEditAnnotation = useCallback(
@@ -1676,18 +1633,11 @@ function WorkflowEditorContent({
       setPreviewStep(undefined);
       setRunError("");
       try {
-        const triggerDefinition = getTriggerDefinition();
         const triggers = nodesRef.current.filter((node) =>
           isTriggerNode(node.type),
         );
-        if (!triggers.length)
-          throw Error(
-            triggerDefinition?.missingTriggerError ?? "請先新增觸發節點",
-          );
-        if (triggers.length > 1)
-          throw Error(
-            triggerDefinition?.maxInstancesError ?? "請先修正重複的觸發節點。",
-          );
+        if (!triggers.length) throw Error(t(language, "triggerRequired"));
+        if (triggers.length > 1) throw Error(t(language, "triggerNodeLimitReached"));
         const triggerId = triggers[0].id;
         const current = { nodes: nodesRef.current, edges: edgesRef.current };
         const graph = captureExecutionPayload({
@@ -1720,7 +1670,7 @@ function WorkflowEditorContent({
           ? await getExecutionVersion(controller.signal)
           : undefined;
         const boardRunPath = `/boards/${encodeURIComponent(workflowId)}/runs`;
-        const submit = async (confirmWrites: boolean) => {
+        const submit = async (confirmWrites: boolean, confirmBroadcast?: BroadcastConsent) => {
           if (targetNodeId && !mayWrite())
             throw Error("目前無法執行至指定節點。");
           const response = await fetchExecution(
@@ -1744,6 +1694,7 @@ function WorkflowEditorContent({
                 targetNodeId,
                 sessionKey: executionSession,
                 confirmWrites,
+                confirmBroadcast,
               }),
             },
           );
@@ -1751,7 +1702,8 @@ function WorkflowEditorContent({
         };
         const result = await submitConfirmedExecution(
           submit,
-          (message) => window.confirm(message),
+          (message, discord, mention) => window.confirm(mention ? t(language, "discordBroadcastConfirm", { mention })
+            : discord ? t(language, "discordConfirmSend") : message),
           controller.signal,
         );
         if (!result) return false;
@@ -1845,17 +1797,18 @@ function WorkflowEditorContent({
         ? { nodeId, inputItems: captured.inputItems, expectedVersion }
         : captured;
       const result = await submitConfirmedExecution(
-        async (confirmWrites) => {
+        async (confirmWrites, confirmBroadcast) => {
           if (!mayWrite()) throw Error("目前無法執行單一節點。");
           const response = await fetchExecution(API_BASE, path, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...payload, confirmWrites }),
+            body: JSON.stringify({ ...payload, confirmWrites, confirmBroadcast }),
             signal,
           });
           return { response, data: await readExecutionJson(response) };
         },
-        (message) => window.confirm(message),
+        (message, discord, mention) => window.confirm(mention ? t(language, "discordBroadcastConfirm", { mention })
+          : discord ? t(language, "discordConfirmSend") : message),
         signal,
       );
       if (!result) return null;
@@ -1919,8 +1872,9 @@ function WorkflowEditorContent({
           ...(activeRunBoardId
             ? {}
             : { headers: { "x-execution-session": executionSession } }),
-        });
+        }, recoverAccess);
         if (controller.signal.aborted) return;
+        if (activeRunBoardId && recoverAccess && [401, 403].includes(res.status)) return null;
         if (!res.ok && pollFailure(res.status) === "stop") {
           setRunError(
             res.status === 401 || res.status === 403
@@ -1973,9 +1927,11 @@ function WorkflowEditorContent({
       sessionKey: executionSession,
       poll,
       onDenied: () => {
+        if (controller.signal.aborted) return;
         controller.abort();
         setRun(null);
         setPreviousRuns([]);
+        if (activeRunBoardId && recoverAccess) return recoverAccess();
         setActiveRunId(null);
         savePendingRun(workflowId, sessionStorage, null);
         setRunError(t(language, "runAccessLost"));
@@ -1991,6 +1947,8 @@ function WorkflowEditorContent({
     executionSession,
     pollPaused,
     pollAttempt,
+    recoveryKey,
+    recoverAccess,
     executionSuspended,
     executionDenied,
     viewerProjection,
@@ -2383,6 +2341,10 @@ function WorkflowEditorContent({
       if ((!ready && !offlineShape) || !canvas || !flow) return;
       const current = nodesRef.current;
       const definition = getNodeDefinition(type);
+      if (definition?.isTrigger && current.some(node => isTriggerNode(node.type))) {
+        setCanvasError(t(language, "triggerNodeLimitReached"));
+        return;
+      }
       if (
         definition?.maxInstances !== undefined &&
         current.filter((node) => node.type === type).length >=
@@ -2474,7 +2436,7 @@ function WorkflowEditorContent({
         setToolPanel(null);
       }
     },
-    [mayWrite, ready, templateTest, doAction, draftStyles],
+    [mayWrite, ready, templateTest, doAction, draftStyles, language],
   );
 
   const selectedNodes = nodes.filter((node) => node.selected);
@@ -3149,7 +3111,7 @@ function WorkflowEditorContent({
         ),
       }),
     });
-    if (deletedGroups.length) {
+    if (deletedGroups.length && !nodesRef.current.some(node => nodeIds.has(node.id))) {
       setSelectedGroupId(undefined);
     }
   }, [mayWrite, ready, doAction, groups, selectedGroup]);
@@ -3207,23 +3169,16 @@ function WorkflowEditorContent({
       localTemplates &&
       clipboard.current.nodes.every((node) => node.data.templateGeometry);
     if (!ready && !localOnly) return;
-    const triggerDefinition = getTriggerDefinition();
     const copiedTriggers = clipboard.current.nodes.filter((node) =>
       isTriggerNode(node.type),
     ).length;
     const existingTriggers = nodesRef.current.filter((node) =>
       isTriggerNode(node.type),
     ).length;
-    if (
-      triggerDefinition?.maxInstances !== undefined &&
-      copiedTriggers &&
-      existingTriggers + copiedTriggers > triggerDefinition.maxInstances
-    ) {
+    if (copiedTriggers && existingTriggers + copiedTriggers > 1) {
       setCanvasError(
         t(language, "cannotPasteNodeLimit", {
-          reason:
-            triggerDefinition.maxInstancesError ??
-            t(language, "triggerNodeLimitReached"),
+          reason: t(language, "triggerNodeLimitReached"),
         }),
       );
       return;
@@ -3312,6 +3267,7 @@ function WorkflowEditorContent({
     doAction,
     templateTest,
     templateAccess.unlocked,
+    language,
   ]);
 
   const onNodeDragStart = useCallback(
@@ -4641,8 +4597,11 @@ function WorkflowEditorContent({
         <NodeExecutionStates.Provider value={canvasStates}>
           <StickyNoteActionsProvider actions={stickyActions}>
             <TemplateEditRequestContext.Provider value={templateEditRequest}>
+              {pause && <AccessWarning issue={pause} retry={refreshRole} pending={hasTextDraft || collab.durability.dirty} />}
               <div
                 className="workflow-editor-layout"
+                inert={shield}
+                style={shield ? { visibility: "hidden" } : undefined}
                 onPointerDownCapture={(event) => {
                   if (
                     flowMenu &&
@@ -4683,7 +4642,6 @@ function WorkflowEditorContent({
                   }
                 }}
               >
-                {pause && <AccessWarning issue={pause} />}
                 {application && viewerProjection && <AccessDialog title="申請編輯權限" close={()=>setApplication(false)}>
                   <AccessApplication boardId={workflowId} viewer />
                 </AccessDialog>}
@@ -4707,7 +4665,7 @@ function WorkflowEditorContent({
                     </button>
                   </aside>
                 )}
-                {workflowHeader &&
+                {!shield && workflowHeader &&
                   createPortal(
                     <>
                       {viewerProjection && checkRole && <button className="team-secondary" disabled={!!pause} onClick={()=>setApplication(true)}>唯讀 · 申請編輯權限</button>}
@@ -4749,6 +4707,11 @@ function WorkflowEditorContent({
                         demoMode={demoMode}
                         demoRoom={demoRoom}
                       />
+                      {automaticTrigger && useBoardSnapshotExecution && canExecute && memberSession?.kind === "member" &&
+                        canManageBoardSharing(authorizedMetadata?.accessRole) && (
+                        <AutomaticTriggers key={workflowId + automaticTrigger.id} boardId={workflowId} apiBase={API_BASE}
+                          node={automaticTrigger} getExecutionVersion={getExecutionVersion} />
+                      )}
                       <RunHistoryMenu runs={sharedRuns} selected={sharedRun?.id}
                         nodeCount={executionGraph.nodes.length} onView={viewSharedRun} />
                       <button
@@ -4780,13 +4743,18 @@ function WorkflowEditorContent({
                           {t(language, "requeryExecution")}
                         </button>
                       )}
+                      {runsPaused && !pause && (
+                        <button type="button" className="team-secondary" onClick={retryRuns}>
+                          {t(language, "boardCheckRuns")}
+                        </button>
+                      )}
                       <RunAction
                         runningHere={executing}
                         canStart={canExecute}
                         viewer={viewerProjection}
                         progress={inProgress}
                         latest={latestRun}
-                        unavailable={executionDenied ? t(language, "runAccessLost")
+                        unavailable={executionDenied || runsPaused ? t(language, "runAccessLost")
                           : executionSuspended ? t(language, "runReconnecting")
                           : !useBoardSnapshotExecution ? undefined
                           : summaryStatus === "loading" ? t(language, "runLoading")
@@ -5636,6 +5604,8 @@ function WorkflowEditorContent({
                           : editingNode.id
                       }
                       readOnly={!canEditBoard || !liveNode || !ready}
+                      discordBoardId={canConfigureDiscord && ready && liveNode ? workflowId : undefined}
+                      apiBase={API_BASE}
                       lockControl={
                         <div
                           className="react-flow__controls editor-canvas-controls config-open"
@@ -5699,6 +5669,8 @@ function WorkflowEditorContent({
                   {sharedDetail && useBoardSnapshotExecution && !executionDenied && !executionOpen && (
                     <SharedExecutionPanel
                       key={`${workflowId}:${sharedDetail.id}`}
+                      recoveryKey={recoveryKey}
+                      onAccessLost={recoverAccess}
                       base={API_BASE}
                       boardId={workflowId}
                       runId={sharedDetail.id}
@@ -6152,7 +6124,7 @@ function WorkflowEditorContent({
                             : t(language, "editorGuest")}
                         </span>
                       )}
-                      {readOnlyBoard && <span>{t(language, "editorViewer")}</span>}
+                      {viewerProjection && <span>{t(language, "editorViewer")}</span>}
                       {!collab.durability.saved && (
                         <>
                           <button type="button" onClick={requestConfirmation}>
@@ -6191,6 +6163,9 @@ function WorkflowEditorContent({
                 )}
                 {toolPanel === "nodes" && (
                   <EditorToolPanel
+                    showDiscord={canConfigureDiscord}
+                    showAutomaticTriggers={!demoMode && !templateTest &&
+                      (mode === "local" || canManageBoardSharing(authorizedMetadata?.accessRole))}
                     ready={
                       ready &&
                       !templateTest &&

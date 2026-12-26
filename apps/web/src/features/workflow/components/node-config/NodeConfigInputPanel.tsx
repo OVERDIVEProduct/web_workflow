@@ -7,6 +7,7 @@ import { validViewerItems } from "../data-viewer/dataViewerUtils";
 import type { SourceRun, StepEntry } from "./nodeConfigTypes";
 
 type Props = {
+  currentItemOnly?: boolean;
   workflowId: string;
   nodeId: string;
   runs: StepEntry[];
@@ -86,7 +87,7 @@ export default function NodeConfigInputPanel(props: Props) {
         emptyText={inputItems !== null && !validViewerItems(inputItems) ? "資料格式無效，無法顯示此 INPUT。" : emptyText}
       />}
       <label className="ns-mock-toggle"><Checkbox disabled={readOnly} checked={mockMode} onChange={(event) => onMockModeChange(event.target.checked)} /> 使用測試輸入（不取代真實上游資料）</label>
-      <div className="nce-footnote">Expression：<code>{sourceId ? activePort ? `{{$node[${JSON.stringify(sourceId)}].item(${JSON.stringify(activePort)}).json.field}}` : "先選擇上游 Run 與端口" : "{{$json.field}}"}</code></div>
+      <div className="nce-footnote">Expression：<code>{sourceId && !props.currentItemOnly ? activePort ? `{{$node[${JSON.stringify(sourceId)}].item(${JSON.stringify(activePort)}).json.field}}` : "先選擇上游 Run 與端口" : "{{$json.field}}"}</code></div>
     </aside>
   );
 }

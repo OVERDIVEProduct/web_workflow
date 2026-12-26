@@ -34,6 +34,41 @@ test('board summaries still load when the subscription stalls', async () => {
     assert.equal(calls, 1);
   } finally { stop(); }
 });
+test('a denied run subscription cannot poll or invalidate a replacement subscription', async () => {
+  for (const code of [4401, 4403, 4404]) {
+    const first = new FakeSocket(), second = new FakeSocket();
+    const pending = Promise.withResolvers();
+    let staleCalls = 0, currentCalls = 0, denials = 0;
+    const shared = { base: '/api', boardId: 'A', pageUrl: 'https://example.test/', onDenied: () => denials++ };
+    const stopFirst = watchRunEvents({
+      ...shared, makeSocket: () => first,
+      poll: () => { staleCalls++; return pending.promise; },
+    });
+    let stopSecond;
+    try {
+      first.emit('run.ready');
+      first.onclose({ code });
+      assert.equal(denials, 1);
+      assert.ok(first.closed);
+
+      // Only the owner of the watcher can start a new subscription after revalidation.
+      stopSecond = watchRunEvents({
+        ...shared, makeSocket: () => second,
+        poll: async () => { currentCalls++; return 1200; },
+      });
+      second.emit('run.ready');
+      first.onclose({ code });
+      first.emit('run.invalidate');
+      pending.resolve(1);
+      await sleep(10);
+      assert.equal(staleCalls, 1);
+      assert.equal(denials, 1);
+      const before = currentCalls;
+      second.emit('run.invalidate');
+      assert.equal(currentCalls, before + 1);
+    } finally { stopFirst(); stopSecond?.(); }
+  }
+});
 test('inflight changes are coalesced and terminal result stops the socket',async()=>{
   let calls=0, release;const socket=new FakeSocket();
   const stop=watchRunEvents({base:'/api',runId:'id',sessionKey:'secret',pageUrl:'http://localhost/',makeSocket:()=>socket,poll:async()=>{calls++;if(calls===1){await new Promise(r=>release=r);return 20;}return null;},onDenied:()=>assert.fail()});
