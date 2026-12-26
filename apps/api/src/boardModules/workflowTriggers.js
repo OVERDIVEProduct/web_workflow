@@ -178,8 +178,13 @@ export function createWorkflowTriggers({ pool, repository, acl, runStore, origin
     const check = () => {
       if (controller.signal.aborted || stopped) return Promise.resolve(false);
       pending ??= repository.transaction(async db => {
+        // Revoke only the activation that started this run, never its replacement.
+        if (!await repository.lockBoard(db, boardId)) return false;
         const current = await read(db, boardId);
-        return current?.enabled && current.lease === request.lease && Boolean(await operator(db, boardId, user.id));
+        if (!current?.enabled || current.lease !== request.lease) return false;
+        if (await operator(db, boardId, user.id)) return true;
+        await removeTrigger(db, boardId);
+        return false;
       }).catch(() => false).then(ok => {
         if (!ok) controller.abort();
         return ok && !controller.signal.aborted;

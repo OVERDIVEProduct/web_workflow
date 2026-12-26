@@ -85,7 +85,8 @@ const receipt = await sendWebhook({
 ## 關閉瀏覽器後
 
 - 啟用狀態存放在 MySQL。關閉瀏覽器後，外部系統仍能觸發工作流程。重啟執行服務後，可沿用原網址和驗證標頭。若暫時通道的網域已改變，請重新複製目前的網址。
-- 每次收到請求都會重新檢查啟用者的權限，偵測到撤權會停用。停用無法撤回已傳送至外部系統的請求。實際事件執行略過釘選測試資料。
+- 收到請求和執行期間都會檢查啟用者的權限。若確認權限已撤銷，原啟用設定和金鑰會失效，即使恢復權限也須重新設定。若只是暫時查不到權限，當次執行會中止，原設定保留。
+- 停用無法撤回已傳送至外部系統的請求。實際事件執行略過釘選測試資料。
 - 若服務在受理後中斷，該筆紀錄可能停在排隊中。這項防護不保證外部系統完成操作。請先核對外部操作結果，再決定是否以新事件補送。
 
 ## 維護與測試
@@ -97,7 +98,7 @@ const receipt = await sendWebhook({
 在專案根目錄執行下列測試。Chrome 測試需有 Playwright 可用的 Chromium，或以 `CHROME_PATH` 指向 Chrome。最後一項限具備 MySQL 8.4 工具的 Windows 環境，會自行建立隨機本機埠的暫時實例。
 
 ```powershell
-node --test apps/worker/test/webhook-trigger.test.js apps/api/test/workflowTriggerInput.test.js apps/api/test/webhookDelivery.test.js apps/api/test/webhookSender.test.js apps/api/test/discordConnections.test.js
+node --test apps/worker/test/webhook-trigger.test.js apps/api/test/workflowTriggerInput.test.js apps/api/test/webhookAccess.test.js apps/api/test/webhookDelivery.test.js apps/api/test/webhookSender.test.js apps/api/test/discordConnections.test.js
 node apps/web/test/browser/automatic-triggers.browser.mjs
 node apps/web/test/browser/trigger-controls.browser.mjs
 $env:S25_TRIGGERS_MYSQL_TEST = '1'
