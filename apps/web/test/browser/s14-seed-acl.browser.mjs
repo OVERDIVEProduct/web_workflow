@@ -6,6 +6,16 @@ const origin = process.env.S14_GATEWAY_URL || 'http://127.0.0.1:43956';
 const password = process.env.S14_SEED_TEST_PASSWORD;
 if (!password) throw new Error('S14_SEED_TEST_PASSWORD is required for isolated Seed accounts');
 const boardId = 'board-1766000000000-s14seedteamopen';
+async function expectDenied(page, id, pendingInvite = false) {
+  const notice = pendingInvite
+    ? page.getByRole('link', { name: '查看既有邀請' })
+    : page.getByText('你目前沒有此白板的存取權限。', { exact: false });
+  await notice.waitFor({ timeout: 15000 });
+  assert.equal(await page.locator('.react-flow').count(), 0);
+  const status = await page.evaluate(async board =>
+    (await fetch(`/backend/api/boards/${board}/access`)).status, id);
+  assert.equal(status, 403);
+}
 const browser = await chromium.launch({ headless: true, ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : {}) });
 try {
   const users = ['alice', 'bob', 'carol', 'dave'];
@@ -30,11 +40,11 @@ try {
   }
   await pages[2].locator('.react-flow').waitFor();
   await pages[2].getByText('檢視者（唯讀）').waitFor({ timeout: 15000 });
-  await pages[3].getByText('無法確認此白板的伺服器讀取權限', { exact: false }).waitFor({ timeout: 15000 });
-  for (let index = 0; index < pages.length; index++) {
+  await expectDenied(pages[3], boardId);
+  for (let index = 0; index < 3; index++) {
     const [status, role] = await pages[index].evaluate(async id => { const response = await fetch(`/backend/api/boards/${id}/access`); const body = await response.json(); return [response.status, body.accessRole]; }, boardId);
-    assert.equal(status, index === 3 ? 403 : 200);
-    if (index < 3) assert.equal(role, ['owner', 'editor', 'viewer'][index]);
+    assert.equal(status, 200);
+    assert.equal(role, ['owner', 'editor', 'viewer'][index]);
   }
   assert.ok(sockets.some(url => url.includes('/collab/')), 'formal board WebSocket missing');
   const [alice, bob, carol] = pages;
@@ -70,7 +80,7 @@ try {
   const projectBoardId = 'board-1766000000000-s14seedprojectprivate';
   await Promise.all(pages.map(page => page.goto(`${origin}/workflows/${projectBoardId}`)));
   await pages[0].getByText('MySQL 已確認儲存', { exact: false }).waitFor({ timeout: 15000 });
-  for (const page of pages.slice(1)) await page.getByText('無法確認此白板的伺服器讀取權限', { exact: false }).waitFor({ timeout: 15000 });
+  for (const page of pages.slice(1)) await expectDenied(page, projectBoardId);
   await alice.goto(`${origin}/workflows/board-1766000000000-s14seedpersonal`);
   try { await alice.getByText('MySQL 已確認儲存', { exact: false }).waitFor({ timeout: 15000 }); }
   catch (error) { console.log('personal board state:', (await alice.locator('body').innerText()).slice(0, 950)); throw error; }
@@ -84,12 +94,14 @@ try {
   await alice.reload();
   await alice.getByRole('button', { name: '白板留言' }).click();
   await alice.getByText(commentBody).waitFor({ timeout: 15000 });
-  const personalUrl = `${origin}/workflows/board-1766000000000-s14seedpersonal`;
+  const personalId = 'board-1766000000000-s14seedpersonal';
+  const personalUrl = `${origin}/workflows/${personalId}`;
   await Promise.all([bob, carol, pages[3]].map(page => page.goto(personalUrl)));
   await carol.getByText('檢視者（唯讀）').waitFor({ timeout: 15000 });
-  for (const page of [bob, pages[3]]) await page.getByText('無法確認此白板的伺服器讀取權限', { exact: false }).waitFor({ timeout: 15000 });
+  await expectDenied(bob, personalId, true);
+  await expectDenied(pages[3], personalId);
   const started = alice.waitForResponse(response => response.url().includes('/api/boards/board-1766000000000-s14seedpersonal/runs') && response.request().method() === 'POST');
-  await alice.getByRole('button', { name: 'Execute Workflow' }).click();
+  await alice.getByRole('button', { name: '執行工作流程', exact: true }).click();
   const execution = await started;
   assert.ok(execution.ok(), `workflow execution HTTP ${execution.status()}`);
   console.log('formal team/private project ACL, node sync, MySQL persistence, comment reload, and seeded workflow execution passed');

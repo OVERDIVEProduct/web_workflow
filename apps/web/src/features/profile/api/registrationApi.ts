@@ -1,5 +1,5 @@
 import { apiBaseUrl } from './apiBase.ts';
-import { csrfAwareFetch as fetch } from '../../security/csrf';
+import { csrfAwareFetch as fetch } from '../../security/csrf.ts';
 import { accountSessionRevision, advanceAccountSessionRevision, confirmAccountSession, invalidateAccountSession, markAccountSessionUnavailable } from '../accountSessionStore.ts';
 import { getPreferences } from '../../preferences/preferences.ts';
 import { t } from '../../preferences/translations.ts';
@@ -46,8 +46,13 @@ export function getRegisteredAccountDetails(): { displayName: string; email: str
 type Credentials = { email: string; password: string; rememberMe?: boolean };
 
 export class AuthRequestError extends Error {
-  constructor(public code: 'AUTH_RATE_LIMITED' | 'AUTH_BUSY' | 'AUTH_INVALID_REQUEST', public retryAfter = 0) {
+  code: 'AUTH_RATE_LIMITED' | 'AUTH_BUSY' | 'AUTH_INVALID_REQUEST';
+  retryAfter: number;
+
+  constructor(code: AuthRequestError['code'], retryAfter = 0) {
     super(code);
+    this.code = code;
+    this.retryAfter = retryAfter;
   }
 }
 
@@ -114,7 +119,14 @@ export function verifyRegisteredAccount(account: Credentials) {
 }
 
 export class PasswordResetRequestError extends Error {
-  constructor(public code: 'limited' | 'invalid' | 'unavailable', public retryAfter = 0) { super(code); }
+  code: 'limited' | 'invalid' | 'unavailable';
+  retryAfter: number;
+
+  constructor(code: PasswordResetRequestError['code'], retryAfter = 0) {
+    super(code);
+    this.code = code;
+    this.retryAfter = retryAfter;
+  }
 }
 
 export async function requestPasswordReset(email: string) {

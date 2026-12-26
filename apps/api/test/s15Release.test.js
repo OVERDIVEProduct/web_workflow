@@ -22,9 +22,10 @@ function sources(dir) {
 
 test('S15 active source and fresh schema do not reference the seven retired tables',()=>{
   assert.equal(schemaContract.version,'V4.2-S14');
-  assert.equal(schemaContract.tables.length,32);
-  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.length,0),238);
-  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.filter(c=>c.name!=='onboarding_stage').length,0),237);
+  // S14 revision 016 added account_password_reset_quotas.
+  assert.equal(schemaContract.tables.length,33);
+  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.length,0),248);
+  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.filter(c=>c.name!=='onboarding_stage').length,0),247);
   assert.equal(schemaContract.tables.reduce((n,t)=>n+t.foreignKeys.length,0),51);
   const paths=['apps/api/src','apps/web/src','apps/worker/src','apps/collaboration','packages/shared/src'].flatMap(sources);
   assert.ok(paths.length>100);
@@ -64,10 +65,12 @@ test('S15 Main and Execution real processes isolate demo, formal routes and reti
   const mainPort=await freePort(),executionPort=await freePort();
   const main=`http://127.0.0.1:${mainPort}`,execution=`http://127.0.0.1:${executionPort}`;
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!(/^(MYSQL_|GOOGLE_|SMTP_|ECPAY_|OVERDRIVE_|EXECUTION_|API_|APP_PUBLIC_URL|NODE_ENV|PORT$|S04_FIXTURE_)/i.test(key))));
-  Object.assign(env,{NODE_ENV:'production',ECPAY_ENABLED:'false',API_BIND_HOST:'127.0.0.1',EXECUTION_BIND_HOST:'127.0.0.1',OVERDRIVE_BOARD_ALLOWED_ORIGINS:main});
+  // Simulate the HTTPS browser origin while both upstreams stay on loopback.
+  const origin='https://board.example.test';
+  Object.assign(env,{NODE_ENV:'production',ECPAY_ENABLED:'false',GOOGLE_COOKIE_SECURE:'true',API_BIND_HOST:'127.0.0.1',EXECUTION_BIND_HOST:'127.0.0.1',OVERDRIVE_BOARD_ALLOWED_ORIGINS:origin});
   assert.equal((await start(t,'apps/api/src/server.js',{...env,PORT:String(mainPort)},main+'/healthz')).schemaVersion,'V4.2-S14');
   assert.equal((await start(t,'apps/api/src/executionServer.js',{...env,API_PORT:String(executionPort)},execution+'/health')).schemaVersion,'V4.2-S14');
-  const post=(path,body)=>fetch(main+path,{method:'POST',headers:{origin:main,'content-type':'application/json'},body:JSON.stringify(body)});
+  const post=(path,body)=>fetch(main+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});
   assert.equal((await post('/api/auth/anonymous-session',{})).status,410);
   assert.equal((await post('/api/boards/s15/guest-invite',{})).status,410);
   assert.equal((await fetch(main+'/api/boards/s15/access')).status,401);
@@ -77,7 +80,7 @@ test('S15 Main and Execution real processes isolate demo, formal routes and reti
   const {id,editorToken,viewerToken}=await created.json();
   assert.equal((await fetch(main+`/api/demo/rooms/${id}?token=${viewerToken}`)).status,200);
   const wsBase=main.replace('http:','ws:');
-  assert.equal(await socketStatus(wsBase+`/demo-collab/${id}?token=${editorToken}`,main),101);
+  assert.equal(await socketStatus(wsBase+`/demo-collab/${id}?token=${editorToken}`,origin),101);
   assert.equal(await socketStatus(wsBase+`/demo-collab/${id}?token=${viewerToken}`,'https://invalid.example'),403);
-  assert.equal(await socketStatus(wsBase+'/collab/overdrive-s15',main),401);
+  assert.equal(await socketStatus(wsBase+'/collab/overdrive-s15',origin),401);
 });
