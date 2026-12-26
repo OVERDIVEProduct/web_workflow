@@ -1,5 +1,5 @@
 import { getRegisteredAccountId } from '../../profile/api/registrationApi.ts';
-import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf';
+import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf.ts';
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || '/backend').replace(/\/$/, '');
 export type Member = { userId: string; name: string; email: string; avatar?: string; currentRole?: string | null };
 export type AccessRequest = Member & { id: string; permission: Permission; reason: string; createdAt: string };

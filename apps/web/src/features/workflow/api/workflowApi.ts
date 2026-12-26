@@ -1,6 +1,6 @@
 import { checkNameResponse } from '../../resourceNames.ts';
 import { fetchBoard, BoardRequestError } from "./anonymousSession.ts";
-import { csrfAwareFetch } from "../../security/csrf";
+import { csrfAwareFetch } from "../../security/csrf.ts";
 import type { WorkflowDocument } from "../types/workflow";
 import type { BoardExportDocument } from "./boardTransfer";
 import { BoardTransferError, transferResponseError } from "./boardTransferFeedback.ts";

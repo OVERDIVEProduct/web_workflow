@@ -1,5 +1,5 @@
-import { ensureAnonymousSession, captureBoardSessionGeneration, assertBoardSessionGeneration, invalidateBoardSession } from "./anonymousSession";
-import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf';
+import { ensureAnonymousSession, captureBoardSessionGeneration, assertBoardSessionGeneration, invalidateBoardSession } from "./anonymousSession.ts";
+import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf.ts';
 const unavailableMessage =
   "無法連線到工作流程執行 API。請確認 npm run dev:execution 已啟動（預設 3001 埠）。";
 
