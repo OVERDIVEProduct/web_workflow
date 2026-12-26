@@ -12,6 +12,8 @@ const rows = [{id:1,price:20,active:false},{id:2,price:90,active:true},{id:3,pri
 const fakeFetch = async url => new Response(JSON.stringify({id:Number(new URL(url).searchParams.get('id'))}),{headers:{'content-type':'application/json'}});
 const cases = [
  ['manualTrigger',{initialItems:rows},[],{main:rows}],
+ ['webhookTrigger',{method:'POST'},[],{main:[{method:'POST',body:{id:7}}]}],
+ ['discord',{connectionId:'0234aef2-5357-4952-a112-958e42b84d28',content:'ID {{$json.id}}'},rows,{main:[{sent:1,items:3}]}],
  ['httpRequest',{url:'https://httpbin.org/anything',method:'GET',query:[{name:'id',value:'{{$json.id}}',valueMode:'expression'}]},rows,{main:[{id:1},{id:2},{id:3}]}],
  ['filter',{field:'active',operator:'eq',value:true},rows,{main:rows.slice(1),discarded:rows.slice(0,1)}],
  ['if',{field:'price',operator:'gt',value:60},rows,{true:[rows[1]],false:[rows[0],rows[2]]}],
@@ -24,11 +26,14 @@ const cases = [
 for (const [type,config,input,expected] of cases) {
  test(`S10 ${type}: Step and Workflow agree on data and port contract`,async()=>{
   const node=n('subject',type,config);
-  const step=await runNodeStep(node,items(...input),{fetchImpl:fakeFetch});
+  const trigger=type==='manualTrigger'||type==='webhookTrigger';
+  const triggerData=type==='webhookTrigger' ? expected.main[0] : undefined;
+  const options={fetchImpl:fakeFetch,triggerData,sendDiscord:async()=>{}};
+  const step=await runNodeStep(node,items(...input),options);
   assert.equal(step.status,'success',step.error);assert.deepEqual(jsonPorts(step),expected);
-  const triggerId=type==='manualTrigger'?'subject':'trigger';
-  const graph={id:`s10-${type}`,nodes:type==='manualTrigger'?[node]:[n('trigger','manualTrigger',{initialItems:input}),node],edges:type==='manualTrigger'?[]:[e('trigger','subject')]};
-  const run=await runWorkflow(graph,{triggerId,fetchImpl:fakeFetch});assert.equal(run.status,'success',run.error);
+  const triggerId=trigger?'subject':'trigger';
+  const graph={id:`s10-${type}`,nodes:trigger?[node]:[n('trigger','manualTrigger',{initialItems:input}),node],edges:trigger?[]:[e('trigger','subject')]};
+  const run=await runWorkflow(graph,{triggerId,...options});assert.equal(run.status,'success',run.error);
   const executed=run.nodeRuns.find(r=>r.nodeId==='subject');assert.deepEqual(jsonPorts(executed),expected);
   assert.deepEqual(executed.inputItems.map(i=>i.json),input);
   for(const output of Object.values(executed.outputItemsByPort))for(const item of output)assert.ok(item.itemId);

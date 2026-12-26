@@ -267,7 +267,9 @@ test("React Flow module batch rolls back both module writes when persistence fai
 test("all registered Worker nodes, pin data, expression references and handles survive Workflow round-trip", async () => {
   const nodes = nodeKinds.map((type, index) => ({
     id: `node-${type}`, type, position: { x: index * 220, y: index * 30 },
-    data: { label: `${type} label`, config: { expression: "{{ $json.value }}", sourceNodeId: "node-httpRequest" },
+    data: { label: `${type} label`, config: type === "discord"
+      ? { content: "{{ $json.value }}", connectionId: "015f13f1-c586-4a88-93f5-3be705f32158" }
+      : { expression: "{{ $json.value }}", sourceNodeId: "node-httpRequest" },
       ...(type === "httpRequest" ? { pinnedData: { items: [{ json: { value: 42 } }] } } : {}) },
   }));
   const edges = nodes.slice(0, -1).map((node, index) => ({

@@ -1,5 +1,7 @@
 import { BoardPersistenceError } from "./errors.js";
 import { nodeKinds } from "../../../worker/src/nodes/registry.js";
+import { defaultDiscordConfig } from "../../../../packages/shared/src/discordMessage.js";
+import { hasDiscordWebhook } from "../../../../packages/shared/src/boardTransferUrl.js";
 
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
 const WORKFLOW_NODE_TYPES = new Set(nodeKinds);
@@ -21,6 +23,15 @@ function validateGraph(graph) {
         typeof node.type !== "string" || !isRecord(node.position) ||
         !Number.isFinite(node.position.x) || !Number.isFinite(node.position.y) || !isRecord(node.data)) {
       throw new BoardPersistenceError("INVALID_BOARD_GRAPH", "React Flow board contains an invalid node.");
+    }
+    if (node.type === "discord") {
+      const config = node.data.config;
+      // Allow incomplete drafts, never store a Webhook URL or a credential field.
+      if (!isRecord(config) || hasDiscordWebhook(JSON.stringify(node.data)) ||
+          Object.keys(config).some(key => !Object.hasOwn(defaultDiscordConfig, key) ||
+            typeof config[key] !== typeof defaultDiscordConfig[key])) {
+        throw new BoardPersistenceError("INVALID_BOARD_GRAPH", "Invalid Discord node settings.", 422);
+      }
     }
     nodeIds.add(node.id);
   }

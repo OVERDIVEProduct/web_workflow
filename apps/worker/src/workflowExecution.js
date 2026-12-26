@@ -5,6 +5,7 @@ import { planExecutionTarget, reusableRuns } from "./executionPlanning.js";
 import { createExecutionScope } from "./executionCancellation.js";
 import { scheduleWorkflow } from "./scheduler.js";
 import { executeNode } from "./nodeExecution.js";
+import { createDiscordDelivery } from "./nodes/discord/execute.js";
 import { WORKFLOW_TIMEOUT_MS } from "./executionLimits.js";
 import { validatePinnedDataCollection } from "../../../packages/shared/src/pinnedData.js";
 
@@ -12,10 +13,12 @@ const clone = (value) => structuredClone(value);
 
 export async function runWorkflow(graph, {
   triggerId = "trigger-1",
+  triggerData,
   targetNodeId,
   previousRuns = [],
   signal,
   fetchImpl = publicHttpFetch,
+  sendDiscord,
   allowAnyHost = false,
   usePinnedData = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
@@ -36,7 +39,10 @@ export async function runWorkflow(graph, {
   const edges = snapshot.edges
     .filter((edge) => !scope || (scope.has(edge.source) && scope.has(edge.target)))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const cached = scope ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
+  // A previous Webhook request must never be reused as input to a new run.
+  const webhook = nodes.get(triggerId).type === "webhookTrigger";
+  const event = webhook ? clone(triggerData) : undefined;
+  const cached = scope && !webhook ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
   const queued = [{ nodeId: triggerId, inputItems: [], sourceNodeRunId: null, sourceEdgeId: null }];
   const run = {
     id: runId,
@@ -71,6 +77,7 @@ export async function runWorkflow(graph, {
   };
   notify();
   const execution = createExecutionScope(signal, timeoutMs);
+  const discordDelivery = createDiscordDelivery(sendDiscord);
   try {
     await scheduleWorkflow({
       run,
@@ -86,9 +93,11 @@ export async function runWorkflow(graph, {
         runId,
         ...nodeContext,
         nodeRuns: run.nodeRuns,
+        triggerData: node.id === triggerId ? event : undefined,
         usePinnedData,
         signal: execution.signal,
         fetchImpl,
+        discordDelivery,
         reportHttp,
         allowAnyHost,
       }),

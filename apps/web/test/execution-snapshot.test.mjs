@@ -4,6 +4,22 @@ import { DurabilityTracker } from '../../../packages/shared/src/yjsDurability.js
 import { awaitExecutionVersion, captureExecutionPayload, submitConfirmedExecution } from '../src/features/workflow/api/executionSnapshot.ts';
 const receipt = (id, revision) => ({id,updateSeq:revision,boardRevision:revision+10,moduleRevisions:{canvas:0,workflow:revision}});
 
+test('Discord writes require an explicit confirmation before a single retry', async () => {
+  for (const allow of [false, true]) {
+    const calls = [];
+    const result = await submitConfirmedExecution(async confirmed => {
+      calls.push(confirmed);
+      return confirmed ? { response: { ok: true, status: 202 }, data: {} }
+        : { response: { ok: false, status: 409 }, data: { code: 'CONFIRM_WRITES', discord: true } };
+    }, (_, discord) => {
+      assert.equal(discord, true);
+      return allow;
+    });
+    assert.deepEqual(calls, allow ? [false, true] : [false]);
+    assert.equal(result === null, !allow);
+  }
+});
+
 test('S5: wait for newest persistence receipt after immediate edit, not old ACK', async()=>{
   const tracker = new DurabilityTracker(); tracker.synced();
   const old=tracker.begin(); tracker.change();

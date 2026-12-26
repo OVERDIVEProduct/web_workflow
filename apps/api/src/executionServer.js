@@ -7,6 +7,8 @@ import { RunStore, boardRunCapacity, validExecutionSession } from "./runStore.js
 import { requiresWriteConfirmation } from "./boardModules/executionSnapshot.js";
 import { createMemberBoardAclAdapter, allowsLocalExecutionDev, isPublicExecutionRoute } from "./boardModules/memberAccessPolicy.js";
 import { createBoardRunHandler } from "./boardModules/boardRunHandler.js";
+import { createWorkflowTriggers } from "./boardModules/workflowTriggers.js";
+import { createDiscordConnections } from "./boardModules/discordConnections.js";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import {
@@ -75,8 +77,11 @@ const json = (res, status, value) => {
   });
   res.end(JSON.stringify(value));
 };
-const handleBoardRun = createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAdapter, anonymousDevAdapter,
+const discord = createDiscordConnections({ pool: mysqlPool, acl: boardAclAdapter, origins: boardExecutionOrigins, json });
+const handleBoardRun = createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAdapter, anonymousDevAdapter, discord,
   boardExecutionOrigins, runStore: boardRuns, watchBoardDeletion, json });
+const triggers = createWorkflowTriggers({ pool: mysqlPool, repository: boardPersistence.repository,
+  acl: boardAclAdapter, runStore: boardRuns, origins: boardExecutionOrigins, json, discord });
 const pruneTimer = setInterval(() => { for (const store of [runs, publicRuns, boardRuns]) store.prune(); }, 30_000);
 pruneTimer.unref();
 function publicNode(node) {
@@ -104,6 +109,17 @@ const server = createServer(withRequestDiagnostics(async (req, res) => {
   let url;
   try { url = new URL(req.url ?? "/", "http://localhost"); }
   catch { return json(res, 400, { error: "Invalid request URL" }); }
+  const connections = /^\/api\/boards\/([^/]+)\/discord-connections$/.exec(url.pathname);
+  if (connections) {
+    if (offlineExecutionDev) return json(res, 503, { code: "DISCORD_UNAVAILABLE" });
+    return discord.handle(req, res, connections[1]);
+  }
+  const manage = /^\/api\/boards\/([^/]+)\/trigger$/.exec(url.pathname);
+  const hook = /^\/api\/webhooks\/([^/]+)\/([a-f0-9-]{36})$/.exec(url.pathname);
+  if (manage || hook) {
+    if (offlineExecutionDev) return json(res, 503, { code: "TRIGGER_UNAVAILABLE" });
+    return triggers.handle(req, res, url, (manage ?? hook)[1], hook?.[2]);
+  }
   // Legacy contract is available only in an explicitly enabled, loopback development process.
   const localDev = allowsLocalExecutionDev(process.env, req);
   if (isPublicExecutionRoute(url.pathname) && !localDev) return json(res, 410, { error: "公開 Workflow 執行已停用。" });
@@ -284,11 +300,12 @@ const metadataFeed=offlineExecutionDev||anonymousDevAdapter?null:createMetadataF
 });
 metadataFeed?.start();
 observeServer(server);
-server.listen(port, host, () =>
-  console.log(`Execution API http://${host}:${port}`),
-);
+server.listen(port, host, () => {
+  console.log(`Execution API http://${host}:${port}`);
+});
 
 async function shutdown() {
+  triggers.stop();
   clearInterval(pruneTimer);
   runEvents.close();
   await metadataFeed?.stop();

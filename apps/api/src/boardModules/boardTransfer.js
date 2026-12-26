@@ -1,5 +1,5 @@
 import { remapBoardGraphIds } from "../../../../packages/shared/src/boardGraphRemap.js";
-import { sanitizeTransferUrl, sensitiveHeader, sensitiveKey } from "../../../../packages/shared/src/boardTransferUrl.js";
+import { hasDiscordWebhook, sanitizeTransferUrl, sensitiveHeader, sensitiveKey } from "../../../../packages/shared/src/boardTransferUrl.js";
 import { randomUUID } from "node:crypto";
 import { mergeReactFlowBoardGraph, splitReactFlowBoardGraph } from "./reactFlowBoardGraph.js";
 
@@ -27,9 +27,10 @@ function safeSettings(value) {
   return Object.keys(settings).length ? settings : undefined;
 }
 function sanitize(value, includePins, key = "", fixed = false) {
-  if (key && sensitiveKey.test(key)) return undefined;
+  if (key && (sensitiveKey.test(key) || hasDiscordWebhook(key))) return undefined;
   if (key === "pinnedData" && !includePins) return undefined;
   if (typeof value === "string") {
+    if (hasDiscordWebhook(value)) return "";
     let result = value.replace(bearerToken, "Bearer [REDACTED]").replace(knownToken, "[REDACTED]");
     if (/(?:url|uri|endpoint)/i.test(key)) result = sanitizeTransferUrl(result, fixed);
     return result;
@@ -47,11 +48,11 @@ function sanitize(value, includePins, key = "", fixed = false) {
     .map(([name, item]) => [name, sanitize(item, includePins, name, name === "url" && value.urlMode === "fixed")]).filter(([, item]) => item !== undefined));
 }
 function assertSafe(value, key = "", fixed = false) {
-  if (key && sensitiveKey.test(key)) fail("JSON 含有不允許匯入的敏感欄位。");
+  if (key && (sensitiveKey.test(key) || hasDiscordWebhook(key))) fail("JSON 含有不允許匯入的敏感欄位。");
   if (typeof value === "string") {
     const found = bearerToken.test(value) || knownToken.test(value);
     bearerToken.lastIndex = 0; knownToken.lastIndex = 0;
-    if (found) fail("JSON 含有看起來像憑證的文字。");
+    if (found || hasDiscordWebhook(value)) fail("JSON 含有看起來像憑證的文字。");
     if (/(?:url|uri|endpoint)/i.test(key)) {
       if (sanitizeTransferUrl(value, fixed) !== value) fail("JSON 網址含有認證或敏感查詢參數。");
     }
@@ -80,9 +81,13 @@ function sameReferences(left, right) {
 }
 export function exportBoardTransfer({ board, graph, includePinnedData = false }) {
   const name = String(board?.name ?? "").trim();
+  if (hasDiscordWebhook(name)) fail("白板名稱包含敏感資料。");
   if (!name || name.length > 120) fail("白板名稱必須為 1 至 120 個字元。");
   splitReactFlowBoardGraph(graph);
   const cleanGraph = sanitize(graph, includePinnedData);
+  for (const node of cleanGraph.nodes) {
+    if (node.type === 'discord' && node.data?.config) delete node.data.config.connectionId;
+  }
   const modules = splitReactFlowBoardGraph(cleanGraph);
   const document = {
     format: BOARD_JSON_FORMAT,
@@ -91,7 +96,7 @@ export function exportBoardTransfer({ board, graph, includePinnedData = false })
     board: { name, ...(safeSettings(board.settings) ? { settings: safeSettings(board.settings) } : {}) },
     modules: { canvas: { version: 1, data: modules.canvas }, workflow: { version: 1, data: modules.workflow } },
     assets: [],
-    references: referenceList(graph),
+    references: referenceList(cleanGraph),
   };
   if (Buffer.byteLength(JSON.stringify(document), "utf8") > MAX_BOARD_JSON_BYTES) fail("匯出檔超過 8 MB 上限.", 413);
   return document;
@@ -118,6 +123,8 @@ export async function parseBoardTransfer(document, registry) {
     imported[type] = adapter.import ? await adapter.import(envelope.data) : { data: structuredClone(envelope.data) };
   }
   const graph = mergeReactFlowBoardGraph(imported.canvas.data, imported.workflow.data);
+  if (graph.nodes.some(node => node.type === 'discord' && node.data?.config?.connectionId))
+    fail("JSON 含有不允許匯入的敏感欄位。");
   const modules = splitReactFlowBoardGraph(graph);
   const canvas = imported.canvas.data, workflow = imported.workflow.data;
   const canvasEdgeIds = new Set(modules.canvas.connections.map(edge => edge.id));

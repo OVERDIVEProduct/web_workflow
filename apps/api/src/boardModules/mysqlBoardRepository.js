@@ -2,6 +2,7 @@ import { checkBoardName, prepareNameWrite } from '../resourceNames.js';
 import { diagnostic } from "../diagnostics/log.js";
 import { randomUUID } from "node:crypto";
 import { invalidBoardId, revisionConflict } from "./errors.js";
+import { TRIGGER_MODULE, changesAutomation, removeTrigger } from './triggerState.js';
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const BOARD_ID = new RegExp(`^(?:board-(?:${UUID}|[0-9]{10,16}-[a-z0-9]+)|${UUID})$`, "i");
@@ -88,6 +89,10 @@ export class MysqlBoardRepository {
     return result.affectedRows === 1;
   }
 
+  revokeAutomation(connection, boardId) {
+    return removeTrigger(connection, boardId);
+  }
+
   async lockBoard(connection, boardId) {
     if (!isBoardId(boardId)) throw invalidBoardId();
     const [rows] = await connection.execute(
@@ -98,8 +103,8 @@ export class MysqlBoardRepository {
 
   async listModules(connection, boardId) {
     const [rows] = await connection.execute(
-      "SELECT module_type AS type, schema_version AS schemaVersion, revision, data_json AS data FROM board_modules WHERE board_id = ? ORDER BY module_type",
-      [boardId],
+      "SELECT module_type AS type, schema_version AS schemaVersion, revision, data_json AS data FROM board_modules WHERE board_id = ? AND module_type <> ? ORDER BY module_type",
+      [boardId, TRIGGER_MODULE],
     );
     const modules = rows.map(row => ({ ...row, data: typeof row.data === "string" ? JSON.parse(row.data) : row.data }));
     const workflow = await this.getWorkflow(connection, boardId);
@@ -160,6 +165,7 @@ export class MysqlBoardRepository {
     if (revision !== expectedRevision) throw revisionConflict();
     const nextRevision = revision + 1;
     if (current) {
+      if (changesAutomation(current.data, data)) await removeTrigger(connection, boardId);
       const [result] = await connection.execute(
         `UPDATE workflows SET board_id = ?, graph_json = ?, schema_version = ?, revision = ?, updated_by_user_id = ?
          WHERE id = ? AND revision = ?`,

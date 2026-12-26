@@ -55,6 +55,27 @@ test("Pin Data is opt-in and omitted by default", () => {
   const out = exportBoardJson({ boardName: "pins", graph, includePinnedData: true });
   assert.deepEqual(parseBoardJson(JSON.stringify(out)).graph.nodes[2].data.pinnedData, { json: [{}] });
 });
+test("Discord backups keep message settings but never transfer an account connection or webhook", () => {
+  const input = structuredClone(graph);
+  const webhook = "https://discord.com/api/v10/webhooks/1234/test-only";
+  input.nodes[2].data.pinnedData = { json: [{ note: "sample " + webhook }] };
+  input.nodes.push({ id: "send", type: "discord", position: { x: 300, y: 20 },
+    data: { label: "Discord", config: { connectionId: "private-binding", content: "{{$json.name}}" } } });
+  input.edges.push({ id: "notify", source: "node-2", target: "send" });
+  const out = exportBoardJson({ boardName: "test", graph: input, includePinnedData: true });
+  const text = JSON.stringify(out);
+  assert.equal(input.nodes.at(-1).data.config.connectionId, "private-binding");
+  assert.doesNotMatch(text, /private-binding|test-only/);
+  const parsed = parseBoardJson(text);
+  assert.deepEqual(parsed.graph.nodes.at(-1).data.config, { content: "{{$json.name}}" });
+  assert.equal(parsed.graph.edges.at(-1).target, "send");
+  const config = out.modules.workflow.data.nodes.at(-1).data.config;
+  config.connectionId = "foreign-binding";
+  assert.throws(() => parseBoardJson(JSON.stringify(out)), { key: "transferSensitiveData" });
+  delete config.connectionId;
+  config.content = webhook;
+  assert.throws(() => parseBoardJson(JSON.stringify(out)), { key: "transferSensitiveData" });
+});
 test("export removes sensitive headers, URL credentials and token fields", () => {
   const unsafe = structuredClone(graph);
   unsafe.nodes[2].data.config = { url: "https://user:password@dummyjson.com/products?api_key=private&safe=1", headers: [{ name: "Authorization", value: "Bearer abc.def" }, { name: "Accept", value: "application/json" }], apiToken: "do-not-export" };

@@ -31,15 +31,15 @@ export function captureExecutionPayload<T>(payload: T): T {
   return JSON.parse(JSON.stringify(payload)) as T;
 }
 
-export async function submitConfirmedExecution<T extends { error?: string; code?: string }>(
+export async function submitConfirmedExecution<T extends { error?: string; code?: string; discord?: boolean }>(
   submit: (confirmWrites: boolean) => Promise<{ response: { status: number; ok: boolean }; data: T }>,
-  confirm: (message: string) => boolean,
+  confirm: (message: string, discord: boolean) => boolean,
   signal?: AbortSignal,
 ) {
   if (signal?.aborted) throw Error("已取消等待執行。");
   let result = await submit(false);
   if (result.response.status === 409 && result.data.code === "CONFIRM_WRITES") {
-    if (signal?.aborted || !confirm(result.data.error || "是否繼續發送 HTTP 寫入請求？")) return null;
+    if (signal?.aborted || !confirm(result.data.error || "是否繼續發送 HTTP 寫入請求？", result.data.discord === true)) return null;
     if (signal?.aborted) throw Error("已取消等待執行。");
     result = await submit(true); // identical captured payload and expected Revision
   }

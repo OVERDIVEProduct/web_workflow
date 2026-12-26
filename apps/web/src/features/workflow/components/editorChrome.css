@@ -724,6 +724,17 @@
   color: var(--text-primary);
 }
 .editor-run-cancel { color: #a33434; }
+.auto-trigger-open { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; white-space: nowrap; }
+@media (max-width: 1240px) {
+  .auto-trigger-open span { display: none; }
+}
+.auto-trigger-body { display: grid; gap: 12px; font-size: 14px; line-height: 1.6; }
+.auto-trigger-body p { margin: 0; }
+.auto-trigger-body small { font-size: 13px; color: var(--text-secondary); }
+.auto-trigger-body [role=alert] { color: var(--input-border-error); }
+.auto-trigger-row { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.auto-trigger-row strong { margin-inline-end: auto; }
+.auto-trigger-row input { min-width: 0; flex: 1; }
 .editor-run-live { position: relative; flex: 0 0 auto; color: var(--text-primary); font-size: 12px; }
 .editor-run-live summary { cursor: pointer; list-style: none; padding: 8px; border: 1px solid var(--surface-active); border-radius: 8px; white-space: nowrap; }
 .editor-run-live-list { position: absolute; right: 0; top: calc(100% + 6px); z-index: 20; width: min(320px, 80vw); max-height: 280px; overflow: auto; padding: 8px; background: var(--surface); border: 1px solid var(--surface-active); border-radius: 8px; }

@@ -9,6 +9,15 @@ const items = (...values) => values.map(value => ({json: {value}}));
 const from = { id: 'a', nodeId: 'from', status: 'success', outputItemsByPort: {true: [], false: items(1)} };
 const edge = { id: 'b', source: 'from', target: 'to', sourceHandle: 'false' };
 
+test('Discord connection and delivery errors use localized messages in runs and node details', () => {
+  for (const code of ['DISCORD_CONNECTION_NOT_FOUND', 'DISCORD_RATE_LIMIT', 'DISCORD_PARTIAL_SEND']) {
+    const en = runMessage('en', code, 'internal');
+    assert.ok(en && en !== code && en !== 'internal');
+    assert.equal(runMessage('en', undefined, code), en);
+    assert.match(runMessage('zh-TW', 'NODE_ERROR', code), /[\u4e00-\u9fff]/);
+  }
+});
+
 test('direct upstream preview follows exactly one recorded route and invocation, including empty branches', () => {
   assert.deepEqual(directPreview('to', [edge], [from], new Set(), [edge]), {sourceId: 'from', sourceRunId:'a', port:'false'});
   assert.equal(directPreview('to', [{...edge, sourceHandle:'true'}], [from]).port, 'true');
