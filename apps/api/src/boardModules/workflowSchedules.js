@@ -6,7 +6,7 @@ import { readJsonBody } from '../readJsonBody.js';
 import { getCookie, accountSessionCookie, isMemberSession } from '../accountSessions.js';
 import { boardRunOwner } from './boardRunOwnership.js';
 import { executeStoredRun } from './boardRunHandler.js';
-import { assertExpectedVersion, validateExpectedVersion, requiresWriteConfirmation } from './executionSnapshot.js';
+import { assertExpectedVersion, validateExpectedVersion, pendingConfirmation, discordBroadcast } from './executionSnapshot.js';
 import { isBoardId } from './mysqlBoardRepository.js';
 import { splitReactFlowBoardGraph } from './reactFlowBoardGraph.js';
 import { TRIGGER_MODULE, automaticStart, removeTrigger, writeTrigger } from './triggerState.js';
@@ -32,15 +32,18 @@ function scheduleNext(config, after) {
 
 // Only private, committed server boards support unattended runs. A board row
 // lock serializes activation, slot claims and graph edits across API processes.
-export function createWorkflowSchedules({ pool, repository, acl, runStore, origins, json, now = Date.now }) {
+export function createWorkflowSchedules({ pool, repository, acl, runStore, origins, json, discord, now = Date.now }) {
   const timers = new Map();
   let stopped = false;
   let retryRestore;
 
-  async function read(db, boardId) {
+  async function read(db, boardId, managing = false) {
     const state = (await repository.getModule(db, boardId, TRIGGER_MODULE))?.data;
     // Do not overwrite or expose activation data owned by another trigger type.
-    if (state?.id && state.type !== 'scheduleTrigger') rejectTrigger(409, 'TRIGGER_CHANGED');
+    if (state?.id && state.type !== 'scheduleTrigger') {
+      if (managing) rejectTrigger(409, 'TRIGGER_CHANGED');
+      return undefined;
+    }
     return state?.id ? state : undefined;
   }
 
@@ -70,7 +73,7 @@ export function createWorkflowSchedules({ pool, repository, acl, runStore, origi
       const session = await acl.getSession(db, req);
       if (!isMemberSession(session)) rejectTrigger(401, 'LOGIN_REQUIRED');
       if (!board || !await operator(db, boardId, session.id)) rejectTrigger(403, 'TRIGGER_FORBIDDEN');
-      const current = await read(db, boardId);
+      const current = await read(db, boardId, true);
       if (!input) return describe(current);
       if (!input.enabled) {
         if (current && current.id !== input.activationId) rejectTrigger(409, 'TRIGGER_CHANGED');
@@ -84,11 +87,13 @@ export function createWorkflowSchedules({ pool, repository, acl, runStore, origi
         validateExpectedVersion(input.expectedVersion));
       const graph = splitReactFlowBoardGraph(workflow.data).workflow;
       const node = automaticStart(graph);
-      if (!node || input.triggerId !== node.id || validateGraph(graph, node.id).length)
+      if (node?.type !== 'scheduleTrigger' || input.triggerId !== node.id || validateGraph(graph, node.id).length)
         rejectTrigger(400, 'INVALID_TRIGGER');
-      if (requiresWriteConfirmation(graph.nodes) && input.confirmWrites !== true) rejectTrigger(409, 'CONFIRM_WRITES');
+      const prompt = pendingConfirmation(graph.nodes, input);
+      if (prompt) throw Object.assign(Error('CONFIRM_WRITES'), { status: 409, ...prompt });
+      await discord?.verifyActivation(db, session.id, graph.nodes);
       const state = { id: randomUUID(), triggerId: node.id, type: node.type, workflowId: workflow.id,
-        userId: session.id, events: [] };
+        userId: session.id, confirmBroadcast: discordBroadcast(graph.nodes), events: [] };
       const config = node.data.config;
       state.nextAt = scheduleNext(config, now());
       state.timeZone = config.timeZone;
@@ -110,7 +115,8 @@ export function createWorkflowSchedules({ pool, repository, acl, runStore, origi
       const graph = workflow && splitReactFlowBoardGraph(workflow.data).workflow;
       const trigger = graph && automaticStart(graph);
       if (!trigger || trigger.id !== state.triggerId || trigger.type !== state.type ||
-          workflow.id !== state.workflowId || validateGraph(graph, trigger.id).length) {
+          workflow.id !== state.workflowId || validateGraph(graph, trigger.id).length ||
+          discordBroadcast(graph.nodes) !== state.confirmBroadcast) {
         // Once access loss is detected, a new explicit activation is required.
         await removeTrigger(db, boardId);
         return {};
@@ -180,7 +186,8 @@ export function createWorkflowSchedules({ pool, repository, acl, runStore, origi
     };
     const timer = setInterval(check, 1500);
     timer.unref();
-    void executeStoredRun({ runStore, runId, graph, controller, check, triggerId: state.triggerId, triggerData: run.data })
+    void executeStoredRun({ runStore, runId, graph, controller, check, triggerId: state.triggerId, triggerData: run.data,
+      sendDiscord: discord?.sender(user, boardId, check, { confirmBroadcast: state.confirmBroadcast }) })
       .finally(() => clearInterval(timer))
       .then(status => record(boardId, run, status ?? 'failed'))
       .catch(() => diagnostic('trigger.run_error', { boardId, runId }, 'error'));
@@ -227,7 +234,7 @@ export function createWorkflowSchedules({ pool, repository, acl, runStore, origi
       const status = error.status >= 400 && error.status < 500 ? error.status : 503;
       const code = status === 503 ? 'TRIGGER_UNAVAILABLE' : error.code ?? 'INVALID_REQUEST';
       diagnostic('trigger.rejected', { boardId, status, code }, 'warn');
-      return json(res, status, { code });
+      return json(res, status, { code, ...(code === 'CONFIRM_WRITES' && error.discord ? { discord: true, broadcast: error.broadcast } : {}) });
     }
   }
 

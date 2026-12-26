@@ -1,5 +1,6 @@
 import { legacyFilterEdges, legacyFilterEdgeMessage } from "../../../packages/shared/src/filterPorts.js";
 import { nodeRegistry, nodeKinds } from "./nodes/registry.js";
+import { validateWebhookConfig } from "./nodes/webhookTrigger/execute.js";
 import { validateSchedule } from "../../../packages/shared/src/triggerSchedule.js";
 
 const KINDS = new Set(nodeKinds);
@@ -65,8 +66,11 @@ export function validateGraph(graph, triggerId) {
   }
   const trigger = triggers.find(node => node.id === triggerId);
   if (!trigger) errors.push("Select a valid trigger");
-  else if (trigger.type === "scheduleTrigger") {
-    try { validateSchedule(trigger.data?.config); }
+  else {
+    try {
+      if (trigger.type === "webhookTrigger") validateWebhookConfig(trigger.data?.config);
+      else if (trigger.type === "scheduleTrigger") validateSchedule(trigger.data?.config);
+    }
     catch (error) { errors.push(error.message); }
   }
   return errors;

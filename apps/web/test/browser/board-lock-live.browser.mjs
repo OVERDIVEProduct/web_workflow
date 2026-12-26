@@ -272,6 +272,7 @@ runBoardTest("board-lock-live", async (browser) => {
     try {
       const page = await client(guest);
       await lock(page).click();
+      await expect(button(page, "自動觸發")).toHaveCount(0);
       await expect(button(page, "新增便條紙")).toBeDisabled();
       await expectRunAccess(page, index === 0);
       await lock(page).click();
@@ -282,6 +283,7 @@ runBoardTest("board-lock-live", async (browser) => {
       } else {
         await expect(button(page, "新增便條紙")).toBeDisabled();
       }
+      await expect(button(page, "自動觸發")).toHaveCount(0);
       assert.deepEqual(snapshot().graph, before);
       await page.close();
       console.log("PASS invited", index === 0 ? "editor" : "viewer");

@@ -5,7 +5,8 @@ import { randomUUID } from "node:crypto";
 import { validatePinnedData } from "../../../packages/shared/src/pinnedData.js";
 
 export function getPinnedData(node, usePinnedData) {
-  return usePinnedData && node.type !== "scheduleTrigger" ? node.data?.pinnedData : undefined;
+  if (node.type === "webhookTrigger" || node.type === "scheduleTrigger" || node.type === "discord") return undefined;
+  return usePinnedData ? node.data?.pinnedData : undefined;
 }
 
 export async function executeNode(node, inputItems, {
@@ -19,6 +20,7 @@ export async function executeNode(node, inputItems, {
   triggerData,
   signal,
   fetchImpl,
+  discordDelivery,
   reportHttp,
   allowAnyHost = false,
 } = {}) {
@@ -42,6 +44,7 @@ export async function executeNode(node, inputItems, {
     expressionContext: { workflowId, itemLookupCache: new Map(), nodeRunMap: new Map(nodeRuns.map((entry) => [entry.id, entry])), sourceContext },
     signal,
     fetchImpl,
+    discordDelivery,
     reportHttp,
     allowAnyHost,
     maxItems: MAX_ITEMS,

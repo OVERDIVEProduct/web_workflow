@@ -5,6 +5,8 @@ import { planExecutionTarget, reusableRuns } from "./executionPlanning.js";
 import { createExecutionScope } from "./executionCancellation.js";
 import { scheduleWorkflow } from "./scheduler.js";
 import { executeNode } from "./nodeExecution.js";
+import { createDiscordDelivery } from "./nodes/discord/execute.js";
+import { webhookFetch } from "./nodes/httpRequest/webhookRetry.js";
 import { WORKFLOW_TIMEOUT_MS } from "./executionLimits.js";
 import { validatePinnedDataCollection } from "../../../packages/shared/src/pinnedData.js";
 
@@ -17,6 +19,7 @@ export async function runWorkflow(graph, {
   previousRuns = [],
   signal,
   fetchImpl = publicHttpFetch,
+  sendDiscord,
   allowAnyHost = false,
   usePinnedData: previewPins = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
@@ -29,9 +32,10 @@ export async function runWorkflow(graph, {
   const validation = validateGraph(snapshot, triggerId);
   if (validation.length) throw Error(validation.join("; "));
   const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
-  const scheduled = nodes.get(triggerId).type === "scheduleTrigger";
-  const event = scheduled ? clone(triggerData) : undefined;
-  // Live schedules must execute the downstream nodes even if a preview was pinned.
+  const triggerType = nodes.get(triggerId).type;
+  const automatic = triggerType === "webhookTrigger" || triggerType === "scheduleTrigger";
+  const event = automatic ? clone(triggerData) : undefined;
+  // Live events must execute the downstream nodes even if a preview was pinned.
   const usePinnedData = previewPins && event === undefined;
   if (usePinnedData) {
     const pinError = validatePinnedDataCollection(snapshot.nodes.map((node) => node.data?.pinnedData));
@@ -41,8 +45,9 @@ export async function runWorkflow(graph, {
   const edges = snapshot.edges
     .filter((edge) => !scope || (scope.has(edge.source) && scope.has(edge.target)))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  // A previous scheduled timestamp cannot be reused as input to another run.
-  const cached = scope && !scheduled ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
+  const fetchForRun = triggerType === "webhookTrigger" && event !== undefined ? webhookFetch(fetchImpl) : fetchImpl;
+  // Previous request bodies and scheduled timestamps belong only to their original runs.
+  const cached = scope && !automatic ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
   const queued = [{ nodeId: triggerId, inputItems: [], sourceNodeRunId: null, sourceEdgeId: null }];
   const run = {
     id: runId,
@@ -77,6 +82,7 @@ export async function runWorkflow(graph, {
   };
   notify();
   const execution = createExecutionScope(signal, timeoutMs);
+  const discordDelivery = createDiscordDelivery(sendDiscord);
   try {
     await scheduleWorkflow({
       run,
@@ -95,7 +101,8 @@ export async function runWorkflow(graph, {
         triggerData: node.id === triggerId ? event : undefined,
         usePinnedData,
         signal: execution.signal,
-        fetchImpl,
+        fetchImpl: fetchForRun,
+        discordDelivery,
         reportHttp,
         allowAnyHost,
       }),

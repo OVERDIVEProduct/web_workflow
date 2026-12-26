@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { usePreferences } from "../../preferences/preferences";
 import { t, type TranslationKey } from "../../preferences/translations";
 import { CsrfOriginError } from "../../security/csrf";
+import { discordErrorKey } from "../nodes/discord/discordErrors";
 import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import { submitConfirmedExecution, type ExecutionVersion } from "../api/executionSnapshot";
 import type { WorkflowNode } from "../types/workflow";
@@ -54,22 +55,23 @@ function TriggerDialog({ boardId, apiBase, node, getExecutionVersion, onClose }:
       }
       const payload = action === "enable" ? { enabled: true, triggerId: node.id, expectedVersion }
         : { enabled: false, activationId: status?.activationId };
-      const result = await submitConfirmedExecution(async confirmWrites => {
+      const result = await submitConfirmedExecution(async (confirmWrites, confirmBroadcast) => {
         const response = await fetchExecution(apiBase, path, {
-          signal, cache: "no-store",
+          signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), cache: "no-store", redirect: "error",
           ...(action === "refresh" ? {} : {
             method: "POST", headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ...payload, confirmWrites }),
+            body: JSON.stringify(action === "enable" ? { ...payload, confirmWrites, confirmBroadcast } : payload),
           }),
         });
         return { response, data: await readExecutionJson(response) };
-      }, () => window.confirm(t(language, "autoWrite")), signal);
+      }, (_, discord, mention) => window.confirm(mention ? t(language, "discordBroadcastAutoConfirm", { mention })
+        : t(language, discord ? "discordAutoConfirm" : "autoWrite")), signal);
       if (!result || signal.aborted) return;
       const { response, data } = result;
       if (!response.ok || typeof data?.enabled !== "boolean") {
         if (response.status !== 400) setStatus(undefined);
-        setError(response.status === 409 ? "autoChanged" : response.status === 400 ? "autoInvalid"
-          : [401, 403].includes(response.status) ? "autoDenied" : "autoError");
+        setError(discordErrorKey(data?.code) ?? (response.status === 409 ? "autoChanged" : response.status === 400 ? "autoInvalid"
+          : [401, 403].includes(response.status) ? "scheduleDenied" : "autoError"));
         return;
       }
       setStatus(data);
@@ -98,20 +100,21 @@ function TriggerDialog({ boardId, apiBase, node, getExecutionVersion, onClose }:
   }, []);
 
   return <dialog ref={dialog} className="board-dialog auto-trigger-dialog" aria-labelledby="auto-trigger-title"
+    onKeyDown={event => event.stopPropagation()}
     onCancel={event => { event.preventDefault(); onClose(); }}>
     <div className="section-heading">
       <h2 id="auto-trigger-title">{t(language, "nodeScheduleTrigger")}</h2>
       <button type="button" className="icon-control" aria-label={t(language, "close")} onClick={onClose}>×</button>
     </div>
     <div className="auto-trigger-body">
-      <p>{t(language, "autoHelp")}</p>
+      <p>{t(language, "scheduleHelp")}</p>
       <div className="auto-trigger-row">
         <strong role="status">{pending ? t(language, "autoWait") : status && t(language, status.enabled ? "autoOn" : "autoOff")}</strong>
         <button type="button" className="editor-run-history" disabled={pending}
           onClick={() => update("refresh")}>{t(language, "autoReload")}</button>
         {status && <button type="button" className={status.enabled ? "editor-run-cancel" : "primary-button"}
           disabled={pending} onClick={() => update(status.enabled ? "disable" : "enable")}>
-          {t(language, status.enabled ? "autoDisable" : "autoEnable")}
+          {t(language, status.enabled ? "scheduleDisable" : "autoEnable")}
         </button>}
       </div>
       {error && <p role="alert">{t(language, error)}</p>}

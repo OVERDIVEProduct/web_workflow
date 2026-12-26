@@ -15,8 +15,10 @@ import { demoRoomUrl, type DemoRoom } from '../api/demoRooms';
 const assets = "/images/editor";
 const nodeTextKeys: Record<Exclude<WorkflowNodeKind, 'stickyNote'>, { name: TranslationKey; summary: TranslationKey }> = {
   manualTrigger: { name: 'nodeManualTrigger', summary: 'nodeManualTriggerSummary' },
+  webhookTrigger: { name: 'nodeWebhookTrigger', summary: 'nodeWebhookTriggerSummary' },
   scheduleTrigger: { name: 'nodeScheduleTrigger', summary: 'nodeScheduleTriggerSummary' },
   httpRequest: { name: 'nodeHttpRequest', summary: 'nodeHttpRequestSummary' },
+  discord: { name: 'nodeDiscord', summary: 'discordNodeDescription' },
   filter: { name: 'nodeFilter', summary: 'nodeFilterSummary' },
   if: { name: 'nodeIf', summary: 'nodeIfSummary' },
   set: { name: 'nodeSet', summary: 'nodeSetSummary' },
@@ -42,16 +44,19 @@ const tools = executableNodeKinds.map((type) => {
 export function EditorToolPanel({
   ready,
   showAutomaticTriggers,
+  showDiscord,
   onAdd,
 }: {
   ready: boolean;
   showAutomaticTriggers: boolean;
+  showDiscord: boolean;
   onAdd: (type: WorkflowNodeKind) => void;
 }) {
   const { language } = usePreferences();
   const [query, setQuery] = useState("");
   const matches = tools.filter((tool) =>
     (showAutomaticTriggers || !isAutomaticTrigger(tool.type)) &&
+    (showDiscord || tool.type !== "discord") &&
     `${t(language, tool.nameKey)} ${tool.type} ${nodeRegistry[tool.type].name} ${t(language, tool.summaryKey)} ${tool.tag}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),

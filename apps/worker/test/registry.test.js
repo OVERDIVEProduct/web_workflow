@@ -13,7 +13,9 @@ test("node registry contains all workflow executors and port contracts", () => {
     "limit",
     "splitOut",
     "output",
+    "webhookTrigger",
     "scheduleTrigger",
+    "discord",
   ]);
   for (const kind of nodeKinds) {
     const definition = nodeRegistry[kind];
@@ -22,7 +24,7 @@ test("node registry contains all workflow executors and port contracts", () => {
     assert.ok(Array.isArray(definition.inputHandles), `${kind} inputs`);
     assert.ok(Array.isArray(definition.outputHandles), `${kind} outputs`);
   }
-  for (const type of ["manualTrigger", "scheduleTrigger"]) {
+  for (const type of ["manualTrigger", "webhookTrigger", "scheduleTrigger"]) {
     assert.deepEqual(nodeRegistry[type].inputHandles, []);
     assert.deepEqual(nodeRegistry[type].outputHandles, ["main"]);
   }
@@ -32,4 +34,6 @@ test("node registry contains all workflow executors and port contracts", () => {
   assert.deepEqual(nodeRegistry.output.outputHandles, []);
   assert.deepEqual(nodeRegistry.splitOut.inputHandles, ["input"]);
   assert.deepEqual(nodeRegistry.splitOut.outputHandles, ["main"]);
+  assert.deepEqual(nodeRegistry.discord.inputHandles, ["input"]);
+  assert.deepEqual(nodeRegistry.discord.outputHandles, ["main"]);
 });

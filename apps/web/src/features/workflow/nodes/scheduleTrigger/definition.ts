@@ -23,14 +23,14 @@ export const scheduleTriggerDefinition: NodeDefinition = {
   icon: "scheduleTrigger",
   Icon: CalendarClock,
   toolOrder: 0.2,
-  get description() { return t(getPreferences().language, "triggerActivationHelp"); },
+  get description() { return t(getPreferences().language, "scheduleActivationHelp"); },
   get toolName() { return t(getPreferences().language, "nodeScheduleTrigger"); },
   get toolSummary() { return t(getPreferences().language, "nodeScheduleTriggerSummary"); },
   defaultConfig: () => ({ ...scheduleDefaults }),
   initializeConfig: config => ({ ...scheduleDefaults, ...config }),
   prepareConfig(config) {
     if (Object.keys(config).some(key => !Object.hasOwn(scheduleDefaults, key)))
-      return { config, error: t(getPreferences().language, "triggerExtraFields") };
+      return { config, error: t(getPreferences().language, "scheduleExtraFields") };
     try {
       nextScheduleAt(config, Date.now());
       return { config: { ...scheduleDefaults, ...config } };

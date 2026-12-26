@@ -72,7 +72,7 @@ export function useNodeConfigExecution({
           setError(t(language, "invalidStepInput"));
           return;
         }
-      } else if (kind === "httpRequest" && upstreamCount === 0) {
+      } else if ((kind === "httpRequest" || kind === "discord") && upstreamCount === 0) {
         items = [{ json: {} }];
       } else {
         setError(t(language, "noActualInput"));

@@ -5,6 +5,7 @@ import { createExecutionScope } from "./executionCancellation.js";
 import { executeNode, getPinnedData } from "./nodeExecution.js";
 import { MAX_ITEMS, WORKFLOW_TIMEOUT_MS } from "./executionLimits.js";
 import { publicHttpFetch } from "./publicHttp.js";
+import { createDiscordDelivery } from "./nodes/discord/execute.js";
 
 const clone = (value) => structuredClone(value);
 const NODE_TYPES = new Set(nodeKinds);
@@ -13,6 +14,7 @@ const NODE_TYPES = new Set(nodeKinds);
 export async function runNodeStep(node, inputItems = [], {
   signal,
   fetchImpl = publicHttpFetch,
+  sendDiscord,
   runId = randomUUID(),
   allowAnyHost = false,
   usePinnedData = false,
@@ -36,6 +38,7 @@ export async function runNodeStep(node, inputItems = [], {
       triggerData,
       signal: execution.signal,
       fetchImpl,
+      discordDelivery: createDiscordDelivery(sendDiscord),
       allowAnyHost,
       reportHttp: (response) => httpResponses.push(response),
     });

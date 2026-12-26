@@ -40,6 +40,7 @@ try {
   const attempts = [];
   let state = { enabled: false };
   let rejection;
+  let broadcast;
   await page.route("**/*", route => {
     const request = route.request();
     if (!request.url().startsWith(base)) return route.abort();
@@ -53,7 +54,7 @@ try {
       state = { enabled: false };
       return route.fulfill({ json: state });
     }
-    if (!body.confirmWrites) return route.fulfill({ status: 409, json: { code: "CONFIRM_WRITES" } });
+    if (!body.confirmWrites) return route.fulfill({ status: 409, json: { code: "CONFIRM_WRITES", discord: Boolean(broadcast), broadcast } });
     state = { enabled: true, activationId: "current", events: [],
       nextRunAt: "2030-05-06T00:00:00Z", timeZone: "Asia/Taipei" };
     return route.fulfill({ json: state });
@@ -85,6 +86,21 @@ try {
   await button("停用").click();
   await expect(button("啟用")).toBeVisible();
   assert.equal(attempts.at(-1).activationId, "another-tab");
+  broadcast = "everyone";
+  const count = attempts.length;
+  const messages = [];
+  page.once("dialog", dialog => { messages.push(dialog.message()); return dialog.dismiss(); });
+  await button("啟用").click();
+  await expect(button("啟用")).toBeEnabled();
+  assert.match(messages[0], /@everyone/);
+  assert.equal(attempts.length, count + 1);
+  assert.equal(state.enabled, false);
+  page.once("dialog", dialog => dialog.accept());
+  await button("啟用").click();
+  await expect(button("停用")).toBeVisible();
+  assert.deepEqual(attempts.at(-1), { ...attempts.at(-2), confirmWrites: true, confirmBroadcast: "everyone" });
+  await button("停用").click();
+  await expect(button("啟用")).toBeVisible();
   rejection = "CSRF_ORIGIN_DENIED";
   await button("啟用").click();
   await expect(dialog.getByRole("alert")).toContainText("目前網站來源未獲授權");

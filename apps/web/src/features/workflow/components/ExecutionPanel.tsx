@@ -225,7 +225,7 @@ export default function ExecutionPanel({
               {current.reused && <p>{t(language, "reusedResult")}</p>}
               {current.usedPinnedData && <p>{t(language, "usedPinnedResult")}</p>}
               {displayedStale?.has(current.nodeId) && <p>Stale／待重新測試</p>}
-              {current.error && <p>{current.error}</p>}
+              {current.error && <p>{runMessage(language, undefined, current.error)}</p>}
               {current.httpResponses?.map((response, index) => <p key={index}>HTTP {response.statusCode} {response.statusText} · {response.durationMs} ms · {response.responseBytes} bytes · {response.contentType}</p>)}
               {!isTriggerNode(kind) && <>
               <b>{kind === "output" ? t(language, "terminalReceived") : "Input"}</b>
