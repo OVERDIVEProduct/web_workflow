@@ -1,5 +1,5 @@
-import { getPreferences } from '../preferences/preferences';
-import { t } from '../preferences/translations';
+import { getPreferences } from '../preferences/preferences.ts';
+import { t } from '../preferences/translations.ts';
 
 export class CsrfOriginError extends Error {
   readonly status = 403;

@@ -1,9 +1,9 @@
-import { ensureAnonymousSession, captureBoardSessionGeneration, assertBoardSessionGeneration, invalidateBoardSession } from "./anonymousSession";
-import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf';
+import { ensureAnonymousSession, captureBoardSessionGeneration, assertBoardSessionGeneration, invalidateBoardSession } from "./anonymousSession.ts";
+import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf.ts';
 const unavailableMessage =
   "無法連線到工作流程執行 API。請確認 npm run dev:execution 已啟動（預設 3001 埠）。";
 
-export async function fetchExecution(base: string, path: string, init: RequestInit) {
+export async function fetchExecution(base: string, path: string, init: RequestInit, onReadDenied?: () => void) {
   const executionBase = base;
   const boardRequest = path.startsWith("/boards/");
   const epoch = captureBoardSessionGeneration();
@@ -21,7 +21,10 @@ export async function fetchExecution(base: string, path: string, init: RequestIn
 
   if (boardRequest) {
     assertBoardSessionGeneration(epoch);
-    if (response.status === 401) invalidateBoardSession();
+    if (init.signal?.aborted) throw init.signal.reason;
+    if (onReadDenied && (init.method ?? 'GET') === 'GET' && [401, 403].includes(response.status)) {
+      onReadDenied();
+    } else if (response.status === 401) invalidateBoardSession();
   }
   if (response.status >= 500 && !response.headers.get("content-type")?.includes("application/json")) {
     throw new Error(unavailableMessage);
