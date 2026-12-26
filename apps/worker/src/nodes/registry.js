@@ -1,5 +1,6 @@
 import { FILTER_OUTPUT_HANDLES, FILTER_RESULT_PORTS } from "../../../../packages/shared/src/filterPorts.js";
 import { executeManualTrigger } from "./manualTrigger/execute.js";
+import { executeScheduleTrigger } from "./scheduleTrigger/execute.js";
 import { executeHttpRequest } from "./httpRequest/execute.js";
 import { executeFilter } from "./filter/execute.js";
 import { executeIf } from "./if/execute.js";
@@ -30,6 +31,7 @@ export const nodeRegistry = Object.freeze({
   limit: define(executeLimit, ["input"], ["main"], ({ config, inputItems }) => executeLimit(config, inputItems)),
   splitOut: define(executeSplitOut, ["input"], ["main"], ({ config, inputItems, maxItems }) => executeSplitOut(config, inputItems, maxItems)),
   output: define(executeOutput, ["input"], [], () => executeOutput()),
+  scheduleTrigger: define(executeScheduleTrigger, [], ["main"], ({ config, triggerData }) => executeScheduleTrigger(config, triggerData)),
 });
 
 export const nodeKinds = Object.freeze(Object.keys(nodeRegistry));

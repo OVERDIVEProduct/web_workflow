@@ -3,6 +3,7 @@ import type { PinnedData } from "../../../../../../packages/shared/src/pinnedDat
 
 export type WorkflowNodeKind =
   | "manualTrigger"
+  | "scheduleTrigger"
   | "httpRequest"
   | "filter"
   | "set"
@@ -12,6 +13,11 @@ export type WorkflowNodeKind =
   | "if"
   | "output"
   | "stickyNote";
+
+export function isAutomaticTrigger(kind: string | undefined) {
+  return kind === "scheduleTrigger";
+}
+
 export type WorkflowNodeData = {
   label: string;
   config?: Record<string, unknown>;

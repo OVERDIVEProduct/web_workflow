@@ -7,6 +7,7 @@ import { RunStore, boardRunCapacity, validExecutionSession } from "./runStore.js
 import { requiresWriteConfirmation } from "./boardModules/executionSnapshot.js";
 import { createMemberBoardAclAdapter, allowsLocalExecutionDev, isPublicExecutionRoute } from "./boardModules/memberAccessPolicy.js";
 import { createBoardRunHandler } from "./boardModules/boardRunHandler.js";
+import { createWorkflowSchedules } from "./boardModules/workflowSchedules.js";
 import { createServer } from "node:http";
 import { randomUUID } from "node:crypto";
 import {
@@ -77,6 +78,8 @@ const json = (res, status, value) => {
 };
 const handleBoardRun = createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAdapter, anonymousDevAdapter,
   boardExecutionOrigins, runStore: boardRuns, watchBoardDeletion, json });
+const schedules = createWorkflowSchedules({ pool: mysqlPool, repository: boardPersistence.repository,
+  acl: boardAclAdapter, runStore: boardRuns, origins: boardExecutionOrigins, json });
 const pruneTimer = setInterval(() => { for (const store of [runs, publicRuns, boardRuns]) store.prune(); }, 30_000);
 pruneTimer.unref();
 function publicNode(node) {
@@ -104,6 +107,11 @@ const server = createServer(withRequestDiagnostics(async (req, res) => {
   let url;
   try { url = new URL(req.url ?? "/", "http://localhost"); }
   catch { return json(res, 400, { error: "Invalid request URL" }); }
+  const schedule = /^\/api\/boards\/([^/]+)\/schedule$/.exec(url.pathname);
+  if (schedule) {
+    if (offlineExecutionDev) return json(res, 503, { code: "TRIGGER_UNAVAILABLE" });
+    return schedules.handle(req, res, schedule[1]);
+  }
   // Legacy contract is available only in an explicitly enabled, loopback development process.
   const localDev = allowsLocalExecutionDev(process.env, req);
   if (isPublicExecutionRoute(url.pathname) && !localDev) return json(res, 410, { error: "公開 Workflow 執行已停用。" });
@@ -284,11 +292,13 @@ const metadataFeed=offlineExecutionDev||anonymousDevAdapter?null:createMetadataF
 });
 metadataFeed?.start();
 observeServer(server);
-server.listen(port, host, () =>
-  console.log(`Execution API http://${host}:${port}`),
-);
+server.listen(port, host, () => {
+  if (!offlineExecutionDev) void schedules.start();
+  console.log(`Execution API http://${host}:${port}`);
+});
 
 async function shutdown() {
+  schedules.stop();
   clearInterval(pruneTimer);
   runEvents.close();
   await metadataFeed?.stop();

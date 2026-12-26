@@ -12,12 +12,13 @@ const clone = (value) => structuredClone(value);
 
 export async function runWorkflow(graph, {
   triggerId = "trigger-1",
+  triggerData,
   targetNodeId,
   previousRuns = [],
   signal,
   fetchImpl = publicHttpFetch,
   allowAnyHost = false,
-  usePinnedData = false,
+  usePinnedData: previewPins = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
   onEvent,
   immutableEventNodes = false,
@@ -25,18 +26,23 @@ export async function runWorkflow(graph, {
   runId = randomUUID(),
 } = {}) {
   const snapshot = clone(graph);
+  const validation = validateGraph(snapshot, triggerId);
+  if (validation.length) throw Error(validation.join("; "));
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const scheduled = nodes.get(triggerId).type === "scheduleTrigger";
+  const event = scheduled ? clone(triggerData) : undefined;
+  // Live schedules must execute the downstream nodes even if a preview was pinned.
+  const usePinnedData = previewPins && event === undefined;
   if (usePinnedData) {
     const pinError = validatePinnedDataCollection(snapshot.nodes.map((node) => node.data?.pinnedData));
     if (pinError) throw Error(pinError);
   }
-  const validation = validateGraph(snapshot, triggerId);
-  if (validation.length) throw Error(validation.join("; "));
-  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
   const scope = targetNodeId ? planExecutionTarget(snapshot, triggerId, targetNodeId) : null;
   const edges = snapshot.edges
     .filter((edge) => !scope || (scope.has(edge.source) && scope.has(edge.target)))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const cached = scope ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
+  // A previous scheduled timestamp cannot be reused as input to another run.
+  const cached = scope && !scheduled ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
   const queued = [{ nodeId: triggerId, inputItems: [], sourceNodeRunId: null, sourceEdgeId: null }];
   const run = {
     id: runId,
@@ -86,6 +92,7 @@ export async function runWorkflow(graph, {
         runId,
         ...nodeContext,
         nodeRuns: run.nodeRuns,
+        triggerData: node.id === triggerId ? event : undefined,
         usePinnedData,
         signal: execution.signal,
         fetchImpl,

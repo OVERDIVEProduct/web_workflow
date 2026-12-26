@@ -1,6 +1,7 @@
 import { nodeExecutionKey } from "../../../../../../../packages/shared/src/executionGraph.js";
 import { useEffect, useRef, useState } from "react";
 import type { WorkflowNode } from "../../types/workflow";
+import { isTriggerNode } from "../../nodes/registry";
 import type { ViewerItem } from "../NodeDataViewer";
 import type { SourceRun, StepEntry } from "./nodeConfigTypes";
 import { usePreferences } from "../../../preferences/preferences";
@@ -61,7 +62,7 @@ export function useNodeConfigExecution({
     const config = flushConfig();
     if (!config) { setError(t(language, "checkStepSettings")); return; }
     let items: ViewerItem[] = [];
-    if (kind !== "manualTrigger") {
+    if (!isTriggerNode(kind)) {
       if (mockMode) {
         try {
           const value: unknown = JSON.parse(mockText);

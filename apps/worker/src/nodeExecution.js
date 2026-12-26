@@ -4,6 +4,10 @@ import { linkNodeOutputs } from "./itemLineage.js";
 import { randomUUID } from "node:crypto";
 import { validatePinnedData } from "../../../packages/shared/src/pinnedData.js";
 
+export function getPinnedData(node, usePinnedData) {
+  return usePinnedData && node.type !== "scheduleTrigger" ? node.data?.pinnedData : undefined;
+}
+
 export async function executeNode(node, inputItems, {
   workflowId,
   runId,
@@ -12,6 +16,7 @@ export async function executeNode(node, inputItems, {
   nodeRuns = [],
   itemLinking = true,
   usePinnedData = false,
+  triggerData,
   signal,
   fetchImpl,
   reportHttp,
@@ -19,7 +24,7 @@ export async function executeNode(node, inputItems, {
 } = {}) {
   const definition = nodeRegistry[node.type];
   if (!definition) throw Error(`Unsupported node: ${node.type}`);
-  const pinnedData = usePinnedData ? node.data?.pinnedData : undefined;
+  const pinnedData = getPinnedData(node, usePinnedData);
   if (pinnedData !== undefined) {
     const error = validatePinnedData(pinnedData, definition.resultPorts, MAX_ITEMS);
     if (error) throw Error(`Pinned Data 無效：${error}`);
@@ -31,6 +36,7 @@ export async function executeNode(node, inputItems, {
   const outputs = await definition.invoke({
     node,
     config: node.data?.config || {},
+    triggerData,
     inputItems,
     runId,
     expressionContext: { workflowId, itemLookupCache: new Map(), nodeRunMap: new Map(nodeRuns.map((entry) => [entry.id, entry])), sourceContext },
@@ -47,6 +53,6 @@ export async function executeNode(node, inputItems, {
     nodeRunId,
     nodeId: node.id,
     sourceContext,
-    isTrigger: node.type === "manualTrigger",
+    isTrigger: definition.inputHandles.length === 0,
   });
 }

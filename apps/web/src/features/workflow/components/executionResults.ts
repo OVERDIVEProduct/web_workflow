@@ -1,4 +1,5 @@
 import type { WorkflowRun } from "./ExecutionPanel";
+import { isAutomaticTrigger } from "../types/workflow.ts";
 import type { StepEntry } from "./node-config/nodeConfigTypes";
 import { validViewerItems } from "./data-viewer/dataViewerUtils.ts";
 import { t } from "../../preferences/translations.ts";
@@ -86,7 +87,7 @@ export function resultSummary(language: "zh-TW" | "en", kind: string | undefined
   if (kind === "filter" && main && discarded) return t(language, "resultFiltered", { kept: main.length, discarded: discarded.length });
   if (!main) return "";
   const output = main.length;
-  if (kind === "manualTrigger") return t(language, "resultInitial", { output });
+  if (kind === "manualTrigger" || isAutomaticTrigger(kind)) return t(language, "resultInitial", { output });
   if (kind === "httpRequest" && entry.httpResponses?.length)
     return t(language, "resultHttp", { requests: entry.httpResponses.length, output });
   return t(language, "resultCounts", { input, output });

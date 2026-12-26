@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { validateWorkflowItems } from "../../../packages/shared/src/workflowData.js";
 import { nodeKinds } from "./nodes/registry.js";
 import { createExecutionScope } from "./executionCancellation.js";
-import { executeNode } from "./nodeExecution.js";
+import { executeNode, getPinnedData } from "./nodeExecution.js";
 import { MAX_ITEMS, WORKFLOW_TIMEOUT_MS } from "./executionLimits.js";
 import { publicHttpFetch } from "./publicHttp.js";
 
@@ -16,6 +16,7 @@ export async function runNodeStep(node, inputItems = [], {
   runId = randomUUID(),
   allowAnyHost = false,
   usePinnedData = false,
+  triggerData,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
 } = {}) {
   if (!node || !NODE_TYPES.has(node.type)) throw Error("Unsupported step node type");
@@ -32,6 +33,7 @@ export async function runNodeStep(node, inputItems = [], {
       nodeRunId,
       itemLinking: false,
       usePinnedData,
+      triggerData,
       signal: execution.signal,
       fetchImpl,
       allowAnyHost,
@@ -45,7 +47,7 @@ export async function runNodeStep(node, inputItems = [], {
       finishedAt: new Date().toISOString(),
       nodeId: snapshot.id,
       nodeType: snapshot.type,
-      ...(usePinnedData && snapshot.data?.pinnedData ? { usedPinnedData: true } : {}),
+      ...(getPinnedData(snapshot, usePinnedData) ? { usedPinnedData: true } : {}),
       status: "success",
       inputItems: clone(inputSnapshot),
       outputItemsByPort,

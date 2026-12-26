@@ -93,6 +93,7 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
     const before=await journal?.capture(db,'board',boardId);
     const result=await rows(db,'UPDATE boards SET owner_user_id=?,direct_team_id=?,project_id=?,revision=revision+1 WHERE id=? AND deleted_at IS NULL',[target.kind==='personal'?session.id:null,target.kind==='team'?target.teamId:null,target.projectId,boardId]);
     if(result.affectedRows!==1)fail(409,'BOARD_SCOPE_CHANGED','白板已變更，請重新整理。');
+    await repository.revokeAutomation?.(db, boardId);
     await journal?.append(db,{actor:session,action:'board.ownership.changed',type:'board',id:boardId,before});
     return {ok:true,id:boardId,...review};
   }, { nameWrite: commit });

@@ -8,7 +8,7 @@ import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Square } from "lucide-react";
 import { validViewerItems } from "./data-viewer/dataViewerUtils";
 import { ConditionFieldMapping, useConditionFieldMapping } from "../nodes/shared/conditionFieldMapping";
-import type { WorkflowNode } from "../types/workflow";
+import { isAutomaticTrigger, type WorkflowNode } from "../types/workflow";
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
 import { getNodeDefinition } from "../nodes/registry";
 import "./nodeConfigEditor.css";
@@ -197,7 +197,7 @@ export default function NodeConfigEditor({
     setSelectedRun("");
     setOutputHandle("");
     setError("");
-    return kind === "manualTrigger" || mockMode || (kind === "httpRequest" && upstream.length === 0) ? executeStep() : executeToHere();
+    return definition?.isTrigger || mockMode || (kind === "httpRequest" && upstream.length === 0) ? executeStep() : executeToHere();
   };
   const saveClose = () => {
     if (running || executionBusy) return;
@@ -267,10 +267,10 @@ export default function NodeConfigEditor({
         </header>
         <div
           ref={panels.ref}
-          className={`nce-columns nce-v31 ${kind === "manualTrigger" ? "nce-columns-trigger" : ""} ${panels.focus ? `nce-focus-${panels.focus}` : ""}`}
-          style={kind !== "manualTrigger" ? { gridTemplateColumns: `minmax(0, ${panels.sizes[0]}fr) 5px minmax(0, ${100 - panels.sizes[0] - panels.sizes[1]}fr) 5px minmax(0, ${panels.sizes[1]}fr)` } : undefined}
+          className={`nce-columns nce-v31 ${definition?.isTrigger ? "nce-columns-trigger" : ""} ${panels.focus ? `nce-focus-${panels.focus}` : ""}`}
+          style={!definition?.isTrigger ? { gridTemplateColumns: `minmax(0, ${panels.sizes[0]}fr) 5px minmax(0, ${100 - panels.sizes[0] - panels.sizes[1]}fr) 5px minmax(0, ${panels.sizes[1]}fr)` } : undefined}
         >
-          {kind !== "manualTrigger" && <>
+          {!definition?.isTrigger && <>
             <NodeConfigInputPanel
               workflowId={workflowId}
               nodeId={node.id}
@@ -328,7 +328,7 @@ export default function NodeConfigEditor({
             error={autoSave.error}
             saveStatus={autoSave.status}
           />
-          {kind !== "manualTrigger" && <div className="nce-panel-divider" role="separator" aria-label="調整 OUTPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={(event) => panels.drag(1, event)} onDoubleClick={panels.reset} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); panels.adjust(1, event.key === "ArrowLeft" ? 2 : -2); } }} />}
+          {!definition?.isTrigger && <div className="nce-panel-divider" role="separator" aria-label="調整 OUTPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={(event) => panels.drag(1, event)} onDoubleClick={panels.reset} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); panels.adjust(1, event.key === "ArrowLeft" ? 2 : -2); } }} />}
           <NodeConfigOutputPanel
             kind={kind}
             workflowId={workflowId}
@@ -347,8 +347,8 @@ export default function NodeConfigEditor({
             datasetKey={JSON.stringify([workflowId, node.id, historyId || defaultViewerGroupId, currentRun?.id, effectiveOutputHandle])}
             onSelectOutputHandle={setOutputHandle}
             items={showingOutput}
-            pinnedData={node.data.pinnedData}
-            canPin={Boolean(definition?.outputHandles.length)}
+            pinnedData={isAutomaticTrigger(kind) ? undefined : node.data.pinnedData}
+            canPin={!isAutomaticTrigger(kind) && Boolean(definition?.outputHandles.length)}
             onPinData={readOnly ? undefined : onPinnedDataChange}
             panels={panels}
           />

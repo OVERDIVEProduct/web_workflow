@@ -8,6 +8,28 @@ import { RunStore, boardRunCapacity } from "../runStore.js";
 import { boardRunOwner } from "./boardRunOwnership.js";
 import { requiresOrigin, isAllowedOrigin } from '../security/requestOrigin.js';
 
+// Manual and automatic runs use the same capacity, cancellation, HTTP guards,
+// immutable events and result sharing. Admission and ACL checks stay with callers.
+export async function executeStoredRun({ runStore, runId, graph, controller, check, triggerId, triggerData, targetNodeId, previousRuns = [] }) {
+  let status;
+  try {
+    await runWorkflow(graph, {
+      triggerId, triggerData, targetNodeId, previousRuns, runId, signal: controller.signal, beforeTask: check,
+      fetchImpl: async (url, init) => {
+        if (check && !await check()) throw Error("白板執行權限已撤銷。");
+        return publicHttpFetch(new URL(String(url)), init);
+      },
+      allowAnyHost: false, usePinnedData: triggerData === undefined, immutableEventNodes: true,
+      onEvent: run => runStore.update(runId, run, { ownedSnapshot: true, immutableNodes: true }),
+    });
+  } catch (error) {
+    runStore.fail(runId, error);
+  } finally {
+    status = runStore.finish(runId);
+  }
+  return status;
+}
+
 // The private Board Run store is deliberately not exposed to the legacy /api/runs routes.
 export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAdapter, anonymousDevAdapter,
   boardExecutionOrigins, active, watchBoardDeletion, json, runStore = new RunStore({ active, ...boardRunCapacity() }) }) {
@@ -113,14 +135,8 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
       const controller = new AbortController();
       if (!runStore.begin({ id: runId, owner: principal, workflowId: graph.id, targetNodeId: payload.targetNodeId, snapshotVersion, controller, executorName: session.display_name })) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
       const stopDeletionWatch = watchBoardDeletion(boardId, controller, req, session);
-      void runWorkflow(graph, {
-        triggerId: payload.triggerId, targetNodeId: payload.targetNodeId,
-        previousRuns, runId, signal: controller.signal, beforeTask:stopDeletionWatch.check,
-        fetchImpl:async(url,init)=>{if(stopDeletionWatch.check&&!await stopDeletionWatch.check())throw Error("白板執行權限已撤銷。");return publicHttpFetch(new URL(String(url)), init);},
-        allowAnyHost: false, usePinnedData: true,
-        immutableEventNodes: true,
-        onEvent: run => runStore.update(runId, run, { ownedSnapshot: true, immutableNodes: true }),
-      }).catch(error => runStore.fail(runId, error)).finally(() => { stopDeletionWatch(); runStore.finish(runId); });
+      void executeStoredRun({ runStore, runId, graph, controller, check: stopDeletionWatch.check,
+        triggerId: payload.triggerId, targetNodeId: payload.targetNodeId, previousRuns }).finally(stopDeletionWatch);
       return json(res, 202, { runId, snapshotVersion });
     } catch (error) {
       return json(res, Number.isInteger(error.status) ? error.status : 500, {

@@ -1,5 +1,6 @@
 import type { ExecutableNodeKind, NodeDefinition } from "./nodeDefinition";
 import { manualTriggerDefinition } from "./manualTrigger/definition";
+import { scheduleTriggerDefinition } from "./scheduleTrigger/definition";
 import { httpRequestDefinition } from "./httpRequest/definition";
 import { filterDefinition } from "./filter/definition";
 import { ifDefinition } from "./if/definition";
@@ -11,6 +12,7 @@ import { outputDefinition } from "./output/definition";
 
 export const nodeRegistry: Readonly<Record<ExecutableNodeKind, NodeDefinition>> = Object.freeze({
   manualTrigger: manualTriggerDefinition,
+  scheduleTrigger: scheduleTriggerDefinition,
   httpRequest: httpRequestDefinition,
   filter: filterDefinition,
   if: ifDefinition,

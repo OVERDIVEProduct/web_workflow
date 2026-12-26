@@ -11,6 +11,7 @@ export default defineConfig({
   server: {
     allowedHosts: ['.trycloudflare.com'],
     proxy: {
+      '^/api/boards/[^/]+/schedule(?:\\?|$)': { target: executionApiTarget },
       '^/api/boards/[^/]+/run-events$': { target: executionApiTarget, ws: true },
       '^/api/run-events/local$': { target: executionApiTarget, ws: true },
       // Board runs require server-verified ACL/session, including authorized tunnel clients.
