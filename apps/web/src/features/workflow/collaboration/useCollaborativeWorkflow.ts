@@ -10,6 +10,7 @@ import { accountAvatarVersionKey, accountChanged, accountNameKey, getRegisteredA
 import { defaultAvatar, isDefaultAvatar } from '../../profile/defaultAvatar';
 import { currentAvatarIdentity } from '../../profile/useCurrentAvatar';
 import { apiBaseUrl } from "../../profile/api/apiBase";
+import { reportClientDiagnostic } from '../api/clientDiagnostics';
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { previewHistory } from './previewHistory';
 import * as Y from "yjs";
@@ -334,8 +335,8 @@ export function useCollaborativeWorkflow(
     );
     const diagnosticId = crypto.randomUUID?.() ?? String(Math.random());
     const report = (event: string, data: {status?: string; code?: number} = {}) => {
-      if (import.meta.env.VITE_COLLAB_DIAGNOSTICS !== '1' || !serverBoard) return;
-      void fetch(`${apiBaseUrl}/diagnostics/client`, {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({event,connectionId:diagnosticId,boardId:workflowId,...data})}).catch(()=>{});
+      if (!serverBoard) return;
+      void reportClientDiagnostic(event, { connectionId: diagnosticId, boardId: workflowId, ...data });
     };
     report('provider.created');
     const network = () => report('browser.network',{status:navigator.onLine?'online':'offline'});

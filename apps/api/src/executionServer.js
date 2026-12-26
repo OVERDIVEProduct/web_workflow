@@ -264,6 +264,10 @@ if (!offlineExecutionDev) {
   catch (error) { diagnostic("database.startup_error", {code:error.code}, "error"); await mysqlPool.end(); throw error; }
 }
 const runEvents = attachRunEventsGateway(server, {
+  startupProbe: process.env.OVERDRIVE_STARTUP_PROBE_TOKEN ? {
+    token: process.env.OVERDRIVE_STARTUP_PROBE_TOKEN,
+    ttlMs: Number(process.env.OVERDRIVE_STARTUP_PROBE_TTL_MS ?? 180000),
+  } : undefined,
   quotas: processWebSocketQuotas,
   boardStore: boardRuns, localStore: runs, allowedOrigins: boardExecutionOrigins,
   localAllowed: request => allowsLocalExecutionDev(process.env, request),
@@ -280,6 +284,8 @@ const runEvents = attachRunEventsGateway(server, {
     });
   },
 });
+delete process.env.OVERDRIVE_STARTUP_PROBE_TOKEN;
+delete process.env.OVERDRIVE_STARTUP_PROBE_TTL_MS;
 const metadataFeed=offlineExecutionDev||anonymousDevAdapter?null:createMetadataFeed(mysqlPool,{
   onBatch:async events=>{const ids=new Set(events.flatMap(e=>e.recipients));runEvents.recheck(ids);await Promise.all([...activeAccessChecks].filter(w=>ids.has(w.userId)).map(w=>w.check()));},
   onError:()=>console.error('[execution metadata] feed unavailable; existing ACL safety check remains active'),

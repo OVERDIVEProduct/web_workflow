@@ -1,5 +1,6 @@
 // A notification stream, never a result cache. REST is authoritative and is
 // also the fallback when WebSocket is blocked by a proxy or unavailable.
+import { reportClientDiagnostic } from './clientDiagnostics.ts';
 export function watchRunEvents(options: {
   base: string; boardId?: string | null; runId?: string; sessionKey?: string;
   poll: () => Promise<number | null | undefined>;
@@ -10,9 +11,8 @@ export function watchRunEvents(options: {
 }) {
   // Browser-side diagnostics are optional; no result, URL or session key is sent.
   const report = (event: string, code?: number) => {
-    if (!options.boardId || !import.meta.env?.VITE_COLLAB_DIAGNOSTICS || import.meta.env.VITE_COLLAB_DIAGNOSTICS !== '1') return;
-    void fetch((import.meta.env.VITE_API_BASE_URL || '/backend').replace(/\/$/, '') + '/diagnostics/client', {method:'POST', credentials:'include', headers:{'content-type':'application/json'},
-      body:JSON.stringify({event,boardId:options.boardId,runId:options.runId,code})}).catch(()=>{});
+    if (!options.boardId) return;
+    void reportClientDiagnostic(event, { boardId: options.boardId, runId: options.runId, code });
   };
   let stopped = false, ready = false, busy = false, pending = false, failures = 0;
   let socket: WebSocket | undefined;

@@ -58,7 +58,7 @@ export function websocketMessageBytes(message) {
 export function rejectWebSocketUpgrade(socket, status = 503) {
   if (socket.destroyed) return;
   socket.once('error', () => socket.destroy());
-  const reason = status === 429 ? 'Too Many Requests' : status === 503 ? 'Service Unavailable' : status === 401 ? 'Unauthorized' : 'Forbidden';
+  const reason = status === 429 ? 'Too Many Requests' : status === 503 ? 'Service Unavailable' : status === 401 ? 'Unauthorized' : status === 404 ? 'Not Found' : 'Forbidden';
   socket.end(`HTTP/1.1 ${status} ${reason}\r\nConnection: close\r\nContent-Length: 0\r\nRetry-After: 5\r\n\r\n`);
   const timer = setTimeout(() => socket.destroy(), 1000); timer.unref?.();
   socket.once('close', () => clearTimeout(timer));

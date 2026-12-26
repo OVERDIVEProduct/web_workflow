@@ -10,6 +10,7 @@ param(
   [switch]$AnonymousDev,
   [string[]]$AnonymousAllowedClientIp = @(),
   [switch]$StopOnly,
+  [switch]$WatchBackend,
   [ValidateRange(1,600)][int]$PublicTimeoutSeconds = 90,
   [ValidateRange(1,600)][int]$TimeoutSeconds = 30
 )
@@ -24,7 +25,7 @@ trap {
   break
 }
 $previousNodeEnvironment = $env:NODE_ENV
-$cookieEnvironmentKeys = @('GOOGLE_COOKIE_SECURE', 'API_CORS_ORIGIN', 'GOOGLE_OAUTH_FRONTEND_URL', 'GOOGLE_OAUTH_REDIRECT_URI', 'PASSWORD_RESET_FRONTEND_URL', 'APP_PUBLIC_URL', 'OVERDRIVE_BOARD_ALLOWED_ORIGINS', 'OVERDRIVE_CLOUDFLARE_INGRESS')
+$cookieEnvironmentKeys = @('GOOGLE_COOKIE_SECURE', 'API_CORS_ORIGIN', 'GOOGLE_OAUTH_FRONTEND_URL', 'GOOGLE_OAUTH_REDIRECT_URI', 'PASSWORD_RESET_FRONTEND_URL', 'APP_PUBLIC_URL', 'OVERDRIVE_BOARD_ALLOWED_ORIGINS', 'OVERDRIVE_CLOUDFLARE_INGRESS', 'OVERDRIVE_STARTUP_PROBE_TOKEN', 'OVERDRIVE_STARTUP_PROBE_TTL_MS', 'OVERDRIVE_CONNECTION_DIAGNOSTICS', 'OVERDRIVE_CONNECTION_LOG_DIR', 'VITE_COLLAB_DIAGNOSTICS', 'VITE_CONNECTION_DIAGNOSTICS')
 $previousCookieEnvironment = @{}
 foreach ($key in $cookieEnvironmentKeys) { $previousCookieEnvironment[$key] = [Environment]::GetEnvironmentVariable($key, 'Process') }
 if ($AnonymousDev -and $previousNodeEnvironment -eq 'production') { throw 'Anonymous development mode cannot run with NODE_ENV=production.' }
@@ -64,7 +65,7 @@ function Save-StartedProcess([System.Diagnostics.Process]$Process) {
   ConvertTo-Json -InputObject @($script:startedProcesses) -Compress | Set-Content -LiteralPath $processStatePath -Encoding UTF8
 }
 
-function Stop-PreviousCloudflareSession {
+function Stop-PreviousCloudflareSession([switch]$FailedStartup) {
   if (!(Test-Path -LiteralPath $processStatePath -PathType Leaf)) { return }
   $json = Get-Content -LiteralPath $processStatePath -Raw
   if ($json -match '^\s*\[\s*\]\s*$') {
@@ -82,7 +83,8 @@ function Stop-PreviousCloudflareSession {
     $process = Get-Process -Id ([int]$record.pid) -ErrorAction SilentlyContinue
     if (!$process -or $process.ProcessName -ne $record.name -or
         $process.StartTime.ToUniversalTime().ToString('o') -ne $record.startTime) { continue }
-    Write-Host "Stopping previous $($record.name) process (PID $($process.Id))..."
+    $cleanupScope = if ($FailedStartup) { 'failed-startup' } else { 'previous' }
+    Write-Host "Stopping $cleanupScope $($record.name) process (PID $($process.Id))..."
     if ($process.ProcessName -eq 'cloudflared') {
       Stop-Process -InputObject $process -ErrorAction Stop
     } else {
@@ -282,10 +284,11 @@ function Wait-PublicSocket([string]$Url, [System.Diagnostics.Process]$Tunnel) {
     if ($Tunnel.HasExited) { throw '[WSS] cloudflared 已停止，請查看 .tmp/quick-tunnel 日誌。' }
     $result = Test-TunnelSocket $Url
     switch -Regex ($result) {
-      '^PONG$' { Write-Host '[WSS] 工作流程通知通道握手與 Ping/Pong 通過。'; return }
+      '^PONG$' { Write-Host '[WSS] 啟動健康檢查握手與 Ping/Pong 通過。'; return }
       '^HTTP_429$' { throw '[WSS] Cloudflare 限流 (429)，請稍後再試。' }
-      '^HTTP_40[13]$' { throw "[WSS] $result 請核對執行服務允許的 Origin 與目前公開網址。" }
-      '^HTTP_(200|3\d\d|404)$' { throw "[WSS] $result 請檢查 Vite 的 run-events 路由及代理是否支援 WebSocket Upgrade。" }
+      '^HTTP_40[13]$' { throw "[WSS] $result 啟動探測遭拒。請核對本次 Origin、探測識別碼及有效期限；這不是白板登入檢查。" }
+      '^HTTP_(200|3\d\d|404)$' { throw "[WSS] $result 請檢查 /api/health/ws 代理與執行服務是否已啟用本次探測。" }
+      '^PROBE_TOKEN_MISSING$' { throw '[WSS] PROBE_TOKEN_MISSING 啟動探測識別碼缺少或格式無效，請重新執行完整啟動流程。' }
       'CERT|TLS|SSL' { throw "[WSS] $result 請檢查憑證信任及網路代理。" }
       'PROBE_ERROR' { throw '[WSS] 檢查工具無法執行。請核對 Node.js 版本與專案依賴。' }
     }
@@ -328,6 +331,16 @@ Stop-PreviousCloudflareSession
 if ($StopOnly) { Write-Host 'Project Cloudflare session stopped.'; return }
 if (!$env:AUTH_TRUSTED_PROXIES) { $env:AUTH_TRUSTED_PROXIES = '127.0.0.1,::1' }
 $env:OVERDRIVE_CLOUDFLARE_INGRESS = '1'
+$env:OVERDRIVE_CONNECTION_DIAGNOSTICS = '1'
+$env:OVERDRIVE_CONNECTION_LOG_DIR = $logDir
+$env:VITE_CONNECTION_DIAGNOSTICS = '1'
+$backendWatchArgument = ''
+if ($WatchBackend) {
+  $backendWatchArgument = ' -- --watch'
+  Write-Host '[後端] 已啟用檔案監看；程式重新啟動時會短暫斷線。' -ForegroundColor Yellow
+} else {
+  Write-Host '[後端] 使用穩定模式；修改後端程式後請手動重新執行 npm run dev:cloudflare。' -ForegroundColor Cyan
+}
 foreach ($service in @(
   @{ Name = '主 API'; Port = $ApiPort },
   @{ Name = '執行服務'; Port = $ExecutionPort },
@@ -357,7 +370,7 @@ $env:OVERDRIVE_EXECUTION_API_PROXY_TARGET = "http://127.0.0.1:$ExecutionPort"
   $env:PORT = $null
   $viteProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
     '-NoProfile', '-Command', ("$npmCommand run dev --workspace web -- --port {0} *>&1 | Tee-Object -FilePath '{1}'" -f $WebPort, $webServerLog.Replace("'", "''"))
-  ) -PassThru
+  ) -WindowStyle Normal -PassThru
   Save-StartedProcess $viteProcess
   Wait-ForPort '127.0.0.1' $WebPort $TimeoutSeconds
 
@@ -405,16 +418,23 @@ if ($AnonymousDev) {
 try {
 Write-Host 'Starting the API with the exact Cloudflare Origin allowlist...' -ForegroundColor Cyan
 $apiProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoProfile', '-Command', "$npmCommand run dev --workspace api"
-) -PassThru
+  '-NoProfile', '-Command', "$npmCommand run dev:api:stable$backendWatchArgument"
+) -WindowStyle Normal -PassThru
 Save-StartedProcess $apiProcess
 $apiHealth = Wait-ForApi $ApiPort $TimeoutSeconds
 $env:API_PORT = [string]$ExecutionPort
 $env:EXECUTION_ALLOWED_ORIGINS = $webUrl
+# Ephemeral transport capability: inherited by execution + probe only, never saved/logged.
+$startupProbeBytes = New-Object byte[] 32
+$startupProbeRandom = [System.Security.Cryptography.RandomNumberGenerator]::Create()
+try { $startupProbeRandom.GetBytes($startupProbeBytes) } finally { $startupProbeRandom.Dispose() }
+$env:OVERDRIVE_STARTUP_PROBE_TOKEN = ([BitConverter]::ToString($startupProbeBytes)).Replace('-', '').ToLowerInvariant()
+[Array]::Clear($startupProbeBytes, 0, $startupProbeBytes.Length)
+$env:OVERDRIVE_STARTUP_PROBE_TTL_MS = [string](($PublicTimeoutSeconds + 45) * 1000)
 Write-Host 'Starting the workflow execution API...' -ForegroundColor Cyan
 $executionProcess = Start-Process powershell -WorkingDirectory $repoRoot -ArgumentList @(
-  '-NoProfile', '-Command', "$npmCommand run dev:execution"
-) -PassThru
+  '-NoProfile', '-Command', "$npmCommand run dev:execution:stable$backendWatchArgument"
+) -WindowStyle Normal -PassThru
 Save-StartedProcess $executionProcess
 $executionHealth = Wait-ForExecution $ExecutionPort $TimeoutSeconds
 } finally {
@@ -447,7 +467,10 @@ Write-Host "Tunnel PID:  $($tunnelProcess.Id) (stop all project services with np
 Write-Host 'Keep the Vite, API, execution API, and cloudflared processes running.' -ForegroundColor Yellow
 } finally {
   try {
-    if (!$ready -and $startedProcesses.Count -gt 0) { Stop-PreviousCloudflareSession }
+    if (!$ready -and $startedProcesses.Count -gt 0) {
+      Write-Host '[啟動清理] 檢查尚未通過，正在停止本次啟動的服務。' -ForegroundColor Yellow
+      Stop-PreviousCloudflareSession -FailedStartup
+    }
   } finally {
     foreach ($key in $cookieEnvironmentKeys) { [Environment]::SetEnvironmentVariable($key, $previousCookieEnvironment[$key], 'Process') }
     $env:NODE_ENV = $previousNodeEnvironment

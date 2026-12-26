@@ -9,6 +9,7 @@ FROM manifests AS web
 RUN npm ci
 COPY apps/web apps/web
 COPY packages/shared packages/shared
+COPY infra/nginx/browser-security.settings.json infra/nginx/browser-security.settings.json
 ENV VITE_API_BASE_URL=/backend VITE_COLLAB_WS_URL=/collab VITE_EXEC_API_URL=/api
 RUN npm run build
 
@@ -26,3 +27,4 @@ USER node
 
 FROM nginx:1.28-alpine AS gateway
 COPY --from=web /app/apps/web/dist /usr/share/nginx/html
+COPY infra/nginx/*.conf /etc/nginx/conf.d/

@@ -2,17 +2,21 @@ import WebSocket from 'ws';
 import { validExecutionSession } from './runStore.js';
 import { diagnostic, observeSocket } from './diagnostics/log.js';
 import { processWebSocketQuotas, websocketPrincipal, websocketMessageBytes, closeForQuota, rejectWebSocketUpgrade } from './webSocketQuotas.js';
+import { createStartupSocketProbe } from './startupSocketProbe.js';
+import { STARTUP_SOCKET_PROBE_PATH } from '../../../packages/shared/src/startupSocketProbe.js';
 
 // Only invalidation signals cross this channel. REST remains the authority for
 // current ACL, result payloads, cancellation and the revision contract.
 export function attachRunEventsGateway(server, {
   boardStore, localStore, allowedOrigins, authorize, localAllowed,
   quotas = processWebSocketQuotas,
+  startupProbe,
   heartbeatMs = 10_000, batchMs = 75, maxClients = quotas.limits.runConnections, maxPerBoard = quotas.limits.runPerBoard,
 }) {
   const wss = new WebSocket.Server({ noServer: true, maxPayload: 1024, perMessageDeflate: false });
   const clients = new Map();
   const admissions = new Set();
+  const probe = createStartupSocketProbe({ ...startupProbe, allowedOrigins, quotas });
   let closed = false;
   const send = (ws, type) => {
     if (ws.readyState !== WebSocket.OPEN || ws.quotaStopped) return;
@@ -72,6 +76,7 @@ export function attachRunEventsGateway(server, {
   async function upgrade(request, socket, head) {
     let url;
     try { url = new URL(request.url ?? '/', 'http://localhost'); } catch { return reject(socket, '400 Bad Request'); }
+    if (url.pathname === STARTUP_SOCKET_PROBE_PATH) return probe.upgrade(request, socket, head);
     const match = /^\/api\/boards\/([^/]+)\/run-events$/.exec(url.pathname);
     const local = url.pathname === '/api/run-events/local';
     if (!match && !local) return reject(socket, '404 Not Found');
@@ -142,6 +147,6 @@ export function attachRunEventsGateway(server, {
     // Metadata notifications accelerate revocation; heartbeat also independently
     // verifies session and ACL when the metadata feed is unavailable.
     recheck(ids) { for (const [ws, c] of clients) if (c.session && ids.has(c.session.id)) { c.dirty = true; schedule(ws,c); } },
-    close() { closed = true; clearInterval(heartbeat); server.off('upgrade', upgrade); unsubscribe.forEach(stop => stop()); for (const admission of admissions) admission.cancel(); admissions.clear(); for (const ws of clients.keys()) ws.terminate(); wss.close(); },
+    close() { closed = true; clearInterval(heartbeat); server.off('upgrade', upgrade); probe.close(); unsubscribe.forEach(stop => stop()); for (const admission of admissions) admission.cancel(); admissions.clear(); for (const ws of clients.keys()) ws.terminate(); wss.close(); },
   };
 }

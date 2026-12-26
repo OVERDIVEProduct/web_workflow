@@ -8,6 +8,17 @@ foreach ($item in $ast.FindAll({param($n) $n -is [Management.Automation.Language
   . ([scriptblock]::Create($item.Extent.Text))
 }
 function Assert-Check($Result, $Message) { if (!$Result) { throw $Message } }
+$launcherSource = $ast.Extent.Text
+Assert-Check ($ast.ParamBlock.Parameters.Name.VariablePath.UserPath -contains 'WatchBackend') 'Explicit backend watch option missing'
+Assert-Check ($launcherSource.Contains('run dev:api:stable$backendWatchArgument')) 'Main API must use stable runner by default'
+Assert-Check ($launcherSource.Contains('run dev:execution:stable$backendWatchArgument')) 'Execution API must use stable runner by default'
+Assert-Check ($launcherSource.Contains("`$backendWatchArgument = ''")) 'Backend watch must be opt-in'
+Assert-Check ($launcherSource.IndexOf('startup-check.mjs') -lt $launcherSource.IndexOf("`nStop-PreviousCloudflareSession")) 'Database preflight must precede replacement of existing services'
+Assert-Check (!$launcherSource.Contains("`$env:VITE_COLLAB_DIAGNOSTICS = '1'")) 'Launcher must not force browser diagnostic uploads'
+Assert-Check ($launcherSource.Contains("`$env:VITE_CONNECTION_DIAGNOSTICS = '1'")) 'Local browser diagnostics must use their own switch'
+foreach ($key in 'OVERDRIVE_CONNECTION_DIAGNOSTICS','OVERDRIVE_CONNECTION_LOG_DIR','VITE_COLLAB_DIAGNOSTICS','VITE_CONNECTION_DIAGNOSTICS') {
+  Assert-Check ($launcherSource.Contains("'$key'")) 'Diagnostic environment snapshot missing'
+}
 function Start-Sleep { param($Milliseconds) }
 function Invoke-WebRequest {
   param($Uri, [switch]$UseBasicParsing, $MaximumRedirection, $TimeoutSec, $Headers)
@@ -40,7 +51,7 @@ $scenario = 'recover'
 $probes = 0
 Wait-PublicSocket 'https://example.invalid' $self
 Assert-Check ($probes -eq 2) 'WSS did not recover on retry'
-foreach ($scenario in 'HTTP_403','HTTP_429','HTTP_404','PONG_TIMEOUT') {
+foreach ($scenario in 'HTTP_403','HTTP_429','HTTP_404','PROBE_TOKEN_MISSING','PONG_TIMEOUT') {
   $probes = 0
   try {
     Wait-PublicSocket 'https://example.invalid' $self
