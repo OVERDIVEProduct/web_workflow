@@ -184,7 +184,7 @@ runBoardTest("board-lock-templates", async (browser) => {
     "**/api/auth/board-session",
     async (r) =>
       await r.fulfill({
-        json: { kind: "member", personal: true, canCreateServer: true },
+        json: { kind: "member", principalId: "lock-template", personal: true, canCreateServer: true },
       }),
   );
   await ctx.route("**/api/boards/board-group/access", route => route.fulfill({

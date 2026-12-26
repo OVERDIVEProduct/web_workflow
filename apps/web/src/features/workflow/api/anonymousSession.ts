@@ -12,6 +12,7 @@ let generation = 0;
 let sessionRequest = 0;
 let lastAppliedRequest = 0;
 export const boardSessionChanged = 'overdrive:board-session-changed';
+export const boardSessionChecking = 'overdrive:board-session-checking';
 export const currentBoardSession = () => current;
 export function boardPrincipal(session: BoardSession | null | undefined): string | null {
   if (typeof session?.principalId !== "string" || !session.principalId) return null;
@@ -44,12 +45,43 @@ export class BoardRequestError extends Error {
   readonly status: number;
   constructor(message: string, status: number) { super(message); this.status = status; }
 }
-export async function getBoardSession(): Promise<BoardSession> {
+function readBoardSession(signal = AbortSignal.timeout(metadataRequestTimeoutMs)) {
+  return fetch(`${apiBaseUrl}/api/auth/board-session`, { credentials: 'include', cache: 'no-store', signal });
+}
+
+// Recovery never bootstraps an anonymous identity or publishes a replacement user.
+export async function isSameBoardMember(accountId: string, signal: AbortSignal) {
+  const response = await readBoardSession(AbortSignal.any([signal, AbortSignal.timeout(metadataRequestTimeoutMs)]));
+  if (!response.ok) throw new BoardRequestError('無法確認登入狀態。', response.status);
+  const session = await response.json() as BoardSession;
+  if (!['local', 'member', 'guest', 'dev'].includes(session?.kind)) throw Error('伺服器身分回應格式錯誤。');
+  return session.kind === 'member' && session.principalId === accountId;
+}
+
+export function getBoardSession(): Promise<BoardSession> {
+  return queryBoardSession(true);
+}
+
+async function queryBoardSession(canConfirm: boolean): Promise<BoardSession> {
   const epoch = generation;
   const request = ++sessionRequest;
-  const response = await fetch(`${apiBaseUrl}/api/auth/board-session`, { credentials: 'include', cache: 'no-store', signal: AbortSignal.timeout(metadataRequestTimeoutMs) });
+  const response = await readBoardSession();
   if (epoch !== generation) throw new BoardRequestError("帳號已切換。", 401);
-  if (!response.ok) { if (request >= lastAppliedRequest && [401,403].includes(response.status)) invalidateBoardSession(); throw new BoardRequestError(`無法確認伺服器身分（HTTP ${response.status}）。`, response.status); }
+  if (!response.ok) {
+    if (request >= lastAppliedRequest && [401, 403].includes(response.status)) {
+      // The workspace also checks membership on focus. Let the editor suspend
+      // immediately and share one read-only confirmation before unmounting it.
+      if (canConfirm && current?.kind === 'member') {
+        const confirmation = queryBoardSession(false);
+        if (typeof window !== 'undefined') {
+          window.dispatchEvent(new CustomEvent(boardSessionChecking, { detail: confirmation }));
+        }
+        return confirmation;
+      }
+      invalidateBoardSession();
+    }
+    throw new BoardRequestError(`無法確認伺服器身分（HTTP ${response.status}）。`, response.status);
+  }
   const next = await response.json() as BoardSession;
   if (!['local','member','guest','dev'].includes(next.kind) || typeof next.canCreateServer !== 'boolean') throw Error('伺服器身分回應格式錯誤。');
   if (epoch !== generation) throw new BoardRequestError("帳號已切換。", 401);

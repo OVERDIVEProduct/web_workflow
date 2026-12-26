@@ -1,5 +1,6 @@
 import { checkNameResponse } from '../../resourceNames.ts';
-import { fetchBoard } from "./anonymousSession.ts";
+import { fetchBoard, BoardRequestError } from "./anonymousSession.ts";
+import { csrfAwareFetch } from "../../security/csrf";
 import type { WorkflowDocument } from "../types/workflow";
 import type { BoardExportDocument } from "./boardTransfer";
 import { BoardTransferError, transferResponseError } from "./boardTransferFeedback.ts";
@@ -116,10 +117,26 @@ export async function importBoardJsonToServer(targetProjectId: string | undefine
   return result;
 }
 
-export async function fetchBoardAccess(id:string,accountId:string):Promise<{accessRole:NonNullable<Board['accessRole']>;projectId:string|null;directTeamId:string|null}> {
-  const response=await fetchBoard(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}/access`,{cache:'no-store',signal:AbortSignal.timeout(8000)});
-  if(!response.ok)throw Object.assign(Error('白板權限重查失敗'),{status:response.status});
-  const value=await response.json();
-  if(value?.boardId!==id||value.accountId!==accountId||!['owner','editor','viewer','guest-editor','guest-viewer'].includes(value.accessRole)||![value.projectId,value.directTeamId].every(v=>v===null||typeof v==='string'))throw Error('白板權限回應不一致。');
+export type BoardAccess = {
+  accessRole: NonNullable<Board['accessRole']>;
+  projectId: string | null;
+  directTeamId: string | null;
+};
+
+// Read-only probes must not invalidate the whole app on a single failed request.
+// The access endpoint verifies the current member and ACL in the same transaction.
+export async function fetchBoardAccess(id: string, accountId: string, signal: AbortSignal): Promise<BoardAccess> {
+  const response = await csrfAwareFetch(`${apiBaseUrl}/api/boards/${encodeURIComponent(id)}/access`, {
+    credentials: 'include', referrerPolicy: 'same-origin', cache: 'no-store',
+    signal: AbortSignal.any([signal, AbortSignal.timeout(8000)]),
+  });
+  if (!response.ok) throw new BoardRequestError('白板權限重查失敗', response.status);
+  const value = await response.json();
+  if (value?.accountId && value.accountId !== accountId) throw new BoardRequestError('登入身分已變更。', 401);
+  if (value?.boardId !== id || value.accountId !== accountId ||
+      !['owner','editor','viewer','guest-editor','guest-viewer'].includes(value.accessRole) ||
+      ![value.projectId, value.directTeamId].every(v => v === null || typeof v === 'string')) {
+    throw Error('白板權限回應不一致。');
+  }
   return value;
 }

@@ -4,17 +4,18 @@ import { ROUTES } from '../../../app/routes';
 import { accountChanged, getRegisteredAccountId } from '../../profile/api/registrationApi';
 import { askAccess, decideAccess, myRequest, type Permission } from '../api/boardSharing';
 import { metadataChanged } from '../api/metadataEvents';
+import { t } from '../../preferences/translations';
 import { usePreferences } from '../../preferences/preferences';
 import { sharingFailure, sharingSuccess } from '../sharingFeedback';
 
 const messages = {
-  network: '網路連線中斷，正在重新連線。',
-  expired: '登入已過期，請重新登入。',
-  revoked: '你已無法存取此白板',
-  deleted: '此白板已被刪除。',
-  server: '暫時無法確認白板權限，請稍後重試。',
-  unknown: '目前無法開啟此白板，請確認帳號或聯絡管理者。',
-};
+  network: 'boardCheckOffline',
+  expired: 'boardCheckExpired',
+  revoked: 'boardCheckDenied',
+  deleted: 'boardCheckDeleted',
+  server: 'boardCheckServer',
+  unknown: 'boardCheckUnknown',
+} as const;
 export type AccessFailure = keyof typeof messages;
 export function accessFailure(error: unknown, previouslyOpen = false): AccessFailure {
   const status = (error as { status?: number })?.status;
@@ -162,6 +163,7 @@ export function BoardAccessPanel({
   issue: AccessFailure;
   retry: () => void;
 }) {
+  const { language } = usePreferences();
   const [apply, setApply] = useState(false);
   useEffect(() => {
     if (issue === 'revoked' || issue === 'deleted') window.dispatchEvent(new Event(metadataChanged));
@@ -176,32 +178,41 @@ export function BoardAccessPanel({
   }, [issue, retry]);
   return (
     <section className="panel" style={{ maxWidth: 550, margin: '8vh auto', padding: 24 }}>
-      <h2 role="alert">{messages[issue]}</h2>
-      {issue === 'revoked' && <p>白板管理者已移除你的存取權限。</p>}
-      {issue === 'expired' && <Link to={ROUTES.login}>重新登入</Link>}
+      <h2 role="alert">{t(language, messages[issue])}</h2>
+      {issue === 'expired' && <Link to={ROUTES.login}>{t(language, 'boardCheckLogin')}</Link>}
       {(issue === 'unknown' || apply) && <AccessApplication boardId={boardId} />}
       <div className="team-toolbar">
         <Link className="team-secondary" to={ROUTES.workflows}>
-          {issue === 'unknown' ? '返回工作區' : '返回白板清單'}
+          {t(language, issue === 'unknown' ? 'boardCheckWorkspace' : 'boardCheckBack')}
         </Link>
         {issue === 'revoked' && !apply && (
           <button className="primary-button" onClick={() => setApply(true)}>
-            申請存取權限
+            {t(language, 'boardCheckApply')}
           </button>
         )}
-        {issue !== 'deleted' && issue !== 'expired' && (
+        {issue !== 'deleted' && (
           <button className="team-secondary" onClick={retry}>
-            重新確認權限
+            {t(language, 'boardCheckRetry')}
           </button>
         )}
       </div>
     </section>
   );
 }
-export function AccessWarning({ issue }: { issue: AccessFailure }) {
+export function AccessWarning({ issue, retry, pending }: {
+  issue: 'network' | 'server' | 'checking';
+  retry: () => void;
+  pending: boolean;
+}) {
+  const { language } = usePreferences();
   return (
-    <div className="editor-canvas-error" role="alert">
-      {messages[issue]}
+    <div className="panel" role="status" style={{
+      position: 'fixed', zIndex: 1000, top: 85, left: '50%', transform: 'translateX(-50%)',
+      maxWidth: '92vw', padding: 16,
+    }}>
+      {t(language, issue === 'checking' ? 'boardCheckChecking' : issue === 'server' ? 'boardCheckUnavailable' : 'boardCheckOffline')}
+      {pending && <p>{t(language, 'boardCheckPending')}</p>}
+      {issue !== 'checking' && <button className="team-secondary" onClick={retry}>{t(language, 'boardCheckRetry')}</button>}
     </div>
   );
 }
