@@ -60,16 +60,22 @@ test("Discord backups keep message settings but never transfer an account connec
   const webhook = "https://discord.com/api/v10/webhooks/1234/test-only";
   input.nodes[2].data.pinnedData = { json: [{ note: "sample " + webhook }] };
   input.nodes.push({ id: "send", type: "discord", position: { x: 300, y: 20 },
-    data: { label: "Discord", config: { connectionId: "private-binding", content: "{{$json.name}}" } } });
+    data: { label: "Discord", config: { connectionId: "private-binding", mentionMode: "members", memberIds: ["private-reference"], content: "{{$json.name}}" } } });
   input.edges.push({ id: "notify", source: "node-2", target: "send" });
   const out = exportBoardJson({ boardName: "test", graph: input, includePinnedData: true });
   const text = JSON.stringify(out);
   assert.equal(input.nodes.at(-1).data.config.connectionId, "private-binding");
-  assert.doesNotMatch(text, /private-binding|test-only/);
+  assert.doesNotMatch(text, /private-binding|private-reference|test-only/);
   const parsed = parseBoardJson(text);
   assert.deepEqual(parsed.graph.nodes.at(-1).data.config, { content: "{{$json.name}}" });
   assert.equal(parsed.graph.edges.at(-1).target, "send");
   const config = out.modules.workflow.data.nodes.at(-1).data.config;
+  config.mentionMode = "everyone";
+  assert.throws(() => parseBoardJson(JSON.stringify(out)), { key: "transferSensitiveData" });
+  delete config.mentionMode;
+  config.memberIds = ["foreign-reference"];
+  assert.throws(() => parseBoardJson(JSON.stringify(out)), { key: "transferSensitiveData" });
+  delete config.memberIds;
   config.connectionId = "foreign-binding";
   assert.throws(() => parseBoardJson(JSON.stringify(out)), { key: "transferSensitiveData" });
   delete config.connectionId;

@@ -8,10 +8,14 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import mysql from 'mysql2/promise';
+import { sendWebhook } from '../../../scripts/examples/send-webhook.mjs';
 import { tools84, withTemporaryMysql } from '../../../scripts/database/local-backup.mjs';
 import { accountSessionCookie, createAccountSession } from '../src/accountSessions.js';
 import { createBoardPersistenceService } from '../src/boardModules/index.js';
 import { createMemberBoardAclAdapter } from '../src/boardModules/memberAccessPolicy.js';
+import { createWorkflowTriggers } from '../src/boardModules/workflowTriggers.js';
+import { RunStore } from '../src/runStore.js';
+import { Readable } from 'node:stream';
 import { registerAccount } from '../src/registerAccount.js';
 import { schemaChecksum, schemaContract, schemaVersion } from '../src/schemaContract.js';
 
@@ -166,7 +170,7 @@ test('workflow triggers with isolated MySQL, member sessions and execution serve
         await request(endpoint, { as: guest }, 403);
         const { connection } = await request(endpoint, { as: owner, body: input }, 201);
         assert.deepEqual((await request(endpoint, { as: editor })).connections, []);
-        assert.deepEqual(Object.keys(connection).sort(), ['id', 'name']);
+        assert.deepEqual(Object.keys(connection).sort(), ['id', 'members', 'name', 'revision']);
         await restart();
         assert.deepEqual((await request(endpoint, { as: owner })).connections, [connection]);
         const graph = workflow('manualTrigger', {});
@@ -199,13 +203,147 @@ test('workflow triggers with isolated MySQL, member sessions and execution serve
         await prompts(auto.control, { ...auto.enable, confirmWrites: false });
         await request(auto.control, { as: editor, body: auto.enable }, 400);
         const active = await request(auto.control, { as: owner, body: auto.enable });
-        const fired = await request(active.webhookPath, {
-          body: { station: 'DaAn' }, headers: { authorization: 'Bearer ' + active.token },
-        }, 202);
+        // Let the receiver accept the message, then lose the first response.
+        // The sender should recover the same receipt without sending Discord twice.
+        let attempts = 0;
+        const fired = await sendWebhook({
+          url: server.base + active.webhookPath, token: active.token, eventId: 'evt-one', body: { station: 'DaAn' },
+          fetchImpl: async (url, options) => {
+            const response = await fetch(url, options);
+            if (++attempts === 1) {
+              assert.equal(response.status, 202);
+              await response.body.cancel();
+              throw Object.assign(Error('Simulated lost response'), { code: 'ECONNRESET' });
+            }
+            return response;
+          },
+        });
+        assert.equal(attempts, 2);
+        assert.equal(fired.duplicate, true);
         assert.deepEqual(await resultEvent(auto.path, fired.runId), receipt);
+        assert.deepEqual((await request(auto.path + '/runs/live', { as: owner })).runs.map(r => r.id), [fired.runId]);
         await request(auto.control, { as: owner, body: { enabled: false, activationId: active.activationId } });
-        await request(endpoint, { as: owner, body: { action: 'delete', expectedAccountId: owner.id, id: connection.id } });
+        await request(endpoint, { as: owner, body: { action: 'delete', expectedAccountId: owner.id, id: connection.id, revision: connection.revision } });
         assert.equal((await sendStep(owner)).status, 'failed');
+      });
+      await t.test('Discord retains selections across restart and validates ownership and live recipient changes', async () => {
+        const settings = await create('Discord contacts', workflow('manualTrigger', {}));
+        const endpoint = settings.path + '/discord-connections';
+        const url = 'https://discord.com/api/webhooks/' + '2'.repeat(18) + '/' + 'x'.repeat(48);
+        const { connection } = await request(endpoint, { as: owner, body: {
+          action: 'create', expectedAccountId: owner.id, name: 'Team', url,
+        } }, 201);
+        const { id } = connection;
+        let { revision } = connection;
+        const edit = (body, status = 200, as = owner) => request(endpoint, {
+          as, body: { expectedAccountId: as.id, id, revision, ...body },
+        }, status);
+        const first = { action: 'addMember', name: 'Alpha', userId: '4'.repeat(18) };
+        await edit(first, 403, viewer);
+        await edit(first, 403, guest);
+        await edit(first, 404, editor);
+        const renamed = (await edit({ action: 'update', name: 'Delivery' })).connection;
+        assert.equal(renamed.id, id);
+        await edit(first, 409);
+        revision = renamed.revision;
+        const move = { action: 'update', name: 'Delivery', url: url.replace('2'.repeat(18), '3'.repeat(18)) };
+        await edit(move, 409);
+        const moved = (await edit({ ...move, confirmChange: true })).connection;
+        assert.equal(moved.id, id);
+        assert.ok(!JSON.stringify(moved).includes('/webhooks/'));
+        revision = moved.revision;
+        revision = (await edit(first)).connection.revision;
+        const saved = (await edit({ action: 'addMember', name: 'Beta', userId: '5'.repeat(18) })).connection;
+        revision = saved.revision;
+        const memberIds = saved.members.map(m => m.id);
+        assert.equal(memberIds.length, 2);
+        await restart();
+        assert.deepEqual((await request(endpoint, { as: owner })).connections, [saved]);
+        assert.deepEqual((await request(endpoint, { as: editor })).connections, []);
+
+        const graph = workflow('webhookTrigger', { method: 'POST' });
+        graph.data.nodes.push({ id: 'notify', type: 'discord', position: { x: 100, y: 0 },
+          data: { label: 'Discord', config: { connectionId: id, memberIds, format: 'text',
+            title: '', content: 'Test message', showRank: false, showTime: false } } });
+        graph.data.edges[0].target = 'notify';
+        graph.data.edges.push({ id: 'receipt', source: 'notify', sourceHandle: 'main', target: 'output' });
+        const auto = await create('Contact alerts', graph);
+        const step = () => request(auto.path + '/steps', { as: owner, body: {
+          nodeId: 'notify', expectedVersion: auto.enable.expectedVersion, inputItems: [{ json: {} }], confirmWrites: true,
+        } });
+        assert.equal((await step()).status, 'success');
+        const active = await request(auto.control, { as: owner, body: auto.enable });
+        const result = await sendWebhook({ url: server.base + active.webhookPath, token: active.token,
+          eventId: 'alert-1', body: { memberIds: ['ignored'] } });
+        assert.deepEqual(await resultEvent(auto.path, result.runId), { sent: 1, items: 1 });
+        const run = await request(auto.path + '/runs/' + result.runId, { as: viewer });
+        const stored = await service.loadBoard(auto.id, actor);
+        for (const data of [run, stored]) {
+          for (const contact of saved.members) {
+            assert.ok(!JSON.stringify(data).includes(contact.userId));
+            assert.ok(!JSON.stringify(data).includes(contact.name));
+          }
+        }
+        const paused = await request(auto.control, { as: owner, body: { enabled: false, activationId: active.activationId } });
+        revision = (await edit({ action: 'deleteMember', memberId: memberIds[1] })).connection.revision;
+        assert.equal((await step()).error, 'DISCORD_MEMBER_NOT_FOUND');
+        const invalid = await sendRequest(auto.control, { as: owner, body: { ...auto.enable, activationId: paused.activationId } });
+        assert.equal(invalid.status, 400);
+        assert.equal((await invalid.json()).code, 'DISCORD_MEMBER_NOT_FOUND');
+        await edit({ action: 'delete' });
+      });
+      await t.test('channel alerts require matching consent for steps, manual runs and Webhook activation', async () => {
+        const settings = await create('Discord broadcasts', workflow('manualTrigger', {}));
+        const endpoint = settings.path + '/discord-connections';
+        for (const mentionMode of ['here', 'everyone']) {
+          const hook = (mentionMode === 'here' ? '6' : '7').repeat(18);
+          const url = 'https://discord.com/api/webhooks/' + hook + '/' + 'x'.repeat(48);
+          const { connection } = await request(endpoint, { as: owner, body: {
+            action: 'create', expectedAccountId: owner.id, name: mentionMode, url,
+          } }, 201);
+          const graph = workflow('manualTrigger', { initialItems: [{}] });
+          graph.data.nodes.push({ id: 'alert', type: 'discord', position: { x: 100, y: 0 },
+            data: { label: 'Alert', config: { connectionId: connection.id, mentionMode, combine: false, format: 'text',
+              title: '', content: 'Test message @everyone @here', showRank: false, showTime: false } } });
+          graph.data.edges[0].target = 'alert';
+          graph.data.edges.push({ id: 'receipt', source: 'alert', sourceHandle: 'main', target: 'output' });
+          const manual = await create('Channel ' + mentionMode, graph);
+          const { expectedVersion } = manual.enable;
+          const ack = { confirmWrites: true, confirmBroadcast: mentionMode };
+          const wrong = mentionMode === 'here' ? 'everyone' : 'here';
+          async function checkConsent(path, body) {
+            for (const confirmBroadcast of [undefined, wrong]) {
+              const reply = await sendRequest(path, { as: owner, body: { ...body, confirmWrites: true, confirmBroadcast } });
+              assert.equal(reply.status, 409);
+              const prompt = await reply.json();
+              assert.equal(prompt.code, 'CONFIRM_WRITES');
+              assert.equal(prompt.discord, true);
+              assert.equal(prompt.broadcast, mentionMode);
+            }
+          }
+          const step = { expectedVersion, nodeId: 'alert', inputItems: [{ json: { mentionMode: wrong } }] };
+          await checkConsent(manual.path + '/steps', step);
+          const receipt = await request(manual.path + '/steps', { as: owner, body: { ...step, ...ack } });
+          assert.equal(receipt.status, 'success', receipt.error);
+          const start = { expectedVersion, triggerId: 'trigger' };
+          await checkConsent(manual.path + '/runs', start);
+          await checkConsent(manual.path + '/runs', { ...start, targetNodeId: 'alert' });
+          const run = await request(manual.path + '/runs', { as: owner, body: { ...start, ...ack } }, 202);
+          assert.deepEqual(await resultEvent(manual.path, run.runId), { sent: 1, items: 1 });
+          graph.data.nodes[0].type = 'webhookTrigger';
+          graph.data.nodes[0].data.config = { method: 'POST' };
+          const auto = await create('Automated channel ' + mentionMode, graph);
+          await checkConsent(auto.control, auto.enable);
+          const active = await request(auto.control, { as: owner, body: { ...auto.enable, ...ack } });
+          await restart();
+          const delivered = await sendWebhook({ url: server.base + active.webhookPath, token: active.token,
+            eventId: 'one', body: { confirmBroadcast: wrong, mentionMode: wrong } });
+          assert.deepEqual(await resultEvent(auto.path, delivered.runId), { sent: 1, items: 1 });
+          const paused = await request(auto.control, { as: owner, body: { enabled: false, activationId: active.activationId } });
+          await checkConsent(auto.control, { ...auto.enable, activationId: paused.activationId });
+          await request(endpoint, { as: owner, body: { action: 'delete', expectedAccountId: owner.id,
+            id: connection.id, revision: connection.revision } });
+        }
       });
       await t.test('webhook checks ACL, protects its token, survives restart and stops on disable or edit', async () => {
         const graph = workflow('webhookTrigger', { method: 'POST' });
@@ -249,21 +387,29 @@ test('workflow triggers with isolated MySQL, member sessions and execution serve
           assert.ok(retry < 49, 'webhook history did not record the completed run');
           await wait(50);
         }
-        await request(control, { as: owner, body: disable });
-        await assertTriggerCleared(id);
+        const paused = await request(control, { as: owner, body: disable });
+        assert.equal(paused.enabled, false);
+        assert.equal(paused.webhookPath, active.webhookPath);
+        assert.ok(!paused.token);
         await request(active.webhookPath, { body, headers }, 404);
         await request(control, { as: owner, body: enable }, 409);
         const expectedVersion = { boardRevision: saved.boardRevision, workflowRevision: saved.moduleRevision };
-        const next = await request(control, { as: owner, body: { ...enable, expectedVersion } });
+        const next = await request(control, { as: owner, body: { ...enable, expectedVersion, activationId: paused.activationId } });
+        assert.equal(next.webhookPath, active.webhookPath);
+        assert.ok(!next.token);
+        const replay = await request(next.webhookPath + '?district=DaAn&tag=a&tag=b', { body, headers }, 202);
+        assert.deepEqual(replay, { runId: fired.runId, duplicate: true });
         graph.data.nodes[0].data.config.method = 'GET';
         const edited = await service.saveModule(id, graph, saved.moduleRevision, actor);
-        await assertTriggerCleared(id);
-        assert.equal((await request(control, { as: owner })).enabled, false);
-        await request(next.webhookPath, { body, headers: { authorization: 'Bearer ' + next.token } }, 404);
+        const changed = await request(control, { as: owner });
+        assert.equal(changed.enabled, false);
+        assert.equal(changed.webhookPath, active.webhookPath);
+        await request(next.webhookPath, { body, headers }, 404);
         const version = { boardRevision: edited.boardRevision, workflowRevision: edited.moduleRevision };
-        const updated = await request(control, { as: owner, body: { ...enable, expectedVersion: version } });
+        const updated = await request(control, { as: owner, body: { ...enable, expectedVersion: version, activationId: changed.activationId } });
         assert.ok(updated.activationId && updated.activationId !== next.activationId);
-        const run = await request(updated.webhookPath, { headers: { authorization: 'Bearer ' + updated.token } }, 202);
+        assert.equal(updated.webhookPath, active.webhookPath);
+        const run = await request(updated.webhookPath, { headers: { authorization: headers.authorization } }, 202);
         assert.equal((await resultEvent(path, run.runId)).method, 'GET');
       });
 
@@ -346,13 +492,14 @@ test('workflow triggers with isolated MySQL, member sessions and execution serve
         await responses.find(response => response.status === 409).body?.cancel();
         const first = await responses.find(response => response.ok).json();
         const stale = { enabled: false, activationId: first.activationId };
-        await request(control, { as: owner, body: stale });
-        const second = await request(control, { as: editor, body: enable });
+        const paused = await request(control, { as: owner, body: stale });
+        const second = await request(control, { as: editor, body: { ...enable, activationId: paused.activationId } });
         assert.ok(second.activationId && second.activationId !== first.activationId);
         await request(control, { as: owner, body: { enabled: false } }, 409);
         await request(control, { as: owner, body: stale }, 409);
-        const headers = { authorization: 'Bearer ' + second.token };
-        await request(first.webhookPath, { headers: { authorization: 'Bearer ' + first.token } }, 404);
+        const headers = { authorization: 'Bearer ' + first.token };
+        assert.equal(second.webhookPath, first.webhookPath);
+        assert.ok(!second.token);
         await request(second.webhookPath, { headers, body: {} }, 405);
         const fired = await request(second.webhookPath + '?station=101', { headers }, 202);
         const event = await resultEvent(path, fired.runId);
@@ -361,7 +508,150 @@ test('workflow triggers with isolated MySQL, member sessions and execution serve
         assert.equal(event.body, null);
         const disable = { enabled: false, activationId: second.activationId };
         await request(control, { as: owner, body: disable });
-        await request(control, { as: owner, body: { enabled: false } });
+        await request(control, { as: owner, body: { enabled: false } }, 409);
+      });
+
+      await t.test('a paused path stays reserved and two execution processes cannot claim it together', async () => {
+        const a = await create('Shop A', workflow('webhookTrigger', { method: 'POST' }));
+        const b = await create('Shop B', workflow('webhookTrigger', { method: 'POST' }));
+        const other = await launch(fixture);
+        try {
+          const activate = (board, base, path, activationId) => sendRequest(board.control,
+            { as: owner, base, body: { ...board.enable, path, activationId } });
+          for (const invalid of ['UPPER', 'a/b', '../bad', 'with space', '-end', 'x'.repeat(65)]) {
+            const error = await activate(a, other.base, invalid);
+            assert.equal(error.status, 400);
+            assert.equal((await error.json()).code, 'WEBHOOK_INVALID_PATH');
+          }
+          const both = await Promise.all([activate(a, server.base, 'shop-orders'), activate(b, other.base, 'shop-orders')]);
+          assert.deepEqual(both.map(r => r.status).sort(), [200, 409]);
+          assert.equal((await both.find(r => !r.ok).json()).code, 'WEBHOOK_PATH_TAKEN');
+          const [winner, loser] = both[0].ok ? [a, b] : [b, a];
+          const hook = await both.find(r => r.ok).json();
+          assert.equal(hook.webhookPath, '/api/webhooks/' + winner.id + '/shop-orders');
+          const paused = await request(winner.control, { as: owner, body: { enabled: false, activationId: hook.activationId } });
+          await request(loser.control, { as: owner, body: { ...loser.enable, path: 'shop-orders' } }, 409);
+          const renamed = await (await activate(winner, other.base, 'new_shop', paused.activationId)).json();
+          assert.equal(renamed.path, 'new_shop');
+          const headers = { authorization: 'Bearer ' + hook.token };
+          await request(hook.webhookPath, { body: {}, headers }, 404);
+          await request(renamed.webhookPath, { body: {}, headers }, 202);
+          const reused = await request(loser.control, { as: owner, body: { ...loser.enable, path: 'shop-orders' } });
+          assert.equal(reused.path, 'shop-orders');
+          await request(reused.webhookPath, { body: {}, headers }, 401);
+        } finally {
+          await other.stop();
+        }
+      });
+
+      await t.test('named credentials are private, selectable, versioned and independently rotated', async () => {
+        const { id, control, enable } = await create('Credentials', workflow('webhookTrigger', { method: 'POST' }));
+        const change = (action, previous, args, status = 200, as = owner) => request(control,
+          { as, body: { action, activationId: previous?.activationId, ...args } }, status);
+        const createKey = 'createCredential';
+        await change(createKey, null, { name: 'Shop' }, 403, viewer);
+        await change(createKey, null, { name: 'Shop' }, 403, guest);
+        const created = await change(createKey, null, { name: 'Shop' });
+        assert.equal(created.enabled, false);
+        assert.equal(created.credentials[0].name, 'Shop');
+        assert.equal(created.credentials[0].id, created.issuedCredentialId);
+        assert.ok(created.token);
+        await change(createKey, created, { name: ' shop ' }, 409);
+        const active = await request(control, { as: owner,
+          body: { ...enable, activationId: created.activationId, credentialId: created.issuedCredentialId } });
+        assert.ok(!active.token);
+        const send = (key, status) => request(active.webhookPath, { headers: { authorization: 'Bearer ' + key.token }, body: {} }, status);
+        const target = { credentialId: active.credentialId };
+        await change('deleteCredential', active, target, 409);
+        await change('rotateCredential', active, target, 409, editor);
+        const another = await change(createKey, active, { name: 'Warehouse' });
+        assert.equal(another.credentialId, active.credentialId);
+        await send(another, 401);
+        await send(created, 202);
+        await change('rotateCredential', active, target, 409);
+        const rotated = await change('rotateCredential', another, target);
+        assert.equal(rotated.webhookPath, active.webhookPath);
+        assert.notEqual(rotated.token, created.token);
+        await send(created, 401);
+        await send(rotated, 202);
+        const paused = await request(control, { as: owner, body: { enabled: false, activationId: rotated.activationId } });
+        const deleted = await change('deleteCredential', paused, target);
+        assert.equal(deleted.credentials.length, 1);
+        const resumed = await request(control, { as: owner,
+          body: { ...enable, activationId: deleted.activationId, credentialId: another.issuedCredentialId } });
+        const safe = JSON.stringify(await request(control, { as: editor }));
+        assert.ok(!safe.includes('tokenHash') && !safe.includes('receipts'));
+        const [stored] = await db.execute('SELECT data_json FROM board_modules WHERE board_id=?', [id]);
+        for (const item of [created, another, rotated]) {
+          assert.ok(!safe.includes(item.token) && !JSON.stringify(stored).includes(item.token));
+        }
+        assert.equal(resumed.credentialId, another.issuedCredentialId);
+        await send(rotated, 401);
+        await send(another, 202);
+      });
+
+      await t.test('keyed events admit one run across processes, retries and restarts, unkeyed calls stay independent', async () => {
+        const { control, enable, path } = await create('Deliveries', workflow('webhookTrigger', { method: 'POST' }));
+        const active = await request(control, { as: owner, body: enable });
+        const headers = { authorization: 'Bearer ' + active.token };
+        const body = { orderId: 'A001', amount: 8000 };
+        const keyed = { ...headers, 'idempotency-key': 'order-A001' };
+        const hook = active.webhookPath + '?tag=a&tag=b';
+        const other = await launch(fixture);
+        let runId;
+        try {
+          const results = await Promise.all(Array.from({ length: 12 }, (_, i) =>
+            request(hook, { base: i % 2 ? other.base : server.base, headers: keyed, body }, 202)));
+          runId = results[0].runId;
+          assert.ok(runId && results.every(item => item.runId === runId));
+          assert.equal(results.filter(item => !item.duplicate).length, 1);
+          const events = (await request(control, { as: owner })).events;
+          assert.deepEqual(events.map(e => e.runId), [runId]);
+          const runs = await Promise.all([server.base, other.base].map(base => request(path + '/runs/live', { as: owner, base })));
+          assert.equal(runs.flatMap(r => r.runs).length, 1);
+        } finally {
+          await other.stop();
+        }
+        await restart();
+        assert.deepEqual(await request(hook, { headers: keyed, body: { amount: 8000, orderId: 'A001' } }, 202),
+          { runId, duplicate: true });
+        await request(hook, { headers: keyed, body: { ...body, amount: 9999 } }, 409);
+        await request(active.webhookPath, { headers: keyed, body }, 409);
+        await request(hook, { headers: { ...headers, 'x-event-id': 'invalid key' }, body }, 400);
+        const next = await request(hook, { headers: { ...headers, 'x-event-id': 'order-A002' }, body }, 202);
+        assert.notEqual(next.runId, runId);
+        const one = await request(hook, { headers, body }, 202);
+        const two = await request(hook, { headers, body }, 202);
+        assert.notEqual(one.runId, two.runId);
+        assert.equal((await request(control, { as: owner })).events.length, 4);
+      });
+
+      await t.test('capacity retries never consume a rejected event ID, and later admission runs once', async () => {
+        const { id, control, enable } = await create('Backpressure', workflow('webhookTrigger', { method: 'POST' }));
+        const active = await request(control, { as: owner, body: enable });
+        const headers = { 'content-type': 'application/json', authorization: 'Bearer ' + active.token, 'x-event-id': 'backoff' };
+        let attempts = 0;
+        const runStore = new RunStore();
+        const begin = runStore.begin.bind(runStore);
+        runStore.begin = options => ++attempts > 4 && begin(options);
+        const handler = createWorkflowTriggers({
+          pool, repository: service.repository, acl, runStore, json: (_, status, data) => ({ status, data }),
+        });
+        const send = () => handler.handle(Object.assign(Readable.from([Buffer.from('{}')]), { headers, method: 'POST' }),
+          { setHeader: () => {} }, new URL(server.base + active.webhookPath), id, active.path);
+        const rejected = await send();
+        assert.equal(rejected.status, 429);
+        assert.equal(attempts, 3);
+        assert.equal(runStore.records.size, 0);
+        const accepted = await send();
+        assert.equal(accepted.status, 202);
+        assert.equal(attempts, 5);
+        assert.equal(runStore.records.size, 1);
+        assert.deepEqual((await send()).data, { runId: accepted.data.runId, duplicate: true });
+        assert.equal(attempts, 5);
+        for (let i = 0; i < 50 && runStore.active.size; i++) await wait(20);
+        assert.equal(runStore.records.get(accepted.data.runId).value.status, 'success');
+        handler.stop();
       });
 
       await t.test('revoking the activating editor or deleting the board blocks new deliveries', async () => {

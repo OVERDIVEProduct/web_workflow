@@ -15,6 +15,16 @@ runBoardTest("board-lock-live", async (browser) => {
   function lock(page) {
     return page.locator("[data-board-lock]");
   }
+  async function expectRunAccess(page, canRun) {
+    const run = button(page, "執行工作流程");
+    if (canRun) {
+      await expect(run).toBeEnabled();
+    } else {
+      await expect(button(page, "尚無執行結果")).toBeDisabled();
+      await expect(run).toHaveCount(0);
+      await expect(page.locator(".editor-run-alternate")).toHaveCount(0);
+    }
+  }
   function note(page) {
     return page.locator('.react-flow__node[data-id="note"]');
   }
@@ -262,20 +272,18 @@ runBoardTest("board-lock-live", async (browser) => {
     try {
       const page = await client(guest);
       await lock(page).click();
+      await expect(button(page, "自動觸發")).toHaveCount(0);
       await expect(button(page, "新增便條紙")).toBeDisabled();
-      await expect(button(page, "執行工作流程")).toBeEnabled({
-        enabled: index === 0,
-      });
+      await expectRunAccess(page, index === 0);
       await lock(page).click();
       await expect(lock(page)).toHaveAttribute("aria-pressed", "false");
-      await expect(button(page, "執行工作流程")).toBeEnabled({
-        enabled: index === 0,
-      });
+      await expectRunAccess(page, index === 0);
       if (index === 0) {
         await expect(button(page, "新增便條紙")).toBeEnabled();
       } else {
         await expect(button(page, "新增便條紙")).toBeDisabled();
       }
+      await expect(button(page, "自動觸發")).toHaveCount(0);
       assert.deepEqual(snapshot().graph, before);
       await page.close();
       console.log("PASS invited", index === 0 ? "editor" : "viewer");

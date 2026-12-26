@@ -13,9 +13,10 @@ export function webhookCredential(headers) {
   return digest(token);
 }
 
-export function checkWebhook(state, id, hash, method) {
-  if (!state?.tokenHash || state.id !== id) rejectTrigger(404, 'WEBHOOK_DISABLED');
-  if (!timingSafeEqual(Buffer.from(hash), Buffer.from(state.tokenHash))) rejectTrigger(401, 'WEBHOOK_UNAUTHORIZED');
+export function checkWebhook(state, path, hash, method) {
+  const expected = state?.credentials?.find(c => c.id === state.credentialId)?.tokenHash ?? state?.tokenHash;
+  if (!expected || state.enabled === false || (state.path ?? state.id) !== path) rejectTrigger(404, 'WEBHOOK_DISABLED');
+  if (!timingSafeEqual(Buffer.from(hash), Buffer.from(expected))) rejectTrigger(401, 'WEBHOOK_UNAUTHORIZED');
   if (state.method !== method) rejectTrigger(405, 'WEBHOOK_METHOD');
 }
 

@@ -1,19 +1,20 @@
 import { useMemo } from "react";
 import { Image } from "lucide-react";
-import { buildDiscordMessages, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
+import { buildDiscordMessages, getDiscordMentionMode, isDiscordBroadcast, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
 import { validViewerItems } from "../../components/data-viewer/dataViewerUtils";
 import { discordErrorKey } from "./discordErrors";
 
 type Props = {
+  mentions: string[];
   config: DiscordConfig;
   input: unknown[] | null;
   mockText?: string;
   direct: boolean;
 };
 
-function renderPreview({ config, input, mockText, direct }: Props) {
+function renderPreview({ config, input, mockText, direct }: Omit<Props, "mentions">) {
   if (mockText !== undefined) {
     try { input = JSON.parse(mockText); }
     catch { return { hint: "invalidStepInput" } as const; }
@@ -27,9 +28,13 @@ function renderPreview({ config, input, mockText, direct }: Props) {
   }
 }
 
-export default function DiscordPreview({ config, input, mockText, direct }: Props) {
+export default function DiscordPreview({ config, input, mockText, direct, mentions }: Props) {
   const { language } = usePreferences();
   const preview = useMemo(() => renderPreview({ config, input, mockText, direct }), [config, input, mockText, direct]);
+  const mode = getDiscordMentionMode(config);
+  // A saved contact called "here" or "everyone" still only mentions one person.
+  const tags = isDiscordBroadcast(mode) ? [mode] : mode === "members"
+    ? mentions.map(name => isDiscordBroadcast(name.toLowerCase()) ? '“' + name + '”' : name) : [];
   const clock = (date: Date) => date.toLocaleTimeString(language, { hour: "2-digit", minute: "2-digit" });
   return (
     <div className="discord-preview">
@@ -42,6 +47,9 @@ export default function DiscordPreview({ config, input, mockText, direct }: Prop
               <img src="/images/brand/LOGO-OD.svg" width={32} height={32} alt="" />
               <div>
                 <strong>OVERDRIVE</strong><small>{t(language, "discordApp")}</small>
+                {!!tags.length && <div className="discord-mentions">
+                  {tags.map(name => <span key={name}>@{name}</span>)}
+                </div>}
                 {embed ? <div className="discord-card" style={{ borderLeftColor: config.color }}>
                   {embed.title && <strong>{embed.title}</strong>}
                   <div>{embed.description}</div>

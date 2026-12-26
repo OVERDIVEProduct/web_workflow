@@ -3,6 +3,8 @@ import { parseExpressionPath } from './expression.js';
 // Both the node preview and Worker use this renderer. No credentials or I/O here.
 export const defaultDiscordConfig = Object.freeze({
   connectionId: '',
+  memberIds: Object.freeze([]),
+  mentionMode: 'none',
   format: 'embed',
   title: '大安區 YouBike 即時排行',
   content: '{{$json.站點}}　可借 {{$json.可借車輛}} 輛，空位 {{$json.可還車位}} 個',
@@ -14,7 +16,39 @@ export const defaultDiscordConfig = Object.freeze({
 });
 
 export const MAX_DISCORD_MESSAGES = 5;
+export const MAX_DISCORD_MEMBERS = 20;
 const connectionId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+
+// Board data contains only opaque references. A Discord user ID, name or
+// expression is never a valid notification target in a graph.
+export function validDiscordMemberIds(ids) {
+  return Array.isArray(ids) && ids.length <= MAX_DISCORD_MEMBERS &&
+    new Set(ids).size === ids.length &&
+    ids.every(id => typeof id === 'string' && connectionId.test(id));
+}
+
+// Older boards only stored memberIds. Never infer a channel-wide mention.
+export function getDiscordMentionMode(config) {
+  return config.mentionMode ?? (config.memberIds?.length ? 'members' : 'none');
+}
+
+export function validDiscordAudience(config) {
+  const { memberIds = [] } = config;
+  const mode = getDiscordMentionMode(config);
+  return config.mentionMode !== null && ['none', 'members', 'everyone', 'here'].includes(mode) &&
+    validDiscordMemberIds(memberIds) && (mode === 'members' || !memberIds.length);
+}
+
+export function isDiscordBroadcast(mode) {
+  return mode === 'everyone' || mode === 'here';
+}
+
+// Discord authorizes @here and @everyone together. Neutralize both tokens
+// after rendering so even a token assembled from multiple fields is inert.
+export function neutralizeDiscordBroadcast(text) {
+  return text.replace(/@[a-z\p{Cf}\p{Cc}]+/giu, word =>
+    /^@(here|everyone)/i.test(word.replace(/[\p{Cf}\p{Cc}]/gu, '')) ? '＠' + word.slice(1) : word);
+}
 
 export function containsDiscordWebhook(value) {
   return /\/api\/(?:v\d+\/)?webhooks\//i.test(value);
@@ -68,9 +102,11 @@ function prepare(config) {
   if (!config || typeof config !== 'object' || Array.isArray(config) ||
       Object.keys(config).some(key => !Object.hasOwn(defaultDiscordConfig, key) ||
         typeof config[key] !== typeof defaultDiscordConfig[key])) throw Error('DISCORD_INVALID_CONFIG');
-  const settings = { ...defaultDiscordConfig, ...config };
-  if ((settings.connectionId && !connectionId.test(settings.connectionId)) ||
+  const settings = { ...defaultDiscordConfig, ...config, mentionMode: getDiscordMentionMode(config) };
+  if (!validDiscordAudience(config) ||
+      (settings.connectionId && !connectionId.test(settings.connectionId)) ||
       !['text', 'embed'].includes(settings.format)) throw Error('DISCORD_INVALID_CONFIG');
+  if (isDiscordBroadcast(settings.mentionMode)) settings.combine = true;
   if (!settings.content.trim()) throw Error('DISCORD_EMPTY_MESSAGE');
   if (!/^#[0-9a-f]{6}$/i.test(settings.color)) throw Error('DISCORD_INVALID_COLOR');
   if (settings.imageUrl) {
@@ -93,23 +129,28 @@ export function validateDiscordConfig(config) {
 export function buildDiscordMessages(config, items, { now = new Date() } = {}) {
   if (!items.length) return [];
   const { settings, title, content } = prepare(config);
+  const broadcast = isDiscordBroadcast(settings.mentionMode);
+  const render = broadcast ? neutralizeDiscordBroadcast : text => text;
   if (!settings.combine && items.length > MAX_DISCORD_MESSAGES) throw Error('DISCORD_ITEM_LIMIT');
   const messages = [];
   let body = '';
   for (const [index, item] of items.entries()) {
-    const line = content(item.json);
+    const line = render(content(item.json));
     if (!line) throw Error('DISCORD_EMPTY_MESSAGE');
     const rank = settings.showRank ? (['🥇', '🥈', '🥉'][index] ?? (index + 1) + '.') + ' ' : '';
     body += (body ? '\n' : '') + rank + line;
     if (body.length > 4096) throw Error('DISCORD_MESSAGE_TOO_LONG');
     if (settings.combine && index !== items.length - 1) continue;
 
-    const heading = title(settings.combine ? items[0].json : item.json);
+    const heading = render(title(settings.combine ? items[0].json : item.json));
     const payload = { allowed_mentions: { parse: [] } };
     if (settings.format === 'text') {
       const time = settings.showTime ? '<t:' + Math.floor(now.getTime() / 1000) + ':t>' : '';
       payload.content = [heading, body, time].filter(Boolean).join('\n');
-      checkText(payload.content, 2000);
+      // Only the API may resolve the ID. Reserve space for each <@...> and
+      // separator at maximum ID length so an oversized batch fails before send.
+      const prefixSize = broadcast ? settings.mentionMode.length + 2 : 24 * settings.memberIds.length;
+      checkText(payload.content, 2000 - prefixSize);
     } else {
       const embed = { description: body, color: Number.parseInt(settings.color.slice(1), 16) };
       if (heading) embed.title = heading;

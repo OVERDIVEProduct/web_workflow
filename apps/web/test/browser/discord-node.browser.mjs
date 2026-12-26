@@ -27,6 +27,8 @@ const server = await createServer({
           ] },
         };
         const config = window.saved = { connectionId: params.get("connection") || "" };
+        if (params.has("member")) config.memberIds = [params.get("member")];
+        if (params.has("mentionMode")) config.mentionMode = params.get("mentionMode");
         createRoot(document.getElementById("root")).render(React.createElement(NodeConfigEditor, {
           workflowId: "board", discordBoardId: "board", apiBase: "/api",
           node: { id: "send", type: "discord", data: { label: "Discord", config } },
@@ -55,7 +57,11 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || undefined });
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
   const id = "12345678-1234-4234-9234-123456789abc";
+  const otherId = "12345678-1234-4234-9234-123456789abd";
+  const memberIds = ["12345678-1234-4234-9234-123456789001", "12345678-1234-4234-9234-123456789002", "12345678-1234-4234-9234-123456789003"];
+  const userIds = ["1".repeat(18), "2".repeat(18), "3".repeat(18)];
   const fakeUrl = "https://discord.com/api/webhooks/" + "1".repeat(18) + "/" + "fake".repeat(12);
+  const replacement = fakeUrl.replace("fake", "next");
   let fail = false, gets = 0, remoteImages = 0, connections = [];
   const actions = [], errors = [];
   page.on("pageerror", error => errors.push(error.message));
@@ -73,16 +79,45 @@ try {
     const body = request.postDataJSON();
     actions.push(body.action);
     if (body.expectedAccountId !== "owner") return route.fulfill({ status: 403, json: { code: "DISCORD_FORBIDDEN" } });
-    if (body.action === "delete" && body.id === id) return route.fulfill({ json: { ok: true } });
-    if (body.url !== fakeUrl) return route.abort();
-    if (body.action === "test") return route.fulfill({ json: { ok: true, webhookName: "Demo" } });
-    return route.fulfill({ status: 201, json: { connection: { id, name: body.name } } });
+    if (body.action === "test" && [fakeUrl, replacement].includes(body.url))
+      return route.fulfill({ json: { ok: true, webhookName: "Demo" } });
+    if (body.action === "create" && body.url === fakeUrl) {
+      const connection = { id, name: body.name, revision: "1", members: [] };
+      connections.push(connection);
+      return route.fulfill({ status: 201, json: { connection } });
+    }
+    const current = connections.find(entry => entry.id === body.id);
+    if (!current || body.revision !== current.revision)
+      return route.fulfill({ status: 409, json: { code: "DISCORD_CHANGED" } });
+    if (body.action === "delete") {
+      connections = connections.filter(entry => entry !== current);
+      return route.fulfill({ json: { ok: true } });
+    }
+    if (body.action === "update") {
+      if (body.url !== undefined && (!body.confirmChange || body.url !== replacement)) return route.abort();
+      current.name = body.name;
+    } else if (body.action === "deleteMember") {
+      current.members = current.members.filter(member => member.id !== body.memberId);
+    } else if (["addMember", "updateMember"].includes(body.action)) {
+      const member = { id: memberIds[userIds.indexOf(body.userId)], name: body.name, userId: body.userId };
+      if (!member.id) return route.abort();
+      if (current.members.some(entry => entry.id === member.id && entry.id !== body.memberId))
+        return route.fulfill({ status: 409, json: { code: "DISCORD_DUPLICATE_MEMBER" } });
+      if (body.action === "addMember") current.members.push(member);
+      else current.members = current.members.map(entry => entry.id === body.memberId ? member : entry);
+    } else return route.abort();
+    current.revision = String(Number(current.revision) + 1);
+    return route.fulfill({ json: { connection: current } });
   });
   const button = name => page.getByRole("button", { name, exact: true });
   const preview = page.locator(".discord-preview");
   const input = page.getByLabel("內容", { exact: true });
   const connection = page.getByLabel("傳送至", { exact: true });
+  const mode = page.locator("#discord-mention-mode");
+  const combine = page.getByRole("checkbox", { name: "合併為一則訊息", exact: true });
   await page.goto(base);
+  await expect(mode).toBeDisabled();
+  await expect(mode).toHaveValue("none");
   await expect(button("測試傳送")).toBeDisabled();
   await expect(preview).toContainText("大安站");
   await expect(preview).toContainText("和平站");
@@ -153,7 +188,7 @@ try {
   await expect(button("新增連線")).toHaveCount(0);
   await expect(button("測試傳送")).toBeDisabled();
   assert.equal(gets, 2);
-  connections = [{ id, name: "YouBike" }];
+  connections = [{ id, name: "YouBike", revision: "1", members: [] }, { id: otherId, name: "Orders", revision: "1", members: [] }];
   await page.goto(base + "?standalone");
   await connection.selectOption(id);
   await input.fill("Hello");
@@ -167,6 +202,174 @@ try {
   await button("測試傳送").click();
   await expect(button("執行結果")).toHaveAttribute("aria-pressed", "true");
   assert.deepEqual(await page.evaluate(() => window.received), [{ json: {} }]);
+
+  // Changing a label preserves every workflow's connection ID. Only changing the URL needs confirmation.
+  await page.goto(base + "?connection=" + id);
+  const edit = page.getByRole("dialog", { name: "編輯 Discord 連線", exact: true });
+  const editUrl = edit.getByLabel("Discord Webhook 網址", { exact: true });
+  await button("編輯連線").click();
+  await expect(editUrl).toHaveJSProperty("readOnly", true);
+  await expect(editUrl).not.toHaveValue(fakeUrl);
+  await edit.getByLabel("連線名稱").fill("車站通知");
+  await button("儲存變更").click();
+  await expect(connection.locator("option:checked")).toHaveText("車站通知");
+  await expect(connection).toHaveValue(id);
+  await button("編輯連線").click();
+  await button("更換網址").click();
+  await expect(editUrl).toHaveValue("");
+  await editUrl.fill(replacement);
+  const confirm = async (action, accept, pattern) => {
+    const response = page.waitForEvent("dialog").then(async dialog => {
+      const message = dialog.message();
+      if (accept) await dialog.accept(); else await dialog.dismiss();
+      return message;
+    });
+    if (typeof action === "string") await button(action).click();
+    else await action();
+    assert.match(await response, pattern);
+  };
+  const prior = actions.length;
+  await confirm("儲存變更", false, /所有使用這組連線的工作流程/);
+  assert.equal(actions.length, prior);
+  await button("保留原網址").click();
+  await button("更換網址").click();
+  await expect(editUrl).toHaveValue("");
+  await editUrl.fill(replacement);
+  await button("測試連線").click();
+  await expect(edit.getByRole("status")).toContainText("Demo");
+  await confirm("儲存變更", true, /所有使用這組連線的工作流程/);
+  await expect(edit).toBeHidden();
+  await expect(connection).toHaveValue(id);
+  assert.deepEqual(actions.slice(prior), ["test", "update"]);
+
+  const memberName = page.getByLabel("成員名稱", { exact: true });
+  const userId = page.getByLabel("Discord 使用者 ID", { exact: true });
+  const member = name => page.getByRole("checkbox", { name, exact: true });
+  await expect(mode).toHaveValue("none");
+  await expect(button("新增成員")).toHaveCount(0);
+  await mode.selectOption("members");
+  await expect(button("測試傳送")).toBeEnabled();
+  await button("新增成員").click();
+  await memberName.fill("＠everyone");
+  await userId.fill(userIds[0]);
+  await button("儲存").click();
+  await expect(memberName).toHaveAttribute("aria-invalid", "true");
+  await memberName.fill("小明");
+  await userId.fill("{{$json.id}}");
+  await button("儲存").click();
+  await expect(page.getByRole("alert")).toContainText("Discord 使用者 ID");
+  await userId.fill(userIds[0]);
+  await button("儲存").click();
+  await expect(member("小明")).not.toBeChecked();
+  await member("全選").check();
+  await expect(member("小明")).toBeChecked();
+  await button("新增成員").click();
+  await memberName.fill("小華");
+  await userId.fill(userIds[0]);
+  await button("儲存").click();
+  await expect(page.getByRole("alert")).toContainText("已存在");
+  await userId.fill(userIds[1]);
+  await button("儲存").click();
+  // Select all stores a fixed list. Adding another contact must not opt them in.
+  await expect(member("小華")).not.toBeChecked();
+  await expect(member("全選")).toHaveJSProperty("indeterminate", true);
+  await member("全選").click();
+  await expect(member("小華")).toBeChecked();
+  await member("全選").uncheck();
+  await expect(member("小明")).not.toBeChecked();
+  await expect(member("小華")).not.toBeChecked();
+  await member("小明").check();
+  await member("小華").check();
+  await expect(member("全選")).toBeChecked();
+  await expect(preview).toContainText("@小明");
+  await expect(preview).toContainText("@小華");
+  await page.waitForFunction(() => window.saved.mentionMode === "members" && window.saved.memberIds?.length === 2);
+  assert.deepEqual(await page.evaluate(() => window.saved.memberIds), memberIds.slice(0, 2));
+  const stored = await page.evaluate(() => JSON.stringify([window.saved, localStorage, sessionStorage]));
+  for (const privateValue of [replacement, ...userIds, "小明", "小華"]) assert.ok(!stored.includes(privateValue));
+  await page.getByText("合併為一則訊息").click();
+  await button("純文字").click();
+  await expect(preview.locator("article").filter({ hasText: "@小華" })).toHaveCount(2);
+  await button("編輯 小明").click();
+  await memberName.fill("everyone");
+  await button("儲存變更").click();
+  await expect(preview).toContainText("@“everyone”");
+  await expect(preview).not.toContainText("@everyone");
+  await button("編輯 everyone").click();
+  await memberName.fill("小敏");
+  await button("儲存變更").click();
+  await expect(member("小敏")).toBeChecked();
+  await expect(preview).toContainText("@小敏");
+  await button("編輯 小敏").click();
+  await userId.fill(userIds[2]);
+  await confirm("儲存變更", true, /重新選擇/);
+  await expect(member("小敏")).not.toBeChecked();
+  await expect(preview).not.toContainText("@小敏");
+  await confirm("刪除 小華", true, /更新通知名單/);
+  await expect(member("小華")).toHaveCount(0);
+  await expect(preview).not.toContainText("@小華");
+  await member("小敏").check();
+  await expect(preview).toContainText("@小敏");
+  await confirm(() => mode.selectOption("everyone"), false, /@everyone/);
+  await expect(mode).toHaveValue("members");
+  await expect(combine).not.toBeChecked();
+  await expect(member("小敏")).toBeChecked();
+  await confirm(() => mode.selectOption("everyone"), true, /@everyone/);
+  await expect(combine).toBeChecked();
+  await expect(combine).toBeDisabled();
+  await expect(preview.locator("article")).toHaveCount(1);
+  await expect(preview.locator(".discord-mentions")).toHaveText("@everyone");
+  await expect(preview).not.toContainText("@小敏");
+  await page.waitForFunction(() => window.saved.mentionMode === "everyone" && window.saved.combine === true && window.saved.memberIds?.length === 0);
+  await input.fill("@here @everyone");
+  await expect(preview).toContainText("＠here ＠everyone");
+  await confirm(() => mode.selectOption("here"), true, /@here/);
+  await button("圖文卡片").click();
+  await expect(preview.locator(".discord-mentions")).toHaveText("@here");
+  await expect(preview.locator(".discord-card")).toContainText("＠here ＠everyone");
+  await expect(combine).toBeDisabled();
+  await connection.selectOption(otherId);
+  await expect(mode).toHaveValue("none");
+  await expect(preview.locator(".discord-mentions")).toHaveCount(0);
+  await expect(combine).toBeEnabled();
+  await connection.selectOption(id);
+  await mode.selectOption("members");
+  await expect(member("小敏")).not.toBeChecked();
+  await page.waitForFunction(() => window.saved.memberIds?.length === 0);
+
+  await page.goto(base + "?connection=" + id + "&mentionMode=here");
+  await expect(mode).toHaveValue("here");
+  await expect(preview.locator(".discord-mentions")).toHaveText("@here");
+  await mode.selectOption("none");
+  await expect(preview.locator(".discord-mentions")).toHaveCount(0);
+
+  // Saved before mentionMode was added.
+  await page.goto(base + "?connection=" + id + "&member=" + memberIds[2]);
+  await expect(mode).toHaveValue("members");
+  await expect(member("小敏")).toBeChecked();
+  await expect(preview).toContainText("@小敏");
+  await page.goto(base + "?connection=" + id + "&member=" + memberIds[2] + "&mentionMode=everyone");
+  await expect(connection).toBeEnabled();
+  await expect(button("測試傳送")).toBeDisabled();
+  await page.goto(base + "?connection=" + id + "&member=" + memberIds[0]);
+  await expect(page.getByRole("alert")).toContainText("失效");
+  await expect(button("測試傳送")).toBeDisabled();
+  await button("移除失效成員").click();
+  await expect(button("測試傳送")).toBeEnabled();
+  await button("編輯連線").click();
+  connections[0].revision = "88";
+  await edit.getByLabel("連線名稱").fill("過期名稱");
+  await button("儲存變更").click();
+  await expect(page.getByRole("alert")).toContainText("其他地方");
+  await expect(button("測試傳送")).toBeDisabled();
+  await button("重新載入連線").click();
+  await expect(connection.locator("option:checked")).toHaveText("車站通知");
+  const beforeViewer = gets;
+  await page.goto(base + "?viewer&connection=" + id + "&member=" + memberIds[2]);
+  await expect(preview).toContainText("大安站");
+  await expect(preview).not.toContainText("@小敏");
+  await expect(button("新增成員")).toHaveCount(0);
+  assert.equal(gets, beforeViewer);
   fail = true;
   await page.evaluate(() => localStorage.setItem("overdrive:preferences", JSON.stringify({ language: "en" })));
   await page.goto(base);
@@ -174,6 +377,18 @@ try {
   fail = false;
   await button("Retry").click();
   await expect(button("Add connection")).toBeEnabled();
+  await page.locator("#discord-connection").selectOption(id);
+  await page.getByLabel("Who to notify").selectOption("members");
+  await expect(member("Select all")).toBeVisible();
+  await confirm(() => mode.selectOption("here"), false, /@here/);
+  await expect(mode).toHaveValue("members");
+  await button("Add member").click();
+  await expect(page.getByLabel("Discord user ID", { exact: true })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await button("Edit connection").click();
+  await button("Replace URL").click();
+  await expect(page.getByText("All workflows using this connection", { exact: false })).toBeVisible();
+  await button("Cancel").click();
   assert.deepEqual(errors, []);
   assert.equal(remoteImages, 0);
   console.log("Discord node browser checks passed");

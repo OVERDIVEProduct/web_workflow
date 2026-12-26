@@ -2,7 +2,7 @@ import { checkBoardName, prepareNameWrite } from '../resourceNames.js';
 import { diagnostic } from "../diagnostics/log.js";
 import { randomUUID } from "node:crypto";
 import { invalidBoardId, revisionConflict } from "./errors.js";
-import { TRIGGER_MODULE, changesAutomation, removeTrigger } from './triggerState.js';
+import { TRIGGER_MODULE, automaticStart, changesAutomation, pauseTrigger, removeTrigger, triggerState, writeTrigger } from './triggerState.js';
 
 const UUID = "[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}";
 const BOARD_ID = new RegExp(`^(?:board-(?:${UUID}|[0-9]{10,16}-[a-z0-9]+)|${UUID})$`, "i");
@@ -11,14 +11,22 @@ export function isBoardId(value) { return typeof value === "string" && BOARD_ID.
 export class MysqlBoardRepository {
   constructor(pool) { this.pool = pool; }
 
-  async transaction(work, { nameWrite = false } = {}) {
+  async transaction(work, { nameWrite = false, webhookPath } = {}) {
     const started=performance.now();
-    let connection;
+    let connection, locked = false;
     try {
       connection = await this.pool.getConnection();
       const waitMs = performance.now() - started;
       if (waitMs > 250) diagnostic("database.pool_wait", { durationMs: waitMs }, "warn");
       if (nameWrite) await prepareNameWrite(connection);
+      // Serialize competing path reservations across processes BEFORE taking
+      // the REPEATABLE READ snapshot. Releases only after commit/rollback.
+      if (webhookPath) {
+        const [[row]] = await connection.execute(
+          "SELECT GET_LOCK(SHA2(CONCAT(DATABASE(), ':webhook:', ?), 256), 2) AS acquired", [webhookPath]);
+        locked = row.acquired === 1;
+        if (!locked) throw new Error('Webhook reservation unavailable');
+      }
       await connection.beginTransaction();
       const value = await work(connection);
       await connection.commit();
@@ -31,6 +39,15 @@ export class MysqlBoardRepository {
       try { await connection?.rollback(); } catch { /* preserve the original transaction error */ }
       throw error;
     } finally {
+      if (locked) {
+        try {
+          await connection.execute("SELECT RELEASE_LOCK(SHA2(CONCAT(DATABASE(), ':webhook:', ?), 256))", [webhookPath]);
+        } catch {
+          // A pooled connection must never retain a named lock.
+          connection.destroy();
+          connection = undefined;
+        }
+      }
       connection?.release();
     }
   }
@@ -165,7 +182,15 @@ export class MysqlBoardRepository {
     if (revision !== expectedRevision) throw revisionConflict();
     const nextRevision = revision + 1;
     if (current) {
-      if (changesAutomation(current.data, data)) await removeTrigger(connection, boardId);
+      if (changesAutomation(current.data, data)) {
+        const next = automaticStart(data);
+        if (!next || next.id !== automaticStart(current.data).id) {
+          await removeTrigger(connection, boardId);
+        } else {
+          const state = triggerState((await this.getModule(connection, boardId, TRIGGER_MODULE))?.data);
+          if (state) await writeTrigger(connection, boardId, pauseTrigger(state));
+        }
+      }
       const [result] = await connection.execute(
         `UPDATE workflows SET board_id = ?, graph_json = ?, schema_version = ?, revision = ?, updated_by_user_id = ?
          WHERE id = ? AND revision = ?`,

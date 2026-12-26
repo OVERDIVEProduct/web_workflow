@@ -1,6 +1,6 @@
 import { BoardPersistenceError } from "./errors.js";
 import { nodeKinds } from "../../../worker/src/nodes/registry.js";
-import { defaultDiscordConfig } from "../../../../packages/shared/src/discordMessage.js";
+import { defaultDiscordConfig, validDiscordAudience } from "../../../../packages/shared/src/discordMessage.js";
 import { hasDiscordWebhook } from "../../../../packages/shared/src/boardTransferUrl.js";
 
 const isRecord = value => value !== null && typeof value === "object" && !Array.isArray(value);
@@ -28,6 +28,7 @@ function validateGraph(graph) {
       const config = node.data.config;
       // Allow incomplete drafts, never store a Webhook URL or a credential field.
       if (!isRecord(config) || hasDiscordWebhook(JSON.stringify(node.data)) ||
+          !validDiscordAudience(config) ||
           Object.keys(config).some(key => !Object.hasOwn(defaultDiscordConfig, key) ||
             typeof config[key] !== typeof defaultDiscordConfig[key])) {
         throw new BoardPersistenceError("INVALID_BOARD_GRAPH", "Invalid Discord node settings.", 422);

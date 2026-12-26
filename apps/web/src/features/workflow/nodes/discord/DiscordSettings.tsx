@@ -1,12 +1,12 @@
 import { useContext, useRef, useState } from "react";
 import { Image, Type } from "lucide-react";
-import { containsDiscordWebhook, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
+import { containsDiscordWebhook, getDiscordMentionMode, isDiscordBroadcast, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import Checkbox from "../../../../components/ui/Checkbox";
 import { usePreferences } from "../../../preferences/preferences";
 import { t, type TranslationKey } from "../../../preferences/translations";
 import { ConditionFieldMapping, type InputFieldReference } from "../shared/conditionFieldMapping";
 import { mapParameter } from "../shared/parameterMapping";
-import DiscordConnection from "./DiscordConnection";
+import DiscordConnection, { type DiscordSelection } from "./DiscordConnection";
 import "./discord.css";
 
 type Props = {
@@ -15,7 +15,7 @@ type Props = {
   readOnly: boolean;
   config: DiscordConfig;
   onChange: (patch: Partial<DiscordConfig>) => void;
-  onConnection: (id?: string) => void;
+  onConnection: (selection?: DiscordSelection) => void;
 };
 
 export default function DiscordSettings({ apiBase, boardId, readOnly, config, onChange, onConnection }: Props) {
@@ -24,6 +24,8 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
   const [error, setError] = useState<TranslationKey>();
   const title = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLTextAreaElement>(null);
+  const mentionMode = getDiscordMentionMode(config);
+  const broadcast = isDiscordBroadcast(mentionMode);
 
   function update(field: "title" | "content" | "imageUrl", text: string) {
     if (readOnly) return;
@@ -56,7 +58,8 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
     <div className="discord-settings">
       {!readOnly && boardId
         ? <DiscordConnection key={boardId} apiBase={apiBase} boardId={boardId} selectedId={config.connectionId}
-            onConnection={onConnection} onSelect={connectionId => onChange({ connectionId })} />
+            memberIds={Array.isArray(config.memberIds) ? config.memberIds : []}
+            mentionMode={mentionMode} onConnection={onConnection} onChange={onChange} />
         : <p className="discord-notice">{t(language, readOnly && config.connectionId ? "discordLinked" : "discordForbidden")}</p>}
       <div className="discord-field">
         <span id="discord-format">{t(language, "discordFormat")}</span>
@@ -90,10 +93,12 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
       {error && <p role="alert" className="discord-error">{t(language, error)}</p>}
       <div className="discord-field">
         <label className="discord-option">
-          <Checkbox checked={config.combine} onChange={event => onChange({ combine: event.target.checked })} />
+          <Checkbox checked={broadcast || config.combine} disabled={broadcast || readOnly}
+            onChange={event => onChange({ combine: event.target.checked })} />
           {t(language, "discordCombine")}
         </label>
-        {!config.combine && <p>{t(language, "discordSeparate")}</p>}
+        {broadcast ? <p>{t(language, "discordCombineRequired")}</p>
+          : !config.combine && <p>{t(language, "discordSeparate")}</p>}
       </div>
       <details>
         <summary>{t(language, "discordAdvanced")}</summary>

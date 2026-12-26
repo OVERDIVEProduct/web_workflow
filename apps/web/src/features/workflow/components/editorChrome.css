@@ -728,7 +728,13 @@
 @media (max-width: 1240px) {
   .auto-trigger-open span { display: none; }
 }
-.auto-trigger-body { display: grid; gap: 12px; font-size: 14px; line-height: 1.6; }
+.auto-trigger-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; font-size: 14px; line-height: 1.6; overflow-wrap: anywhere; }
+.auto-trigger-body label { display: grid; gap: 4px; }
+.auto-trigger-body label .field-control { width: 100%; min-width: 0; }
+.auto-trigger-key { display: grid; gap: 6px; padding: 12px; border: 1px solid var(--input-border-focus); border-radius: 8px; }
+.auto-trigger-body details { border-block-start: 1px solid var(--surface-active); padding-top: 10px; }
+.auto-trigger-body summary { cursor: pointer; font-weight: 600; }
+.auto-trigger-body details > :not(summary) { margin-top: 10px; }
 .auto-trigger-body p { margin: 0; }
 .auto-trigger-body small { font-size: 13px; color: var(--text-secondary); }
 .auto-trigger-body [role=alert] { color: var(--input-border-error); }

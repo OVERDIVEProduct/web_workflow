@@ -128,6 +128,32 @@ try {
   assert.equal(post.method, "POST");
   assert.deepEqual(post.body, {});
 
+  // Local actions can permanently revoke an endpoint. Cancel must leave the node and undo stack intact.
+  const prompts = [];
+  const remove = async (shortcut, accept) => {
+    const count = prompts.length;
+    page.once("dialog", dialog => {
+      prompts.push(dialog.message());
+      return accept ? dialog.accept() : dialog.dismiss();
+    });
+    await page.keyboard.press(shortcut);
+    assert.equal(prompts.length, count + 1);
+    assert.match(prompts.at(-1), /Webhook/);
+    await expect(node).toHaveCount(accept ? 0 : 1);
+  };
+  await node.click();
+  await remove("Delete", false);
+  await remove("Backspace", true);
+  await page.locator(".editor-wrap").focus();
+  await page.keyboard.press("Control+z");
+  await expect(node).toHaveCount(1);
+  await remove("Control+y", false);
+  await remove("Control+y", true);
+  await page.keyboard.press("Control+z");
+  await expect(node).toHaveCount(1);
+  await page.locator(".editor-durability-status button").first().click();
+  await expect(page.locator(".editor-durability-status")).toHaveAttribute("data-saved", "true");
+
   await page.reload();
   await node.dblclick();
   await page.evaluate(async () => {

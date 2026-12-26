@@ -86,7 +86,11 @@ export function exportBoardTransfer({ board, graph, includePinnedData = false })
   splitReactFlowBoardGraph(graph);
   const cleanGraph = sanitize(graph, includePinnedData);
   for (const node of cleanGraph.nodes) {
-    if (node.type === 'discord' && node.data?.config) delete node.data.config.connectionId;
+    if (node.type === 'discord' && node.data?.config) {
+      delete node.data.config.connectionId;
+      delete node.data.config.memberIds;
+      delete node.data.config.mentionMode;
+    }
   }
   const modules = splitReactFlowBoardGraph(cleanGraph);
   const document = {
@@ -123,8 +127,12 @@ export async function parseBoardTransfer(document, registry) {
     imported[type] = adapter.import ? await adapter.import(envelope.data) : { data: structuredClone(envelope.data) };
   }
   const graph = mergeReactFlowBoardGraph(imported.canvas.data, imported.workflow.data);
-  if (graph.nodes.some(node => node.type === 'discord' && node.data?.config?.connectionId))
-    fail("JSON 含有不允許匯入的敏感欄位。");
+  for (const node of graph.nodes) {
+    if (node.type !== 'discord' || !node.data?.config) continue;
+    const { connectionId, memberIds, mentionMode } = node.data.config;
+    if (connectionId || memberIds?.length || (mentionMode !== undefined && mentionMode !== 'none'))
+      fail("JSON 含有不允許匯入的敏感欄位。");
+  }
   const modules = splitReactFlowBoardGraph(graph);
   const canvas = imported.canvas.data, workflow = imported.workflow.data;
   const canvasEdgeIds = new Set(modules.canvas.connections.map(edge => edge.id));

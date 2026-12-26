@@ -1,5 +1,5 @@
 import { readJsonBody } from "../readJsonBody.js";
-import { assertExpectedVersion, validateExpectedVersion, snapshotVersion as getSnapshotVersion, requiresWriteConfirmation, writeConfirmation } from "./executionSnapshot.js";
+import { assertExpectedVersion, validateExpectedVersion, snapshotVersion as getSnapshotVersion, pendingConfirmation } from "./executionSnapshot.js";
 import { publicHttpFetch } from "../../../worker/src/publicHttp.js";
 import { randomUUID } from "node:crypto";
 import { planExecutionTarget, runWorkflow, validateGraph, runNodeStep } from "../../../worker/src/engine.js";
@@ -98,7 +98,8 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
         if (res.destroyed) return;
         const node = graph.nodes.find(node => node.id === payload.nodeId);
         if (!node) return json(res, 400, { error: "指定節點不存在於已確認的 Workflow 版本。" });
-        if (requiresWriteConfirmation([node]) && payload.confirmWrites !== true) return json(res, 409, writeConfirmation([node], true));
+        const prompt = pendingConfirmation([node], payload, true);
+        if (prompt) return json(res, 409, prompt);
         const controller = new AbortController();
         const stepId = randomUUID();
         if (!runStore.reserveStep(stepId, controller)) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
@@ -108,7 +109,7 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
         try {
           if(stopDeletionWatch.check&&!await stopDeletionWatch.check())return json(res,403,{error:"白板執行權限已撤銷。"});
           const result = await runNodeStep(node, payload.inputItems, {
-            signal: controller.signal, sendDiscord: discord?.sender(session, boardId, stopDeletionWatch.check),
+            signal: controller.signal, sendDiscord: discord?.sender(session, boardId, stopDeletionWatch.check, { confirmBroadcast: payload.confirmBroadcast }),
             fetchImpl: async(url, init) => {
               if(stopDeletionWatch.check&&!await stopDeletionWatch.check())throw Error("白板執行權限已撤銷。");
               return publicHttpFetch(new URL(String(url)), init);
@@ -135,14 +136,14 @@ export function createBoardRunHandler({ mysqlPool, boardPersistence, boardAclAda
         previousRuns = runStore.history(principal, graph.id, { successfulOnly: true });
         selected = graph.nodes.filter(node => scope.has(node.id));
       }
-      if (requiresWriteConfirmation(selected) && payload.confirmWrites !== true)
-        return json(res, 409, writeConfirmation(selected, payload.targetNodeId !== undefined));
+      const prompt = pendingConfirmation(selected, payload, payload.targetNodeId !== undefined);
+      if (prompt) return json(res, 409, prompt);
       const runId = randomUUID();
       const controller = new AbortController();
       if (!runStore.begin({ id: runId, owner: principal, workflowId: graph.id, targetNodeId: payload.targetNodeId, snapshotVersion, controller, executorName: session.display_name })) return json(res, 429, { code: "RUN_BUSY", error: "執行忙碌中，請稍後再試。" });
       const stopDeletionWatch = watchBoardDeletion(boardId, controller, req, session);
       void executeStoredRun({ runStore, runId, graph, controller, check: stopDeletionWatch.check,
-        sendDiscord: discord?.sender(session, boardId, stopDeletionWatch.check),
+        sendDiscord: discord?.sender(session, boardId, stopDeletionWatch.check, { confirmBroadcast: payload.confirmBroadcast }),
         triggerId: payload.triggerId, targetNodeId: payload.targetNodeId, previousRuns }).finally(stopDeletionWatch);
       return json(res, 202, { runId, snapshotVersion });
     } catch (error) {

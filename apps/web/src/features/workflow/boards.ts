@@ -1,6 +1,6 @@
 import { validateBoardName, checkNameResponse } from '../resourceNames.ts';
 import { getRegisteredAccountId } from "../profile/api/registrationApi.ts";
-import { csrfAwareFetch as fetch } from '../security/csrf';
+import { csrfAwareFetch as fetch } from '../security/csrf.ts';
 import { addLocalDocument, removeLocalDocument } from "./localBoardStore.ts";
 import { fetchBoard, getBoardSession, BoardRequestError } from "./api/anonymousSession.ts";
 import { boardMode, normalizeServerBoard, ServerBoardCatalogue, visibleLocalBoards, type Board } from './boardState.ts';

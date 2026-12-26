@@ -1,4 +1,4 @@
-import { defaultDiscordConfig, validateDiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
+import { defaultDiscordConfig, getDiscordMentionMode, validateDiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import { getPreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
 import type { NodeDefinition } from "../nodeDefinition";
@@ -23,7 +23,8 @@ export const discordDefinition: NodeDefinition = {
     // Store the selected language at creation. Opening another member's node never rewrites the message.
     return { ...defaultDiscordConfig, title: t(language, "discordDefaultTitle"), content: t(language, "discordDefaultContent") };
   },
-  initializeConfig: config => ({ ...defaultDiscordConfig, ...config }),
+  // Older boards store member references without an explicit audience.
+  initializeConfig: config => ({ ...defaultDiscordConfig, ...config, mentionMode: getDiscordMentionMode(config) }),
   prepareConfig(config) {
     const code = validateDiscordConfig(config);
     return code

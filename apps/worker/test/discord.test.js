@@ -118,6 +118,91 @@ test('plain per-item delivery supports quoted paths, nested arrays, false values
   assert.equal(braces[0].content, '測試');
 });
 
+test('recipient references come only from fixed node settings and never enter the payload or result', async () => {
+  const selected = ['11111111-2222-4333-8444-555555555555', 'bbbbbbbb-cccc-4ddd-8eee-ffffffffffff'];
+  const calls = [];
+  const input = [{ json: { name: '@here <@111111111111111111>', memberIds: ['ignored'] } }];
+  const config = { memberIds: selected, showTime: false, showRank: false, title: '', content: '{{$json.name}}' };
+  const step = await runNodeStep(discord(config), input, { sendDiscord: async (...args) => calls.push(args) });
+  assert.equal(step.status, 'success', step.error);
+  assert.deepEqual(calls[0][3], selected);
+  assert.deepEqual(calls[0][1].allowed_mentions, { parse: [] });
+  assert.deepEqual(step.outputItemsByPort.main, [{ json: { sent: 1, items: 1 } }]);
+  for (const key of selected) {
+    assert.ok(!JSON.stringify(calls[0][1]).includes(key));
+    assert.ok(!JSON.stringify(step.outputItemsByPort).includes(key));
+  }
+  for (const memberIds of [null, {}, '{{$json.memberIds}}', ['1'.repeat(18)], ['{{$json.id}}'], [...selected, selected[0]]]) {
+    assert.equal(validateDiscordConfig({ memberIds }), 'DISCORD_INVALID_CONFIG');
+  }
+  const many = Array.from({ length: 21 }, (_, i) => selected[0].slice(0, -2) + String(i).padStart(2, '0'));
+  assert.equal(validateDiscordConfig({ memberIds: many }), 'DISCORD_INVALID_CONFIG');
+  assert.equal(validateDiscordConfig({ memberIds: many.slice(1) }), null);
+  const invalid = await runNodeStep(discord(config), input, {
+    sendDiscord: async () => { throw Error('DISCORD_MEMBER_NOT_FOUND'); },
+  });
+  assert.equal(invalid.error, 'DISCORD_MEMBER_NOT_FOUND');
+});
+
+test('batch validation includes mention prefix space before sending any rows', async () => {
+  const node = discord({ memberIds: [connectionId], combine: false, format: 'text',
+    title: '', content: '{{$json.line}}', showRank: false, showTime: false });
+  const rows = [{ json: { line: 'ok' } }, { json: { line: 'x'.repeat(1977) } }];
+  let sent = 0;
+  const options = { sendDiscord: async () => { sent++; } };
+  const blocked = await runNodeStep(node, rows, options);
+  assert.equal(blocked.error, 'DISCORD_MESSAGE_TOO_LONG');
+  assert.equal(sent, 0);
+  rows[1].json.line = 'x'.repeat(1976);
+  assert.equal((await runNodeStep(node, rows, options)).status, 'success');
+  assert.equal(sent, 2);
+});
+
+test('channel notifications are batched, reserve the prefix and never trust upstream mentions', async () => {
+  assert.equal(validateDiscordConfig({ memberIds: [connectionId] }), null);
+  for (const mentionMode of ['none', 'everyone', 'here', 'all', null])
+    assert.equal(validateDiscordConfig({ mentionMode, memberIds: [connectionId] }), 'DISCORD_INVALID_CONFIG');
+  assert.equal(validateDiscordConfig({ mentionMode: '{{$json.mode}}' }), 'DISCORD_INVALID_CONFIG');
+  const rows = Array.from({ length: 6 }, () => ({ json: { mode: 'everyone', msg: '@here info@example.com' } }));
+  for (const mentionMode of ['here', 'everyone']) {
+    const config = { mentionMode, combine: false, showTime: false, showRank: false,
+      title: '@he\u200bre', content: '@{{$json.mode}} {{$json.msg}}' };
+    for (const format of ['text', 'embed']) {
+      const calls = [];
+      const step = await runNodeStep(discord({ ...config, format }), rows,
+        { sendDiscord: async (...args) => calls.push(args) });
+      assert.equal(step.status, 'success', step.error);
+      assert.equal(calls.length, 1);
+      const [, payload, , ids, mode] = calls[0];
+      assert.equal(mode, mentionMode);
+      assert.deepEqual(ids, []);
+      assert.deepEqual(payload.allowed_mentions, { parse: [] });
+      const body = '＠everyone ＠here info@example.com';
+      const lines = Array(6).fill(body).join('\n');
+      if (format === 'text') assert.equal(payload.content, '＠he\u200bre\n' + lines);
+      else {
+        assert.equal(payload.embeds[0].title, '＠he\u200bre');
+        assert.equal(payload.embeds[0].description, lines);
+      }
+    }
+    const text = { ...config, title: '', format: 'text', content: 'x'.repeat(2000 - mentionMode.length - 2) };
+    assert.equal(buildDiscordMessages(text, items.slice(0, 1)).length, 1);
+    assert.throws(() => buildDiscordMessages({ ...text, content: text.content + 'x' }, items.slice(0, 1)),
+      /DISCORD_MESSAGE_TOO_LONG/);
+  }
+});
+
+test('two branches cannot broadcast twice to a connection in one run, subsequent runs can', async () => {
+  const graph = { id: 'unique-alert', nodes: [trigger(), discord({ mentionMode: 'everyone' }),
+    discord({ mentionMode: 'here' }, 'second')], edges: [edge('trigger-1', 'notify'), edge('trigger-1', 'second')] };
+  let sent = 0;
+  for (let count = 1; count <= 2; count++) {
+    const run = await runWorkflow(graph, { sendDiscord: async () => sent++ });
+    assert.equal(run.error, 'DISCORD_BROADCAST_LIMIT');
+    assert.equal(sent, count);
+  }
+});
+
 test('rejects invalid configuration and unsafe expressions without rendering their values', () => {
   for (const content of ['{{$json}}', '{{process.env}}', '{{$json.站點', '{{$json.__proto__}}',
     '{{$json["constructor"]}}', '{{$json.name.toString()}}', '{{$node["n"].first.json.name}}']) {

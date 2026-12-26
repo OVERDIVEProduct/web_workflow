@@ -10,7 +10,8 @@ const from = { id: 'a', nodeId: 'from', status: 'success', outputItemsByPort: {t
 const edge = { id: 'b', source: 'from', target: 'to', sourceHandle: 'false' };
 
 test('Discord connection and delivery errors use localized messages in runs and node details', () => {
-  for (const code of ['DISCORD_CONNECTION_NOT_FOUND', 'DISCORD_RATE_LIMIT', 'DISCORD_PARTIAL_SEND']) {
+  for (const code of ['DISCORD_CONNECTION_NOT_FOUND', 'DISCORD_RATE_LIMIT', 'DISCORD_PARTIAL_SEND',
+    'DISCORD_CHANGED', 'DISCORD_MEMBER_NOT_FOUND', 'DISCORD_BROADCAST_LIMIT']) {
     const en = runMessage('en', code, 'internal');
     assert.ok(en && en !== code && en !== 'internal');
     assert.equal(runMessage('en', undefined, code), en);

@@ -3,6 +3,7 @@ import { Braces, CircleHelp } from "lucide-react";
 import HttpRequestEditor, { type Config as HttpConfig } from "../../nodes/httpRequest/HttpRequestEditor";
 import ManualTriggerSettings from "../../nodes/manualTrigger/ManualTriggerSettings";
 import DiscordSettings from "../../nodes/discord/DiscordSettings";
+import type { DiscordSelection } from "../../nodes/discord/DiscordConnection";
 import type { DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
@@ -13,7 +14,7 @@ type Config = Record<string, unknown>;
 type Props = {
   apiBase: string;
   discordBoardId?: string;
-  onDiscordConnection: (id?: string) => void;
+  onDiscordConnection: (selection?: DiscordSelection) => void;
   readOnly: boolean;
   kind: string;
   node: WorkflowNode;

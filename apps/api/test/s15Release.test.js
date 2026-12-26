@@ -22,7 +22,7 @@ function sources(dir) {
 
 test('S15 active source and fresh schema do not reference the seven retired tables',()=>{
   assert.equal(schemaContract.version,'V4.2-S14');
-  // The existing password-reset quota table is part of the contract. Webhooks need no new tables.
+  // S14 revision 016 added account_password_reset_quotas.
   assert.equal(schemaContract.tables.length,33);
   assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.length,0),248);
   assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.filter(c=>c.name!=='onboarding_stage').length,0),247);
@@ -65,8 +65,9 @@ test('S15 Main and Execution real processes isolate demo, formal routes and reti
   const mainPort=await freePort(),executionPort=await freePort();
   const main=`http://127.0.0.1:${mainPort}`,execution=`http://127.0.0.1:${executionPort}`;
   const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!(/^(MYSQL_|GOOGLE_|SMTP_|ECPAY_|OVERDRIVE_|EXECUTION_|API_|APP_PUBLIC_URL|NODE_ENV|PORT$|S04_FIXTURE_)/i.test(key))));
-  const origin='https://s15.example.test';
-  Object.assign(env,{NODE_ENV:'production',GOOGLE_COOKIE_SECURE:'true',ECPAY_ENABLED:'false',API_BIND_HOST:'127.0.0.1',EXECUTION_BIND_HOST:'127.0.0.1',OVERDRIVE_BOARD_ALLOWED_ORIGINS:origin});
+  // Simulate the HTTPS browser origin while both upstreams stay on loopback.
+  const origin='https://board.example.test';
+  Object.assign(env,{NODE_ENV:'production',ECPAY_ENABLED:'false',GOOGLE_COOKIE_SECURE:'true',API_BIND_HOST:'127.0.0.1',EXECUTION_BIND_HOST:'127.0.0.1',OVERDRIVE_BOARD_ALLOWED_ORIGINS:origin});
   assert.equal((await start(t,'apps/api/src/server.js',{...env,PORT:String(mainPort)},main+'/healthz')).schemaVersion,'V4.2-S14');
   assert.equal((await start(t,'apps/api/src/executionServer.js',{...env,API_PORT:String(executionPort)},execution+'/health')).schemaVersion,'V4.2-S14');
   const post=(path,body)=>fetch(main+path,{method:'POST',headers:{origin,'content-type':'application/json'},body:JSON.stringify(body)});

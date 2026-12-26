@@ -4,6 +4,23 @@ import { DurabilityTracker } from '../../../packages/shared/src/yjsDurability.js
 import { awaitExecutionVersion, captureExecutionPayload, submitConfirmedExecution } from '../src/features/workflow/api/executionSnapshot.ts';
 const receipt = (id, revision) => ({id,updateSeq:revision,boardRevision:revision+10,moduleRevisions:{canvas:0,workflow:revision}});
 
+test('Discord broadcast consent matches the actual scope and never gets submitted on cancel', async () => {
+  for (const [broadcast, label] of [['here', '@here'], ['everyone', '@everyone'], ['both', '@everyone / @here']]) {
+    for (const approved of [true, false]) {
+      const calls = [];
+      await submitConfirmedExecution(async (writes, audience) => {
+        calls.push([writes, audience]);
+        return { response: { status: 409, ok: false }, data: { code: 'CONFIRM_WRITES', discord: true, broadcast } };
+      }, (_, discord, mention) => {
+        assert.ok(discord);
+        assert.equal(mention, label);
+        return approved;
+      });
+      assert.deepEqual(calls, approved ? [[false, undefined], [true, broadcast]] : [[false, undefined]]);
+    }
+  }
+});
+
 test('Discord writes require an explicit confirmation before a single retry', async () => {
   for (const allow of [false, true]) {
     const calls = [];

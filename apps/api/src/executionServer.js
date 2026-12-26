@@ -115,7 +115,7 @@ const server = createServer(withRequestDiagnostics(async (req, res) => {
     return discord.handle(req, res, connections[1]);
   }
   const manage = /^\/api\/boards\/([^/]+)\/trigger$/.exec(url.pathname);
-  const hook = /^\/api\/webhooks\/([^/]+)\/([a-f0-9-]{36})$/.exec(url.pathname);
+  const hook = /^\/api\/webhooks\/([^/]+)\/([a-z0-9_-]{1,64})$/.exec(url.pathname);
   if (manage || hook) {
     if (offlineExecutionDev) return json(res, 503, { code: "TRIGGER_UNAVAILABLE" });
     return triggers.handle(req, res, url, (manage ?? hook)[1], hook?.[2]);

@@ -197,7 +197,11 @@ export function exportBoardJson(options: {
   const workflow = sanitize(parts.workflow, includePins) as typeof parts.workflow;
   // A backup keeps the message settings, never a binding to the sender's account.
   for (const node of workflow.nodes) {
-    if (node.type === "discord" && node.data.config) delete node.data.config.connectionId;
+    if (node.type === "discord" && node.data.config) {
+      delete node.data.config.connectionId;
+      delete node.data.config.memberIds;
+      delete node.data.config.mentionMode;
+    }
   }
   const safeBoardSettings = safeSettings(options.settings);
   const document: BoardExportDocument = {
@@ -262,7 +266,13 @@ export function parseBoardJson(text: string): ParsedBoardImport {
     groups: canvas.groups,
   };
   validateGraph(graph);
-  if (graph.nodes.some(node => node.type === "discord" && node.data.config?.connectionId)) fail("transferSensitiveData");
+  for (const node of graph.nodes) {
+    if (node.type !== "discord") continue;
+    const { connectionId, memberIds, mentionMode } = node.data.config ?? {};
+    if (connectionId || (mentionMode !== undefined && mentionMode !== "none") ||
+        (memberIds !== undefined && (!Array.isArray(memberIds) || memberIds.length)))
+      fail("transferSensitiveData");
+  }
   const split = splitGraph(graph);
   const canvasEdgeIds = new Set(split.canvas.connections.map(edge => edge.id));
   const workflowEdgeIds = new Set(split.workflow.edges.map(edge => edge.id));

@@ -1,6 +1,7 @@
 import { supportsParameterMapping } from "../nodes/shared/parameterMapping";
 import DiscordPreview from "../nodes/discord/DiscordPreview";
-import type { DiscordConfig } from "../../../../../../packages/shared/src/discordMessage.js";
+import type { DiscordSelection } from "../nodes/discord/DiscordConnection";
+import { validDiscordAudience, type DiscordConfig } from "../../../../../../packages/shared/src/discordMessage.js";
 import { nodeExecutionKey } from "../../../../../../packages/shared/src/executionGraph.js";
 import { actualInputIsStale, directPreview, inputEmptyText, resolveUpstreamData, selectViewerRuns, upstreamDistances } from "./node-config/upstreamData";
 import { defaultPort, nodeResult } from "./executionResults";
@@ -92,7 +93,7 @@ export default function NodeConfigEditor({
   const [tab, setTab] = useState<"Parameters" | "Settings">("Parameters");
   const flushConfigRef = useRef<() => Config | null>(() => null);
   const [outputHandle, setOutputHandle] = useState("");
-  const [discordConnection, setDiscordConnection] = useState<string>();
+  const [discordConnection, setDiscordConnection] = useState<DiscordSelection>();
   const kind = node.type || "output";
   const definition = getNodeDefinition(kind);
   const title = definition?.name || "Node";
@@ -118,6 +119,11 @@ export default function NodeConfigEditor({
     config, setConfig, configRef, initialText, setInitialText, jsonMode, raw,
     setRaw, draftChanged, autoSave, update, toggleAdvanced,
   } = draft;
+  const discordTarget = kind === "discord" && discordBoardId && !readOnly && discordConnection?.id === config.connectionId
+    ? discordConnection : undefined;
+  const memberIds = Array.isArray(config.memberIds) ? config.memberIds : [];
+  const mentions = discordTarget ? memberIds.map(id => discordTarget.members.find(member => member.id === id)?.name)
+    .filter((name): name is string => !!name) : [];
   flushConfigRef.current = () => readOnly ? null : autoSave.flush(true);
   // Unlike step execution, locking must not apply defaults or discard invalid input.
   useImperativeHandle(beforeLock, () => () =>
@@ -266,7 +272,7 @@ export default function NodeConfigEditor({
             <button
               className="nce-execute"
               disabled={!executionAllowed || readOnly ||
-                (kind === "discord" && (!discordBoardId || !discordConnection || discordConnection !== config.connectionId))}
+                (kind === "discord" && (!discordTarget || !validDiscordAudience(config) || mentions.length !== memberIds.length))}
               onClick={() => void beginExecution()}
             >
               {t(language, kind === "discord" ? "discordTestSend" : "testThisNode")}
@@ -344,6 +350,7 @@ export default function NodeConfigEditor({
           {!definition?.isTrigger && <div className="nce-panel-divider" role="separator" aria-label="調整 OUTPUT 面板" aria-orientation="vertical" tabIndex={0} onPointerDown={(event) => panels.drag(1, event)} onDoubleClick={panels.reset} onKeyDown={(event) => { if (event.key === "ArrowLeft" || event.key === "ArrowRight") { event.preventDefault(); panels.adjust(1, event.key === "ArrowLeft" ? 2 : -2); } }} />}
           <NodeConfigOutputPanel
             preview={kind === "discord" && <DiscordPreview
+              mentions={mentions}
               config={config as DiscordConfig}
               input={upstream.length === 0 ? [{ json: {} }] : inputStale ? null : inputItems}
               mockText={mockMode ? mockText : undefined}

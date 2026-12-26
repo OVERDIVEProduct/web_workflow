@@ -13,7 +13,7 @@ import { createInterface } from "node:readline";
 import { setTimeout as delay } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 
-const boardOrigin = "https://workflow.example.test";
+const boardOrigin = "https://board.example.test";
 
 async function startApi(t, fixturePort, formal = false) {
   const reservation = createServer().listen(0, "127.0.0.1");
@@ -37,7 +37,7 @@ async function startApi(t, fixturePort, formal = false) {
     ...(formal ? ["--import", new URL("./support/s04-schema-fixture.mjs", import.meta.url).href] : []),
     fileURLToPath(new URL("../../api/src/executionServer.js", import.meta.url)),
   ], {
-    env: { ...process.env, NODE_ENV: formal ? "production" : "development", OVERDRIVE_LOCAL_EXECUTION_DEV: "1", OVERDRIVE_ANONYMOUS_DEV: "0", API_PORT: String(port), EXECUTION_BIND_HOST: "127.0.0.1", HTTP_ALLOWED_HOSTS: "127.0.0.1,httpbin.org", OVERDRIVE_BOARD_ALLOWED_ORIGINS: boardOrigin },
+    env: { ...process.env, ...(formal ? { EXECUTION_ALLOWED_ORIGINS: boardOrigin } : {}), NODE_ENV: formal ? "production" : "development", OVERDRIVE_LOCAL_EXECUTION_DEV: "1", OVERDRIVE_ANONYMOUS_DEV: "0", API_PORT: String(port), EXECUTION_BIND_HOST: "127.0.0.1", HTTP_ALLOWED_HOSTS: "127.0.0.1,httpbin.org" },
     stdio: ["ignore", "pipe", "inherit"],
   });
   const exited = once(child, "exit");
@@ -58,7 +58,7 @@ async function startApi(t, fixturePort, formal = false) {
     async request(path, payload, token = sessionKey) {
       const response = await fetch(`http://127.0.0.1:${port}${path}`, {
         method: payload === undefined ? "GET" : "POST",
-        headers: { "content-type": "application/json", ...(path.startsWith("/api/boards/") ? { origin: boardOrigin } : {}), ...(token ? { "x-execution-session": token } : {}) },
+        headers: { "content-type": "application/json", ...(formal ? { origin: boardOrigin } : {}), ...(token ? { "x-execution-session": token } : {}) },
         body: payload === undefined ? undefined : JSON.stringify(payload),
         signal: AbortSignal.timeout(5000),
       });
@@ -271,8 +271,11 @@ test('S10 all nine nodes through local, public and revision-checked board API', 
   const handler=createBoardRunHandler({mysqlPool:{},boardPersistence:persistence,boardAclAdapter:acl,boardExecutionOrigins:new Set([boardOrigin]),watchBoardDeletion:()=>()=>{},json});
   const server=createHttpServer((req,res)=>{const step=req.url.match(/^\/api\/boards\/([^/]+)\/steps$/);const run=req.url.match(/^\/api\/boards\/([^/]+)\/runs(?:\/([^/]+)(\/cancel)?)?$/);if(step||run)void handler(req,res,step||run,{step:!!step});else json(res,404,{});}).listen(0,'127.0.0.1');
   await once(server,'listening');t.after(()=>{server.close();server.closeAllConnections();});
-  const board=async(path,payload,actor='owner')=>{const r=await fetch(`http://127.0.0.1:${server.address().port}/api/boards/s10-board${path}`,{method:payload===undefined?'GET':'POST',headers:{origin:boardOrigin,'content-type':'application/json','x-test-actor':actor},...(payload===undefined?{}:{body:JSON.stringify(payload)}),signal:AbortSignal.timeout(5000)});return {status:r.status,body:await r.json()};};
-  const unsupportedType=await fetch("http://127.0.0.1:"+server.address().port+"/api/boards/s10-board/runs",{
+  const boardUrl=`http://127.0.0.1:${server.address().port}/api/boards/s10-board`;
+  const board=async(path,payload,actor='owner')=>{const r=await fetch(boardUrl+path,{method:payload===undefined?'GET':'POST',headers:{origin:boardOrigin,'content-type':'application/json','x-test-actor':actor},...(payload===undefined?{}:{body:JSON.stringify(payload)}),signal:AbortSignal.timeout(5000)});return {status:r.status,body:await r.json()};};
+  const noOrigin=await fetch(boardUrl+"/runs",{method:"POST",headers:{"content-type":"application/json"},body:"{}"});
+  assert.equal(noOrigin.status,403);
+  const unsupportedType=await fetch(boardUrl+"/runs",{
     method:"POST",headers:{origin:boardOrigin,"content-type":"text/plain"},body:JSON.stringify({triggerId:"t",expectedVersion:version}),
   });
   assert.equal(unsupportedType.status,415);

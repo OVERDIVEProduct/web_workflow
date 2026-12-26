@@ -6,6 +6,7 @@ import { createExecutionScope } from "./executionCancellation.js";
 import { scheduleWorkflow } from "./scheduler.js";
 import { executeNode } from "./nodeExecution.js";
 import { createDiscordDelivery } from "./nodes/discord/execute.js";
+import { webhookFetch } from "./nodes/httpRequest/webhookRetry.js";
 import { WORKFLOW_TIMEOUT_MS } from "./executionLimits.js";
 import { validatePinnedDataCollection } from "../../../packages/shared/src/pinnedData.js";
 
@@ -42,6 +43,7 @@ export async function runWorkflow(graph, {
   // A previous Webhook request must never be reused as input to a new run.
   const webhook = nodes.get(triggerId).type === "webhookTrigger";
   const event = webhook ? clone(triggerData) : undefined;
+  const fetchForRun = event === undefined ? fetchImpl : webhookFetch(fetchImpl);
   const cached = scope && !webhook ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
   const queued = [{ nodeId: triggerId, inputItems: [], sourceNodeRunId: null, sourceEdgeId: null }];
   const run = {
@@ -96,7 +98,7 @@ export async function runWorkflow(graph, {
         triggerData: node.id === triggerId ? event : undefined,
         usePinnedData,
         signal: execution.signal,
-        fetchImpl,
+        fetchImpl: fetchForRun,
         discordDelivery,
         reportHttp,
         allowAnyHost,

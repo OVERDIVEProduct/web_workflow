@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runNodeStep, runWorkflow, validateGraph } from "../src/engine.js";
 import { createPinnedData } from "../../../packages/shared/src/pinnedData.js";
+import { retryDelay } from "../src/nodes/httpRequest/webhookRetry.js";
 
 const webhook = { method: "POST" };
 const start = (type, config) => ({ id: "start", type, data: { config } });
@@ -80,4 +81,69 @@ test("invalid event config and malformed runtime data cannot reach downstream no
     assert.equal(run.status, "failed");
     assert.equal(run.nodeRuns.length, 1);
   }
+});
+
+function httpFlow(method = "GET", timeout = 5000, trigger = start("webhookTrigger", webhook)) {
+  const flow = graph(trigger);
+  flow.nodes.push({ id: "read", type: "httpRequest",
+    data: { config: { url: "https://httpbin.org/test-only", method, timeout } } });
+  flow.edges[0].target = "read";
+  flow.edges.push({ id: "result", source: "read", target: "out" });
+  return flow;
+}
+const received = { triggerId: "start", triggerData: { method: "POST", body: {} } };
+
+test("Webhook reads back off for bounded transient failures without rerunning the workflow", async () => {
+  assert.equal(retryDelay(0), 250);
+  assert.equal(retryDelay(1), 500);
+  assert.equal(retryDelay(2), null);
+  assert.equal(retryDelay(0, "1.5"), 1500);
+  assert.equal(retryDelay(0, "3"), null);
+  assert.equal(retryDelay(0, "bad"), null);
+  assert.equal(retryDelay(0, "Mon, 11 Oct 2021 10:00:00 GMT"), 250);
+  let calls = 0;
+  const signals = new Set();
+  const result = await runWorkflow(httpFlow(), { ...received, fetchImpl: async (url, options) => {
+    signals.add(options.signal);
+    calls++;
+    if (calls === 1) throw Object.assign(Error("reset"), { code: "ECONNRESET" });
+    if (calls === 2) return new Response(null, { status: 503 });
+    return Response.json({ count: 1 });
+  } });
+  assert.equal(calls, 3);
+  assert.equal(signals.size, 1);
+  assert.equal(result.status, "success", result.error);
+  assert.deepEqual(result.nodeRuns.map(node => node.nodeId), ["start", "read", "out"]);
+  assert.deepEqual(result.nodeRuns[2].inputItems[0].json, { count: 1 });
+});
+
+test("retry never extends HTTP timeout, repeats unsafe writes, handles manual requests or retries permanent errors", async () => {
+  for (const [flow, options, status, after] of [
+    [httpFlow("POST"), received, 503], [httpFlow("PUT"), received, 429],
+    [httpFlow(), received, 400], [httpFlow(), received, 429, "60"],
+    [httpFlow(), { triggerId: "start" }, 502],
+    [httpFlow("GET", 5000, start("manualTrigger", {})), { triggerId: "start" }, 504],
+    [httpFlow("GET", 1000), received, 429, "2"],
+  ]) {
+    let calls = 0;
+    const result = await runWorkflow(flow, { ...options, fetchImpl: async () => {
+      calls++;
+      return new Response(null, { status, headers: after ? { "Retry-After": after } : {} });
+    } });
+    assert.equal(calls, 1);
+    assert.equal(result.status, "failed");
+    if (after === "2") assert.match(result.error, /timed out/);
+  }
+});
+
+test("a cancelled Webhook HEAD stops before the next read", async () => {
+  const controller = new AbortController();
+  let calls = 0;
+  const result = await runWorkflow(httpFlow("HEAD"), { ...received, signal: controller.signal, fetchImpl: async () => {
+    calls++;
+    setTimeout(() => controller.abort(), 10);
+    return new Response(null, { status: 429 });
+  } });
+  assert.equal(result.status, "cancelled");
+  assert.equal(calls, 1);
 });

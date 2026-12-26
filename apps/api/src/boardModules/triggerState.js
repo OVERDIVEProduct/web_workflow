@@ -1,4 +1,5 @@
 import { isDeepStrictEqual } from 'node:util';
+import { randomUUID } from 'node:crypto';
 
 // This private module belongs to the execution service. It is deliberately absent
 // from the editable module registry, Yjs, exports and the collaboration revision.
@@ -6,6 +7,21 @@ export const TRIGGER_MODULE = 'workflow-trigger';
 
 export function automaticStart(graph) {
   return graph?.nodes?.find(n => n.type === 'webhookTrigger');
+}
+
+// Earlier activations used the same UUID for routing and version checks.
+// Keep those addresses and hashes usable without storing the original secret.
+export function triggerState(data) {
+  if (data?.type !== 'webhookTrigger' || !data.id) return undefined;
+  if (Array.isArray(data.credentials)) return data;
+  if (!data.tokenHash) return undefined;
+  const { tokenHash, ...legacy } = data;
+  return { ...legacy, enabled: true, path: data.id, lease: data.id, credentialId: data.id,
+    credentials: [{ id: data.id, name: 'Webhook', tokenHash }] };
+}
+
+export function pauseTrigger(state) {
+  return { ...state, id: randomUUID(), enabled: false, lease: undefined };
 }
 
 // Moving a node, adding a note or changing the viewport must not revoke consent.
