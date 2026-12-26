@@ -4,7 +4,7 @@ import { operandFromMapping } from './smartOperandInput.ts';
 import type { InputFieldReference } from './inputFieldDrag.ts';
 import type { JsonValue } from '../../../../../../../packages/shared/src/workflowData.js';
 
-export const mappingKinds = ['filter','if','set','sort','limit','splitOut','httpRequest'] as const;
+export const mappingKinds = ['filter','if','set','sort','limit','splitOut','httpRequest','discord'] as const;
 export const supportsParameterMapping = (kind: string) => mappingKinds.some(value => value === kind);
 export type ValueMode = 'fixed' | 'expression';
 export type MappedValue = { value: JsonValue; mode: ValueMode };

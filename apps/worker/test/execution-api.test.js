@@ -139,16 +139,18 @@ test("public API retains the eight other executable types and rejects unsupporte
     assert.equal(result.body.status, "success", entry.type);
   }
 
-  const unsupported = node("unknown", "unknownNode");
-  const badStep = await request("/api/public/steps", { node: unsupported, inputItems: [input] });
-  assert.equal(badStep.status, 400);
-  const badRun = await request("/api/public/runs", {
-    graph: { id: "unsupported", nodes: [allowed[0], unsupported], edges: [] },
-    triggerId: "trigger",
-    sessionKey,
-  });
-  assert.equal(badRun.status, 400);
-  assert.match(badRun.body.error, /不支援此節點類型/);
+  for (const type of ["unknownNode", "webhookTrigger", "discord"]) {
+    const unsupported = node("unknown", type);
+    const badStep = await request("/api/public/steps", { node: unsupported, inputItems: [input] });
+    assert.equal(badStep.status, 400, type);
+    const badRun = await request("/api/public/runs", {
+      graph: { id: "unsupported", nodes: [allowed[0], unsupported], edges: [] },
+      triggerId: "trigger",
+      sessionKey,
+    });
+    assert.equal(badRun.status, 400, type);
+    assert.match(badRun.body.error, /不支援此節點類型/);
+  }
 
   const invalidSplit = await request("/api/public/steps", {
     node: node("split", "splitOut", { fieldPath: "nested.__proto__.values" }),

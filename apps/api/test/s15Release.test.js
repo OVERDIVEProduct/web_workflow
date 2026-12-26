@@ -75,6 +75,14 @@ test('S15 Main and Execution real processes isolate demo, formal routes and reti
   assert.equal((await post('/api/boards/s15/guest-invite',{})).status,410);
   assert.equal((await fetch(main+'/api/boards/s15/access')).status,401);
   assert.equal((await fetch(execution+'/api/public/runs',{method:'POST'})).status,410);
+  const boardId='board-1766000000000-webhook';
+  for (const action of ['trigger', 'discord-connections']) {
+    const url=execution+'/api/boards/'+boardId+'/'+action;
+    assert.equal((await fetch(url)).status,401);
+    assert.equal((await fetch(url,{method:'POST',headers:{origin:'https://other.example.test'}})).status,403);
+  }
+  const webhook=execution+'/api/webhooks/'+boardId+'/11111111-1111-4111-8111-111111111111';
+  assert.equal((await fetch(webhook)).status,401);
   const graph={nodes:[],edges:[],groups:[]};
   const created=await post('/api/demo/rooms',{graph});assert.equal(created.status,201);
   const {id,editorToken,viewerToken}=await created.json();

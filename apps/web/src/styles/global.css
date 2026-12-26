@@ -466,8 +466,8 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
 }
 .workflow-node { position: relative; display: grid; align-content: center; justify-items: center; gap: 8px; background: var(--surface); color: var(--text-primary); width: 132px; min-height: 112px; border: 2px solid var(--surface-active); border-radius: 8px; }
 .workflow-node { --node-ink: #368f63; color: var(--node-ink); height: 112px; }
-.workflow-node[data-kind=manualTrigger] { --node-ink: #c9c941; border-radius: 38px 8px 8px 38px; }
-.workflow-node[data-kind=manualTrigger] .workflow-node-label { font-family: var(--font-inter); }
+.workflow-node[data-kind$=Trigger] { --node-ink: #c9c941; border-radius: 38px 8px 8px 38px; }
+.workflow-node[data-kind$=Trigger] .workflow-node-label { font-family: var(--font-inter); }
 .workflow-node:is([data-kind=httpRequest], [data-kind=set]) { --node-ink: #6f83be; }
 .workflow-node[data-kind=output] { --node-ink: #33b9b2; }
 .workflow-node[data-state=enable] { color: #bcbcc9; }

@@ -1,6 +1,6 @@
 import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
 import { useEffect, useState } from "react";
-import type { WorkflowNodeKind } from "../types/workflow";
+import { isAutomaticTrigger, type WorkflowNodeKind } from "../types/workflow";
 import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
 import { Upload } from "lucide-react";
 import BoardSharingDialog from "./BoardSharingDialog";
@@ -15,7 +15,9 @@ import { demoRoomUrl, type DemoRoom } from '../api/demoRooms';
 const assets = "/images/editor";
 const nodeTextKeys: Record<Exclude<WorkflowNodeKind, 'stickyNote'>, { name: TranslationKey; summary: TranslationKey }> = {
   manualTrigger: { name: 'nodeManualTrigger', summary: 'nodeManualTriggerSummary' },
+  webhookTrigger: { name: 'nodeWebhookTrigger', summary: 'nodeWebhookTriggerSummary' },
   httpRequest: { name: 'nodeHttpRequest', summary: 'nodeHttpRequestSummary' },
+  discord: { name: 'nodeDiscord', summary: 'discordNodeDescription' },
   filter: { name: 'nodeFilter', summary: 'nodeFilterSummary' },
   if: { name: 'nodeIf', summary: 'nodeIfSummary' },
   set: { name: 'nodeSet', summary: 'nodeSetSummary' },
@@ -33,21 +35,28 @@ const tools = executableNodeKinds.map((type) => {
     nameKey: nodeTextKeys[type].name,
     summaryKey: nodeTextKeys[type].summary,
     icon: definition.icon,
+    Icon: definition.Icon,
     order: definition.toolOrder,
   };
 }).sort((a, b) => a.order - b.order);
 
 export function EditorToolPanel({
   ready,
+  showAutomaticTriggers,
+  showDiscord,
   onAdd,
 }: {
   ready: boolean;
+  showAutomaticTriggers: boolean;
+  showDiscord: boolean;
   onAdd: (type: WorkflowNodeKind) => void;
 }) {
   const { language } = usePreferences();
   const [query, setQuery] = useState("");
   const matches = tools.filter((tool) =>
-    `${t(language, tool.nameKey)} ${tool.type} ${t(language, tool.summaryKey)} ${tool.tag}`
+    (showAutomaticTriggers || !isAutomaticTrigger(tool.type)) &&
+    (showDiscord || tool.type !== "discord") &&
+    `${t(language, tool.nameKey)} ${tool.type} ${nodeRegistry[tool.type].name} ${t(language, tool.summaryKey)} ${tool.tag}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );
@@ -84,7 +93,8 @@ export function EditorToolPanel({
             aria-label={t(language, "addNamedNode", { name: t(language, tool.nameKey) })}
           >
             <span className="editor-tool-card-top">
-              <img src={`${assets}/node-${tool.icon}.svg`} width={24} height={24} alt="" />
+              {tool.Icon ? <tool.Icon aria-hidden="true" size={24} />
+                : <img src={`${assets}/node-${tool.icon}.svg`} width={24} height={24} alt="" />}
               <span className="editor-tool-card-name">{t(language, tool.nameKey)}</span>
               <img
                 src={`${assets}/add.svg`}

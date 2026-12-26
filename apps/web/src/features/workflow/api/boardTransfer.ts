@@ -1,13 +1,13 @@
 import { BoardTransferError, type TransferMessage } from "./boardTransferFeedback.ts";
 import { remapBoardGraphIds } from "../../../../../../packages/shared/src/boardGraphRemap.js";
-import { sanitizeTransferUrl, sensitiveHeader, sensitiveKey } from "../../../../../../packages/shared/src/boardTransferUrl.js";
+import { hasDiscordWebhook, sanitizeTransferUrl, sensitiveHeader, sensitiveKey } from "../../../../../../packages/shared/src/boardTransferUrl.js";
 import { markTemplateGraph } from '../../../../../../packages/shared/src/templateAccess.js';
 import type { WorkflowEdge, WorkflowNode, TemplateGroup } from "../types/workflow";
 
 export const BOARD_JSON_FORMAT = "overdrive.board";
 export const BOARD_JSON_SCHEMA_VERSION = 1;
 export const MAX_BOARD_JSON_BYTES = 8 * 1024 * 1024;
-const WORKFLOW_NODE_TYPES = new Set(["manualTrigger", "httpRequest", "filter", "set", "sort", "limit", "if", "output", "splitOut"]);
+const WORKFLOW_NODE_TYPES = new Set(["manualTrigger", "webhookTrigger", "httpRequest", "discord", "filter", "set", "sort", "limit", "if", "output", "splitOut"]);
 const bearerToken = /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi;
 const knownToken = /\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs])-[-A-Za-z0-9_]{12,}\b/g;
 
@@ -80,9 +80,10 @@ function headerName(value: unknown): string {
   return candidate.trim();
 }
 function sanitize(value: unknown, includePinnedData: boolean, key = "", fixed = false): unknown {
-  if (key && sensitiveKey.test(key)) return undefined;
+  if (key && (sensitiveKey.test(key) || hasDiscordWebhook(key))) return undefined;
   if (key === "pinnedData" && !includePinnedData) return undefined;
   if (typeof value === "string") {
+    if (hasDiscordWebhook(value)) return "";
     let result = value.replace(bearerToken, "Bearer [REDACTED]").replace(knownToken, "[REDACTED]");
     if (/(?:url|uri|endpoint)/i.test(key)) result = sanitizeTransferUrl(result, fixed);
     return result;
@@ -108,12 +109,12 @@ function sanitize(value: unknown, includePinnedData: boolean, key = "", fixed = 
     .filter(([, item]) => item !== undefined));
 }
 function assertNoSensitiveData(value: unknown, key = "", fixed = false) {
-  if (key && sensitiveKey.test(key)) fail("transferSensitiveData");
+  if (key && (sensitiveKey.test(key) || hasDiscordWebhook(key))) fail("transferSensitiveData");
   if (typeof value === "string") {
     const containsToken = bearerToken.test(value) || knownToken.test(value);
     bearerToken.lastIndex = 0;
     knownToken.lastIndex = 0;
-    if (containsToken) fail("transferSensitiveData");
+    if (containsToken || hasDiscordWebhook(value)) fail("transferSensitiveData");
     if (/(?:url|uri|endpoint)/i.test(key) && sanitizeTransferUrl(value, fixed) !== value) {
       fail("transferSensitiveData");
     }
@@ -188,11 +189,20 @@ export function exportBoardJson(options: {
 }): BoardExportDocument {
   const boardName = options.boardName.trim();
   if (!boardName || boardName.length > 120) fail("transferInvalidBoard");
+  if (hasDiscordWebhook(boardName)) fail("transferSensitiveData");
   validateGraph(options.graph);
   const parts = splitGraph(options.graph);
   const includePins = options.includePinnedData === true;
   const canvas = sanitize(parts.canvas, includePins);
-  const workflow = sanitize(parts.workflow, includePins);
+  const workflow = sanitize(parts.workflow, includePins) as typeof parts.workflow;
+  // A backup keeps the message settings, never a binding to the sender's account.
+  for (const node of workflow.nodes) {
+    if (node.type === "discord" && node.data.config) {
+      delete node.data.config.connectionId;
+      delete node.data.config.memberIds;
+      delete node.data.config.mentionMode;
+    }
+  }
   const safeBoardSettings = safeSettings(options.settings);
   const document: BoardExportDocument = {
     format: BOARD_JSON_FORMAT,
@@ -204,7 +214,7 @@ export function exportBoardJson(options: {
       workflow: { version: moduleRegistry.get("workflow")!.version, data: workflow },
     },
     assets: [],
-    references: parts.references,
+    references: sanitize(parts.references, false) as typeof parts.references,
   };
   if (new TextEncoder().encode(JSON.stringify(document)).byteLength > MAX_BOARD_JSON_BYTES) fail("transferExportTooLarge");
   return document;
@@ -256,6 +266,13 @@ export function parseBoardJson(text: string): ParsedBoardImport {
     groups: canvas.groups,
   };
   validateGraph(graph);
+  for (const node of graph.nodes) {
+    if (node.type !== "discord") continue;
+    const { connectionId, memberIds, mentionMode } = node.data.config ?? {};
+    if (connectionId || (mentionMode !== undefined && mentionMode !== "none") ||
+        (memberIds !== undefined && (!Array.isArray(memberIds) || memberIds.length)))
+      fail("transferSensitiveData");
+  }
   const split = splitGraph(graph);
   const canvasEdgeIds = new Set(split.canvas.connections.map(edge => edge.id));
   const workflowEdgeIds = new Set(split.workflow.edges.map(edge => edge.id));

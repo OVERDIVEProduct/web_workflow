@@ -192,6 +192,7 @@ export class BoardPersistenceService {
       if (typeof actor.authorizeBoard !== "function" || !(await actor.authorizeBoard(connection, boardId, "board:delete"))) throw forbidden();
       const before=actor.anonymousDev?null:await this.journal?.capture(connection,'board',boardId);
       await this.repository.softDeleteBoard(connection, boardId);
+      await this.repository.revokeAutomation?.(connection, boardId);
       await this.recordMetadata(connection,actor,boardId,'board.deleted',before);
       return { id: boardId, deleted: true };
     });

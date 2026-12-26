@@ -1,7 +1,7 @@
 import { useRef, useState } from "react";
 import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
-import type { WorkflowNode } from "../../types/workflow";
+import { isAutomaticTrigger, type WorkflowNode } from "../../types/workflow";
 import { getNodeDefinition } from "../../nodes/registry";
 import { invalidFieldValue } from "../../nodes/shared/FieldValue";
 import { useNodeConfigAutoSave } from "../useNodeConfigAutoSave";
@@ -118,8 +118,8 @@ export function useNodeConfigDraft({
       return;
     }
     try {
-      // Set and Sort render each row directly. Apply the same checks as autosave before mounting the form.
-      const next = hasFieldRows ? prepareConfig() : parseAdvanced();
+      // Validate row editors and trigger selects before mounting a form over advanced JSON.
+      const next = hasFieldRows || isAutomaticTrigger(node.type) ? prepareConfig() : parseAdvanced();
       if (!hasFieldRows && Object.hasOwn(next, "conditionVersion")) {
         const prepared = definition?.prepareConfig(next);
         if (prepared?.error) throw Error(prepared.error);

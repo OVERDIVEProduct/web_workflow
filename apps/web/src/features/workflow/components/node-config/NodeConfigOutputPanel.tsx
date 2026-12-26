@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { Pin, PinOff } from "lucide-react";
 import { createPinnedData } from "../../../../../../../packages/shared/src/pinnedData.js";
 import type { PinnedData } from "../../../../../../../packages/shared/src/pinnedData.js";
@@ -10,6 +10,7 @@ import { t } from "../../../preferences/translations";
 import { resultSummary, runMessage } from "../executionResults";
 
 type Props = {
+  preview?: ReactNode;
   kind: string;
   workflowId: string;
   nodeId: string;
@@ -42,6 +43,10 @@ export default function NodeConfigOutputPanel(props: Props) {
     pinnedData, canPin, onPinData,
   } = props;
   const [pinError, setPinError] = useState("");
+  const [view, setView] = useState<{ key: string; preview: boolean }>();
+  const viewKey = JSON.stringify([datasetKey, stale, error, executionError, running, executionBusy]);
+  const showPreview = !!props.preview && (view?.key === viewKey ? view.preview
+    : (!currentRun || stale) && !error && !executionError && !running && !executionBusy);
   const stepError = runMessage(language, currentRun?.errorCode, currentRun?.error);
   const pinnable = currentRun?.status === "success" && !stale && Object.keys(outputPort).length > 0 &&
     Object.values(outputPort).every(validViewerItems);
@@ -77,13 +82,18 @@ export default function NodeConfigOutputPanel(props: Props) {
   return (
     <aside className="nce-output">
       <div className="nce-column-head">
-        OUTPUT {kind === "output" ? "(終點接收資料)" : ""} <span>{currentRun?.durationMs ?? "—"} ms · {currentRun?.status || "未執行"}</span>
+        {props.preview ? <div className="discord-tabs">
+          <button type="button" aria-pressed={showPreview} onClick={() => setView({ key: viewKey, preview: true })}>{t(language, "discordPreview")}</button>
+          <button type="button" aria-pressed={!showPreview} onClick={() => setView({ key: viewKey, preview: false })}>{t(language, "discordResults")}</button>
+        </div> : <>OUTPUT {kind === "output" ? "(終點接收資料)" : ""}</>}
+        {!showPreview && <span>{currentRun?.durationMs ?? "—"} ms · {currentRun?.status || "未執行"}</span>}
         <button type="button" className="nce-panel-action" onClick={() => panels.setFocus(panels.focus === "output" ? null : "output")}>{panels.focus === "output" ? "恢復" : "最大化"}</button>
         {canPin && <button type="button" className="nce-panel-action nce-pin-data" disabled={!onPinData || running || executionBusy || (!pinnedData && !pinnable)} onClick={pinnedData ? unpin : pinCurrentRun}>
           {pinnedData ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
           {t(language, pinnedData ? "unpinResult" : "pinResult")}
         </button>}
       </div>
+      {showPreview ? props.preview : <>
       {canPin && <p className="nce-pin-disclosure">{t(language, "pinDisclosure")}</p>}
       {pinnedData && <p className="nce-pin-status" role="status">{t(language, "pinnedNotice")}</p>}
       {pinError && <p className="nce-pin-error" role="alert">{pinError}</p>}
@@ -98,7 +108,7 @@ export default function NodeConfigOutputPanel(props: Props) {
       </p>}
       {stale && <p className="nce-viewer-stale" role="status">Stale：此 OUTPUT 為先前結果，請重新執行後再釘選。</p>}
       <div className="nce-output-messages">
-        {(error || executionError) && <p role="alert" className="nce-error-banner">{error || executionError}</p>}
+        {(error || executionError) && <p role="alert" className="nce-error-banner">{runMessage(language, undefined, error || executionError)}</p>}
         {stepError && stepError !== (error || executionError) && <p role="alert" className="nce-error-banner">{stepError}</p>}
         {currentRun?.httpResponses?.map((response, index) => <p className="ns-http-response" key={index}>
           HTTP {response.statusCode} {response.statusText} · {response.durationMs} ms · {(response.responseBytes / 1024).toFixed(1)} KB {currentRun.httpResponses && currentRun.httpResponses.length > 1 ? `（第 ${index + 1} 次請求）` : ""}
@@ -120,6 +130,7 @@ export default function NodeConfigOutputPanel(props: Props) {
       {kind === "httpRequest" && currentRun && !currentRun.usedPinnedData && currentRun.inputItems.length > 1 &&
         <p className="nce-filter-hint">{t(language, "httpMultiple", { count: currentRun.inputItems.length })}</p>}
       <NodeDataViewer key={datasetKey} preferenceKey={`${workflowId}:${nodeId}:output`} items={items} emptyText={emptyText()} />
+      </>}
     </aside>
   );
 }

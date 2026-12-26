@@ -24,6 +24,7 @@ import {
 import {
   captureExecutionPayload,
   submitConfirmedExecution,
+  type BroadcastConsent,
 } from "../api/executionSnapshot";
 import { useBoardRecovery } from "./useBoardRecovery";
 import {
@@ -69,6 +70,7 @@ import { fetchExecution, readExecutionJson } from "../api/executionApi";
 import SharedExecutionPanel from "./SharedExecutionPanel";
 import { useBoardRunSummaries, type BoardRunSummary } from "../api/useBoardRunSummaries";
 import { RunAction, RunHistoryMenu } from "./WorkflowRunControls";
+import { AutomaticTriggers } from "./AutomaticTriggers";
 import {
   getRegisteredAccountId,
 } from "../../profile/api/registrationApi";
@@ -110,7 +112,6 @@ import {
 } from "../nodes/WorkflowNodeCard";
 import {
   getNodeDefinition,
-  getTriggerDefinition,
   isTriggerNode,
 } from "../nodes/registry";
 import {
@@ -197,12 +198,13 @@ import {
   useCollaborativeWorkflow,
   type Graph,
 } from "../collaboration/useCollaborativeWorkflow";
-import type {
-  WorkflowNode,
-  WorkflowEdge,
-  WorkflowNodeKind,
-  WorkflowDocument,
-  TemplateGroup,
+import {
+  isAutomaticTrigger,
+  type WorkflowNode,
+  type WorkflowEdge,
+  type WorkflowNodeKind,
+  type WorkflowDocument,
+  type TemplateGroup,
 } from "../types/workflow";
 import {
   exportBoardJsonFromServer,
@@ -261,6 +263,14 @@ function loadDocument(
     /* 使用範例 */
   }
 }
+// Check only locally requested edits and history previews. Peer updates have already committed.
+function confirmWebhookRemoval(before: Graph, after: Graph, language: Parameters<typeof t>[0]) {
+  if (before.nodes === after.nodes) return true;
+  const removed = before.nodes.some(node => node.type === "webhookTrigger" &&
+    !after.nodes.some(next => next.id === node.id && next.type === node.type));
+  return !removed || window.confirm(t(language, "autoDeleteNodeConfirm"));
+}
+
 function isTypingTarget(target: EventTarget | null): boolean {
   if (!(target instanceof HTMLElement)) return false;
   return (
@@ -888,6 +898,9 @@ function WorkflowEditorContent({
     [boardAccess, authorizedMetadata?.accessRole, connectionEpoch].join(":"),
   );
   const toolMode = isBoardLocked ? "pan" : chosenTool;
+  const canConfigureDiscord = useBoardSnapshotExecution && !demoMode && canEditBoard &&
+    memberSession?.kind === "member" &&
+    (authorizedMetadata?.accessRole === "owner" || authorizedMetadata?.accessRole === "editor");
   const previousTool = useRef(chosenTool);
   const collab = useCollaborativeWorkflow(
     workflowId,
@@ -1199,6 +1212,7 @@ function WorkflowEditorContent({
 
   const [boardAccessError, setBoardAccessError] = useState("");
   const hasTrigger = nodes.some((node) => isTriggerNode(node.type));
+  const automaticTrigger = nodes.find(node => isAutomaticTrigger(node.type));
   useEffect(() => {
     if (!hasTrigger) setCanvasError("");
   }, [hasTrigger]);
@@ -1475,6 +1489,7 @@ function WorkflowEditorContent({
         setUnlockTemplateId(issue.templateId);
         return;
       }
+      if (!confirmWebhookRemoval(previous, next, language)) return;
       applyGraph(next);
       publish(next, previous);
     },
@@ -1482,6 +1497,7 @@ function WorkflowEditorContent({
       mayWrite,
       applyGraph,
       publish,
+      language,
       boardAccess,
       templateTest,
       mode,
@@ -1499,7 +1515,7 @@ function WorkflowEditorContent({
       setUnlockTemplateId(issue.templateId);
       return false;
     }
-    return true;
+    return confirmWebhookRemoval(before, after, language);
   };
 
   const canEditAnnotation = useCallback(
@@ -1617,18 +1633,11 @@ function WorkflowEditorContent({
       setPreviewStep(undefined);
       setRunError("");
       try {
-        const triggerDefinition = getTriggerDefinition();
         const triggers = nodesRef.current.filter((node) =>
           isTriggerNode(node.type),
         );
-        if (!triggers.length)
-          throw Error(
-            triggerDefinition?.missingTriggerError ?? "請先新增觸發節點",
-          );
-        if (triggers.length > 1)
-          throw Error(
-            triggerDefinition?.maxInstancesError ?? "請先修正重複的觸發節點。",
-          );
+        if (!triggers.length) throw Error(t(language, "triggerRequired"));
+        if (triggers.length > 1) throw Error(t(language, "triggerNodeLimitReached"));
         const triggerId = triggers[0].id;
         const current = { nodes: nodesRef.current, edges: edgesRef.current };
         const graph = captureExecutionPayload({
@@ -1661,7 +1670,7 @@ function WorkflowEditorContent({
           ? await getExecutionVersion(controller.signal)
           : undefined;
         const boardRunPath = `/boards/${encodeURIComponent(workflowId)}/runs`;
-        const submit = async (confirmWrites: boolean) => {
+        const submit = async (confirmWrites: boolean, confirmBroadcast?: BroadcastConsent) => {
           if (targetNodeId && !mayWrite())
             throw Error("目前無法執行至指定節點。");
           const response = await fetchExecution(
@@ -1685,6 +1694,7 @@ function WorkflowEditorContent({
                 targetNodeId,
                 sessionKey: executionSession,
                 confirmWrites,
+                confirmBroadcast,
               }),
             },
           );
@@ -1692,7 +1702,8 @@ function WorkflowEditorContent({
         };
         const result = await submitConfirmedExecution(
           submit,
-          (message) => window.confirm(message),
+          (message, discord, mention) => window.confirm(mention ? t(language, "discordBroadcastConfirm", { mention })
+            : discord ? t(language, "discordConfirmSend") : message),
           controller.signal,
         );
         if (!result) return false;
@@ -1786,17 +1797,18 @@ function WorkflowEditorContent({
         ? { nodeId, inputItems: captured.inputItems, expectedVersion }
         : captured;
       const result = await submitConfirmedExecution(
-        async (confirmWrites) => {
+        async (confirmWrites, confirmBroadcast) => {
           if (!mayWrite()) throw Error("目前無法執行單一節點。");
           const response = await fetchExecution(API_BASE, path, {
             method: "POST",
             headers: { "content-type": "application/json" },
-            body: JSON.stringify({ ...payload, confirmWrites }),
+            body: JSON.stringify({ ...payload, confirmWrites, confirmBroadcast }),
             signal,
           });
           return { response, data: await readExecutionJson(response) };
         },
-        (message) => window.confirm(message),
+        (message, discord, mention) => window.confirm(mention ? t(language, "discordBroadcastConfirm", { mention })
+          : discord ? t(language, "discordConfirmSend") : message),
         signal,
       );
       if (!result) return null;
@@ -2329,6 +2341,10 @@ function WorkflowEditorContent({
       if ((!ready && !offlineShape) || !canvas || !flow) return;
       const current = nodesRef.current;
       const definition = getNodeDefinition(type);
+      if (definition?.isTrigger && current.some(node => isTriggerNode(node.type))) {
+        setCanvasError(t(language, "triggerNodeLimitReached"));
+        return;
+      }
       if (
         definition?.maxInstances !== undefined &&
         current.filter((node) => node.type === type).length >=
@@ -2420,7 +2436,7 @@ function WorkflowEditorContent({
         setToolPanel(null);
       }
     },
-    [mayWrite, ready, templateTest, doAction, draftStyles],
+    [mayWrite, ready, templateTest, doAction, draftStyles, language],
   );
 
   const selectedNodes = nodes.filter((node) => node.selected);
@@ -3095,7 +3111,7 @@ function WorkflowEditorContent({
         ),
       }),
     });
-    if (deletedGroups.length) {
+    if (deletedGroups.length && !nodesRef.current.some(node => nodeIds.has(node.id))) {
       setSelectedGroupId(undefined);
     }
   }, [mayWrite, ready, doAction, groups, selectedGroup]);
@@ -3153,23 +3169,16 @@ function WorkflowEditorContent({
       localTemplates &&
       clipboard.current.nodes.every((node) => node.data.templateGeometry);
     if (!ready && !localOnly) return;
-    const triggerDefinition = getTriggerDefinition();
     const copiedTriggers = clipboard.current.nodes.filter((node) =>
       isTriggerNode(node.type),
     ).length;
     const existingTriggers = nodesRef.current.filter((node) =>
       isTriggerNode(node.type),
     ).length;
-    if (
-      triggerDefinition?.maxInstances !== undefined &&
-      copiedTriggers &&
-      existingTriggers + copiedTriggers > triggerDefinition.maxInstances
-    ) {
+    if (copiedTriggers && existingTriggers + copiedTriggers > 1) {
       setCanvasError(
         t(language, "cannotPasteNodeLimit", {
-          reason:
-            triggerDefinition.maxInstancesError ??
-            t(language, "triggerNodeLimitReached"),
+          reason: t(language, "triggerNodeLimitReached"),
         }),
       );
       return;
@@ -3258,6 +3267,7 @@ function WorkflowEditorContent({
     doAction,
     templateTest,
     templateAccess.unlocked,
+    language,
   ]);
 
   const onNodeDragStart = useCallback(
@@ -4697,6 +4707,11 @@ function WorkflowEditorContent({
                         demoMode={demoMode}
                         demoRoom={demoRoom}
                       />
+                      {automaticTrigger && useBoardSnapshotExecution && canExecute && memberSession?.kind === "member" &&
+                        canManageBoardSharing(authorizedMetadata?.accessRole) && (
+                        <AutomaticTriggers key={workflowId + automaticTrigger.id} boardId={workflowId} apiBase={API_BASE}
+                          node={automaticTrigger} getExecutionVersion={getExecutionVersion} />
+                      )}
                       <RunHistoryMenu runs={sharedRuns} selected={sharedRun?.id}
                         nodeCount={executionGraph.nodes.length} onView={viewSharedRun} />
                       <button
@@ -5589,6 +5604,8 @@ function WorkflowEditorContent({
                           : editingNode.id
                       }
                       readOnly={!canEditBoard || !liveNode || !ready}
+                      discordBoardId={canConfigureDiscord && ready && liveNode ? workflowId : undefined}
+                      apiBase={API_BASE}
                       lockControl={
                         <div
                           className="react-flow__controls editor-canvas-controls config-open"
@@ -6146,6 +6163,9 @@ function WorkflowEditorContent({
                 )}
                 {toolPanel === "nodes" && (
                   <EditorToolPanel
+                    showDiscord={canConfigureDiscord}
+                    showAutomaticTriggers={!demoMode && !templateTest &&
+                      (mode === "local" || canManageBoardSharing(authorizedMetadata?.accessRole))}
                     ready={
                       ready &&
                       !templateTest &&

@@ -2,11 +2,19 @@ import { useLayoutEffect, useRef } from "react";
 import { Braces, CircleHelp } from "lucide-react";
 import HttpRequestEditor, { type Config as HttpConfig } from "../../nodes/httpRequest/HttpRequestEditor";
 import ManualTriggerSettings from "../../nodes/manualTrigger/ManualTriggerSettings";
+import DiscordSettings from "../../nodes/discord/DiscordSettings";
+import type { DiscordSelection } from "../../nodes/discord/DiscordConnection";
+import type { DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 import type { WorkflowNode } from "../../types/workflow";
 import { getNodeDefinition } from "../../nodes/registry";
 
 type Config = Record<string, unknown>;
 type Props = {
+  apiBase: string;
+  discordBoardId?: string;
+  onDiscordConnection: (selection?: DiscordSelection) => void;
   readOnly: boolean;
   kind: string;
   node: WorkflowNode;
@@ -26,6 +34,7 @@ type Props = {
 };
 
 export default function NodeConfigParametersPanel(props: Props) {
+  const { language } = usePreferences();
   const {
     kind, node, workflowId, config, onConfigChange, initialText,
     onInitialTextChange, tab, onTabChange, jsonMode, raw, onRawChange,
@@ -56,13 +65,18 @@ export default function NodeConfigParametersPanel(props: Props) {
   const Settings = definition?.Settings;
   return (
     <section className="nce-main">
-      <div className="nce-tabs">
+      {kind === "discord" ? <div className="nce-tabs discord-heading">
+        <img src="/images/editor/node-discord.svg" width={22} height={22} alt="" />
+        {t(language, "nodeDiscord")}
+      </div> : <div className="nce-tabs">
         <button className={tab === "Parameters" ? "active" : ""} onClick={() => onTabChange("Parameters")}>Parameters</button>
         <button className={tab === "Settings" ? "active" : ""} onClick={() => onTabChange("Settings")}>Settings</button>
         {kind !== "httpRequest" && <button className="nce-advanced" onClick={onToggleAdvanced}><Braces size={15} />{jsonMode ? "表單模式" : "進階 JSON"}</button>}
-      </div>
+      </div>}
       <div ref={form} key={String(props.readOnly)} className="nce-scroll">
         {kind === "httpRequest" ? <HttpRequestEditor workflowId={workflowId} nodeId={node.id} embedded onClose={() => {}} initialConfig={config} activeTab={tab} onConfigChange={(value: HttpConfig) => onConfigChange(value as unknown as Config, true)} />
+          : kind === "discord" ? <DiscordSettings apiBase={props.apiBase} boardId={props.discordBoardId} readOnly={props.readOnly}
+              config={config as DiscordConfig} onChange={onConfigChange} onConnection={props.onDiscordConnection} />
           : jsonMode ? <div className="nce-control"><label>進階設定 JSON</label><textarea className="nce-json nce-field-control" value={raw} spellCheck={false} onChange={(event) => onRawChange(event.target.value)} /></div>
           : tab === "Settings" ? <div className="nce-message"><CircleHelp size={20} /><div><strong>執行設定</strong><p>此節點使用後端工作流程引擎的預設執行規則。</p></div></div>
           : <>
