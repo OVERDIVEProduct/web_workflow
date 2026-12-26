@@ -1,8 +1,24 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { YjsPersistencePipeline, YjsPersistencePipelineError } from "../src/boardModules/yjsPersistencePipeline.js";
+import { WebSocketQuotas } from '../src/webSocketQuotas.js';
 
 const pause = delay => new Promise(resolve => setTimeout(resolve, delay));
+
+test('direct pipeline callers cannot bypass the work quota and failed admission never persists', async () => {
+  const quotas = new WebSocketQuotas({ jobs: 1 }); let release, writes = 0;
+  const gate = new Promise(resolve => { release = resolve; });
+  const pipeline = new YjsPersistencePipeline({ quotas,
+    async persist() { writes++; await gate; return { updateSeq: writes }; },
+    async apply() {}, async broadcast() {},
+  });
+  const input = { boardId: 'board-a', update: new Uint8Array([1]), actor: { userId: 'a' } };
+  const first = pipeline.submit(input);
+  await assert.rejects(pipeline.submit(input), error => error.code === 'WS_QUOTA_EXCEEDED' && error.status === 503);
+  assert.equal(writes, 1); assert.equal(quotas.snapshot().jobs, 1);
+  release(); await first; assert.equal(quotas.snapshot().jobs, 0);
+  await pipeline.submit(input); assert.equal(writes, 2);
+});
 
 test("Yjs updates persist, apply, and broadcast in order for one board", async () => {
   const events = [];

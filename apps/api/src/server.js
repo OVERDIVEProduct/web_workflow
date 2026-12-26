@@ -5,6 +5,7 @@ import { inbox } from "./commentNotifications.js";
 import { createMetadataFeed } from './metadataFeed.js';
 import { attachDemoRooms } from './demoRooms.js';
 import { attachMetadataGateway } from './metadataGateway.js';
+import { processWebSocketQuotas } from './webSocketQuotas.js';
 import { createMetadataJournal } from './metadataJournal.js';
 import { handleBoardOwnershipRequest } from "./boardModules/boardOwnership.js";
 import { readJsonBody } from "./readJsonBody.js";
@@ -855,6 +856,7 @@ try {
 }
 
 const collaborationGateway = attachBoardCollaborationGateway(server, {
+  quotas: processWebSocketQuotas,
   pool,
   service: boardPersistence,
   aclAdapter: boardAclAdapter,
@@ -870,7 +872,7 @@ const stopPayments = paymentConfig
   ? startReconciliation(paymentStore, paymentConfig)
   : async () => {};
 // Separate formal metadata channel on the existing /collab proxy; not a Yjs room.
-const metadataGateway=anonymousDevAdapter?null:attachMetadataGateway(server,{pool,allowedOrigins:boardOrigins});
+const metadataGateway=anonymousDevAdapter?null:attachMetadataGateway(server,{pool,allowedOrigins:boardOrigins,quotas:processWebSocketQuotas});
 const metadataFeed=metadataGateway?createMetadataFeed(pool,{
   onState:value=>metadataGateway.setReady(value),
   onBatch:async events=>{

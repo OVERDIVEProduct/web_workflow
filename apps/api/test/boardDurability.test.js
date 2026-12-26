@@ -9,6 +9,7 @@ import { WebsocketProvider } from 'y-websocket';
 import { BoardCollaborationRooms, attachBoardCollaborationGateway } from '../src/boardModules/boardCollaboration.js';
 import { BoardPersistenceService, boardModuleRegistry, splitReactFlowBoardGraph } from '../src/boardModules/index.js';
 import { YJS_DURABILITY_MESSAGE, projectYjsGraph } from '../../../packages/shared/src/yjsDurability.js';
+import { WebSocketQuotas } from '../src/webSocketQuotas.js';
 
 const boardId = 'board-00000000-4100-4000-8000-000000000001';
 const actor = { userId: 'test-user', authorizeBoard: async () => true };
@@ -47,15 +48,117 @@ async function until(predicate, timeout = 4000) {
   const end = Date.now() + timeout;
   while (!predicate()) { if (Date.now() > end) throw Error('condition timeout'); await new Promise(r => setTimeout(r, 10)); }
 }
-function providerClient(port) {
+function providerClient(port, account = 'test-user') {
   const doc = new Y.Doc();
-  class ClientSocket extends WebSocket { constructor(url, protocols) { super(url, protocols, { headers: { origin: 'http://localhost:5173' } }); } }
+  class ClientSocket extends WebSocket { constructor(url, protocols) { super(url, protocols, { headers: { origin: 'http://localhost:5173', cookie: account } }); } }
   const provider = new WebsocketProvider(`ws://127.0.0.1:${port}/collab`, `overdrive-${boardId}`, doc, { connect: false, disableBc: true, WebSocketPolyfill: ClientSocket });
   const receipts = [];
   provider.messageHandlers[YJS_DURABILITY_MESSAGE] = (_, decoder) => receipts.push(JSON.parse(decoding.readVarString(decoder)));
   const confirm = id => { const enc = encoding.createEncoder(); encoding.writeVarUint(enc, YJS_DURABILITY_MESSAGE); encoding.writeVarUint(enc, id); provider.ws.send(encoding.toUint8Array(enc)); };
   provider.connect(); return { doc, provider, receipts, confirm, destroy() { provider.destroy(); doc.destroy(); } };
 }
+
+test('HTTP graph work reserves bytes before room loading and quota rejection does not persist', async () => {
+  const { db, service } = fakeStorage(), quotas = new WebSocketQuotas({ accountBytes: 32 });
+  let loads = 0;
+  service.loadCollaborationState = async () => { loads++; throw new Error('must not load'); };
+  const rooms = new BoardCollaborationRooms(service, { quotas });
+  try {
+    await assert.rejects(rooms.saveGraph(boardId, { nodes: [], edges: [], groups: [] }, {}, actor), error => error.code === 'WS_QUOTA_EXCEEDED');
+    assert.equal(loads, 0); assert.equal(db.commitCount, 0); assert.equal(quotas.snapshot().jobs, 0);
+  } finally { rooms.close(); }
+});
+
+test('formal board rejects a ninth account connection before upgrade and keeps another account connected', async () => {
+  const { service } = fakeStorage(), quotas = new WebSocketQuotas(), server = http.createServer();
+  const gateway = attachBoardCollaborationGateway(server, {
+    service, pool: {}, quotas, aclAdapter: { authorizeBoard: async () => true },
+    getSession: async (_, request) => ({ id: request.headers.cookie }), allowedOrigins: ['http://localhost:5173'],
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const clients = [];
+  function open(account) {
+    const ws = new WebSocket(`ws://127.0.0.1:${server.address().port}/collab/overdrive-${boardId}`, { headers: { origin: 'http://localhost:5173', cookie: account } });
+    const state = { ws, opened: false, status: null }; clients.push(state);
+    ws.on('open', () => { state.opened = true; }); ws.on('error', () => {});
+    ws.on('unexpected-response', (_, response) => { state.status = response.statusCode; response.resume(); ws.terminate(); });
+    return state;
+  }
+  try {
+    const readers = Array.from({ length: 8 }, () => open('a'));
+    await until(() => readers.every(client => client.opened));
+    const denied = open('a'), other = open('b');
+    await until(() => denied.status && other.opened);
+    assert.equal(denied.status, 429); assert.equal(quotas.snapshot().connections, 9);
+    readers[0].ws.terminate(); await until(() => quotas.snapshot().connections === 8);
+    const replacement = open('a'); await until(() => replacement.opened);
+    assert.equal(other.ws.readyState, WebSocket.OPEN);
+  } finally { clients.forEach(client => client.ws.terminate()); gateway.close(); await new Promise(resolve => server.close(resolve)); }
+  assert.equal(quotas.snapshot().connections, 0);
+});
+
+test('quota overflow bounds a slow database queue, isolates the sender, and reconnect recovers unconfirmed edits', { timeout: 10_000 }, async () => {
+  const { db, service } = fakeStorage();
+  const quotas = new WebSocketQuotas({ socketJobs: 2 });
+  const server = http.createServer();
+  const gateway = attachBoardCollaborationGateway(server, {
+    service, pool: {}, quotas, aclAdapter: { authorizeBoard: async () => true },
+    getSession: async (_, request) => ({ id: request.headers.cookie, display_name: 'test' }), allowedOrigins: ['http://localhost:5173'],
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  const a = providerClient(server.address().port, 'a'), b = providerClient(server.address().port, 'b');
+  const closed = [];
+  a.provider.on('connection-close', event => { if (event) { closed.push(event.code); a.provider.shouldConnect = false; } });
+  let release;
+  try {
+    await until(() => a.provider.synced && b.provider.synced && quotas.snapshot().jobs === 0);
+    db.delay = new Promise(resolve => { release = resolve; });
+    putNote(a.doc, 'accepted');
+    await until(() => quotas.snapshot().jobs === 1);
+    putNote(a.doc, 'queued'); putNote(a.doc, 'rejected');
+    for (let i = 0; i < 5000; i++) a.provider.ws.send(new Uint8Array([127]));
+    a.confirm(71);
+    await until(() => closed.includes(1013));
+    assert(quotas.snapshot().jobs <= 2); assert(quotas.snapshot().bytes <= quotas.limits.socketBytes);
+    assert.equal(a.receipts.some(receipt => receipt.id === 71), false);
+    assert(b.provider.wsconnected, 'another account remains connected');
+    putNote(b.doc, 'healthy'); b.confirm(72);
+    release(); db.delay = null;
+    await until(() => b.receipts.some(receipt => receipt.id === 72) && quotas.snapshot().jobs === 0);
+    assert(db.graph.nodes.some(node => node.id === 'accepted'), 'an in-flight commit can finish');
+    assert.equal(db.graph.nodes.some(node => node.id === 'rejected'), false);
+    assert.equal(db.graph.nodes.some(node => node.id === 'queued'), false, 'unstarted work from the disconnected sender is skipped');
+    a.provider.connect();
+    await until(() => a.provider.synced && db.graph.nodes.length === 4 && quotas.snapshot().jobs === 0);
+    a.confirm(73); await until(() => a.receipts.some(receipt => receipt.id === 73));
+    const sorted = graph => ({ ...graph, nodes: graph.nodes.slice().sort((a, b) => a.id.localeCompare(b.id)) });
+    assert.deepEqual(sorted(projectYjsGraph(a.doc)), sorted(projectYjsGraph(b.doc)));
+    assert.deepEqual(sorted(projectYjsGraph(a.doc)), sorted(db.graph));
+  } finally {
+    release?.(); db.delay = null; a.destroy(); b.destroy(); gateway.close();
+    await new Promise(resolve => server.close(resolve));
+  }
+  assert.deepEqual(quotas.snapshot(), { connections: 0, pending: 0, jobs: 0, bytes: 0 });
+});
+
+test('room scheduling rotates accounts while preserving each account update order', async () => {
+  const { db, service } = fakeStorage(), order = [];
+  const persist = service.persistCollaborativeUpdate.bind(service);
+  service.persistCollaborativeUpdate = async (...args) => { order.push(args[4].userId); return persist(...args); };
+  const quotas = new WebSocketQuotas(), rooms = new BoardCollaborationRooms(service, { quotas });
+  const a = { ...actor, userId: 'a' }, b = { ...actor, userId: 'b' };
+  const docs = [new Y.Doc(), new Y.Doc()]; let release;
+  try {
+    const room = await rooms.open(boardId, a);
+    db.delay = new Promise(resolve => { release = resolve; });
+    const submit = (doc, id, author) => { putNote(doc, id); return rooms.submitUpdate(boardId, room, Y.encodeStateAsUpdate(doc), author); };
+    const jobs = [submit(docs[0], 'a1', a), submit(docs[0], 'a2', a), submit(docs[0], 'a3', a), submit(docs[1], 'b1', b), submit(docs[1], 'b2', b)];
+    assert.equal(quotas.snapshot().jobs, 5);
+    release(); db.delay = null; await Promise.all(jobs);
+    assert.deepEqual(order, ['a', 'b', 'a', 'b', 'a']);
+    assert.equal(db.graph.nodes.length, 5); assert.equal(quotas.snapshot().jobs, 0);
+  } finally { release?.(); docs.forEach(doc => doc.destroy()); rooms.close(); }
+});
 
 test('S4: actual y-websocket clients wait for durable ACK; reconnect resends pending edits and does not duplicate a commit', async () => {
   const { db, service } = fakeStorage();

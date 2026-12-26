@@ -1,4 +1,5 @@
 import { monitorSocketHealth, sendCollaborationFrame } from "../socketHealth.js";
+import { processWebSocketQuotas, websocketPrincipal, websocketMessageBytes, closeForQuota, rejectWebSocketUpgrade } from "../webSocketQuotas.js";
 import { diagnostic, observeSocket } from "../diagnostics/log.js";
 import WebSocket from "ws";
 import * as Y from "yjs";
@@ -125,11 +126,13 @@ export class BoardCollaborationRooms {
   #deleted = new Set();
   #closed = false;
 
-  constructor(service, { snapshotInterval = SNAPSHOT_INTERVAL, idleRoomMs = 300_000, onBroadcast } = {}) {
+  constructor(service, { snapshotInterval = SNAPSHOT_INTERVAL, idleRoomMs = 300_000, onBroadcast, quotas = processWebSocketQuotas } = {}) {
+    this.quotas = quotas;
     this.idleRoomMs = idleRoomMs;
     this.service = service;
     this.snapshotInterval = snapshotInterval;
     this.pipeline = createBoardYjsPersistencePipeline(service, {
+      quotas,
       apply: ({ boardId, update, receipt }) => {
         const room = this.#rooms.get(boardId);
         if (!room || room.invalid) throw new Error("Board room disappeared before apply.");
@@ -288,7 +291,13 @@ export class BoardCollaborationRooms {
       encoding.writeVarUint8Array(encoder, awarenessProtocol.encodeAwarenessUpdate(room.awareness, states));
       sendCollaborationFrame(socket, encoding.toUint8Array(encoder));
     }
-    socket.on("message", message => { void this.#handleMessage(boardId, room, socket, new Uint8Array(message)); });
+    socket.on("message", message => {
+      if (!this.quotas.consume(socket, websocketPrincipal(socket.boardActor), websocketMessageBytes(message))) {
+        closeForQuota(socket, this.quotas.limits.closeMs); return;
+      }
+      if (typeof message === 'string') { socket.close(1008, 'Binary collaboration frames required'); return; }
+      void this.#handleMessage(boardId, room, socket, new Uint8Array(message.buffer, message.byteOffset, message.byteLength));
+    });
     socket.on("close", () => this.#detach(room, socket));
   }
 
@@ -307,54 +316,87 @@ export class BoardCollaborationRooms {
   }
 
   #requireSocket(room, socket) {
-    if (!room.connections.has(socket) || socket.readyState !== WebSocket.OPEN) {
+    if (socket.quotaStopped || !room.connections.has(socket) || socket.readyState !== WebSocket.OPEN) {
       throw Object.assign(new Error("Connection is no longer active."), { status: 403 });
     }
   }
 
-  async submitUpdate(boardId, room, update, actor, socket) {
-    return this.#enqueue(room, () => {
+  async submitUpdate(boardId, room, update, actor, socket, queuedBytes = update.byteLength) {
+    return this.#enqueue(room, reservation => {
       if (socket) this.#requireSocket(room, socket);
-      return this.#submitUpdate(boardId, room, update, actor);
-    });
+      return this.#submitUpdate(boardId, room, update, actor, reservation);
+    }, { actor, socket, bytes: queuedBytes });
   }
 
   async saveGraph(boardId, graph, expectedRevisions, actor) {
     splitReactFlowBoardGraph(graph);
-    const room = await this.open(boardId, actor);
-    return this.#enqueue(room, async () => {
-      const graphIsCurrent = isDeepStrictEqual(canonicalGraph(graph), canonicalGraph(graphFromDoc(room.doc)));
-      const revisionsMatch = ["canvas", "workflow"].every(type => expectedRevisions?.[type] === room.revisions[type]);
-      if (graphIsCurrent) return { moduleRevisions: { ...room.revisions }, boardRevision: room.boardRevision, unchanged: true };
-      if (!revisionsMatch) {
-        const error = new Error("Board data changed; reload before saving.");
-        error.status = 409; error.code = "REVISION_CONFLICT"; throw error;
-      }
-      const candidate = new Y.Doc();
-      try {
-        Y.applyUpdate(candidate, Y.encodeStateAsUpdate(room.doc));
-        const stateVector = Y.encodeStateVector(room.doc);
-        candidate.transact(() => writeGraphToDoc(candidate, graph), "board-api-save");
-        const update = Y.encodeStateAsUpdate(candidate, stateVector);
-        if (!update.byteLength) return { moduleRevisions: { ...room.revisions }, boardRevision: room.boardRevision, unchanged: true };
-        return await this.#submitUpdate(boardId, room, update, actor);
-      } finally { candidate.destroy(); }
-    });
-  }
-
-  async #enqueue(room, work) {
-    let release;
-    const gate = new Promise(resolve => { release = resolve; });
-    const before = room.tail;
-    room.tail = before.catch(() => {}).then(() => gate);
-    await before.catch(() => {});
+    // Reserve before loading the room as well as before retaining the graph in a queue.
+    const release = this.quotas.reserveWork({ boardId, actor, bytes: Buffer.byteLength(JSON.stringify(graph)) });
     try {
-      if (room.invalid) throw Object.assign(new Error("Room must reconnect."), { status: 409, code: "ROOM_RELOAD_REQUIRED" });
-      return await work();
+      const room = await this.open(boardId, actor);
+      return await this.#enqueue(room, async () => {
+        const graphIsCurrent = isDeepStrictEqual(canonicalGraph(graph), canonicalGraph(graphFromDoc(room.doc)));
+        const revisionsMatch = ["canvas", "workflow"].every(type => expectedRevisions?.[type] === room.revisions[type]);
+        if (graphIsCurrent) return { moduleRevisions: { ...room.revisions }, boardRevision: room.boardRevision, unchanged: true };
+        if (!revisionsMatch) {
+          const error = new Error("Board data changed; reload before saving.");
+          error.status = 409; error.code = "REVISION_CONFLICT"; throw error;
+        }
+        const candidate = new Y.Doc();
+        try {
+          Y.applyUpdate(candidate, Y.encodeStateAsUpdate(room.doc));
+          const stateVector = Y.encodeStateVector(room.doc);
+          candidate.transact(() => writeGraphToDoc(candidate, graph), "board-api-save");
+          const update = Y.encodeStateAsUpdate(candidate, stateVector);
+          if (!update.byteLength) return { moduleRevisions: { ...room.revisions }, boardRevision: room.boardRevision, unchanged: true };
+          return await this.#submitUpdate(boardId, room, update, actor, release);
+        } finally { candidate.destroy(); }
+      }, { actor, reservation: release });
     } finally { release(); }
   }
 
-  async #submitUpdate(boardId, room, update, actor) {
+  async #enqueue(room, work, { actor, socket, bytes = 0, reservation } = {}) {
+    let releaseQuota;
+    try {
+      if (!this.quotas.hasReservation(reservation, room.boardId)) releaseQuota = this.quotas.reserveWork({ boardId: room.boardId, actor, socket, bytes });
+    } catch (error) {
+      if (socket) closeForQuota(socket, this.quotas.limits.closeMs);
+      throw error;
+    }
+    const principal = actor ? websocketPrincipal(actor) : 'reserved-http';
+    room.workQueues ??= new Map();
+    return new Promise((resolve, reject) => {
+      const queue = room.workQueues.get(principal) ?? [];
+      queue.push(async () => {
+        try {
+          if (room.invalid) throw Object.assign(new Error("Room must reconnect."), { status: 409, code: "ROOM_RELOAD_REQUIRED" });
+          resolve(await work(reservation ?? releaseQuota));
+        } catch (error) { reject(error); }
+        finally { releaseQuota?.(); }
+      });
+      room.workQueues.set(principal, queue);
+      if (!room.draining) {
+        room.draining = true;
+        room.tail = new Promise(done => { room.drainDone = done; });
+        void this.#drain(room);
+      }
+    });
+  }
+
+  async #drain(room) {
+    // Round robin across principals; FIFO within each principal preserves update/ACK order.
+    while (room.workQueues.size) {
+      const [principal, queue] = room.workQueues.entries().next().value;
+      const run = queue.shift();
+      await run();
+      room.workQueues.delete(principal);
+      if (queue.length) room.workQueues.set(principal, queue);
+    }
+    room.draining = false;
+    room.drainDone();
+  }
+
+  async #submitUpdate(boardId, room, update, actor, reservation) {
     const candidate = new Y.Doc();
     try {
         Y.applyUpdate(candidate, Y.encodeStateAsUpdate(room.doc));
@@ -378,7 +420,7 @@ export class BoardCollaborationRooms {
         };
         const modules = splitReactFlowBoardGraph(graphFromDoc(candidate));
         const result = await this.pipeline.submit({
-          boardId, update, actor, commentChange,
+           boardId, update, actor, commentChange, reservation,
           expectedRevisions: room.revisions,
           modules: [
             { type: "canvas", schemaVersion: 1, data: modules.canvas },
@@ -420,7 +462,7 @@ export class BoardCollaborationRooms {
       // in-memory room, never retry against stale revisions or acknowledge it.
       const cause = error.cause ?? error;
       if (cause.status === 404) this.#invalidate(boardId, room, 4404);
-      else if (error.durable || ![400, 403, 413, 422].includes(cause.status)) this.#invalidate(boardId, room);
+      else if (cause.code !== 'WS_QUOTA_EXCEEDED' && (error.durable || ![400, 403, 413, 422].includes(cause.status))) this.#invalidate(boardId, room);
       throw error;
     } finally { candidate.destroy(); }
   }
@@ -438,7 +480,7 @@ export class BoardCollaborationRooms {
     room.awareness.destroy(); room.doc.destroy();
   }
 
-  async confirmDurability(boardId, room, actor, id, socket) {
+  async confirmDurability(boardId, room, actor, id, socket, queuedBytes = 0) {
     return this.#enqueue(room, async () => {
       if (socket) this.#requireSocket(room, socket);
       const loaded = await this.service.loadBoard(boardId, actor);
@@ -449,7 +491,7 @@ export class BoardCollaborationRooms {
       }
       room.boardRevision = Number(loaded.board?.revision ?? room.boardRevision);
       return { id, updateSeq: room.updateSeq, boardRevision: room.boardRevision, moduleRevisions: { ...room.revisions } };
-    });
+    }, { actor, socket, bytes: queuedBytes });
   }
 
   closeAccountSession(tokenHash) {
@@ -523,11 +565,12 @@ export class BoardCollaborationRooms {
 
   async #handleMessage(boardId, room, socket, message) {
     try {
-      if (room.invalid || !room.connections.has(socket) || socket.readyState !== WebSocket.OPEN) return;
+      if (socket.quotaStopped || room.invalid || !room.connections.has(socket) || socket.readyState !== WebSocket.OPEN) return;
       const decoder = decoding.createDecoder(message);
       const messageType = decoding.readVarUint(decoder);
       if (messageType === MESSAGE_AWARENESS) {
         const update = decoding.readVarUint8Array(decoder);
+        if (decoding.hasContent(decoder)) throw Object.assign(new Error('Trailing awareness frame data.'), { status: 422 });
         if (update.byteLength > MAX_AWARENESS_BYTES) throw Object.assign(new Error("Awareness update too large."), { status: 413 });
         const awarenessDecoder = decoding.createDecoder(update);
         const count = decoding.readVarUint(awarenessDecoder);
@@ -579,8 +622,9 @@ export class BoardCollaborationRooms {
       }
       if (messageType === YJS_DURABILITY_MESSAGE) {
         const id = decoding.readVarUint(decoder);
-        const receipt = await this.confirmDurability(boardId, room, socket.boardActor, id, socket);
-        if (room.invalid || socket.readyState !== WebSocket.OPEN) return;
+        if (decoding.hasContent(decoder)) throw Object.assign(new Error('Trailing durability frame data.'), { status: 422 });
+        const receipt = await this.confirmDurability(boardId, room, socket.boardActor, id, socket, message.byteLength);
+        if (socket.quotaStopped || room.invalid || socket.readyState !== WebSocket.OPEN) return;
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, YJS_DURABILITY_MESSAGE);
         encoding.writeVarString(encoder, JSON.stringify(receipt));
@@ -593,6 +637,7 @@ export class BoardCollaborationRooms {
         const encoder = encoding.createEncoder();
         encoding.writeVarUint(encoder, MESSAGE_SYNC);
         const vector = decoding.readVarUint8Array(decoder);
+        if (decoding.hasContent(decoder)) throw Object.assign(new Error('Trailing sync frame data.'), { status: 422 });
         await this.#enqueue(room, async () => {
           this.#requireSocket(room, socket);
           if (socket.boardActor.revalidateReads) {
@@ -605,7 +650,7 @@ export class BoardCollaborationRooms {
           this.#requireSocket(room, socket);
           syncProtocol.writeSyncStep2(encoder, socket.viewerDoc ?? room.doc, vector);
           sendCollaborationFrame(socket, encoding.toUint8Array(encoder));
-        });
+        }, { actor: socket.boardActor, socket, bytes: message.byteLength });
         return;
       }
       if (syncType !== syncProtocol.messageYjsSyncStep2 && syncType !== syncProtocol.messageYjsUpdate) return;
@@ -617,8 +662,11 @@ export class BoardCollaborationRooms {
         throw Object.assign(new Error("Board is read-only."), { status: 403 });
       }
       const update = decoding.readVarUint8Array(decoder);
-      await this.submitUpdate(boardId, room, update, socket.boardActor, socket);
+      if (decoding.hasContent(decoder)) throw Object.assign(new Error('Trailing update frame data.'), { status: 422 });
+      await this.submitUpdate(boardId, room, update, socket.boardActor, socket, message.byteLength);
     } catch (error) {
+      if (error.code === 'WS_QUOTA_EXCEEDED') { closeForQuota(socket, this.quotas.limits.closeMs); return; }
+      if (socket.quotaStopped || socket.readyState !== WebSocket.OPEN) return;
       diagnostic("yjs.update_error", {boardId,code:error.code,status:error.cause?.status??error.status}, "error");
       if((error.cause?.status??error.status)===403)diagnostic("acl.denied",{boardId,status:403},"warn");
       console.error("[board-yjs-update]", error);
@@ -628,13 +676,17 @@ export class BoardCollaborationRooms {
   }
 }
 
-export function attachBoardCollaborationGateway(server, { pool, service, aclAdapter, allowedOrigins = [], anonymousDev = false, getSession = getAccountSession }) {
-  const rooms = new BoardCollaborationRooms(service);
-  const wss = new WebSocket.Server({ noServer: true, maxPayload: 8 * 1024 * 1024 });
+export function attachBoardCollaborationGateway(server, { pool, service, aclAdapter, allowedOrigins = [], anonymousDev = false, getSession = getAccountSession, quotas = processWebSocketQuotas }) {
+  const rooms = new BoardCollaborationRooms(service, { quotas });
+  const wss = new WebSocket.Server({ noServer: true, maxPayload: 8 * 1024 * 1024, perMessageDeflate: false });
+  const admissions = new Set();
+  let closed = false;
   const originAllowlist = new Set(allowedOrigins.filter(value => typeof value === "string" && value && value !== "*"));
-  server.on("upgrade", async (request, socket, head) => {
+  const upgrade = async (request, socket, head) => {
     let url, roomName;
+    let admission;
     try {
+      if (closed) return rejectWebSocketUpgrade(socket, 503);
       url = new URL(request.url ?? "/", "http://localhost");
       if (!url.pathname.startsWith("/collab/") || url.pathname === "/collab/metadata") return;
       roomName = decodeURIComponent(url.pathname.slice("/collab/".length));
@@ -647,7 +699,9 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
       if (!request.headers.origin || !originAllowlist.has(request.headers.origin)) {
         socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy(); return;
       }
+      admission = quotas.reserveConnection('board', socket); admissions.add(admission);
       const session = await getSession(pool, request);
+      if (!admission.active) return;
       if (!session) { socket.write("HTTP/1.1 401 Unauthorized\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
       if (session.anonymousDev && !anonymousDev) { socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy(); return; }
       const actor = {
@@ -665,7 +719,9 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
           adapter: aclAdapter, getSession, connection, request, expected: session, boardId: id, action,
         }),
       };
+      admission.identify(websocketPrincipal(actor), boardId);
       const room = await rooms.open(boardId, actor);
+      if (!admission.active || closed) return;
       // Recheck after all asynchronous room loading has completed, immediately
       // before upgrading the socket. The original read check may now be stale.
       const stillAuthorized = service.repository?.transaction
@@ -680,8 +736,10 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
       const mayEdit = service.repository?.transaction
         ? await service.repository.transaction(connection => actor.authorizeBoard(connection, boardId, "board:edit"))
         : await actor.authorizeBoard(pool, boardId, "board:edit");
-      if (socket.destroyed) return;
+      if (!admission.active || closed) return;
       wss.handleUpgrade(request, socket, head, ws => {
+        if (!admission.bind(ws)) return;
+        ws.once('close', () => admissions.delete(admission));
         observeSocket(ws, "board", boardId, request);
         monitorSocketHealth(ws, {kind:"board", boardId});
         ws.boardActor = actor;
@@ -706,16 +764,26 @@ export function attachBoardCollaborationGateway(server, { pool, service, aclAdap
       });
     } catch (error) {
       if (socket.destroyed) return;
+      if (error.code === 'WS_QUOTA_EXCEEDED') return rejectWebSocketUpgrade(socket, error.status);
       diagnostic("yjs.connect_error", {boardId,code:error.code}, "warn");
       console.error("[board-yjs-connect]", error);
       // These errors occur only after an authorized board read. Provide a
       // terminal WebSocket reason without exposing stored data or SQL details.
       if (["YJS_RECOVERY_CONFLICT", "YJS_RECOVERY_INCOMPLETE"].includes(error.code)) {
-        wss.handleUpgrade(request, socket, head, ws => ws.close(4409, "Board recovery needs administrator review"));
+        wss.handleUpgrade(request, socket, head, ws => {
+          if (admission?.bind(ws)) {
+            ws.once('close', () => admissions.delete(admission));
+            ws.close(4409, "Board recovery needs administrator review");
+          }
+        });
       } else {
         socket.write("HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n"); socket.destroy();
       }
+    } finally {
+      admission?.finish();
+      if (admission && !admission.active) admissions.delete(admission);
     }
-  });
-  return { rooms, close: () => rooms.close() };
+  };
+  server.on('upgrade', upgrade);
+  return { rooms, close: () => { closed = true; server.off('upgrade', upgrade); for (const admission of admissions) admission.cancel(); admissions.clear(); rooms.close(); wss.close(); } };
 }

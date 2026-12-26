@@ -1,5 +1,6 @@
 export const translations = {
   "zh-TW": {
+    editorCollaborationLimited: "協作連線暫時超過配額，正在稍後重試。尚未確認的變更仍保留在此頁面，重新同步並確認儲存後才會標示為已儲存。",
     csrfOriginDenied: "目前網站來源未獲授權，請從正式網站入口重新開啟後再試。",
     resetHome: "OVERDRIVE 官網首頁",
     resetForgotTitle: "忘記密碼",
@@ -1113,6 +1114,7 @@ export const translations = {
     logoutFailed: "登出失敗。",
   },
   en: {
+    editorCollaborationLimited: "Collaboration capacity was exceeded. Retrying shortly. Unconfirmed changes remain on this page and will be marked as saved only after resynchronization and storage confirmation.",
     csrfOriginDenied:
       "This website origin is not authorized. Open the official website and try again.",
     resetHome: "OVERDRIVE home",

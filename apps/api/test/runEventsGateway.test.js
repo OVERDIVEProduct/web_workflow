@@ -5,6 +5,7 @@ import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
 import { attachRunEventsGateway } from '../src/runEventsGateway.js';
 import { RunStore } from '../src/runStore.js';
+import { WebSocketQuotas } from '../src/webSocketQuotas.js';
 const origin = 'http://localhost:5173';
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 async function until(fn) {
@@ -28,12 +29,13 @@ async function harness(t, settings = {}) {
   function open(path, message, cookie='viewer', requestOrigin=origin) {
     const ws=new WebSocket(`ws://127.0.0.1:${server.address().port}${path}`, {headers:{origin:requestOrigin,cookie}});
     sockets.push(ws);
-    const events=[]; let closeCode;
+    const events=[]; let closeCode, httpStatus;
     ws.on('error',()=>{});
+    ws.on('unexpected-response', (_request, response) => { httpStatus=response.statusCode; response.resume(); ws.terminate(); });
     ws.on('open',()=>ws.send(JSON.stringify({type:'subscribe',...message})));
     ws.on('message',data=>events.push(JSON.parse(data)));
     ws.on('close',code=>{closeCode=code;});
-    return {ws,events,code:()=>closeCode};
+    return {ws,events,code:()=>closeCode,status:()=>httpStatus};
   }
   return {boardStore,localStore,denied,gateway,open};
 }
@@ -47,7 +49,7 @@ test('board stream coalesces updates, excludes other boards, sends no results, a
   const a=h.open('/api/boards/A/run-events',{}), b=h.open('/api/boards/B/run-events',{},'other');
   const no=h.open('/api/boards/B/run-events',{}), bad=h.open('/api/boards/A/run-events',{},'viewer','https://evil.test');
   await until(()=>a.events.some(e=>e.type==='run.ready')&&b.events.some(e=>e.type==='run.ready')&&no.code()&&bad.code());
-  assert.equal(no.code(),4403); assert.equal(bad.code(),1006);
+  assert.equal(no.code(),1006, 'unauthorized readers are rejected before WebSocket upgrade'); assert.equal(bad.code(),1006);
   const id=begin(h.boardStore,{kind:'account',id:'owner',boardId:'A'});
   for(let i=0;i<30;i++)h.boardStore.update(id,{status:'running',nodeRuns:[{nodeId:'n',outputItemsByPort:{main:[{json:{secret:'PRIVATE'}}]}}]});
   await until(()=>a.events.some(e=>e.type==='run.invalidate'));
@@ -75,7 +77,7 @@ test('local stream requires owner session, filters run IDs, reconnects and recei
 });
 test('24 concurrent board readers receive one bounded signal; unauthorized capacity rejected',async t=>{
   const h=await harness(t,{maxPerBoard:24});
-  const clients=Array.from({length:24},()=>h.open('/api/boards/A/run-events',{}));
+  const clients=Array.from({length:24},(_,i)=>h.open('/api/boards/A/run-events',{},`viewer-${i}`));
   await until(()=>clients.every(c=>c.events.some(e=>e.type==='run.ready')));
   const extra=h.open('/api/boards/A/run-events',{});
   await until(()=>extra.code()); assert.equal(extra.code(),1006);
@@ -84,4 +86,31 @@ test('24 concurrent board readers receive one bounded signal; unauthorized capac
   await until(()=>clients.every(c=>c.events.some(e=>e.type==='run.invalidate')));
   assert(clients.every(c=>c.events.filter(e=>e.type==='run.invalidate').length===1));
   await until(()=>clients.every(c=>c.events.some(e=>e.type==='run.heartbeat')));
+});
+
+test('run account quota rejects a ninth stream, preserves another account and recovers a released slot', async t => {
+  const quotas = new WebSocketQuotas();
+  const h = await harness(t, { quotas });
+  const readers = Array.from({ length: 8 }, () => h.open('/api/boards/A/run-events', {}));
+  await until(() => readers.every(reader => reader.events.some(event => event.type === 'run.ready')));
+  const excess = h.open('/api/boards/A/run-events', {});
+  const other = h.open('/api/boards/A/run-events', {}, 'other');
+  await until(() => excess.status() && other.events.some(event => event.type === 'run.ready'));
+  assert.equal(excess.status(), 429);
+  readers[0].ws.terminate(); await until(() => quotas.snapshot().connections === 8);
+  const replacement = h.open('/api/boards/A/run-events', {});
+  await until(() => replacement.events.some(event => event.type === 'run.ready'));
+  assert(other.ws.readyState === WebSocket.OPEN);
+});
+
+test('local run owner quotas span run IDs and cannot be bypassed by a forged owner key', async t => {
+  const h = await harness(t, { quotas: new WebSocketQuotas({ runPerAccount: 1 }) });
+  const sessionKey = randomUUID(), id = begin(h.localStore, { kind: 'local', id: sessionKey });
+  const a = h.open('/api/run-events/local', { runId: id, sessionKey });
+  await until(() => a.events.some(event => event.type === 'run.ready'));
+  const excess = h.open('/api/run-events/local', { runId: id, sessionKey });
+  const forged = h.open('/api/run-events/local', { runId: id, sessionKey: randomUUID() });
+  await until(() => excess.code() && forged.code());
+  assert.equal(excess.code(), 1013); assert.equal(forged.code(), 4403);
+  assert.equal(excess.events.length, 0); assert(a.ws.readyState === WebSocket.OPEN);
 });

@@ -23,6 +23,12 @@ test('slow peer queued bytes are bounded without blocking healthy peer',()=>{
   assert.equal(sendCollaborationFrame(healthy,new Uint8Array(5)),true);assert.equal(healthy.sent,1);
 });
 
+test('outbound limit includes the frame about to be sent', () => {
+  const socket = new Socket(); socket.bufferedAmount = 16 * 1024 * 1024 - 2;
+  assert.equal(sendCollaborationFrame(socket, new Uint8Array(3)), false);
+  assert(socket.terminated); assert.equal(socket.sent, 0);
+});
+
 test('idle board and demo connections survive the y-websocket watchdog without presence or document changes', t => {
   t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
   class Client extends Socket {

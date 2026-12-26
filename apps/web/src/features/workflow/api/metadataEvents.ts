@@ -10,7 +10,7 @@ export function createMetadataSubscription({url,accountId,isCurrent,onInvalidati
   const seen=new Set<string>();
   const active=()=>!disposed&&isCurrent();
   const state=(value:boolean)=>{if(ready!==value){ready=value;onReady(value);}};
-  function retry(){if(!active())return;clearTimeout(timer);timer=setTimeout(connect,Math.min(10000,retryMs*2**Math.min(attempt++,4)));}
+  function retry(){if(!active())return;clearTimeout(timer);timer=setTimeout(connect,Math.min(10000,retryMs*2**Math.min(attempt++,4))+Math.random()*Math.min(250,retryMs));}
   function connect(){if(!active())return;let ws:WebSocket;try{ws=makeSocket(url);}catch{retry();return;}socket=ws;
     const valid=()=>active()&&socket===ws;
     watch=setTimeout(()=>{if(valid()&&!ready)ws.close();},10000);

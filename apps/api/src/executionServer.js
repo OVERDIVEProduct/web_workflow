@@ -1,5 +1,6 @@
 import { withRequestDiagnostics, flushDiagnostics, diagnostic, observeServer } from "./diagnostics/log.js";
 import { attachRunEventsGateway } from "./runEventsGateway.js";
+import { processWebSocketQuotas } from './webSocketQuotas.js';
 import { authorizeBoardSession } from "./accountSessions.js";
 import { createMetadataFeed } from "./metadataFeed.js";
 import { readJsonBody } from "./readJsonBody.js";
@@ -263,6 +264,7 @@ if (!offlineExecutionDev) {
   catch (error) { diagnostic("database.startup_error", {code:error.code}, "error"); await mysqlPool.end(); throw error; }
 }
 const runEvents = attachRunEventsGateway(server, {
+  quotas: processWebSocketQuotas,
   boardStore: boardRuns, localStore: runs, allowedOrigins: boardExecutionOrigins,
   localAllowed: request => allowsLocalExecutionDev(process.env, request),
   authorize: async (request, boardId, expected) => {
