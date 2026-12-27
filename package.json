@@ -41,6 +41,8 @@
     "test:password-reset": "node --test apps/api/test/passwordReset.test.js apps/api/test/passwordResetSmtp.test.js",
     "test:password-reset:mysql": "node --test apps/api/test/passwordReset.mysql.test.js",
     "test:csrf": "node --test apps/api/test/requestOrigin.test.js apps/api/test/csrf.http.test.js",
+    "test:avatars": "node --test --test-concurrency=1 apps/api/test/accountAvatar.test.js apps/api/test/avatarResources.test.js apps/api/test/boardHttpApi.test.js apps/web/test/avatar-errors.test.mjs apps/web/test/defaultAvatar.test.mjs",
+    "test:avatars:browser": "node apps/web/test/browser/avatar-upload.browser.mjs",
     "test:csrf:mysql": "node --test apps/api/test/csrf.mysql.test.js",
     "test:cookies": "node --test apps/api/test/cookies.test.js apps/api/test/cookieLaunchers.test.js",
     "test:cookies:mysql": "node --test apps/api/test/cookies.mysql.test.js",

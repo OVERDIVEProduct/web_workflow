@@ -1,0 +1,1 @@
+export const avatarLimits: Readonly<{ inputBytes: number; requestBytes: number; width: number; height: number; pixels: number; outputEdge: number; outputBytes: number; timeoutMs: number; concurrency: number; queue: number; memoryBytes: number; cpuSeconds: number }>;

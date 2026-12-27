@@ -3,6 +3,7 @@ import { csrfAwareFetch as fetch } from '../../security/csrf.ts';
 import { accountSessionRevision, advanceAccountSessionRevision, confirmAccountSession, invalidateAccountSession, markAccountSessionUnavailable } from '../accountSessionStore.ts';
 import { getPreferences } from '../../preferences/preferences.ts';
 import { t } from '../../preferences/translations.ts';
+import { AvatarUploadError } from '../avatarErrors';
 
 export const accountNameKey = 'overdrive:registered-display-name';
 export const accountAvatarVersionKey = 'overdrive:registered-avatar-version';
@@ -240,10 +241,25 @@ export async function signOutAccount() {
   clearRegisteredAccountDetails();
 }
 
+function isCompleteAccountProfile(value: unknown): value is AccountProfile {
+  if (!value || typeof value !== 'object') return false;
+  const profile = value as Partial<AccountProfile>;
+  return typeof profile.id === 'string' && !!profile.id && typeof profile.email === 'string' && !!profile.email &&
+    typeof profile.displayName === 'string' && !!profile.displayName &&
+    typeof profile.hasAvatar === 'boolean' && typeof profile.hasPassword === 'boolean';
+}
+
 export async function saveAccountProfile(displayName: string) {
+  const expectedId = getRegisteredAccountId();
   const revision = advanceAccountSessionRevision();
-  const profile = await accountRequest<AccountProfile>('/api/account/profile', 'PUT', { displayName });
+  let profile: unknown = await accountRequest<unknown>('/api/account/profile', 'PUT', { displayName });
   assertAccountSessionRevision(revision);
+  // Older API versions return only id/email/name. Never interpret omitted flags as false.
+  if (!isCompleteAccountProfile(profile)) profile = await accountRequest<unknown>('/api/account/profile');
+  assertAccountSessionRevision(revision);
+  if (!isCompleteAccountProfile(profile)) throw new Error(t(getPreferences().language, 'profileSaveFailed'));
+  if (expectedId && profile.id !== expectedId) throw new DOMException(t(getPreferences().language, 'accountSessionChanged'), 'AbortError');
+  cacheAvatarState(profile);
   saveAccountDetails(profile);
   confirmAccountSession(profile);
   return profile;
@@ -256,15 +272,22 @@ export function changeAccountPassword(payload: { currentPassword?: string; newPa
 function readFileAsDataUrl(file: File) {
   return new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
-    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new Error('無法讀取圖片。'));
-    reader.onerror = () => reject(new Error('無法讀取圖片。'));
+    reader.onload = () => typeof reader.result === 'string' ? resolve(reader.result) : reject(new AvatarUploadError('AVATAR_READ_FAILED'));
+    reader.onerror = () => reject(new AvatarUploadError('AVATAR_READ_FAILED'));
+    reader.onabort = () => reject(new AvatarUploadError('AVATAR_READ_FAILED'));
     reader.readAsDataURL(file);
   });
 }
 
 export async function uploadAccountAvatar(file: File) {
+  const revision = accountSessionRevision();
   const dataUrl = await readFileAsDataUrl(file);
-  const result = await accountRequest<{ ok: true }>('/api/account/avatar', 'PUT', { dataUrl });
+  assertAccountSessionRevision(revision);
+  const response = await fetch(`${apiBaseUrl}/api/account/avatar`, { method: 'PUT', credentials: 'include',
+    headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ dataUrl }) });
+  const result = await response.json().catch(() => null) as { ok?: boolean; code?: string } | null;
+  assertAccountSessionRevision(revision);
+  if (!response.ok || result?.ok !== true) throw new AvatarUploadError(typeof result?.code === 'string' ? result.code : 'AVATAR_UPLOAD_FAILED');
   localStorage.setItem(accountAvatarVersionKey, String(Date.now()));
   window.dispatchEvent(new Event(accountChanged));
   return result;

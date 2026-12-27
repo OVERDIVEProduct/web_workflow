@@ -4,6 +4,8 @@ gir# Docker 部署與資料管理
 
 瀏覽器安全標頭、防嵌入、CSP Report-Only、可信 HTTPS 轉址及短期 HSTS 的來源設定、產生／驗證、部署與回退步驟見 [瀏覽器安全標頭](../docs/browser-security-headers.md)。部署前須依實際入口確認 `infra/nginx/browser-security.settings.json` 的第一個公開 origin，產生設定並通過 `nginx -t`；不要把隔離測試當作線上驗收通過。
 
+頭像完整解碼、Sharp 原生依賴及作業系統資源限制見 [頭像上傳安全](../docs/avatar-security.md)。更新後須重建 backend 映像，保留 `/usr/bin/prlimit`；此限制不修改資料庫結構或既有頭像。
+
 OVERDRIVE 使用獨立的 `overdrive` Compose 專案。Docker 版的網站與 MySQL 僅綁定本機，分別使用 `8088` 和 `3307`。Windows 開發模式可使用 `5173`，但應指向已確認為 S14 的隔離資料庫；不得把正式舊庫當成測試庫。
 
 以下 PowerShell 指令都從專案根目錄執行。

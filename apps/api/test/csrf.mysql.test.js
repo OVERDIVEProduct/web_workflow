@@ -8,6 +8,8 @@ import { randomUUID, createHash, createHmac } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { schemaContract, schemaChecksum } from '../src/schemaContract.js';
 import { withTemporaryMysql, tools84, dataProof } from '../../../scripts/database/local-backup.mjs';
+import sharp from 'sharp';
+import { createAccountSession, accountSessionCookie } from '../src/accountSessions.js';
 
 const skip=process.env.npm_lifecycle_event!=='test:csrf:mysql'&&process.env.S14_LOCAL_MIGRATION_TEST!=='1';
 const origin='https://app.example.test';
@@ -86,14 +88,39 @@ test('actual API enforces CSRF before side effects and preserves valid account/O
         assert.equal(smtpConnections,0);
       });
       await t.test('valid profile, password, avatar and onboarding updates still work',async()=>{
-        assert.equal((await send('/api/account/profile',{method:'PUT',cookie,body:{displayName:'Updated'}})).status,200);
+        const initialProfile=await send('/api/account/profile',{method:'PUT',cookie,body:{displayName:'Updated'}});
+        assert.equal(initialProfile.status,200);
+        assert.deepEqual(await initialProfile.json(),{id,email,displayName:'Updated',hasPassword:true,hasAvatar:false});
         assert.equal((await send('/api/account/password',{method:'PUT',cookie,body:{currentPassword:password,newPassword:'ChangedPassword1',confirmPassword:'ChangedPassword1'}})).status,200);
-        const dataUrl='data:image/png;base64,'+Buffer.from([137,80,78,71,13,10,26,10,1]).toString('base64');
+        const image=await sharp({create:{width:2,height:2,channels:4,background:'#ffcc00'}}).png().toBuffer();
+        const dataUrl='data:image/png;base64,'+image.toString('base64');
         assert.equal((await send('/api/account/avatar',{method:'PUT',cookie,body:{dataUrl}})).status,200);
         assert.equal((await send(`/api/account/onboarding?account=${id}`,{method:'PUT',cookie,body:{action:'home'}})).status,200);
         const [[account]]=await db.execute('SELECT display_name,avatar_mime_type,onboarding_stage FROM user_accounts WHERE id=?',[id]);
-        assert.deepEqual({...account},{display_name:'Updated',avatar_mime_type:'image/png',onboarding_stage:'create'});
+        assert.deepEqual({...account},{display_name:'Updated',avatar_mime_type:'image/webp',onboarding_stage:'create'});
+        const uploaded=await send('/api/account/avatar',{method:'GET',cookie});
+        assert.equal(uploaded.status,200);assert.equal(uploaded.headers.get('content-type'),'image/webp');
+        const uploadedBytes=Buffer.from(await uploaded.arrayBuffer());
+        assert.equal((await sharp(uploadedBytes).metadata()).format,'webp');
+        const renamed=await send('/api/account/profile',{method:'PUT',cookie,body:{displayName:'Avatar retained'}});
+        assert.equal(renamed.status,200);
+        const completeProfile={id,email,displayName:'Avatar retained',hasPassword:true,hasAvatar:true};
+        assert.deepEqual(await renamed.json(),completeProfile);
+        assert.deepEqual(await (await send('/api/account/profile',{method:'GET',cookie})).json(),completeProfile);
+        const fakeDataUrl='data:image/png;base64,'+Buffer.from([137,80,78,71,13,10,26,10,1]).toString('base64');
+        const rejected=await send('/api/account/avatar',{method:'PUT',cookie,body:{dataUrl:fakeDataUrl}});
+        assert.equal(rejected.status,400);assert.equal((await rejected.json()).code,'AVATAR_INVALID_IMAGE');
+        const [[unchanged]]=await db.execute('SELECT avatar_data,avatar_mime_type FROM user_accounts WHERE id=?',[id]);
+        assert.deepEqual(unchanged.avatar_data,uploadedBytes);assert.equal(unchanged.avatar_mime_type,'image/webp');
         assert.equal((await send('/api/account/profile',{method:'PUT',body:{displayName:'unauthenticated'}})).status,401);
+      });
+      await t.test('profile save explicitly preserves false flags for passwordless accounts without avatars',async()=>{
+        const googleId=randomUUID(),googleEmail=randomUUID()+'@example.test';
+        await db.execute('INSERT INTO user_accounts(id,email,display_name) VALUES(?,?,?)',[googleId,googleEmail,'Google fixture']);
+        const session=await createAccountSession(db,googleId);
+        const result=await send('/api/account/profile',{method:'PUT',cookie:accountSessionCookie+'='+session.token,body:{displayName:'Google renamed'}});
+        assert.equal(result.status,200);
+        assert.deepEqual(await result.json(),{id:googleId,email:googleEmail,displayName:'Google renamed',hasPassword:false,hasAvatar:false});
       });
       await t.test('OAuth redirects remain usable; bad state and the retired GET cannot establish sessions',async()=>{
         const started=await send('/auth/google',{method:'GET',source:null});assert.equal(started.status,302);
