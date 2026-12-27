@@ -1,7 +1,8 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { createContext, useContext, type ReactNode } from "react";
 import type { WorkflowNode } from "../types/workflow";
-import { getNodeDefinition } from "./registry";
+import { getNodeDefinition, getNodeDisplayLabel } from "./registry";
+import { usePreferences } from "../../preferences/preferences";
 
 const stickyNoteName = "便條紙";
 
@@ -13,9 +14,11 @@ export function WorkflowNodeVisual({ kind, state, title, children }: {
   kind: string; state: string; title?: string; children?: ReactNode;
 }) {
   const definition = getNodeDefinition(kind);
-  return <div className="workflow-node" data-kind={kind} data-state={state} title={title}>
+  const { language } = usePreferences();
+  const displayName = getNodeDisplayLabel(kind, title ?? definition?.displayName, language);
+  return <div className="workflow-node" data-kind={kind} data-state={state} title={displayName}>
     <span className="workflow-node-icon" aria-hidden="true" style={{ maskImage: `url(/images/editor/node-${definition?.icon ?? kind}.svg)` }} />
-    <div className="workflow-node-label">{kind === "stickyNote" ? stickyNoteName : definition?.displayName ?? "Node"}</div>
+    <div className="workflow-node-label">{kind === "stickyNote" ? stickyNoteName : displayName}</div>
     {children}
   </div>;
 }

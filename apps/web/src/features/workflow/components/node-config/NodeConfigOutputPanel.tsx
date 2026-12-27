@@ -6,7 +6,7 @@ import NodeDataViewer, { type ViewerItem } from "../NodeDataViewer";
 import { validViewerItems } from "../data-viewer/dataViewerUtils";
 import type { RunEntry } from "./nodeConfigTypes";
 import { usePreferences } from "../../../preferences/preferences";
-import { t } from "../../../preferences/translations";
+import { t, workflowStatus } from "../../../preferences/translations";
 import { resultSummary, runMessage } from "../executionResults";
 
 type Props = {
@@ -63,22 +63,22 @@ export default function NodeConfigOutputPanel(props: Props) {
     }
   };
   function emptyText() {
-    if (running || executionBusy) return t(language, "nodeRunning");
+    if (running || executionBusy) return t(language, "workflowNodeRunning");
     if (error) return t(language, "runNotStarted");
     if (currentRun?.status === "success") return t(language, "invalidRunData");
-    if (currentRun?.status === "cancelled" || targetStatus === "cancelled") return t(language, "runCancelled");
-    if (executionError || currentRun?.status === "failed" || targetStatus === "failed") return t(language, "runFailed");
+    if (currentRun?.status === "cancelled" || targetStatus === "cancelled") return t(language, "workflowRunCancelled");
+    if (executionError || currentRun?.status === "failed" || targetStatus === "failed") return t(language, "workflowRunNoResult");
     if (targetStatus === "expired") return t(language, "resultExpired");
     if (targetStatus === "partial") return t(language, "outsideRun");
-    if (targetStatus === "success") return t(language, "nodeNotReached");
-    return t(language, "testToSeeResult");
+    if (targetStatus === "success") return t(language, "workflowNoDataReached");
+    return kind === "manualTrigger" ? t(language, "workflowTestForInitialData") : t(language, "workflowTestForResult");
   }
   const ports = kind === "if" ? ["true", "false"] : kind === "filter" ? ["main", "discarded"] : [];
   return (
     <aside className="nce-output">
       <div className="nce-column-head">
-        OUTPUT {kind === "output" ? "(終點接收資料)" : ""} <span>{currentRun?.durationMs ?? "—"} ms · {currentRun?.status || "未執行"}</span>
-        <button type="button" className="nce-panel-action" onClick={() => panels.setFocus(panels.focus === "output" ? null : "output")}>{panels.focus === "output" ? "恢復" : "最大化"}</button>
+        OUTPUT {kind === "output" ? t(language, "workflowOutputFinalInput") : ""} <span>{currentRun?.durationMs ?? "—"} ms · {currentRun?.status ? workflowStatus(language, currentRun.status) : t(language, "workflowNotExecuted")}</span>
+        <button type="button" className="nce-panel-action" onClick={() => panels.setFocus(panels.focus === "output" ? null : "output")}>{t(language, panels.focus === "output" ? "workflowRestore" : "workflowMaximize")}</button>
         {canPin && <button type="button" className="nce-panel-action nce-pin-data" disabled={!onPinData || running || executionBusy || (!pinnedData && !pinnable)} onClick={pinnedData ? unpin : pinCurrentRun}>
           {pinnedData ? <PinOff size={13} aria-hidden="true" /> : <Pin size={13} aria-hidden="true" />}
           {t(language, pinnedData ? "unpinResult" : "pinResult")}
@@ -88,15 +88,15 @@ export default function NodeConfigOutputPanel(props: Props) {
       {pinnedData && <p className="nce-pin-status" role="status">{t(language, "pinnedNotice")}</p>}
       {pinError && <p className="nce-pin-error" role="alert">{pinError}</p>}
       {runs.length > 0 && <select className="nce-run-select nce-field-control" aria-label="OUTPUT Run" value={currentRun?.id || ""} onChange={(event) => onSelectRun(event.target.value)}>
-        {!currentRun && <option value="">尚無選定 Run</option>}
-        {currentRun && <option value="">自動選擇目前 Run</option>}
-        {runs.map((run, index) => <option key={run.id} value={run.id}>{index + 1} of {runs.length} ({run.inputItems.length} input items) · {run.status} · {run.id.slice(0, 8)}{run.reused ? " · 快取" : ""}</option>)}
+        {!currentRun && <option value="">{t(language, "workflowNoRunSelected")}</option>}
+        {currentRun && <option value="">{t(language, "workflowAutoSelectRun")}</option>}
+        {runs.map((run, index) => <option key={run.id} value={run.id}>{index + 1} of {runs.length} ({run.inputItems.length} input items) · {workflowStatus(language, run.status)} · {run.id.slice(0, 8)}{run.reused ? ` · ${t(language, "workflowCached")}` : ""}</option>)}
       </select>}
       {currentRun && <p className="nce-viewer-context">
         {[resultSummary(language, kind, currentRun), currentRun.reused && t(language, "reusedResult"),
           currentRun.usedPinnedData && t(language, "usedPinnedResult"), currentRun.id.slice(0, 8)].filter(Boolean).join(" · ")}
       </p>}
-      {stale && <p className="nce-viewer-stale" role="status">Stale：此 OUTPUT 為先前結果，請重新執行後再釘選。</p>}
+      {stale && <p className="nce-viewer-stale" role="status">{t(language, "workflowStaleOutput")}</p>}
       <div className="nce-output-messages">
         {(error || executionError) && <p role="alert" className="nce-error-banner">{error || executionError}</p>}
         {stepError && stepError !== (error || executionError) && <p role="alert" className="nce-error-banner">{stepError}</p>}
