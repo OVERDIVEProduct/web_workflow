@@ -13,6 +13,7 @@ export default defineConfig({
     proxy: {
       '^/api/(?:webhooks/|boards/[^/]+/trigger(?:\\?|$))': { target: executionApiTarget },
       '^/api/boards/[^/]+/discord-connections(?:\\?|$)': { target: executionApiTarget },
+      '^/api/boards/[^/]+/schedule(?:\\?|$)': { target: executionApiTarget },
       '^/api/boards/[^/]+/run-events$': { target: executionApiTarget, ws: true },
       '^/api/run-events/local$': { target: executionApiTarget, ws: true },
       // Board runs require server-verified ACL/session, including authorized tunnel clients.

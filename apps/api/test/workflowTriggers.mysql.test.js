@@ -292,7 +292,7 @@ test('workflow triggers with isolated MySQL, member sessions and execution serve
         assert.equal((await invalid.json()).code, 'DISCORD_MEMBER_NOT_FOUND');
         await edit({ action: 'delete' });
       });
-      await t.test('channel alerts require matching consent for steps, manual runs and Webhook activation', async () => {
+      await t.test('channel alerts require matching consent for steps, manual runs, Webhooks and schedules', async () => {
         const settings = await create('Discord broadcasts', workflow('manualTrigger', {}));
         const endpoint = settings.path + '/discord-connections';
         for (const mentionMode of ['here', 'everyone']) {
@@ -341,6 +341,49 @@ test('workflow triggers with isolated MySQL, member sessions and execution serve
           assert.deepEqual(await resultEvent(auto.path, delivered.runId), { sent: 1, items: 1 });
           const paused = await request(auto.control, { as: owner, body: { enabled: false, activationId: active.activationId } });
           await checkConsent(auto.control, { ...auto.enable, activationId: paused.activationId });
+          // Keep the node ID while replacing the start. Neither an old URL nor
+          // a stale settings tab may control the new schedule.
+          const schedulePath = auto.path + '/schedule';
+          await request(schedulePath, { as: owner, body: { enabled: false, activationId: paused.activationId } }, 409);
+          graph.data.nodes[0].type = 'scheduleTrigger';
+          graph.data.nodes[0].data.config = { frequency: 'minutes', interval: 15, timeZone: 'Asia/Taipei' };
+          const saved = await service.saveModule(auto.id, graph, 1, actor);
+          await assertTriggerCleared(auto.id);
+          const enable = { ...auto.enable, expectedVersion: {
+            boardRevision: saved.boardRevision, workflowRevision: saved.moduleRevision,
+          } };
+          await checkConsent(schedulePath, enable);
+          await request(schedulePath, { as: editor, body: { ...enable, ...ack } }, 400);
+          const scheduled = await request(schedulePath, { as: owner, body: { ...enable, ...ack } });
+          await request(auto.control, { as: owner, body: { action: 'createCredential', name: 'Stale' } }, 409);
+          await request(active.webhookPath, { body: {}, headers: { authorization: 'Bearer ' + active.token } }, 404);
+          assert.equal((await request(schedulePath, { as: owner })).activationId, scheduled.activationId);
+
+          // Make only this private fixture overdue. A real process restart must
+          // restore the consent, send to the mock receiver and share the receipt.
+          await db.execute(`UPDATE board_modules SET data_json=JSON_SET(data_json,'$.nextAt',?)
+            WHERE board_id=? AND module_type='workflow-trigger'`, [Date.now() - 1000, auto.id]);
+          await restart();
+          let state;
+          for (let i = 0; i < 100; i++) {
+            state = await request(schedulePath, { as: owner });
+            if (state.events[0]?.status === 'success') break;
+            await wait(80);
+          }
+          assert.equal(state.events.length, 1);
+          assert.equal(state.events[0].status, 'success');
+          assert.deepEqual(await resultEvent(auto.path, state.events[0].runId), { sent: 1, items: 1 });
+
+          graph.data.nodes[0].type = 'webhookTrigger';
+          graph.data.nodes[0].data.config = { method: 'POST' };
+          const reverted = await service.saveModule(auto.id, graph, saved.moduleRevision, actor);
+          await assertTriggerCleared(auto.id);
+          const restored = await request(auto.control, { as: owner, body: { ...auto.enable, ...ack,
+            expectedVersion: { boardRevision: reverted.boardRevision, workflowRevision: reverted.moduleRevision } } });
+          assert.notEqual(restored.webhookPath, active.webhookPath);
+          await request(schedulePath, { as: owner, body: { enabled: false, activationId: scheduled.activationId } }, 409);
+          assert.equal((await request(auto.control, { as: owner })).activationId, restored.activationId);
+          await request(auto.control, { as: owner, body: { enabled: false, activationId: restored.activationId } });
           await request(endpoint, { as: owner, body: { action: 'delete', expectedAccountId: owner.id,
             id: connection.id, revision: connection.revision } });
         }

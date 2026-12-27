@@ -139,7 +139,7 @@ test("public API retains the eight other executable types and rejects unsupporte
     assert.equal(result.body.status, "success", entry.type);
   }
 
-  for (const type of ["unknownNode", "webhookTrigger", "discord"]) {
+  for (const type of ["unknownNode", "webhookTrigger", "scheduleTrigger", "discord"]) {
     const unsupported = node("unknown", type);
     const badStep = await request("/api/public/steps", { node: unsupported, inputItems: [input] });
     assert.equal(badStep.status, 400, type);

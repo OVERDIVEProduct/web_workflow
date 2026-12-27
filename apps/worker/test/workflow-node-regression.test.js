@@ -13,6 +13,7 @@ const fakeFetch = async url => new Response(JSON.stringify({id:Number(new URL(ur
 const cases = [
  ['manualTrigger',{initialItems:rows},[],{main:rows}],
  ['webhookTrigger',{method:'POST'},[],{main:[{method:'POST',body:{id:7}}]}],
+ ['scheduleTrigger',{frequency:'daily',time:'08:15',timeZone:'Asia/Taipei'},[],{main:[{scheduledAt:'2026-01-01T00:15:00Z',timeZone:'Asia/Taipei'}]}],
  ['discord',{connectionId:'0234aef2-5357-4952-a112-958e42b84d28',content:'ID {{$json.id}}'},rows,{main:[{sent:1,items:3}]}],
  ['httpRequest',{url:'https://httpbin.org/anything',method:'GET',query:[{name:'id',value:'{{$json.id}}',valueMode:'expression'}]},rows,{main:[{id:1},{id:2},{id:3}]}],
  ['filter',{field:'active',operator:'eq',value:true},rows,{main:rows.slice(1),discarded:rows.slice(0,1)}],
@@ -26,8 +27,8 @@ const cases = [
 for (const [type,config,input,expected] of cases) {
  test(`S10 ${type}: Step and Workflow agree on data and port contract`,async()=>{
   const node=n('subject',type,config);
-  const trigger=type==='manualTrigger'||type==='webhookTrigger';
-  const triggerData=type==='webhookTrigger' ? expected.main[0] : undefined;
+  const trigger=['manualTrigger','webhookTrigger','scheduleTrigger'].includes(type);
+  const triggerData=trigger && type!=='manualTrigger' ? expected.main[0] : undefined;
   const options={fetchImpl:fakeFetch,triggerData,sendDiscord:async()=>{}};
   const step=await runNodeStep(node,items(...input),options);
   assert.equal(step.status,'success',step.error);assert.deepEqual(jsonPorts(step),expected);

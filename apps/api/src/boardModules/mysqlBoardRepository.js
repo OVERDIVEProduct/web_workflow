@@ -184,7 +184,10 @@ export class MysqlBoardRepository {
     if (current) {
       if (changesAutomation(current.data, data)) {
         const next = automaticStart(data);
-        if (!next || next.id !== automaticStart(current.data).id) {
+        const previous = automaticStart(current.data);
+        // Keep a stable endpoint only while editing the same Webhook node.
+        // A schedule or a change of trigger type requires fresh activation.
+        if (next?.type !== 'webhookTrigger' || previous.type !== next.type || previous.id !== next.id) {
           await removeTrigger(connection, boardId);
         } else {
           const state = triggerState((await this.getModule(connection, boardId, TRIGGER_MODULE))?.data);
