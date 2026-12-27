@@ -46,6 +46,31 @@ test('Webhook body, repeated query and application header map via Set to Discord
     { requestId: 'ab-12', district: '大安區', station: '師大公園' });
 });
 
+test('a scheduled event reaches Discord and Output without carrying over preview data', async () => {
+  const triggerData = { scheduledAt: '2026-06-07T06:00:00.000Z', timeZone: 'Asia/Taipei' };
+  const graph = {
+    id: 'schedule-notification',
+    nodes: [
+      { id: 'clock', type: 'scheduleTrigger', data: {
+        config: { frequency: 'hours', interval: 1, timeZone: triggerData.timeZone },
+      } },
+      discord({ format: 'text', title: '', content: '{{$json.scheduledAt}} {{$json.timeZone}}',
+        showRank: false, showTime: false }),
+      { id: 'output', type: 'output' },
+    ],
+    edges: [edge('clock', 'notify'), edge('clock', 'output')],
+  };
+  const messages = [];
+  const run = await runWorkflow(graph, {
+    triggerId: 'clock', triggerData, usePinnedData: true,
+    sendDiscord: async (_id, payload) => messages.push(payload.content),
+  });
+  assert.equal(run.status, 'success', run.error);
+  assert.equal(run.usePinnedData, false);
+  assert.deepEqual(messages, [triggerData.scheduledAt + ' ' + triggerData.timeZone]);
+  assert.deepEqual(run.nodeRuns.find(node => node.nodeId === 'output').inputItems[0].json, triggerData);
+});
+
 test('YouBike HTTP data can send the top five without changing its Output branch', async () => {
   const stations = [11, 15, 3, 24, 7, 19].map((available, i) => ({
     sna: '測試站 ' + i, available_rent_bikes: available, available_return_bikes: 30 - available,

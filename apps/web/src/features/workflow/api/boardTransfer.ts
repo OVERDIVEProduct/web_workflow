@@ -7,7 +7,7 @@ import type { WorkflowEdge, WorkflowNode, TemplateGroup } from "../types/workflo
 export const BOARD_JSON_FORMAT = "overdrive.board";
 export const BOARD_JSON_SCHEMA_VERSION = 1;
 export const MAX_BOARD_JSON_BYTES = 8 * 1024 * 1024;
-const WORKFLOW_NODE_TYPES = new Set(["manualTrigger", "webhookTrigger", "httpRequest", "discord", "filter", "set", "sort", "limit", "if", "output", "splitOut"]);
+const WORKFLOW_NODE_TYPES = new Set(["manualTrigger", "webhookTrigger", "scheduleTrigger", "httpRequest", "discord", "filter", "set", "sort", "limit", "if", "output", "splitOut"]);
 const bearerToken = /\bBearer\s+[A-Za-z0-9._~+\/-]+=*/gi;
 const knownToken = /\b(?:sk|pk|ghp|gho|ghu|ghs|ghr|github_pat|xox[baprs])-[-A-Za-z0-9_]{12,}\b/g;
 

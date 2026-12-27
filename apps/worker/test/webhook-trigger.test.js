@@ -12,8 +12,10 @@ const graph = node => ({
   edges: [{ id: "edge", source: "start", target: "out" }],
 });
 
-test("manual and Webhook triggers are mutually exclusive, selected explicitly and reject inbound connections", () => {
-  const triggers = [start("manualTrigger", {}), start("webhookTrigger", webhook)];
+const schedule = { frequency: "hours", interval: 1, timeZone: "Asia/Taipei" };
+
+test("manual, Webhook and schedule triggers are mutually exclusive and reject inbound connections", () => {
+  const triggers = [start("manualTrigger", {}), start("webhookTrigger", webhook), start("scheduleTrigger", schedule)];
   for (const initial of triggers) {
     const flow = graph(initial);
     assert.deepEqual(validateGraph(flow, "start"), []);
@@ -123,6 +125,9 @@ test("retry never extends HTTP timeout, repeats unsafe writes, handles manual re
     [httpFlow(), received, 400], [httpFlow(), received, 429, "60"],
     [httpFlow(), { triggerId: "start" }, 502],
     [httpFlow("GET", 5000, start("manualTrigger", {})), { triggerId: "start" }, 504],
+    [httpFlow("GET", 5000, start("scheduleTrigger", schedule)), {
+      triggerId: "start", triggerData: { scheduledAt: "2026-01-01T00:00:00Z", timeZone: schedule.timeZone },
+    }, 503],
     [httpFlow("GET", 1000), received, 429, "2"],
   ]) {
     let calls = 0;

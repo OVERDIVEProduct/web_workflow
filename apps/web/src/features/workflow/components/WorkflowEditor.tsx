@@ -71,6 +71,7 @@ import SharedExecutionPanel from "./SharedExecutionPanel";
 import { useBoardRunSummaries, type BoardRunSummary } from "../api/useBoardRunSummaries";
 import { RunAction, RunHistoryMenu } from "./WorkflowRunControls";
 import { AutomaticTriggers } from "./AutomaticTriggers";
+import { ScheduleControls } from "./ScheduleControls";
 import {
   getRegisteredAccountId,
 } from "../../profile/api/registrationApi";
@@ -1213,6 +1214,7 @@ function WorkflowEditorContent({
   const [boardAccessError, setBoardAccessError] = useState("");
   const hasTrigger = nodes.some((node) => isTriggerNode(node.type));
   const automaticTrigger = nodes.find(node => isAutomaticTrigger(node.type));
+  const TriggerControls = automaticTrigger?.type === "scheduleTrigger" ? ScheduleControls : AutomaticTriggers;
   useEffect(() => {
     if (!hasTrigger) setCanvasError("");
   }, [hasTrigger]);
@@ -4709,7 +4711,7 @@ function WorkflowEditorContent({
                       />
                       {automaticTrigger && useBoardSnapshotExecution && canExecute && memberSession?.kind === "member" &&
                         canManageBoardSharing(authorizedMetadata?.accessRole) && (
-                        <AutomaticTriggers key={workflowId + automaticTrigger.id} boardId={workflowId} apiBase={API_BASE}
+                        <TriggerControls key={workflowId + automaticTrigger.id} boardId={workflowId} apiBase={API_BASE}
                           node={automaticTrigger} getExecutionVersion={getExecutionVersion} />
                       )}
                       <RunHistoryMenu runs={sharedRuns} selected={sharedRun?.id}

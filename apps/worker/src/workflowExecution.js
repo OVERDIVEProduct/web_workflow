@@ -21,7 +21,7 @@ export async function runWorkflow(graph, {
   fetchImpl = publicHttpFetch,
   sendDiscord,
   allowAnyHost = false,
-  usePinnedData = false,
+  usePinnedData: previewPins = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
   onEvent,
   immutableEventNodes = false,
@@ -29,22 +29,25 @@ export async function runWorkflow(graph, {
   runId = randomUUID(),
 } = {}) {
   const snapshot = clone(graph);
+  const validation = validateGraph(snapshot, triggerId);
+  if (validation.length) throw Error(validation.join("; "));
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const triggerType = nodes.get(triggerId).type;
+  const automatic = triggerType === "webhookTrigger" || triggerType === "scheduleTrigger";
+  const event = automatic ? clone(triggerData) : undefined;
+  // Live events must execute the downstream nodes even if a preview was pinned.
+  const usePinnedData = previewPins && event === undefined;
   if (usePinnedData) {
     const pinError = validatePinnedDataCollection(snapshot.nodes.map((node) => node.data?.pinnedData));
     if (pinError) throw Error(pinError);
   }
-  const validation = validateGraph(snapshot, triggerId);
-  if (validation.length) throw Error(validation.join("; "));
-  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
   const scope = targetNodeId ? planExecutionTarget(snapshot, triggerId, targetNodeId) : null;
   const edges = snapshot.edges
     .filter((edge) => !scope || (scope.has(edge.source) && scope.has(edge.target)))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  // A previous Webhook request must never be reused as input to a new run.
-  const webhook = nodes.get(triggerId).type === "webhookTrigger";
-  const event = webhook ? clone(triggerData) : undefined;
-  const fetchForRun = event === undefined ? fetchImpl : webhookFetch(fetchImpl);
-  const cached = scope && !webhook ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
+  const fetchForRun = triggerType === "webhookTrigger" && event !== undefined ? webhookFetch(fetchImpl) : fetchImpl;
+  // Previous request bodies and scheduled timestamps belong only to their original runs.
+  const cached = scope && !automatic ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
   const queued = [{ nodeId: triggerId, inputItems: [], sourceNodeRunId: null, sourceEdgeId: null }];
   const run = {
     id: runId,

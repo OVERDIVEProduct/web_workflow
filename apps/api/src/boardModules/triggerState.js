@@ -6,7 +6,7 @@ import { randomUUID } from 'node:crypto';
 export const TRIGGER_MODULE = 'workflow-trigger';
 
 export function automaticStart(graph) {
-  return graph?.nodes?.find(n => n.type === 'webhookTrigger');
+  return graph?.nodes?.find(n => n.type === 'webhookTrigger' || n.type === 'scheduleTrigger');
 }
 
 // Earlier activations used the same UUID for routing and version checks.
@@ -41,7 +41,7 @@ export async function removeTrigger(db, boardId) {
 }
 
 // Writers hold the board row FOR UPDATE, just like graph edits. Do not increment
-// boards.revision for credentials or delivery history updates.
+// boards.revision for credentials, timers or delivery history updates.
 export async function writeTrigger(db, boardId, state) {
   const json = JSON.stringify(state);
   await db.execute(

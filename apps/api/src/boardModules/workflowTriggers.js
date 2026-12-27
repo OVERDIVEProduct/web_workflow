@@ -69,7 +69,7 @@ export function createWorkflowTriggers({ pool, repository, acl, runStore, origin
       if (!workflow) rejectTrigger(404, 'WORKFLOW_NOT_FOUND');
       const graph = splitReactFlowBoardGraph(workflow.data).workflow;
       const node = automaticStart(graph);
-      if (!node || (current && (current.triggerId !== node.id || current.workflowId !== workflow.id)))
+      if (node?.type !== 'webhookTrigger' || (current && (current.triggerId !== node.id || current.workflowId !== workflow.id)))
         rejectTrigger(409, 'TRIGGER_CHANGED');
       const state = current ?? newSettings(session.id, workflow.id, node);
       if (input.action) {

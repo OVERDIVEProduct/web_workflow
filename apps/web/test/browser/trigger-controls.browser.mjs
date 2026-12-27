@@ -47,11 +47,13 @@ try {
   let state = { enabled: false };
   let method = "POST";
   let revision = 0;
+  let denyOrigin = false;
   let discord = false;
   await page.route("**/*", route => {
     const request = route.request();
     if (!request.url().startsWith(base)) return route.abort();
     if (request.url() !== base + "api/boards/test-board/trigger") return route.continue();
+    if (denyOrigin) return route.fulfill({ status: 403, json: { code: "CSRF_ORIGIN_DENIED" } });
     if (request.method() === "GET") return route.fulfill({ json: state });
     const body = request.postDataJSON();
     attempts.push(body);
@@ -184,6 +186,10 @@ try {
   await expect(dialog).toContainText("不含空白或逗號");
   await page.setViewportSize({ width: 375, height: 720 });
   assert.equal(await dialog.evaluate(element => element.scrollWidth <= element.clientWidth), true);
+  denyOrigin = true;
+  await button("重新整理").click();
+  await expect(dialog.getByRole("alert")).toContainText("目前網站來源未獲授權");
+  await expect(button("重新啟用")).toHaveCount(0);
   assert.deepEqual(errors, []);
   console.log("PASS activation, version-bound consent, one-time header, history, stale tab and Discord confirmation");
 } finally {

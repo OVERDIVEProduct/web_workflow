@@ -16,6 +16,7 @@ const assets = "/images/editor";
 const nodeTextKeys: Record<Exclude<WorkflowNodeKind, 'stickyNote'>, { name: TranslationKey; summary: TranslationKey }> = {
   manualTrigger: { name: 'nodeManualTrigger', summary: 'nodeManualTriggerSummary' },
   webhookTrigger: { name: 'nodeWebhookTrigger', summary: 'nodeWebhookTriggerSummary' },
+  scheduleTrigger: { name: 'nodeScheduleTrigger', summary: 'nodeScheduleTriggerSummary' },
   httpRequest: { name: 'nodeHttpRequest', summary: 'nodeHttpRequestSummary' },
   discord: { name: 'nodeDiscord', summary: 'discordNodeDescription' },
   filter: { name: 'nodeFilter', summary: 'nodeFilterSummary' },

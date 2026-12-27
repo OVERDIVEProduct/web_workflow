@@ -21,6 +21,9 @@ export default defineConfig({
       "^/api/boards/[^/]+/discord-connections(?:\\?|$)": {
         target: executionApiTarget,
       },
+      "^/api/boards/[^/]+/schedule(?:\\?|$)": {
+        target: executionApiTarget,
+      },
       "^/api/boards/[^/]+/run-events$": {
         target: executionApiTarget,
         ws: true,
