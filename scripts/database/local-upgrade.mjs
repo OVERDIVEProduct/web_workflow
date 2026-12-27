@@ -87,6 +87,20 @@ async function withSchemaLock(db, work) {
   finally { await db.query("DO RELEASE_LOCK('overdrive:schema')"); }
 }
 
+function printLaunchOptions(log) {
+  log([
+    '',
+    '在專案根目錄擇一啟動 OVERDRIVE / Choose one mode from the project root',
+    '  1. 本機開發 / Local development',
+    '     npm run dev:local',
+    '     預設網址 / Default URL  http://127.0.0.1:5173/',
+    '  2. Cloudflare 公開連線 / Public access via Cloudflare',
+    '     npm run dev:cloudflare',
+    '     開啟終端機顯示的 Frontend HTTPS 網址 / Open the HTTPS URL shown under Frontend.',
+    '     關閉 Cloudflare / Stop Cloudflare  npm run stop:cloudflare',
+  ].join('\n'));
+}
+
 export async function runLocal(db, options, {operation, uuid, confirm, log=console.log, backupBase}) {
   if (!['status','migrate'].includes(operation) || options.host!=='127.0.0.1' || options.database!=='overdrive' ||
       !Number.isInteger(options.port) || options.port<1024 || options.port>65535 || options.socketPath || options.multipleStatements) {
@@ -95,7 +109,11 @@ export async function runLocal(db, options, {operation, uuid, confirm, log=conso
   await db.query("SET SESSION time_zone='+00:00'");
   const plan = await localPlan(db,{port:options.port,uuid});
   printPlan(plan,log);
-  if (operation==='status' || plan.mode!=='ready') return plan.mode;
+  if (operation==='status') return plan.mode;
+  if (plan.mode!=='ready') {
+    if (plan.mode==='current' && !plan.warnings.length) printLaunchOptions(log);
+    return plan.mode;
+  }
   if (plan.warnings.length) throw Error('此連線僅允許檢查。');
   await requireMaintenanceAccess(db,plan.steps);
   for (const step of plan.steps) statementsFor(step);
@@ -103,7 +121,7 @@ export async function runLocal(db, options, {operation, uuid, confirm, log=conso
   if (!await confirm('請核對上方連線目標與 UUID，確認這是自己的個人開發庫，並關閉 API、Worker、Workbench 等連線。已完成並開始備份與隔離演練？','y')) return 'cancelled';
   if (plan.risk==='medium' && !await confirm('已核對欄位修改、相依程式及資料影響，繼續演練？','y')) return 'cancelled';
   const tools = tools84();
-  return withSchemaLock(db,async()=>{
+  const result = await withSchemaLock(db,async()=>{
     await samePlan(db,target,plan);
     await requireStoppedWriters(db);
     const before = await dataProof(db,plan.source);
@@ -152,4 +170,11 @@ export async function runLocal(db, options, {operation, uuid, confirm, log=conso
       throw err;
     }
   });
+  if (result==='applied') {
+    log('請先用應用帳號複查，確認 UUID 相同且已是目前版本。');
+    log('First verify the same UUID and current version with the application account.');
+    log('  npm run db:status:local');
+    printLaunchOptions(log);
+  }
+  return result;
 }

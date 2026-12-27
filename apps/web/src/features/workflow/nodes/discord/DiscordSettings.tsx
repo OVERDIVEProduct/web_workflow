@@ -1,5 +1,6 @@
 import { useContext, useRef, useState } from "react";
 import { Image, Type } from "lucide-react";
+import { discordTemplates } from "../../../../../../../packages/shared/src/discordTemplates.js";
 import { containsDiscordWebhook, getDiscordMentionMode, isDiscordBroadcast, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import Checkbox from "../../../../components/ui/Checkbox";
 import { usePreferences } from "../../../preferences/preferences";
@@ -8,6 +9,15 @@ import { ConditionFieldMapping, type InputFieldReference } from "../shared/condi
 import { mapParameter } from "../shared/parameterMapping";
 import DiscordConnection, { type DiscordSelection } from "./DiscordConnection";
 import "./discord.css";
+
+const templateLabels = {
+  live: "discordTemplateLive",
+  commute: "discordTemplateCommute",
+  highOrder: "discordTemplateHighOrder",
+  stock: "discordTemplateStock",
+  signup: "discordTemplateSignup",
+  incident: "discordTemplateIncident",
+} as const satisfies Record<keyof typeof discordTemplates, TranslationKey>;
 
 type Props = {
   apiBase: string;
@@ -22,6 +32,7 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
   const { language } = usePreferences();
   const mapping = useContext(ConditionFieldMapping);
   const [error, setError] = useState<TranslationKey>();
+  const [template, setTemplate] = useState("");
   const title = useRef<HTMLInputElement>(null);
   const content = useRef<HTMLTextAreaElement>(null);
   const mentionMode = getDiscordMentionMode(config);
@@ -61,6 +72,24 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
             memberIds={Array.isArray(config.memberIds) ? config.memberIds : []}
             mentionMode={mentionMode} onConnection={onConnection} onChange={onChange} />
         : <p className="discord-notice">{t(language, readOnly && config.connectionId ? "discordLinked" : "discordForbidden")}</p>}
+      {!readOnly && <div className="discord-field">
+        <label htmlFor="discord-template">{t(language, "discordTemplates")}</label>
+        <div className="discord-row">
+          <select id="discord-template" className="nce-field-control" value={template}
+            onChange={event => setTemplate(event.target.value)} aria-describedby="discord-template-hint">
+            <option value="">{t(language, "discordChooseTemplate")}</option>
+            {Object.entries(templateLabels).map(([key, label]) =>
+              <option key={key} value={key}>{t(language, label)}</option>)}
+          </select>
+          <button type="button" className="discord-add" disabled={!template} onClick={() => {
+            if (!Object.hasOwn(templateLabels, template)) return;
+            onChange(discordTemplates[template as keyof typeof discordTemplates]);
+            setTemplate("");
+            setError(undefined);
+          }}>{t(language, "discordApplyTemplate")}</button>
+        </div>
+        <p id="discord-template-hint">{t(language, "discordTemplateHint")}</p>
+      </div>}
       <div className="discord-field">
         <span id="discord-format">{t(language, "discordFormat")}</span>
         <div className="discord-format" role="group" aria-labelledby="discord-format">
