@@ -5,6 +5,8 @@ import { planExecutionTarget, reusableRuns } from "./executionPlanning.js";
 import { createExecutionScope } from "./executionCancellation.js";
 import { scheduleWorkflow } from "./scheduler.js";
 import { executeNode } from "./nodeExecution.js";
+import { createDiscordDelivery } from "./nodes/discord/execute.js";
+import { webhookFetch } from "./nodes/httpRequest/webhookRetry.js";
 import { WORKFLOW_TIMEOUT_MS } from "./executionLimits.js";
 import { validatePinnedDataCollection } from "../../../packages/shared/src/pinnedData.js";
 
@@ -12,12 +14,14 @@ const clone = (value) => structuredClone(value);
 
 export async function runWorkflow(graph, {
   triggerId = "trigger-1",
+  triggerData,
   targetNodeId,
   previousRuns = [],
   signal,
   fetchImpl = publicHttpFetch,
+  sendDiscord,
   allowAnyHost = false,
-  usePinnedData = false,
+  usePinnedData: previewPins = false,
   timeoutMs = WORKFLOW_TIMEOUT_MS,
   onEvent,
   immutableEventNodes = false,
@@ -25,18 +29,25 @@ export async function runWorkflow(graph, {
   runId = randomUUID(),
 } = {}) {
   const snapshot = clone(graph);
+  const validation = validateGraph(snapshot, triggerId);
+  if (validation.length) throw Error(validation.join("; "));
+  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
+  const triggerType = nodes.get(triggerId).type;
+  const automatic = triggerType === "webhookTrigger" || triggerType === "scheduleTrigger";
+  const event = automatic ? clone(triggerData) : undefined;
+  // Live events must execute the downstream nodes even if a preview was pinned.
+  const usePinnedData = previewPins && event === undefined;
   if (usePinnedData) {
     const pinError = validatePinnedDataCollection(snapshot.nodes.map((node) => node.data?.pinnedData));
     if (pinError) throw Error(pinError);
   }
-  const validation = validateGraph(snapshot, triggerId);
-  if (validation.length) throw Error(validation.join("; "));
-  const nodes = new Map(snapshot.nodes.map((node) => [node.id, node]));
   const scope = targetNodeId ? planExecutionTarget(snapshot, triggerId, targetNodeId) : null;
   const edges = snapshot.edges
     .filter((edge) => !scope || (scope.has(edge.source) && scope.has(edge.target)))
     .sort((a, b) => String(a.id).localeCompare(String(b.id)));
-  const cached = scope ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
+  const fetchForRun = triggerType === "webhookTrigger" && event !== undefined ? webhookFetch(fetchImpl) : fetchImpl;
+  // Previous request bodies and scheduled timestamps belong only to their original runs.
+  const cached = scope && !automatic ? reusableRuns(snapshot, previousRuns, targetNodeId, usePinnedData) : new Map();
   const queued = [{ nodeId: triggerId, inputItems: [], sourceNodeRunId: null, sourceEdgeId: null }];
   const run = {
     id: runId,
@@ -71,6 +82,7 @@ export async function runWorkflow(graph, {
   };
   notify();
   const execution = createExecutionScope(signal, timeoutMs);
+  const discordDelivery = createDiscordDelivery(sendDiscord);
   try {
     await scheduleWorkflow({
       run,
@@ -86,9 +98,11 @@ export async function runWorkflow(graph, {
         runId,
         ...nodeContext,
         nodeRuns: run.nodeRuns,
+        triggerData: node.id === triggerId ? event : undefined,
         usePinnedData,
         signal: execution.signal,
-        fetchImpl,
+        fetchImpl: fetchForRun,
+        discordDelivery,
         reportHttp,
         allowAnyHost,
       }),

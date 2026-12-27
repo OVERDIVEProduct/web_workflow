@@ -217,6 +217,7 @@ export class RunStore {
     const e = this.records.get(id);
     if (e && e.completedAt === null) this.fail(id, Error('執行未回傳結束狀態。'));
     this.active.delete(id); this.prune();
+    return e?.value.status;
   }
   abortAll() { for (const controller of this.active.values()) controller.abort(); }
 }

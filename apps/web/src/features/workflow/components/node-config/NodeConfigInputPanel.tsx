@@ -8,6 +8,7 @@ import type { SourceRun, StepEntry } from "./nodeConfigTypes";
 import { workflowStatus } from "../../../preferences/translations";
 
 type Props = {
+  currentItemOnly?: boolean;
   workflowId: string;
   nodeId: string;
   runs: StepEntry[];
@@ -86,8 +87,25 @@ export default function NodeConfigInputPanel(props: Props) {
         items={validViewerItems(inputItems) ? inputItems : null}
         emptyText={inputItems !== null && !validViewerItems(inputItems) ? t(language, "workflowInvalidInput") : emptyText}
       />}
-      <label className="ns-mock-toggle"><Checkbox disabled={readOnly} checked={mockMode} onChange={(event) => onMockModeChange(event.target.checked)} /> {t(language, "workflowUseTestInput")}</label>
-      <div className="nce-footnote">Expression：<code>{sourceId ? activePort ? `{{$node[${JSON.stringify(sourceId)}].item(${JSON.stringify(activePort)}).json.field}}` : "先選擇上游 Run 與端口" : "{{$json.field}}"}</code></div>
+<label className="ns-mock-toggle">
+  <Checkbox
+    disabled={readOnly}
+    checked={mockMode}
+    onChange={(event) => onMockModeChange(event.target.checked)}
+  />
+  {t(language, "workflowUseTestInput")}
+</label>
+
+<div className="nce-footnote">
+  Expression：
+  <code>
+    {sourceId && !props.currentItemOnly
+      ? activePort
+        ? `{{$node[${JSON.stringify(sourceId)}].item(${JSON.stringify(activePort)}).json.field}}`
+        : "先選擇上游 Run 與端口"
+      : "{{$json.field}}"}
+  </code>
+</div>
     </aside>
   );
 }

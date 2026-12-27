@@ -1,8 +1,10 @@
 import type { WorkflowRun } from "./ExecutionPanel";
+import { isAutomaticTrigger } from "../types/workflow.ts";
 import type { StepEntry } from "./node-config/nodeConfigTypes";
 import { validViewerItems } from "./data-viewer/dataViewerUtils.ts";
 import { t } from "../../preferences/translations.ts";
 import { isRunStatus, isTerminalRun } from "../api/runLifecycle.ts";
+import { discordErrorKey } from "../nodes/discord/discordErrors.ts";
 
 type Result = WorkflowRun["nodeRuns"][number];
 
@@ -66,6 +68,8 @@ export function nodeResult(kind: string, entry: StepEntry | undefined, port: str
 // Keep diagnostics and stored results unchanged. Translate known recovery steps
 // at display time, including compact failures with no per-node records.
 export function runMessage(language: "zh-TW" | "en", code?: string, fallback?: string | null) {
+  const discordError = discordErrorKey(code) ?? discordErrorKey(fallback ?? undefined);
+  if (discordError) return t(language, discordError);
   switch (code) {
     case "RUN_BUSY": return t(language, "runBusy");
     case "RUN_RESULT_LIMIT": return t(language, "runResultLimit");
@@ -86,7 +90,7 @@ export function resultSummary(language: "zh-TW" | "en", kind: string | undefined
   if (kind === "filter" && main && discarded) return t(language, "resultFiltered", { kept: main.length, discarded: discarded.length });
   if (!main) return "";
   const output = main.length;
-  if (kind === "manualTrigger") return t(language, "resultInitial", { output });
+  if (kind === "manualTrigger" || isAutomaticTrigger(kind)) return t(language, "resultInitial", { output });
   if (kind === "httpRequest" && entry.httpResponses?.length)
     return t(language, "resultHttp", { requests: entry.httpResponses.length, output });
   return t(language, "resultCounts", { input, output });

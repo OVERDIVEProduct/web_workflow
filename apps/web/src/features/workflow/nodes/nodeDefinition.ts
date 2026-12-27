@@ -1,4 +1,5 @@
 import type { ComponentType } from "react";
+import type { LucideIcon } from "lucide-react";
 import type { WorkflowNodeKind } from "../types/workflow";
 
 export type NodeConfig = Record<string, unknown>;
@@ -24,6 +25,7 @@ export type NodeDefinition = {
   isTrigger?: boolean;
   description: string;
   icon: string;
+  Icon?: LucideIcon;
   creationLabel?: string;
   initialLabel?: string;
   initialConfig?: NodeConfig;

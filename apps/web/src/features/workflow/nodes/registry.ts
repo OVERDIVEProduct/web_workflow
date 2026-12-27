@@ -1,6 +1,9 @@
 import type { ExecutableNodeKind, NodeDefinition } from "./nodeDefinition";
 import { manualTriggerDefinition } from "./manualTrigger/definition";
+import { webhookTriggerDefinition } from "./automatic/definitions";
+import { scheduleTriggerDefinition } from "./scheduleTrigger/definition";
 import { httpRequestDefinition } from "./httpRequest/definition";
+import { discordDefinition } from "./discord/definition";
 import { filterDefinition } from "./filter/definition";
 import { ifDefinition } from "./if/definition";
 import { setDefinition } from "./set/definition";
@@ -12,7 +15,10 @@ import { t, type TranslationKey } from "../../preferences/translations";
 
 export const nodeRegistry: Readonly<Record<ExecutableNodeKind, NodeDefinition>> = Object.freeze({
   manualTrigger: manualTriggerDefinition,
+  webhookTrigger: webhookTriggerDefinition,
+  scheduleTrigger: scheduleTriggerDefinition,
   httpRequest: httpRequestDefinition,
+  discord: discordDefinition,
   filter: filterDefinition,
   if: ifDefinition,
   set: setDefinition,

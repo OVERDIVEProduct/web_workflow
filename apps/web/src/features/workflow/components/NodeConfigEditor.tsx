@@ -1,4 +1,7 @@
 import { supportsParameterMapping } from "../nodes/shared/parameterMapping";
+import DiscordPreview from "../nodes/discord/DiscordPreview";
+import type { DiscordSelection } from "../nodes/discord/DiscordConnection";
+import { validDiscordAudience, type DiscordConfig } from "../../../../../../packages/shared/src/discordMessage.js";
 import { nodeExecutionKey } from "../../../../../../packages/shared/src/executionGraph.js";
 import {
   actualInputIsStale,
@@ -18,7 +21,7 @@ import {
   ConditionFieldMapping,
   useConditionFieldMapping,
 } from "../nodes/shared/conditionFieldMapping";
-import type { WorkflowNode } from "../types/workflow";
+import { isAutomaticTrigger, type WorkflowNode } from "../types/workflow";
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
 import { getNodeDefinition, getNodeDisplayLabel } from "../nodes/registry";
 import "./nodeConfigEditor.css";
@@ -54,6 +57,8 @@ export default function NodeConfigEditor({
   edges = [],
   nodeLabels = {},
   workflowId,
+  discordBoardId,
+  apiBase = "/api",
   onExecuteToHere,
   onExecuteStep,
   executionAllowed = true,
@@ -85,6 +90,8 @@ export default function NodeConfigEditor({
   }>;
   nodeLabels?: Record<string, string>;
   workflowId: string;
+  discordBoardId?: string;
+  apiBase?: string;
   onExecuteToHere?: () => Promise<boolean | void>;
   onExecuteStep?: (
     nodeId: string,
@@ -105,6 +112,7 @@ export default function NodeConfigEditor({
   const [tab, setTab] = useState<"Parameters" | "Settings">("Parameters");
   const flushConfigRef = useRef<() => Config | null>(() => null);
   const [outputHandle, setOutputHandle] = useState("");
+  const [discordConnection, setDiscordConnection] = useState<DiscordSelection>();
   const kind = node.type || "output";
   const definition = getNodeDefinition(kind);
   const title = getNodeDisplayLabel(
@@ -161,7 +169,12 @@ export default function NodeConfigEditor({
     update,
     toggleAdvanced,
   } = draft;
-  flushConfigRef.current = () => (readOnly ? null : autoSave.flush(true));
+  const discordTarget = kind === "discord" && discordBoardId && !readOnly && discordConnection?.id === config.connectionId
+    ? discordConnection : undefined;
+  const memberIds = Array.isArray(config.memberIds) ? config.memberIds : [];
+  const mentions = discordTarget ? memberIds.map(id => discordTarget.members.find(member => member.id === id)?.name)
+    .filter((name): name is string => !!name) : [];
+  flushConfigRef.current = () => readOnly ? null : autoSave.flush(true);
   // Unlike step execution, locking must not apply defaults or discard invalid input.
   useImperativeHandle(
     beforeLock,
@@ -298,15 +311,22 @@ export default function NodeConfigEditor({
     !standaloneStep &&
     actualInputIsStale(currentRun, groupRuns, groupStale, edges, recordedEdges);
   const inputStale = sourceId ? sourceStale : actualStale;
-  const inputViewKey = JSON.stringify([
-    workflowId,
-    node.id,
-    historyId || defaultViewerGroupId,
-    sourceId,
-    sourceRun?.id,
-    activePort,
-    currentRun?.id,
-  ]);
+const direct = edges.some(
+  edge =>
+    edge.source === sourceId &&
+    edge.target === node.id &&
+    (edge.sourceHandle || "main") === activePort
+);
+
+const inputViewKey = JSON.stringify([
+  workflowId,
+  node.id,
+  historyId || defaultViewerGroupId,
+  sourceId,
+  sourceRun?.id,
+  activePort,
+  currentRun?.id,
+]);
   const conditionMapping = useConditionFieldMapping(
     inputViewKey,
     inputItems,
@@ -333,12 +353,7 @@ export default function NodeConfigEditor({
           nodeId: sourceId,
           outputPort: activePort,
           label: nodeLabels[sourceId],
-          directInput: edges.some(
-            (edge) =>
-              edge.source === sourceId &&
-              edge.target === node.id &&
-              (edge.sourceHandle || "main") === activePort,
-          ),
+          directInput: direct,
         }
       : undefined,
   );
@@ -351,11 +366,7 @@ export default function NodeConfigEditor({
     setSelectedRun("");
     setOutputHandle("");
     setError("");
-    return kind === "manualTrigger" ||
-      mockMode ||
-      (kind === "httpRequest" && upstream.length === 0)
-      ? executeStep()
-      : executeToHere();
+    return definition?.isTrigger || mockMode || ((kind === "httpRequest" || kind === "discord") && upstream.length === 0) ? executeStep() : executeToHere();
   };
   const saveClose = () => {
     if (running || executionBusy) return;
@@ -413,6 +424,7 @@ export default function NodeConfigEditor({
                 </span>
               )}
             </div>
+
             {(viewerRunGroups.length > 0 || historyId) && (
               <select
                 className="nce-run-select nce-workflow-run-select"
@@ -449,6 +461,7 @@ export default function NodeConfigEditor({
                 ))}
               </select>
             )}
+
             <div className="nce-top-actions">
               <span
                 className="ns-status"
@@ -457,6 +470,7 @@ export default function NodeConfigEditor({
               >
                 {statusLabel}
               </span>
+
               {running || executionBusy ? (
                 <button
                   className="nce-stop"
@@ -469,75 +483,76 @@ export default function NodeConfigEditor({
               ) : (
                 <button
                   className="nce-execute"
-                  disabled={!executionAllowed || readOnly}
+                  disabled={
+                    !executionAllowed ||
+                    readOnly ||
+                    (kind === "discord" &&
+                      (!discordTarget ||
+                        !validDiscordAudience(config) ||
+                        mentions.length !== memberIds.length))
+                  }
                   onClick={() => void beginExecution()}
                 >
-                  {t(language, "testThisNode")}
+                  {t(
+                    language,
+                    kind === "discord" ? "discordTestSend" : "testThisNode",
+                  )}
                 </button>
               )}
             </div>
           </header>
+
           <div
             ref={panels.ref}
-            className={`nce-columns nce-v31 ${kind === "manualTrigger" ? "nce-columns-trigger" : ""} ${panels.focus ? `nce-focus-${panels.focus}` : ""}`}
+            className={`nce-columns nce-v31 ${
+              definition?.isTrigger ? "nce-columns-trigger" : ""
+            } ${panels.focus ? `nce-focus-${panels.focus}` : ""}`}
             style={
-              kind !== "manualTrigger"
+              !definition?.isTrigger
                 ? {
-                    gridTemplateColumns: `minmax(0, ${panels.sizes[0]}fr) 5px minmax(0, ${100 - panels.sizes[0] - panels.sizes[1]}fr) 5px minmax(0, ${panels.sizes[1]}fr)`,
+                    gridTemplateColumns: `minmax(0, ${panels.sizes[0]}fr) 5px minmax(0, ${
+                      100 - panels.sizes[0] - panels.sizes[1]
+                    }fr) 5px minmax(0, ${panels.sizes[1]}fr)`,
                   }
                 : undefined
             }
           >
-            {kind !== "manualTrigger" && (
+            {!definition?.isTrigger && (
               <>
                 <NodeConfigInputPanel
+                  currentItemOnly={kind === "discord"}
                   workflowId={workflowId}
                   nodeId={node.id}
                   runs={allRuns}
                   currentRun={currentRun}
                   onSelectRun={selectRun}
-                  ancestors={ancestors}
-                  distances={distances}
-                  nodeLabels={nodeLabels}
-                  sourceId={sourceId}
-                  preview={Boolean(preview)}
-                  onSelectSource={(id) => {
-                    setSourceId(id);
-                    setSourceRunId("");
-                    setSourcePort("");
-                  }}
-                  sourceRuns={sourceRuns}
-                  sourceRun={sourceRun}
-                  onSelectSourceRun={(id) => {
-                    setSourceRunId(id);
-                    setSourcePort("");
-                  }}
-                  ports={ports}
-                  activePort={activePort}
-                  onSelectPort={setSourcePort}
-                  edges={recordedEdges}
-                  inputItems={inputItems}
-                  datasetKey={inputViewKey}
-                  inputStale={inputStale}
-                  sourceStaleIds={groupStale}
-                  actualRunIsStep={standaloneStep}
-                  emptyText={
-                    sourceId && !ancestors.includes(sourceId)
-                      ? t(language, "workflowNoLongerUpstream")
-                      : inputEmptyText(sourceId, sourceData, language)
-                  }
-                  mockMode={mockMode}
-                  onMockModeChange={setMockMode}
-                  mockText={mockText}
-                  onMockTextChange={setMockText}
-                  allowFieldMapping={!!conditionMapping}
-                  readOnly={readOnly}
+                  error={error}
+                  executionError={historyId || standaloneStep ? "" : executionError}
+                  running={running}
+                  executionBusy={executionBusy}
+                  targetStatus={runStatus}
+                  outputPort={outputPort}
+                  outputHandle={effectiveOutputHandle}
+                  stale={currentStale || !!(currentRun && draftChanged)}
+                  datasetKey={JSON.stringify([
+                    workflowId,
+                    node.id,
+                    historyId || defaultViewerGroupId,
+                    currentRun?.id,
+                    effectiveOutputHandle,
+                  ])}
+                  onSelectOutputHandle={setOutputHandle}
+                  items={showingOutput}
+                  pinnedData={node.data.pinnedData}
+                  canPin={Boolean(definition?.outputHandles.length)}
+                  onPinData={readOnly ? undefined : onPinnedDataChange}
                   panels={panels}
                 />
+
                 <div
                   className="nce-panel-divider"
                   role="separator"
-                  aria-label={t(language, "workflowResizeInputPanel")}
+                  aria-label="調整 INPUT 面板"
                   aria-orientation="vertical"
                   tabIndex={0}
                   onPointerDown={(event) => panels.drag(0, event)}
@@ -554,7 +569,11 @@ export default function NodeConfigEditor({
                 />
               </>
             )}
+
             <NodeConfigParametersPanel
+              apiBase={apiBase}
+              discordBoardId={discordBoardId}
+              onDiscordConnection={setDiscordConnection}
               readOnly={readOnly}
               kind={kind}
               node={node}
@@ -582,7 +601,8 @@ export default function NodeConfigEditor({
               error={autoSave.error}
               saveStatus={autoSave.status}
             />
-            {kind !== "manualTrigger" && (
+
+            {!definition?.isTrigger && (
               <div
                 className="nce-panel-divider"
                 role="separator"
@@ -592,14 +612,35 @@ export default function NodeConfigEditor({
                 onPointerDown={(event) => panels.drag(1, event)}
                 onDoubleClick={panels.reset}
                 onKeyDown={(event) => {
-                  if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
+                  if (
+                    event.key === "ArrowLeft" ||
+                    event.key === "ArrowRight"
+                  ) {
                     event.preventDefault();
                     panels.adjust(1, event.key === "ArrowLeft" ? 2 : -2);
                   }
                 }}
               />
             )}
+
             <NodeConfigOutputPanel
+              preview={
+                kind === "discord" && (
+                  <DiscordPreview
+                    mentions={mentions}
+                    config={config as DiscordConfig}
+                    input={
+                      upstream.length === 0
+                        ? [{ json: {} }]
+                        : inputStale
+                          ? null
+                          : inputItems
+                    }
+                    mockText={mockMode ? mockText : undefined}
+                    direct={!sourceId || direct}
+                  />
+                )
+              }
               kind={kind}
               workflowId={workflowId}
               nodeId={node.id}
@@ -623,13 +664,20 @@ export default function NodeConfigEditor({
               ])}
               onSelectOutputHandle={setOutputHandle}
               items={showingOutput}
-              pinnedData={node.data.pinnedData}
-              canPin={Boolean(definition?.outputHandles.length)}
+              pinnedData={
+                isAutomaticTrigger(kind) || kind === "discord"
+                  ? undefined
+                  : node.data.pinnedData
+              }
+              canPin={
+                !isAutomaticTrigger(kind) &&
+                kind !== "discord" &&
+                Boolean(definition?.outputHandles.length)
+              }
               onPinData={readOnly ? undefined : onPinnedDataChange}
               panels={panels}
             />
           </div>
-        </div>
       </div>
     </ConditionFieldMapping.Provider>
   );

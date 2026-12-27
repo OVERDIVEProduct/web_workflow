@@ -63,6 +63,7 @@ type Session = {
   undoManager: Y.UndoManager;
   localOrigin: object;
   synced: boolean;
+  awaitingAccess?: boolean;
   persistSnapshot?: () => boolean;
   completeSync?: () => void;
   tracker?: DurabilityTracker;
@@ -246,11 +247,15 @@ export function useCollaborativeWorkflow(
   mayWrite?: () => boolean,
   demoRoom?: {id:string;token:string;role:'editor'|'viewer'},
   viewerProjection = false,
+  recoveryKey = 0,
+  onAccessLost?: () => void,
 ) {
   const serverBoard = !localOnly && !templateTest && !demoRoom;
   const active = templateTest ? enabled || templatesEnabled : enabled;
   const roomId = demoRoom ? demoRoom.id : localOnly ? "" : templateTest ? "overdrive-template-test:" + workflowId : "overdrive-" + workflowId;
   const sessionRef = useRef<Session | null>(null);
+  const accessLost = useRef(onAccessLost);
+  accessLost.current = onAccessLost;
   const initialRef = useRef(initial);
   const canInitializeRef = useRef(enabled);
   const callbackRef = useRef(onRemoteGraph);
@@ -531,8 +536,14 @@ export function useCollaborativeWorkflow(
       if (serverBoard && !demoRoom && event && [4401,4403,4410].includes(event.code)) {
         session.synced=false;
         setConnected(false);setReady(false);setConnectionStatus("error");
-        setConnectionError(event.code===4401?"登入已過期，請重新登入。":"正在重新確認白板權限。");
-        window.dispatchEvent(new Event(metadataChanged));
+        if (accessLost.current) {
+          session.awaitingAccess = true;
+          setConnectionError("");
+          accessLost.current();
+        } else {
+          setConnectionError(event.code === 4401 ? "登入已過期，請重新登入。" : "正在重新確認白板權限。");
+          window.dispatchEvent(new Event(metadataChanged));
+        }
         return;
       }
       if (event?.code === 4409) {
@@ -714,6 +725,16 @@ export function useCollaborativeWorkflow(
       doc.destroy();
     };
   }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.token, viewerProjection]);
+
+  useEffect(() => {
+    // 44xx closes disable y-websocket's auto-reconnect. Reuse this document
+    // (including unconfirmed edits) only after membership and role verification.
+    // A role change has already replaced the projection in the effect above.
+    const session = sessionRef.current;
+    if (!session?.awaitingAccess) return;
+    session.awaitingAccess = false;
+    session.provider.connect();
+  }, [recoveryKey]);
 
   useEffect(() => {
     if (templatesEnabled && enabled) sessionRef.current?.completeSync?.();

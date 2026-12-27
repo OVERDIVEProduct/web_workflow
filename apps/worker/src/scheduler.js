@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { setImmediate as yieldToIo } from "node:timers/promises";
 import { MAX_TASKS } from "./executionLimits.js";
 import { ensureWorkflowItemIds } from "./itemLineage.js";
+import { getPinnedData } from "./nodeExecution.js";
 
 function sourceContextFor(run, nodeRun, node, outputPort) {
   return {
@@ -80,7 +81,7 @@ export async function scheduleWorkflow({ run, nodes, edges, queued, cached, sign
         break;
       }
       nodeRun.outputItemsByPort = outputs;
-      if (run.usePinnedData && node.data?.pinnedData) nodeRun.usedPinnedData = true;
+      if (getPinnedData(node, run.usePinnedData)) nodeRun.usedPinnedData = true;
       nodeRun.status = "success";
       nodeRun.durationMs = Date.now() - Date.parse(nodeRun.startedAt);
       for (const edge of edges.filter((candidate) => candidate.source === node.id)) {

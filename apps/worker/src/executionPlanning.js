@@ -10,8 +10,11 @@ export function planExecutionTarget(graph, triggerId, targetNodeId) {
   for (const id of ancestors) {
     for (const source of incoming.get(id) ?? []) ancestors.add(source);
   }
-  if (!ancestors.has(triggerId))
-    throw Error("目標節點沒有連到 Manual Trigger，請檢查上游連線。");
+  if (!ancestors.has(triggerId)) {
+    const type = graph.nodes.find(node => node.id === triggerId)?.type;
+    const label = type === "manualTrigger" ? "Manual Trigger" : "Trigger";
+    throw Error(`目標節點沒有連到 ${label}，請檢查上游連線。`);
+  }
   const reachable = new Set([triggerId]);
   const outgoing = new Map();
   for (const edge of graph.edges) {

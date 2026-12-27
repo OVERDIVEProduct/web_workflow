@@ -167,6 +167,17 @@ try {
     await page.locator(".editor-durability-status[data-saved=true]").waitFor();
   };
   await expect(run(c)).toBeDisabled();
+  const recheck = async page => {
+    const url = base + "backend/api/boards/" + boardId + "/access";
+    let denied = false;
+    await page.route(url, route => {
+      denied = true;
+      return route.fulfill({ status: 403, json: {} });
+    }, { times: 1 });
+    const resumed = page.waitForResponse(response => denied && response.url() === url && response.ok());
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await resumed;
+  };
   await expect(run(c)).toHaveText("尚無執行結果");
   await run(a).click();
   await status(a, "running");
@@ -185,6 +196,17 @@ try {
   await expect(c.locator(".editor-run-more")).toHaveCount(0);
   const runsUrl = base + "api/boards/" + boardId + "/runs";
   const firstRunUrl = runsUrl + "/" + runs()[0].id;
+  const resumed = a.waitForResponse(response => response.url() === firstRunUrl && response.ok());
+  const commands = [];
+  a.on("request", req => {
+    if (req.method() === "POST" && req.url().startsWith(runsUrl)) commands.push(req.url());
+  });
+  await recheck(a);
+  await resumed;
+  await status(a, "running");
+  assert.deepEqual(commands, [], "Revalidation must only read the existing execution");
+  assert.equal(runs().length, 1);
+  console.log("PASS transient denial during execution resumes the same run without another POST");
   assert.equal((await c.request.post(runsUrl, {
     data: { triggerId: "trigger", expectedVersion: { boardRevision: 1, workflowRevision: 1 } },
   })).status(), 403);
@@ -275,12 +297,18 @@ try {
   await expect(historical).toHaveAttribute("aria-pressed", "true");
   await expect(active(c)).toContainText("Manual Trigger");
   await expect(detail(c)).toContainText("Park");
+  await recheck(c);
+  await expect(active(c)).toContainText("Manual Trigger");
+  await expect(detail(c)).toContainText("Park");
+  console.log("PASS viewer keeps the selected node in the same historical result");
   delete roles.Carol;
   events.recheck(new Set(["Carol"]));
   assert.equal((await c.request.get(firstRunUrl)).status(), 403);
   await expect(panel(c).locator("aside button")).toHaveCount(0);
   await expect(c.locator("body")).not.toContainText("Park");
-  await expect(run(c)).toBeDisabled();
+  await expect(c.locator('h2[role="alert"]')).toHaveText(/你已無法存取此白板|You no longer have access to this board/);
+  await expect(run(c)).toHaveCount(0);
+  await expect(c.locator(".react-flow__node")).toHaveCount(0);
   console.log("PASS history selection, access revocation and isolation");
 
   await close(b);
@@ -308,9 +336,27 @@ try {
   await expect(panel(b)).not.toContainText("top-5");
   await expect(panel(a)).toContainText("執行紀錄已過期或無法取得");
   await expect(panel(a)).not.toContainText("top-5");
+  console.log("PASS expired run loses its payload and shows a different message");
+
+  // A misconfigured execution service can keep returning 403 even when the
+  // main API confirms membership. It must not cause an endless board reload.
+  let denials = 0;
+  const live = runsUrl + "/live";
+  await a.route(live, route => {
+    denials++;
+    return route.fulfill({ status: 403, json: {} });
+  });
+  await recheck(a);
+  await expect.poll(() => denials).toBeGreaterThanOrEqual(2);
+  await expect(run(a)).toBeDisabled();
+  await expect(a.locator(".react-flow__node").first()).toBeVisible();
+  await a.unroute(live);
+  await a.getByRole("button", { name: "重新確認工作流程權限" }).click();
+  await expect(run(a)).toBeEnabled();
+  assert.equal(denials, 2);
   assert.equal(boardWrites, 0);
   assert.deepEqual(errors, []);
-  console.log("PASS expired run loses its payload and shows a different message");
+  console.log("PASS persistent run denial stops automatically and keeps the authorized board accessible");
 } finally {
   for (const resume of release.values()) resume();
   await browser?.close();

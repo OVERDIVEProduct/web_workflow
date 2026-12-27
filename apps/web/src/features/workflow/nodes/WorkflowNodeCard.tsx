@@ -15,10 +15,35 @@ export function WorkflowNodeVisual({ kind, state, title, children }: {
 }) {
   const definition = getNodeDefinition(kind);
   const { language } = usePreferences();
-  const displayName = getNodeDisplayLabel(kind, title ?? definition?.displayName, language);
-  return <div className="workflow-node" data-kind={kind} data-state={state} title={displayName}>
-    <span className="workflow-node-icon" aria-hidden="true" style={{ maskImage: `url(/images/editor/node-${definition?.icon ?? kind}.svg)` }} />
-    <div className="workflow-node-label">{kind === "stickyNote" ? stickyNoteName : displayName}</div>
+  const displayName = getNodeDisplayLabel(
+    kind,
+    title ?? definition?.displayName,
+    language,
+  );
+
+  return (
+    <div
+      className="workflow-node"
+      data-kind={kind}
+      data-state={state}
+      title={displayName}
+    >
+      {definition?.Icon ? (
+        <definition.Icon size={50} aria-hidden="true" />
+      ) : (
+        <span
+          className="workflow-node-icon"
+          aria-hidden="true"
+          style={{
+            maskImage: `url(/images/editor/node-${definition?.icon ?? kind}.svg)`,
+          }}
+        />
+      )}
+      <div className="workflow-node-label">
+        {kind === "stickyNote" ? stickyNoteName : displayName}
+      </div>
+    </div>
+  );
     {children}
   </div>;
 }
