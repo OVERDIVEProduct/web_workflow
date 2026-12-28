@@ -5,7 +5,7 @@ import { checkTeamDraft } from './team-management-checks.mjs';
 import { checkProjectMembers } from './project-members.mjs';
 
 // Reuse the existing isolated MySQL 8.4 launcher. No arbitrary database or remote URL.
-runBoardTest('S22 四會員分享、即時撤權、通知與申請審核', async (browser) => {
+runBoardTest('S22/S26 五會員分享、即時撤權、通知與申請審核', async (browser) => {
   db('s22-ready');
   await checkSharing({
     browser,
@@ -34,7 +34,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
       .filter({ hasText: boardName }).nth(index).click();
     const review = page.locator('.board-sharing-dialog');
     await review.getByRole('heading', { name: '分享 · ' + boardName, exact: true }).waitFor();
-    await review.getByText(/待審核存取申請/).waitFor();
+    await review.getByRole('heading', { name: /待審核申請/ }).waitFor();
     assert.equal(page.url(), startUrl);
     assert.equal(await inbox.count(), 0);
     return review;
@@ -74,6 +74,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     return { name, id, email, page, context, call, password };
   };
   const [A, B, C, D] = await Promise.all(['王小明', '李雅婷', '陳小華', '林美玲'].map(register));
+  const E = await register('許志豪', 4);
   const a = A.page,
     b = B.page,
     c = C.page,
@@ -94,11 +95,14 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     return a.getByRole('dialog', { name: '產品設計團隊 · 成員管理' });
   };
   const members = await manageTeam();
+  await btn(members, '邀請會員').click();
   await members.getByRole('textbox', { name: '邀請會員 Email' }).fill(D.email);
   await btn(members, '發送邀請').click();
   await feedback(a, '已發送邀請');
-  await members.getByRole('listitem').filter({ hasText: D.email }).waitFor();
-  await btn(members, '撤銷').click();
+  const teamInviteRow = members.getByRole('listitem').filter({ hasText: D.email });
+  await teamInviteRow.waitFor();
+  await teamInviteRow.locator('summary').click();
+  await teamInviteRow.getByRole('button', { name: '撤銷邀請' }).click();
   await btn(members.getByRole('dialog'), '撤銷').click();
   await feedback(members, '已撤銷邀請');
   assert.equal((await D.call('team-invitations')).invitations.length, 0);
@@ -107,13 +111,16 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   console.log('PASS team invite, accept and revoke feedback');
   pass('02');
   const projectId = (await A.call('projects', 'POST', { name: '夏季產品企劃', teamId: team })).id;
-  const external = async (role) => {
+  const external = async (role, target = E) => {
     const path = 'projects/' + projectId + '/members';
-    const old = (await A.call(path)).members.find(member => member.userId === D.id);
-    const change = old
-      ? { userId: D.id, expected: { role: old.role, source: old.source, membershipVersion: old.membershipVersion }, role }
-      : { email: D.email, userId: null, membershipVersion: null, expected: null, role };
-    await A.call(path, 'PATCH', { teamId: team, changes: [change] });
+    const old = (await A.call(path)).members.find(member => member.userId === target.id);
+    if (role && (!old || old.role === 'blocked')) {
+      const invite = await A.call('projects/' + projectId + '/invitations', 'POST', { email: target.email, role });
+      await target.call('project-invitations/' + invite.id + '/accept', 'POST');
+    } else if (old) {
+      const change = { userId: target.id, expected: { role: old.role, source: old.source, membershipVersion: old.membershipVersion }, role };
+      await A.call(path, 'PATCH', { teamId: team, changes: [change] });
+    }
   };
   await external(viewer);
   pass('04');
@@ -167,7 +174,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   const controls = dialog.locator('.share-invite select');
   const registered = dialog.getByText('此 Email 已註冊。', { exact: true });
   const unregistered = dialog.getByText('此 Email 尚未註冊，請對方先完成註冊。', { exact: true });
-  const E = 'none@example.com';
+  const invalidAddress = 'none@example.com';
   const registration = base + '/email-registration';
   const checkUrl = origin + '/backend/api/' + registration;
   const guestsUrl = origin + '/backend/api/' + base + '/guests';
@@ -237,7 +244,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await address.fill(C.email);
   await address.fill(D.email);
   const stopTyping = Date.now();
-  await check(E, false);
+  await check(invalidAddress, false);
   assert.equal(checks.length, 1);
   const elapsed = checks[0].at - stopTyping;
   assert.ok(elapsed >= 550, 'lookup started before debounce');
@@ -255,7 +262,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     await blocked('正在確認會員資料，請稍候。');
     assert.equal(await unregistered.count(), 0);
     await address.fill(D.email);
-    await check(E, false);
+    await check(invalidAddress, false);
   } finally {
     releaseOld();
   }
@@ -291,6 +298,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   console.log('PASS registration responses contain no target profile. Role, duration and refresh: 0 extra lookups');
   await submit.evaluate(button => { button.click(); button.click(); });
   await feedback(dialog, '已發送邀請');
+  await dialog.getByRole('tab', { name: '待接受邀請 · 1' }).click();
   await dialog.getByText(C.email, { exact: true }).waitFor();
   assert.equal(creates.length, 1);
   assert.deepEqual(creates[0].postDataJSON(), { expectedAccountId: A.id, email: C.email, permission: editor, duration: '3d' });
@@ -317,6 +325,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await address.clear();
   const invite = (await C.call('board-guest-invitations')).invitations[0];
   assert.equal(invite.inviterName, A.name);
+  assert.equal(invite.projectName, null, 'Board-only guests must not learn the parent project name');
   assert.equal(invite.permission, editor);
   await btn(c, '接受並開啟白板').waitFor();
   await pic(c, 'invited');
@@ -327,7 +336,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   pass('14');
   await send(A.email, [400]);
   pass('15');
-  await send(E, [400, 404]);
+  await send(invalidAddress, [400, 404]);
   await send(B.email, [409]);
   assert.deepEqual((await share()).guests.map(g => g.id), [invite.id]);
   pass('16');
@@ -368,11 +377,12 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await modify(invite.id, editor);
   await c.getByText(/編輯者 · 邀請時間/).waitFor();
   await c.evaluate(() => (window.__stillHere = true));
+  const acceptedNotice = feedback(c, '已接受邀請');
   await btn(c, '接受並開啟白板').click();
-  await c.waitForURL(url);
-  await feedback(c, '已接受邀請');
+  await Promise.all([c.waitForURL(url), acceptedNotice]);
   assert.equal(await c.evaluate(() => window.__stillHere), true);
   await role(C, 'guest-editor');
+  await dialog.getByRole('tab', { name: /已授權的成員/ }).click();
   await btn(guestC, '移除權限').waitFor();
   assert.equal(await guestC.locator('select').inputValue(), editor);
   await send(C.email, [409]);
@@ -384,8 +394,14 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await D.call(registration, 'POST', { email: C.email }, [403]);
   pass('35', '36');
   await btn(b, '分享').waitFor();
-  const roleB = dialog.locator('.share-row').filter({ hasText: B.email }).locator('select');
-  await roleB.selectOption(viewer);
+  const roleB = dialog.locator('.share-row').filter({ hasText: B.email });
+  const setRoleB = async value => {
+    await dialog.getByRole('tab', { name: /已授權的成員/ }).click();
+    await roleB.locator('summary').click();
+    await roleB.getByRole('button', { name: '編輯權限' }).click();
+    await roleB.locator('select').selectOption(value);
+  };
+  await setRoleB(viewer);
   await feedback(dialog, '已儲存變更');
   await b.getByText('你的權限已變更', { exact: true }).waitFor();
   await pic(b, 'downgrade');
@@ -395,7 +411,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await B.call(base + '/sharing', 'GET', {}, [403]);
   assert.equal(await btn(b, '分享').count(), 0);
   pass('17');
-  await roleB.selectOption(editor);
+  await setRoleB(editor);
   await feedback(dialog, '已儲存變更');
   await b.getByText('你已取得編輯權限').waitFor();
   await btn(b, '我知道了').click();
@@ -536,6 +552,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await decide(D, otherRequest.id, 'cancel');
   await btn(review, '關閉').click();
   console.log('PASS focused the selected pending request on mobile without navigating or reviewing another user');
+  await dialog.getByRole('tab', { name: /待審核申請/ }).click();
   await dialog.getByText(/協助檢視設計進度/).waitFor();
   await pic(a, 'after');
   for (const [width, height] of [
@@ -618,6 +635,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   };
   const decline = await send(D.email);
   // The recipient declines while a manager still has the original confirmation open.
+  await dialog.getByRole('tab', { name: /待接受邀請/ }).click();
   await btn(dialog, '撤銷邀請').click();
   await btn(d, '拒絕').click();
   await btn(d.getByRole('dialog'), '取消').click();
@@ -631,6 +649,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await role(D);
   pass('11');
   const revoked = await send(D.email);
+  await dialog.getByRole('tab', { name: /待接受邀請/ }).click();
   await btn(dialog, '撤銷邀請').click();
   await confirmRevoke(revoked.id, 200);
   await feedback(dialog, '已撤銷邀請');
@@ -692,16 +711,15 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   assert.equal(await review.count(), 0);
   await reviewer.close();
   console.log('PASS private review denial and revoked reviewer cannot read the review area');
-  const lockedRole = member.locator('button[aria-disabled=true]');
-  await lockedRole.waitFor();
-  assert.equal(await lockedRole.textContent(), '沿用團隊角色');
-  await lockedRole.press('Enter');
-  await feedback(dialog, '請先勾選此成員，再設定白板權限。', 'alert');
-  assert.equal(await member.locator('select').count(), 0);
-  assert.equal(await box.isChecked(), false);
+  await dialog.getByRole('tab', { name: /已移除/ }).click();
+  const removedMember = dialog.locator('.share-row').filter({ hasText: B.email });
+  await removedMember.getByText('已從這張白板移除').waitFor();
+  assert.equal(await removedMember.getByRole('combobox').count(), 0);
   await role(B);
-  await box.click();
-  await member.locator('select:enabled').waitFor();
+  await removedMember.locator('summary').click();
+  await removedMember.getByRole('button', { name: '恢復沿用上層權限' }).click();
+  await dialog.getByRole('tab', { name: /已授權的成員/ }).click();
+  await member.waitFor();
   assert.equal(await box.isChecked(), true);
   await role(B, 'editor');
   await b.reload();
@@ -759,24 +777,31 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await b.locator('.react-flow__node').first().waitFor({ state: 'detached' });
   pass('25');
 
-  // Project and individual grants are independent. Only the final loss should remove access.
+  // Project membership supplies inherited board access; board rules can override
+  // that role, while removing the project membership still revokes the board.
   await A.call(base + '/sharing', 'PUT', {
     version: (await share()).version,
     accessMode: '團隊成員皆可存取',
     allowedMemberIds: [],
     memberPermissions: [],
   });
-  await external(viewer);
+  await external(viewer, D);
   await role(D, 'guest-viewer');
-  const direct = await send(D.email);
-  assert.equal((await D.call('board-guest-invitations')).invitations[0].projectName, '夏季產品企劃');
-  await respond(D, direct.id);
-  await modify(direct.id, editor);
+  const projectBoardRole = async permission => {
+    const state = await share();
+    await A.call(base + '/sharing', 'PUT', {
+      version: state.version, accessMode: state.accessMode,
+      allowedMemberIds: state.allowedMemberIds,
+      memberPermissions: [...state.memberPermissions.filter(rule => rule.userId !== D.id),
+        ...(permission ? [{ userId: D.id, permission }] : [])],
+    });
+  };
+  await projectBoardRole(editor);
   await role(D, 'guest-editor');
-  await modify(direct.id);
+  await projectBoardRole(null);
   await role(D, 'guest-viewer');
   assert.equal((await status(D))[0], 'permission.viewer');
-  await external(null);
+  await external(null, D);
   await role(D);
   assert.equal((await status(D))[0], 'permission.removed');
   console.log('PASS surviving project grant and final inherited revocation');
@@ -815,6 +840,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await feedback(dialog, '已發送邀請');
   await btn(dialog, '關閉').click();
   await btn(a, '分享').click();
+  await dialog.getByRole('tab', { name: /待接受邀請/ }).click();
   await dialog.getByText(D.email, { exact: true }).waitFor();
   assert.equal(await address.inputValue(), '');
   assert.equal(await registered.count(), 0);

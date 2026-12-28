@@ -19,7 +19,11 @@ test('password reset protection uses only an isolated MySQL instance', {skip}, a
     assert.notEqual(options.port,3306);
     // Match the runtime pool's server-session timezone when creating legacy DATETIME values.
     await db.query("SET time_zone='SYSTEM'");
-    const step=localSteps(verifyMigrationManifest()).at(-1);
+    // Password reset columns were introduced in 016. A new last revision
+    // must not change the legacy token and interrupted upgrade fixtures.
+    const steps=localSteps(verifyMigrationManifest());
+    const step=steps.find(item=>item.revision==='016');
+    assert.ok(step, 'missing password reset migration 016');
     for (const table of step.before.tables) await db.query(table.ddl);
     await db.execute('INSERT INTO schema_migrations(version,checksum,applied_at) VALUES (?,UNHEX(?),CURRENT_TIMESTAMP(3))',[step.before.version,step.from]);
     const account=async()=>{
@@ -31,8 +35,11 @@ test('password reset protection uses only an isolated MySQL instance', {skip}, a
     const legacyToken='legacy'.repeat(7);
     await db.execute('INSERT INTO account_password_resets(id,user_account_id,token_hash,expires_at) VALUES(?,?,?,DATE_ADD(NOW(),INTERVAL 15 MINUTE))',[randomUUID(),owner.id,createHash('sha256').update(legacyToken).digest()]);
     for (const sql of statementsFor(step)) await db.query(sql);
-    await assertSchemaVersion(db);
     for (const sql of statementsFor(step)) await db.query(sql);
+    for (const later of steps.slice(steps.indexOf(step)+1)) {
+      for (const sql of statementsFor(later)) await db.query(sql);
+    }
+    await assertSchemaVersion(db);
     const [[legacy]]=await db.query('SELECT delivery_status,consumed_at FROM account_password_resets');
     assert.equal(legacy.delivery_status,null); assert.equal(legacy.consumed_at,null);
     const pool=mysql.createPool({...options,connectionLimit:12});

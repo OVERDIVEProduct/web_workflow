@@ -7,10 +7,18 @@ export async function checkTeamDraft({ page, dialog, team, member, invitee, shot
   const record = request => {
     if (request.url().includes('/api/teams/' + team + '/') && request.method() !== 'GET') writes.push(request.method());
   };
+  await dialog.getByRole('button', { name: '邀請會員', exact: true }).click();
   const email = dialog.locator('input[type=email]');
-  const role = dialog.locator('label select').first();
-  const duration = dialog.locator('label select').last();
-  const memberRole = dialog.locator('li').filter({ hasText: member.email }).locator('select');
+  const role = dialog.locator('.s26-member-invite label select').first();
+  const duration = dialog.locator('.s26-member-invite label select').last();
+  const memberRow = () => dialog.locator('li').filter({ hasText: member.email });
+  const editRole = async value => {
+    await dialog.getByRole('tab', { name: /目前團隊成員/ }).click();
+    await memberRow().locator('summary').click();
+    await memberRow().getByRole('button', { name: '編輯權限' }).click();
+    await memberRow().locator('select').selectOption(value);
+    await memberRow().getByRole('button', { name: '儲存' }).click();
+  };
   const assertDraft = async () => {
     assert.ok(await dialog.isVisible());
     assert.equal(await email.inputValue(), invitee.email);
@@ -31,7 +39,7 @@ export async function checkTeamDraft({ page, dialog, team, member, invitee, shot
     await role.selectOption('編輯者');
     await duration.selectOption('30d');
     const result = page.waitForResponse(r => r.url().endsWith(rolePath) && r.request().method() === 'PATCH');
-    await memberRole.selectOption('檢視者');
+    await editRole('檢視者');
     assert.equal((await result).status(), 200);
     await dialog.getByRole('alert').filter({ hasText: '變更已儲存' }).waitFor();
     await assertDraft();
@@ -44,7 +52,7 @@ export async function checkTeamDraft({ page, dialog, team, member, invitee, shot
     await retry.click();
     await recovered;
     await dialog.getByRole('alert').waitFor({ state: 'hidden' });
-    await dialog.locator('li').filter({ hasText: member.email }).locator('select option[value="檢視者"]:checked').waitFor({state: 'attached'});
+    await memberRow().getByText('檢視者', { exact: true }).waitFor();
     await assertDraft();
     assert.deepEqual(writes, ['PATCH']);
   } finally {
@@ -52,7 +60,7 @@ export async function checkTeamDraft({ page, dialog, team, member, invitee, shot
     await page.evaluate(() => { delete window.teamRetryClicked; });
     page.off('request', record);
   }
-  await memberRole.selectOption('編輯者');
-  await dialog.locator('li').filter({ hasText: member.email }).locator('select option[value="編輯者"]:checked').waitFor({state: 'attached'});
+  await editRole('編輯者');
+  await memberRow().getByText('編輯者', { exact: true }).waitFor();
   await assertDraft();
 }
