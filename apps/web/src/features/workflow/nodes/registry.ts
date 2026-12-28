@@ -11,6 +11,7 @@ import { sortDefinition } from "./sort/definition";
 import { limitDefinition } from "./limit/definition";
 import { splitOutDefinition } from "./splitOut/definition";
 import { outputDefinition } from "./output/definition";
+import { t, type TranslationKey } from "../../preferences/translations";
 
 export const nodeRegistry: Readonly<Record<ExecutableNodeKind, NodeDefinition>> = Object.freeze({
   manualTrigger: manualTriggerDefinition,
@@ -33,6 +34,23 @@ export function getNodeDefinition(kind: string | undefined): NodeDefinition | un
   return kind && Object.hasOwn(nodeRegistry, kind)
     ? nodeRegistry[kind as ExecutableNodeKind]
     : undefined;
+}
+
+const localizedNodeKeys: Partial<Record<ExecutableNodeKind, TranslationKey>> = {
+  if: "workflowNodeIf",
+  sort: "workflowNodeSort",
+  limit: "workflowNodeLimit",
+  splitOut: "workflowNodeSplitOut",
+  output: "workflowNodeOutput",
+};
+
+/** Translate only registry-generated labels; preserve every user-edited node name. */
+export function getNodeDisplayLabel(kind: string | undefined, label: unknown, language: "zh-TW" | "en"): string {
+  const definition = getNodeDefinition(kind);
+  if (!definition || typeof label !== "string") return typeof label === "string" ? label : definition?.displayName ?? "Node";
+  const isDefault = !label.trim() || [definition.creationLabel, definition.initialLabel, definition.displayName].includes(label);
+  const key = kind ? localizedNodeKeys[kind as ExecutableNodeKind] : undefined;
+  return isDefault && key ? t(language, key) : label;
 }
 
 export function isTriggerNode(kind: string | undefined): boolean {

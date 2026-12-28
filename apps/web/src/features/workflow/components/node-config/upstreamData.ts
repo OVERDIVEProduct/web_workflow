@@ -1,7 +1,7 @@
 import { connectableResultPorts } from "../../../../../../../packages/shared/src/filterPorts.js";
-import { t } from "../../../preferences/translations.ts";
 import { validViewerItems } from "../data-viewer/dataViewerUtils.ts";
 import type { SourceRun, StepEntry, ViewerRunGroup } from "./nodeConfigTypes.ts";
+import { t } from "../../../preferences/translations";
 
 export type ViewerEdge = { id: string; source: string; target: string; sourceHandle?: string | null };
 
@@ -61,12 +61,12 @@ export function resolveUpstreamData({ sourceId, sourceRunId, sourcePort, runs, c
 }
 
 export function inputEmptyText(sourceId: string, data: ReturnType<typeof resolveUpstreamData>, language: "zh-TW" | "en" = "zh-TW") {
-  if (!sourceId) return t(language, "noActualInput");
-  if (!data.sourceRuns.length) return t(language, "missingUpstream");
-  if (!data.sourceRun) return t(language, "chooseUpstreamRun");
-  if (data.sourceRun.status !== "success") return t(language, "upstreamUnavailable", { status: data.sourceRun.status });
-  if (!data.ports.length) return t(language, "noUpstreamPorts");
-  return t(language, "chooseUpstreamPort");
+  if (!sourceId) return t(language, "workflowInputEmpty");
+  if (!data.sourceRuns.length) return t(language, "workflowNoUpstreamRun");
+  if (!data.sourceRun) return t(language, "workflowChooseUpstreamRun");
+  if (data.sourceRun.status !== "success") return t(language, "workflowUpstreamRunStatus", { status: data.sourceRun.status });
+  if (!data.ports.length) return t(language, "workflowNoAvailablePorts");
+  return t(language, "workflowChooseUpstreamPort");
 }
 
 export function portLabel(port: string) {

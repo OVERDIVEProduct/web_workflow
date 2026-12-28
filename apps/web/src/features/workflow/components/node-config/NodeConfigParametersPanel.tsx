@@ -9,6 +9,8 @@ import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
 import type { WorkflowNode } from "../../types/workflow";
 import { getNodeDefinition } from "../../nodes/registry";
+import { usePreferences } from "../../../preferences/preferences";
+import { t, type TranslationKey } from "../../../preferences/translations";
 
 type Config = Record<string, unknown>;
 type Props = {
@@ -62,6 +64,12 @@ export default function NodeConfigParametersPanel(props: Props) {
     return () => observer.disconnect();
   }, [props.readOnly]);
   const definition = getNodeDefinition(kind);
+  const descriptionKey: Partial<Record<string, TranslationKey>> = {
+    manualTrigger: "nodeManualTriggerSummary", httpRequest: "nodeHttpRequestSummary",
+    filter: "nodeFilterSummary", if: "nodeIfSummary", set: "nodeSetSummary",
+    sort: "nodeSortSummary", limit: "nodeLimitSummary", splitOut: "nodeSplitOutSummary",
+    output: "nodeOutputSummary",
+  };
   const Settings = definition?.Settings;
   return (
     <section className="nce-main">
@@ -71,16 +79,59 @@ export default function NodeConfigParametersPanel(props: Props) {
       </div> : <div className="nce-tabs">
         <button className={tab === "Parameters" ? "active" : ""} onClick={() => onTabChange("Parameters")}>Parameters</button>
         <button className={tab === "Settings" ? "active" : ""} onClick={() => onTabChange("Settings")}>Settings</button>
-        {kind !== "httpRequest" && <button className="nce-advanced" onClick={onToggleAdvanced}><Braces size={15} />{jsonMode ? "表單模式" : "進階 JSON"}</button>}
-      </div>}
+        {kind !== "httpRequest" && (
+          <button className="nce-advanced" onClick={onToggleAdvanced}>
+            <Braces size={15} />
+            {t(language, jsonMode ? "workflowFormMode" : "workflowAdvancedJson")}
+          </button>
+        )}
+      </div>
+      {kind === "discord" && (
+        <div className="nce-scroll">
+          <DiscordSettings
+            apiBase={props.apiBase}
+            boardId={props.discordBoardId}
+            readOnly={props.readOnly}
+            config={config as DiscordConfig}
+            onChange={onConfigChange}
+            onConnection={props.onDiscordConnection}
+          />
+        </div>
+      )}
       <div ref={form} key={String(props.readOnly)} className="nce-scroll">
-        {kind === "httpRequest" ? <HttpRequestEditor workflowId={workflowId} nodeId={node.id} embedded onClose={() => {}} initialConfig={config} activeTab={tab} onConfigChange={(value: HttpConfig) => onConfigChange(value as unknown as Config, true)} />
-          : kind === "discord" ? <DiscordSettings apiBase={props.apiBase} boardId={props.discordBoardId} readOnly={props.readOnly}
-              config={config as DiscordConfig} onChange={onConfigChange} onConnection={props.onDiscordConnection} />
-          : jsonMode ? <div className="nce-control"><label>進階設定 JSON</label><textarea className="nce-json nce-field-control" value={raw} spellCheck={false} onChange={(event) => onRawChange(event.target.value)} /></div>
-          : tab === "Settings" ? <div className="nce-message"><CircleHelp size={20} /><div><strong>執行設定</strong><p>此節點使用後端工作流程引擎的預設執行規則。</p></div></div>
+        {kind === "httpRequest" ? (
+          <HttpRequestEditor
+            workflowId={workflowId}
+            nodeId={node.id}
+            embedded
+            onClose={() => {}}
+            initialConfig={config}
+            activeTab={tab}
+            onConfigChange={(value: HttpConfig) =>
+              onConfigChange(value as unknown as Config, true)
+            }
+          />
+        ) : kind === "discord" ? null : jsonMode ? (
+          <div className="nce-control">
+            <label>{t(language, "workflowAdvancedJson")}</label>
+            <textarea
+              className="nce-json nce-field-control"
+              value={raw}
+              spellCheck={false}
+              onChange={(event) => onRawChange(event.target.value)}
+            />
+          </div>
+        ) : tab === "Settings" ? (
+          <div className="nce-message">
+            <CircleHelp size={20} />
+            <div>
+              <strong>{t(language, "workflowExecutionSettings")}</strong>
+              <p>{t(language, "workflowDefaultExecutionSettings")}</p>
+            </div>
+          </div>
+        ) : (
           : <>
-            <div className="nce-description">{definition?.description || "設定節點參數。"}</div>
+            <div className="nce-description">{descriptionKey[kind] ? t(language, descriptionKey[kind]!) : (language === "zh-TW" ? definition?.description || "設定節點參數。" : "Configure node parameters.")}</div>
             {kind === "manualTrigger" ? <ManualTriggerSettings initialText={initialText} onChange={onInitialTextChange} onReset={() => onInitialTextChange("[{}]")} />
               : Settings && <Settings config={config} onChange={onConfigChange} />}
           </>}

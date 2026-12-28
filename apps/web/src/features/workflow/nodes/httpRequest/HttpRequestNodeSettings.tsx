@@ -3,7 +3,6 @@ import { useId } from "react";
 import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
 import type { Config } from "./httpRequestTypes";
-
 export default function HttpRequestNodeSettings({ config, update, onReset }: {
   config: Config;
   update: (patch: Partial<Config>) => void;
