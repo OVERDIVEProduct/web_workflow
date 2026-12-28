@@ -16,6 +16,15 @@ import { dataProof, tools84, withTemporaryMysql, fileDigest } from '../../../scr
 const skip = process.env.npm_lifecycle_event !== 'test:db:migration:mysql' && process.env.S14_LOCAL_MIGRATION_TEST !== '1';
 const steps = localSteps(verifyMigrationManifest());
 
+function assertLaunchOptions(lines) {
+  const text = lines.join('\n');
+  assert.deepEqual(text.match(/npm run (?:dev|stop):[\w-]+/g), [
+    'npm run dev:local', 'npm run dev:cloudflare', 'npm run stop:cloudflare',
+  ]);
+  assert.ok(text.includes('http://127.0.0.1:5173/'));
+  assert.match(text,/Frontend HTTPS/);
+}
+
 async function preflight({options,uuid}, command='dev:local') {
   assert.equal(options.host,'127.0.0.1');
   assert.notEqual(options.port,3306);
@@ -72,9 +81,19 @@ test('29 → 013 → 014 → 015 verifies restore, original rows and binary data
     assert.deepEqual(calls.splice(0),['y']);
     await assert.rejects(readdir(backupBase),{code:'ENOENT'});
     assert.deepEqual(await dataProof(db,steps[0].before),before);
+    assert.doesNotMatch(output.join('\n'),/npm run (?:dev|stop):/);
+    const applying = output.length;
     assert.equal(await run('migrate'),'applied');
+    const applied = output.slice(applying);
+    assert.match(applied.join('\n'),/升級完成[\s\S]*npm run db:status:local[\s\S]*npm run dev:local/);
+    assertLaunchOptions(applied);
     assert.deepEqual(calls.splice(0),['y','y']);
+    const repeating = output.length;
     assert.equal(await run('migrate'),'current');
+    assertLaunchOptions(output.slice(repeating));
+    const checking = output.length;
+    assert.equal(await run('status'),'current');
+    assert.doesNotMatch(output.slice(checking).join('\n'),/npm run (?:dev|stop):/);
     assert.equal(calls.length,0);
     assert.equal((await plan()).checksum,schemaChecksum);
     await assertSchemaVersion(db);
@@ -102,7 +121,7 @@ test('29 → 013 → 014 → 015 verifies restore, original rows and binary data
 test('013 → 014 → 015 checks identity, lock, pending clients, final cancellation and backup tampering', {skip},async()=>{
   await withTemporaryMysql(tools84(),async ctx=>{
     const {db,options} = ctx;
-    const {plan,run,target,backupBase} = await fixture(ctx,steps[1]);
+    const {plan,run,target,backupBase,output} = await fixture(ctx,steps[1]);
     const old=await preflight(ctx,'dev:cloudflare');
     assert.equal(old.ok,false);
     assert.match(old.message,/013（30 張表）/);
@@ -139,6 +158,7 @@ test('013 → 014 → 015 checks identity, lock, pending clients, final cancella
       return true;
     }),/資料筆數或內容已變動/);
     assert.equal((await plan()).checksum,steps[1].from);
+    assert.doesNotMatch(output.join('\n'),/npm run (?:dev|stop):/);
     assert.equal(await run('migrate'),'applied');
     const [[board]] = await db.query('SELECT name FROM boards');
     assert.equal(board.name,'演練後修改');
@@ -205,7 +225,7 @@ test('interrupted onboarding resumes only with the precise verified post-ALTER s
 test('unknown ledger, same-count column drift and partial 015 never migrate', {skip},async()=>{
   await withTemporaryMysql(tools84(),async ctx=>{
     const {db} = ctx;
-    const {plan,run,calls} = await fixture(ctx,steps[2]);
+    const {plan,run,calls,output} = await fixture(ctx,steps[2]);
     async function refused(reason) {
       const result=await preflight(ctx);
       assert.equal(result.ok,false);
@@ -231,6 +251,7 @@ test('unknown ledger, same-count column drift and partial 015 never migrate', {s
     assert.equal((await plan()).tables,31);
     await refused(/notifications 多出/);
     assert.equal(await run('migrate'),'blocked');
+    assert.doesNotMatch(output.join('\n'),/npm run (?:dev|stop):/);
     assert.deepEqual(calls,[]);
   });
 });

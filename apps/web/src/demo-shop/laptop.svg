@@ -1,0 +1,37 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" fill="none">
+  <defs>
+    <linearGradient id="base" x2=".08" y2=".9">
+      <stop stop-color="#273045"/><stop offset=".85" stop-color="#666d82"/><stop offset="1" stop-color="#98a0b9"/>
+    </linearGradient>
+    <linearGradient id="screen" x2=".95" y2=".7">
+      <stop stop-color="#edbdff"/><stop offset=".52" stop-color="#8a64ff"/><stop offset="1" stop-color="#322070"/>
+    </linearGradient>
+    <linearGradient id="wave" x1=".4" y1=".8" x2=".52" y2=".2">
+      <stop stop-color="#31216a"/><stop offset=".4" stop-color="#7147eb"/><stop offset="1" stop-color="#f7b5ff"/>
+    </linearGradient>
+    <filter id="blur" x="-.3" y="-2" width="1.6" height="5"><feGaussianBlur stdDeviation="6"/></filter>
+    <pattern id="keyboard" width="14" height="6" patternUnits="userSpaceOnUse">
+      <rect width="12" height="5" rx=".6" fill="#242739"/>
+    </pattern>
+  </defs>
+  <g transform="rotate(-6 160 114)">
+    <ellipse cx="155" cy="178" rx="121" ry="9" fill="#38256d" opacity=".35" filter="url(#blur)"/>
+    <g transform="translate(40 35) skewX(8)">
+      <rect width="206" height="124" rx="6" fill="#272739" stroke="#a5a8c2" stroke-width="2"/>
+      <circle cx="103" cy="3" r="1" fill="#656581"/>
+      <g transform="translate(5 6)">
+        <rect width="196" height="110" rx="1" fill="url(#screen)"/>
+        <path d="M0 66C60 80 68 11 123 0H196V110H0Z" fill="url(#wave)"/>
+        <path d="M0 89C114 112 81 6 196 12V110H0Z" fill="url(#screen)"/>
+        <path d="M0 96C97 109 118 22 196 41V110H0Z" fill="url(#wave)"/>
+        <path d="M95 110C148 81 148 47 196 56V110Z" fill="url(#screen)"/>
+      </g>
+    </g>
+    <path d="M57 158H263L236 185H24Z" fill="url(#base)"/>
+    <path d="M24 185H236L263 158V163L239 188L232 191H30Q24 191 24 185Z" fill="#2d3244"/>
+    <path d="M24 185H236L263 158" stroke="#949bae"/>
+    <path d="M112 186H149L147 188H114Z" fill="#626983"/>
+    <rect width="182" height="29" fill="url(#keyboard)" transform="translate(66 160) matrix(1 0 -.48 .44 0 0)"/>
+    <path d="M121 174H167L159 182H112Z" stroke="#343a52" stroke-width=".6"/>
+  </g>
+</svg>

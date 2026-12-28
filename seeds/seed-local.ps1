@@ -1,10 +1,41 @@
-param(
-    [string]$PublicKeyPath = "$env:ProgramData\MySQL\MySQL Server 8.4\Data\public_key.pem"
+﻿param(
+    [string]$PublicKeyPath = "$env:ProgramData\MySQL\MySQL Server 8.4\Data\public_key.pem",
+    [switch]$CheckOnly
 )
 
 $ErrorActionPreference = 'Stop'
+$seedCommand = 'db:seed:local'
+if ($CheckOnly) {
+    $seedCommand += ' -- -CheckOnly'
+    Write-Host '請選擇要唯讀檢查的測試資料 / Check test data (read only)'
+} else {
+    Write-Host '請選擇要匯入的測試資料 / Import test data'
+}
+Write-Host '1. 一般開發測試資料（5 個帳號、5 張白板） / Development (5 accounts, 5 boards)'
+Write-Host '2. Demo 展示資料（5 個帳號、4 個團隊、8 個專案、28 張白板）'
+Write-Host '   Demo (5 accounts, 4 teams, 8 projects, 28 boards)'
+if ($CheckOnly) { Write-Host '3. 全部檢查（10 個帳號、33 張白板） / Check both (10 accounts, 33 boards)' }
+else { Write-Host '3. 全部匯入（10 個帳號、33 張白板） / Import both (10 accounts, 33 boards)' }
+Write-Host '0. 取消 / Cancel'
 
-$npmCommand = & (Join-Path $PSScriptRoot '..\scripts\resolve-npm.ps1')
+do {
+    $choice = ([string](Read-Host '請輸入選項 / Select 1, 2, 3 or 0')).Trim()
+    if (!$choice -or $choice -eq '0') { Write-Host '已取消 / Cancelled'; exit 0 }
+    if ($choice -notin '1','2','3') { Write-Host '選項無效，請重新輸入 / Invalid choice, try again' }
+} until ($choice -in '1','2','3')
+
+$modes = if ($CheckOnly) {
+    @{ '1' = 'check'; '2' = 'demo-check'; '3' = 'all-check' }
+} else {
+    @{ '1' = 'seed'; '2' = 'demo'; '3' = 'all' }
+}
+$mode = $modes[$choice]
+if (!$CheckOnly -and $choice -in '2','3') {
+    Write-Host '升級保留原有白板與權限。舊五人三團隊版請另用全新開發庫。 / Upgrades preserve existing boards and permissions. The old five-account, three-team edition requires a separate fresh database.'
+}
+if ($choice -eq '3') {
+    Write-Host '兩組共用一個測試密碼。舊密碼不同時請分開操作。 / Use separate options if the two passwords differ.'
+}
 
 function Read-Password([string]$Prompt) {
     $secret = Read-Host -Prompt $Prompt -AsSecureString
@@ -86,7 +117,7 @@ try {
         Write-Host 'Cannot read the MySQL public key. If this is the correct instance key, run these commands once in an Administrator PowerShell:'
         Write-Host "New-Item -ItemType Directory -Force -Path '$directory' | Out-Null"
         Write-Host "Copy-Item -LiteralPath '$source' -Destination '$destination'"
-        Write-Host 'Then return to your regular project terminal and run npm run db:seed:local again.'
+        Write-Host "Then return to your regular project terminal and run npm run $seedCommand again."
         exit 1
     }
     $key = Get-Item -LiteralPath $PublicKeyPath
@@ -112,16 +143,26 @@ try {
     $env:MYSQL_SEED_SERVER_UUID = & node seeds/seed-local-preflight.mjs
     if ($LASTEXITCODE -ne 0 -or $env:MYSQL_SEED_SERVER_UUID -notmatch '^[0-9a-f-]{36}$') { throw 'Read-only S14 verification failed.' }
     Write-Host "S14 verified: overdrive on 127.0.0.1:3306 ($env:MYSQL_SEED_SERVER_UUID)"
-    $confirmation = Read-Host 'Is this your personal development database, and may it receive test data? [y/N]'
-    if ($confirmation.Trim() -notmatch '^(y|yes)$') { Write-Host 'Cancelled before writing.'; exit 0 }
+    $question = if ($CheckOnly) {
+        '確認為個人開發庫並唯讀檢查？ / Check your personal development database (read only)? [y/N]'
+    } else {
+        '確認為個人開發庫並匯入所選資料？ / Import into your personal development database? [y/N]'
+    }
+    $confirmation = Read-Host $question
+    if (([string]$confirmation).Trim() -notmatch '^(y|yes)$') { Write-Host '已取消 / Cancelled'; exit 0 }
 
-    Write-Host 'First import: choose a test login password. Rerun: enter the ORIGINAL test login password; existing passwords will not change.'
-    $env:SEED_TEST_PASSWORD = Read-Password 'Test login password (first import: 8-32 characters; rerun: original password)'
+    if ($CheckOnly) {
+        Write-Host '請輸入原本的測試登入密碼。 / Enter the original test login password.'
+    } else {
+        Write-Host '首次匯入請設定測試登入密碼，重跑請輸入原密碼。既有密碼不會變更。 / Choose a test login password on first import. Reuse the original password on repeat. Existing passwords will not change.'
+    }
+    $env:SEED_TEST_PASSWORD = Read-Password '測試登入密碼（8～32 字，含大小寫及數字） / Test login password (8-32 characters, uppercase, lowercase and digits)'
+    if (!$env:SEED_TEST_PASSWORD) { throw '請輸入測試密碼 / Test password required.' }
     $env:MYSQL_SEED_TARGET = 'local-dev'
-    & $npmCommand run db:seed
-    if ($LASTEXITCODE -ne 0) { throw 'Seed or its post-import check failed; data may already exist. Review the message above. Do not reset the database.' }
-    & $npmCommand run db:seed:check
-    if ($LASTEXITCODE -ne 0) { throw 'Seed check failed. Seed may already have committed.' }
+    & node seeds/seed.js $mode
+    if ($LASTEXITCODE -ne 0) { throw '測試資料驗證失敗，請檢查上方訊息，勿重設資料庫。 / Verification failed. Do not reset your database.' }
+    if ($CheckOnly) { Write-Host '唯讀檢查通過 / Read-only check passed.' }
+    else { Write-Host '匯入及檢查完成 / Import and verification complete.' }
 } finally {
     Remove-Item Env:MYSQL_SEED_PASSWORD,Env:SEED_TEST_PASSWORD -ErrorAction SilentlyContinue
     Pop-Location

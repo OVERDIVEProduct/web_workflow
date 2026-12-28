@@ -9,10 +9,13 @@ import { assertSchemaVersion, schemaContract } from '../apps/api/src/schemaContr
 import { createTeamBoardAclAdapter } from '../apps/api/src/boardModules/teamBoardAcl.js';
 import { splitReactFlowBoardGraph } from '../apps/api/src/boardModules/reactFlowBoardGraph.js';
 import { initialYjsSnapshot } from '../apps/api/src/boardModules/boardPersistenceService.js';
-import { runWorkflow } from '../apps/worker/src/engine.js';
+import { standardWorkflow, verifyStandardWorkflow } from './standard-workflow.js';
 
 const mode = process.argv[2];
-if (!['seed', 'check', 'reset'].includes(mode)) throw new Error('Use seed, check, or reset');
+const includeStandard = ['seed', 'check', 'all', 'all-check'].includes(mode);
+const includeDemo = ['demo', 'demo-check', 'all', 'all-check'].includes(mode);
+const checkOnly = ['check', 'demo-check', 'all-check'].includes(mode);
+if (!includeStandard && !includeDemo && mode !== 'reset') throw new Error('Use seed, check, reset, demo, demo-check, all or all-check');
 const host = process.env.MYSQL_SEED_HOST;
 const port = Number(process.env.MYSQL_SEED_PORT);
 const database = process.env.MYSQL_SEED_DATABASE;
@@ -27,7 +30,7 @@ if (!(localDev || disposable) || host !== '127.0.0.1' ||
   throw new Error('Refusing database operation: explicit local-dev or isolated target, loopback host, server UUID, and credentials are required');
 }
 if (localDev && mode === 'reset') throw new Error('Reset is disabled for local development databases; use an isolated disposable database to reset fixtures');
-if (mode === 'seed' && (!password || password.length < 8)) throw new Error('Set SEED_TEST_PASSWORD (not in Git)');
+if ((mode === 'seed' || includeDemo) && (!password || password.length < 8)) throw new Error('Set SEED_TEST_PASSWORD (not in Git)');
 
 const namespace = 's14-seed-';
 const uuid = name => {
@@ -61,28 +64,29 @@ async function guard(db) {
   return identity;
 }
 
-async function seed(db) {
-  await db.beginTransaction();
-  try {
+async function prepareStandard(db, checkOnly) {
+  let workflowInserted = false;
+  if (localDev) {
+    const [legacy] = await query(db, `SELECT email FROM user_accounts WHERE email IN (${emailSlots})`, accountNames.map(legacyEmail));
+    if (!legacy.length) email = name => `${name}@test.com`;
+  }
+  if (!checkOnly) {
     // Validate every existing fixture before inserting any accounts or related rows.
-    for (const name of accountNames) {
-      const [existing] = await query(db,'SELECT id,display_name FROM user_accounts WHERE email=?',[email(name)]);
-      if (existing.length) {
-        assert.equal(existing[0].display_name,`Seed ${name}`,`Email ${email(name)} belongs to another account`);
-        await requireSeedLogin(db,email(name),password);
-      }
-    }
+    const missing = [];
     for (const name of accountNames) {
       const [rows] = await query(db, 'SELECT id,display_name FROM user_accounts WHERE email=?', [email(name)]);
       if (rows.length) {
         assert.equal(rows[0].display_name, `Seed ${name}`, `Email ${email(name)} belongs to another account`);
+        await requireSeedLogin(db, email(name), password);
         ids[name] = rows[0].id;
       } else {
-        // Use the production password policy and hashing implementation; never store a plaintext password.
-        const result = await registerAccount(db, { email: email(name), displayName: `Seed ${name}`, password });
-        assert.equal(result.status, 201, JSON.stringify(result.body));
-        ids[name] = result.body.id;
+        missing.push(name);
       }
+    }
+    for (const name of missing) {
+      const result = await registerAccount(db, { email: email(name), displayName: `Seed ${name}`, password });
+      assert.equal(result.status, 201, JSON.stringify(result.body));
+      ids[name] = result.body.id;
     }
     // Stable IDs for relational fixtures. Account IDs are reused from the first import.
     await insert(db, 'teams', ['id','name','owner_email','owner_user_id'], [teamA,fixtureName('Seed Alpha', '測試甲組'),email('alice'),ids.alice]);
@@ -119,29 +123,27 @@ async function seed(db) {
     // Comments are projected from Yjs. Creating SQL rows here would appear in MySQL
     // but not in the editor, and would desynchronize the projection on first use.
     // A workflow is persisted through the existing graph format; execution remains an API operation.
-    const graph = {id:boardIds[0],nodes:[
-      {id:'trigger',type:'manualTrigger',position:{x:80,y:120},data:{config:{initialItems:[{value:3},{value:7}]}}},
-      {id:'set',type:'set',position:{x:340,y:120},data:{config:{fields:[{name:'copied',value:'{{$json.value}}'}]}}},
-      {id:'output',type:'output',position:{x:600,y:120},data:{config:{}}},
-    ],edges:[{id:'e1',source:'trigger',target:'set',sourceHandle:'main'},{id:'e2',source:'set',target:'output',sourceHandle:'main'}],groups:[]};
+    const graph = standardWorkflow();
     for (let index=0;index<boardIds.length;index++) {
       const id=boardIds[index], creator=index===4?'dave':'alice';
       const initial=initialYjsSnapshot(index===0?graph:{nodes:[],edges:[],groups:[]},{includeProjection:true});
       const parts=splitReactFlowBoardGraph(initial.projectedGraph);
       await insert(db,'board_modules',['board_id','module_type','schema_version','revision','data_json','updated_by_user_id'],
         [id,'canvas',1,1,JSON.stringify(parts.canvas),ids[creator]]);
-      await insert(db,'workflows',['id','board_id','owner_account_id','name','graph_json','updated_by_user_id'],
+      const [workflow] = await insert(db,'workflows',['id','board_id','owner_account_id','name','graph_json','updated_by_user_id'],
         [id,id,ids[creator],index===0?fixtureName('Seed multi-batch workflow', '多批次測試工作流程'):fixtureName('Seed empty workflow', '空白測試工作流程'),JSON.stringify(parts.workflow),ids[creator]]);
+      if (index === 0) workflowInserted = workflow.affectedRows === 1;
       await query(db,'UPDATE boards SET revision=3 WHERE id=? AND revision=1',[id]);
       await insert(db,'board_yjs_snapshots',['board_id','revision','through_update_seq','state_update','state_vector'],
         [id,1,0,Buffer.from(initial.stateUpdate),Buffer.from(initial.stateVector)]);
       await insert(db,'board_comment_projection_state',['board_id','board_revision','through_update_seq'],[id,3,0]);
     }
-    await db.commit();
-  } catch (error) { await db.rollback(); throw error; }
+  }
+  return check(db, accountNames.length, workflowInserted);
 }
 
-async function check(db, expectedRows = accountNames.length) {
+async function check(db, expectedRows, workflowInserted = false) {
+  let workflowCheck;
   const counts = {};
   for (const table of schemaContract.tables) {
     const filter = table.name === 'user_accounts' ? `email IN (${emailSlots})` :
@@ -174,13 +176,10 @@ async function check(db, expectedRows = accountNames.length) {
     const [[flow]] = await query(db, 'SELECT graph_json AS graph FROM workflows WHERE board_id=?', [boardIds[0]]);
     assert.ok(flow, 'Seed workflow is missing');
     const stored = typeof flow.graph === 'string' ? JSON.parse(flow.graph) : flow.graph;
-    const result = await runWorkflow({id:boardIds[0],nodes:stored.nodes,edges:stored.edges}, {triggerId:'trigger'});
-    assert.equal(result.status, 'success', result.error);
-    const setRun = result.nodeRuns.find(run => run.nodeId === 'set');
-    assert.deepEqual(setRun.outputItemsByPort.main.map(item => item.json.copied), [3,7]);
+    workflowCheck = await verifyStandardWorkflow(boardIds[0], stored, workflowInserted);
   }
-  console.log(JSON.stringify({schemaTables:schemaContract.tables.length,foreignKeys:fk.length,accounts:accounts.length,boards:boards.length,
-    ...(localDev ? { loginEmails: accountNames.map(email) } : {}), tableCounts:counts},null,2));
+  return {...workflowCheck, schemaTables:schemaContract.tables.length,foreignKeys:fk.length,accounts:accounts.length,boards:boards.length,
+    ...(localDev ? { loginEmails: accountNames.map(email) } : {}), tableCounts:counts};
 }
 
 async function reset(db) {
@@ -203,15 +202,29 @@ async function reset(db) {
   } catch (error) { await db.rollback(); throw error; }
 }
 
+async function prepareSelected(db) {
+  // A failed check in either set must also roll back the other set's new rows.
+  await db.query(checkOnly ? 'START TRANSACTION READ ONLY' : 'START TRANSACTION');
+  try {
+    const standard = includeStandard ? await prepareStandard(db, checkOnly) : null;
+    let demo;
+    if (includeDemo) {
+      const { prepareDemo } = await import('./seed-demo.js');
+      demo = await prepareDemo(db, password, checkOnly);
+    }
+    await db.commit();
+    return standard && demo ? { standard, demo } : standard ?? demo;
+  } catch (error) {
+    await db.rollback();
+    throw error;
+  }
+}
+
 const serverPublicKey = createPublicKey(readFileSync(process.env.MYSQL_SEED_SERVER_PUBLIC_KEY_PATH, 'utf8').trim()).export({ type: 'spki', format: 'pem' });
 const db = await mysql.createConnection({host,port,database,user:process.env.MYSQL_SEED_USER,password:process.env.MYSQL_SEED_PASSWORD,serverPublicKey,multipleStatements:false});
 try {
   await guard(db);
-  if (localDev) {
-    const [legacy] = await query(db, `SELECT email FROM user_accounts WHERE email IN (${emailSlots})`, accountNames.map(legacyEmail));
-    if (!legacy.length) email = name => `${name}@test.com`;
-  }
-  if (mode === 'seed') await seed(db);
   if (mode === 'reset') await reset(db);
-  await check(db, mode === 'reset' ? 0 : accountNames.length);
+  const result = mode === 'reset' ? await check(db, 0) : await prepareSelected(db);
+  console.log(JSON.stringify(result, null, 2));
 } finally { await db.end(); }

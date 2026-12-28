@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 320 220" fill="none">
+  <defs>
+    <linearGradient id="edge" x2=".5" y2="1">
+      <stop stop-color="#95c1de"/><stop offset="1" stop-color="#435f7c"/>
+    </linearGradient>
+    <radialGradient id="shell" cx=".33" cy=".27" r=".86">
+      <stop stop-color="#ecf6ff"/><stop offset=".55" stop-color="#afcfe8"/><stop offset=".8" stop-color="#779bb8"/><stop offset=".9" stop-color="#6186a8"/><stop offset="1" stop-color="#a3caeb"/>
+    </radialGradient>
+    <filter id="blur" x="-.5" y="-.5" width="2" height="2">
+      <feGaussianBlur stdDeviation="8"/>
+    </filter>
+    <path id="body" d="M-51-29C-50-64-42-80-2-80C34-80 50-72 51-35L54 17C55 55 36 80 0 80C-36 80-52 54-52 22Z"/>
+  </defs>
+  <g transform="translate(160 105) rotate(31)">
+    <use href="#body" transform="translate(7 15)" fill="#204768" opacity=".38" filter="url(#blur)"/>
+    <use href="#body" y="7" fill="url(#edge)"/>
+    <use href="#body" y="3" fill="#334f68"/>
+    <use href="#body" fill="url(#shell)"/>
+    <path d="M-50-33C-49-61-43-79-4-79C33-79 49-72 50-38" stroke="#fff" opacity=".85" stroke-width="2"/>
+    <path d="M0-79V-9M-51-8Q-3-1 52-8" stroke="#6a8eaa" stroke-width="1.5"/>
+    <path d="M2-80V-10M-51-6Q-3 1 52-6" stroke="#fcffff" opacity=".5"/>
+    <rect x="-6" y="-55" width="12" height="31" rx="6" fill="#2b465e"/>
+    <rect x="-4" y="-53" width="8" height="26" rx="4" fill="url(#edge)"/>
+    <path d="M-3-47H3M-3-43H3M-3-39H3M-3-35H3M-3-31H3" stroke="#b6d5ef"/>
+    <path d="M0 35L3 43L10 46L3 49L0 57L-3 49L-10 46L-3 43Z" fill="#f2fbff" opacity=".7"/>
+  </g>
+</svg>
