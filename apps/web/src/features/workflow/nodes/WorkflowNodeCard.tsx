@@ -42,10 +42,9 @@ export function WorkflowNodeVisual({ kind, state, title, children }: {
       <div className="workflow-node-label">
         {kind === "stickyNote" ? stickyNoteName : displayName}
       </div>
+      {children}
     </div>
   );
-    {children}
-  </div>;
 }
 
 export default function WorkflowNodeCard({

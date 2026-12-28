@@ -5,8 +5,6 @@ import ManualTriggerSettings from "../../nodes/manualTrigger/ManualTriggerSettin
 import DiscordSettings from "../../nodes/discord/DiscordSettings";
 import type { DiscordSelection } from "../../nodes/discord/DiscordConnection";
 import type { DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
-import { usePreferences } from "../../../preferences/preferences";
-import { t } from "../../../preferences/translations";
 import type { WorkflowNode } from "../../types/workflow";
 import { getNodeDefinition } from "../../nodes/registry";
 import { usePreferences } from "../../../preferences/preferences";
@@ -85,7 +83,7 @@ export default function NodeConfigParametersPanel(props: Props) {
             {t(language, jsonMode ? "workflowFormMode" : "workflowAdvancedJson")}
           </button>
         )}
-      </div>
+      </div>}
       {kind === "discord" && (
         <div className="nce-scroll">
           <DiscordSettings
@@ -130,11 +128,12 @@ export default function NodeConfigParametersPanel(props: Props) {
             </div>
           </div>
         ) : (
-          : <>
+          <>
             <div className="nce-description">{descriptionKey[kind] ? t(language, descriptionKey[kind]!) : (language === "zh-TW" ? definition?.description || "設定節點參數。" : "Configure node parameters.")}</div>
             {kind === "manualTrigger" ? <ManualTriggerSettings initialText={initialText} onChange={onInitialTextChange} onReset={() => onInitialTextChange("[{}]")} />
               : Settings && <Settings config={config} onChange={onConfigChange} />}
-          </>}
+          </>
+        )}
         {error && <p role="alert" className="nce-error-banner">{error}</p>}
         {saveStatus && <p role="status" className="nce-save-notice">{saveStatus}</p>}
       </div>
