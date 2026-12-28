@@ -71,12 +71,12 @@ test('29 → 013 → 014 → 015 verifies restore, original rows and binary data
     const before = await dataProof(db,steps[0].before);
     const old=await preflight(ctx);
     assert.equal(old.ok,false);
-    assert.match(old.message,/29 張表[\s\S]*33 張表[\s\S]*修訂 013[\s\S]*修訂 014/);
+    assert.match(old.message,/29 張表[\s\S]*34 張表[\s\S]*修訂 013[\s\S]*修訂 014/);
     assert.match(old.message,/onboarding_stage[\s\S]*修訂 015[\s\S]*db:status:local[\s\S]*db:update[\s\S]*db:status:local[\s\S]*dev:local/);
     assert.deepEqual(await dataProof(db,steps[0].before),before);
     assert.equal(await run('status'),'ready');
     assert.deepEqual(calls,[]);
-    assert.deepEqual((await plan()).steps.map(s=>s.revision),['013','014','015','016']);
+    assert.deepEqual((await plan()).steps.map(s=>s.revision),['013','014','015','016','017']);
     assert.equal(await run('migrate',async()=>false),'cancelled');
     assert.deepEqual(calls.splice(0),['y']);
     await assert.rejects(readdir(backupBase),{code:'ENOENT'});
@@ -99,7 +99,7 @@ test('29 → 013 → 014 → 015 verifies restore, original rows and binary data
     await assertSchemaVersion(db);
     const current=await preflight(ctx);
     assert.equal(current.ok,true,current.message);
-    assert.match(current.message,/016（33 張表）/);
+    assert.match(current.message,/017（34 張表）/);
     assert.doesNotMatch(current.message,/db:(?:migrate|update)/);
     const after = await dataProof(db,steps[0].before);
     for (const name of Object.keys(before)) if (name!=='schema_migrations') assert.deepEqual(after[name],before[name]);
@@ -133,7 +133,7 @@ test('013 → 014 → 015 checks identity, lock, pending clients, final cancella
     assert.equal(mismatch.ok,false);
     assert.match(mismatch.message,/UUID/);
     assert.doesNotMatch(mismatch.message,/db:(?:migrate|update)/);
-    assert.deepEqual((await plan()).steps.map(s=>s.revision),['014','015','016']);
+    assert.deepEqual((await plan()).steps.map(s=>s.revision),['014','015','016','017']);
     await assert.rejects(localPlan(db,{...target,uuid:randomUUID()}),/UUID/);
     const other = await mysql.createConnection(options);
     try {
@@ -172,7 +172,7 @@ test('main 014 preserves tour progress while installing only sharing tables', {s
     const {db}=ctx;
     const {plan,run}=await fixture(ctx,steps[2]);
     await db.query("UPDATE user_accounts SET onboarding_stage='skip_editor'");
-    assert.deepEqual((await plan()).steps.map(s=>s.revision),['015','016']);
+    assert.deepEqual((await plan()).steps.map(s=>s.revision),['015','016','017']);
     const preview=await preflight(ctx,'dev:cloudflare');
     assert.match(preview.message,/014（30 張表）[\s\S]*修訂 015[\s\S]*npm run db:update/);
     assert.doesNotMatch(preview.message,/修訂 014|onboarding_stage/);
@@ -180,6 +180,27 @@ test('main 014 preserves tour progress while installing only sharing tables', {s
     const [[account]]=await db.query('SELECT onboarding_stage FROM user_accounts');
     assert.equal(account.onboarding_stage,'skip_editor');
     await assertSchemaVersion(db);
+  });
+});
+
+test('016 → 017 adds an empty project invitation table without changing existing project grants', {skip},async()=>{
+  await withTemporaryMysql(tools84(),async ctx=>{
+    const {db}=ctx;
+    const {plan,run}=await fixture(ctx,steps[4]);
+    const [[account]]=await db.query('SELECT id,email FROM user_accounts LIMIT 1');
+    const team=randomUUID(), project=randomUUID();
+    await db.execute('INSERT INTO teams(id,name,owner_email,owner_user_id) VALUES (?,?,?,?)',[team,'保留團隊',account.email,account.id]);
+    await db.execute('INSERT INTO team_members(team_id,email,role,user_id) VALUES (?,?,?,?)',[team,account.email,'擁有者',account.id]);
+    await db.execute("INSERT INTO projects(id,team_id,name,owner_user_id,visibility) VALUES (?,?,?,?,'Private')",[project,team,'保留專案',account.id]);
+    await db.execute("INSERT INTO project_members(project_id,user_id,role,source) VALUES (?,?,'檢視者','team')",[project,account.id]);
+    const before=await dataProof(db,steps[4].before);
+    assert.deepEqual((await plan()).steps.map(step=>step.revision),['017']);
+    assert.equal(await run('migrate'),'applied');
+    await assertSchemaVersion(db);
+    const after=await dataProof(db,steps[4].before);
+    for (const name of Object.keys(before)) if (name!=='schema_migrations') assert.deepEqual(after[name],before[name]);
+    const [[{count}]]=await db.query('SELECT COUNT(*) AS count FROM project_invitations');
+    assert.equal(count,0);
   });
 });
 
@@ -197,7 +218,7 @@ test('old S22 014 preserves pending requests, notifications and Yjs bytes when a
     const preview=await preflight(ctx);
     assert.match(preview.message,/舊 S22 014[\s\S]*onboarding_stage[\s\S]*db:update/);
     assert.match(preview.message,/account_password_reset_quotas/);
-    assert.equal((await plan()).steps.length,2);
+    assert.equal((await plan()).steps.length,3);
     assert.equal(await run('migrate'),'applied');
     const after=await dataProof(db,legacy.before);
     for (const name of Object.keys(before)) if (name!=='schema_migrations') assert.deepEqual(after[name],before[name]);

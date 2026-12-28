@@ -1,6 +1,6 @@
 # OVERDRIVE S14 資料庫架構與操作
 
-**MySQL 8.4 · V4.2-S14 修訂 016 · 33 張表 · 248 個欄位 · 51 個外鍵**。組員請先依[資料庫操作手冊](DATABASE_MIGRATION_GUIDE.md)選擇全新安裝或更新既有資料。此頁說明架構與版本辨識，部署驗收另計。
+**MySQL 8.4 · V4.2-S14 修訂 017 · 34 張表 · 260 個欄位 · 54 個外鍵**。組員請先依[資料庫操作手冊](DATABASE_MIGRATION_GUIDE.md)選擇全新安裝或更新既有資料。此頁說明架構與版本辨識，部署驗收另計。
 
 ## 架構
 
@@ -8,8 +8,8 @@
 | --- | --- |
 | [Schema Contract](../mysql/internal/schema/s14-contract.json) | 定義目前目標結構。API 與執行服務共用[契約檢查](../apps/api/src/schemaContract.js)。 |
 | [Migration 清單](../mysql/internal/migrations.json) | `migrations` 記錄各 SQL 檔案的身分與依賴。`localUpgrades` 登記支援的 S14 來源及變更。 |
-| `schema_migrations` | 每個資料庫僅一列，記錄 `version`、契約 `checksum` 與 `applied_at`。修訂 013～016 的版本字串同為 `V4.2-S14`，工具另核對完整校驗碼與實際結構。 |
-| [初始化 SQL](../mysql/S14_全新資料庫初始化.sql) | 依目前契約產生，直接安裝完整 016。全新庫不需再逐檔執行 013～016。 |
+| `schema_migrations` | 每個資料庫僅一列，記錄 `version`、契約 `checksum` 與 `applied_at`。修訂 013～017 的版本字串同為 `V4.2-S14`，工具另核對完整校驗碼與實際結構。 |
+| [初始化 SQL](../mysql/S14_全新資料庫初始化.sql) | 依目前契約產生，直接安裝完整 017。全新庫不需再逐檔執行 013～017。 |
 
 S14 使用 `boards.access_mode` 儲存團隊白板存取模式。七張已退場的匿名／訪客表為 `anonymous_sessions`、`board_guest_invites`、`board_guest_grants`、`board_access_settings`、`board_allowed_members`、`board_member_permissions` 及 `board_team_guest_invitations`。
 
@@ -24,7 +24,8 @@ S14 使用 `boards.access_mode` 儲存團隊白板存取模式。七張已退場
 | S14 新手導覽版，30 表 | 015 新增 `notifications` 和 `board_access_requests` | 32 表 |
 | 舊 S22 014，32 表 | 只補新手導覽欄位並核對版本 | 保留分享及通知資料 |
 | S14 修訂 015，32 表 | 016 新增重設配額與寄送狀態 | 33 表 |
-| S14 修訂 016，33 表 | 僅驗證 | 無需變更 |
+| S14 修訂 016，33 表 | 017 新增專案邀請 | 34 表 |
+| S14 修訂 017，34 表 | 僅驗證 | 無需變更 |
 
 ### 013～015 如何保留資料
 
@@ -60,6 +61,7 @@ erDiagram
   team_invitations
   projects
   project_members
+  project_invitations
   boards
   board_modules
   workflows
@@ -95,6 +97,9 @@ erDiagram
   user_accounts |o--o{ projects : fk_projects_owner
   projects ||--o{ project_members : fk_project_members_project
   user_accounts ||--o{ project_members : fk_project_members_user
+  projects ||--o{ project_invitations : fk_project_invitation_project
+  user_accounts ||--o{ project_invitations : fk_project_invitation_recipient
+  user_accounts ||--o{ project_invitations : fk_project_invitation_sender
   user_accounts ||--o{ boards : fk_boards_creator
   user_accounts |o--o{ boards : fk_boards_owner
   teams |o--o{ boards : fk_boards_direct_team
@@ -148,6 +153,7 @@ erDiagram
 | team_invitations | id | 3 |
 | projects | id | 2 |
 | project_members | project_id, user_id | 2 |
+| project_invitations | id | 3 |
 | boards | id | 4 |
 | board_modules | board_id, module_type | 2 |
 | workflows | id | 3 |
@@ -176,7 +182,7 @@ erDiagram
 | 類別 | 資料表 | 用途 |
 | --- | --- | --- |
 | 帳號與工作階段 | `user_accounts`、`account_sessions`、`account_login_verifications`、`account_password_resets`、`account_password_reset_quotas`、`members` | 註冊資料、登入憑證雜湊、驗證、密碼重設權杖、重設配額與既有會員相容欄位 |
-| 團隊與專案 | `teams`、`team_members`、`team_invitations`、`projects`、`project_members` | 成員角色、邀請與專案歸屬 |
+| 團隊與專案 | `teams`、`team_members`、`team_invitations`、`projects`、`project_members`、`project_invitations` | 成員角色、邀請與專案歸屬 |
 | 白板與協作 | `boards`、`board_modules`、`workflows`、`board_yjs_snapshots`、`board_yjs_updates` | 白板歸屬、畫布內容、工作流程及正式 Yjs 保存 |
 | 通知與申請 | `comment_notifications`、`notifications`、`board_access_requests` | 留言與分享事件各自保存，讀取時合併並重查權限 |
 | 分享與權限 | `board_invitations`、`board_members`、`board_member_rules` | 正式會員邀請、白板授權與指定成員規則；團隊模式在 `boards.access_mode` |
@@ -184,7 +190,7 @@ erDiagram
 | 稽核與事件 | `audit_logs`、`event_outbox`、`schema_migrations` | 操作紀錄、事件傳遞與資料庫版本 Ledger |
 | 互動 | `board_favorites`、`comments`、`board_comment_projection_state` | 收藏、留言及留言投影狀態 |
 
-完整 **238 欄**的名稱、資料型別、可空值、預設值、字元排序規則與來源 DDL，以 [`mysql/internal/schema/s14-contract.json`](../mysql/internal/schema/s14-contract.json) 的每張表 `columns` 欄位為準；同一檔案也列出主鍵、索引與 **51 個外鍵約束**。本頁 ERD 應與該契約一起閱讀，執行 `npm run db:check` 可檢查一致性。七張舊匿名／訪客表只可出現在歷史 Migration 或退場說明中，S14 全新 SQL 不會建立。
+完整 **260 欄**的名稱、資料型別、可空值、預設值、字元排序規則與來源 DDL，以 [`mysql/internal/schema/s14-contract.json`](../mysql/internal/schema/s14-contract.json) 的每張表 `columns` 欄位為準；同一檔案也列出主鍵、索引與 **54 個外鍵約束**。本頁 ERD 應與該契約一起閱讀，執行 `npm run db:check` 可檢查一致性。七張舊匿名／訪客表只可出現在歷史 Migration 或退場說明中，S14 全新 SQL 不會建立。
 
 ## 帳號、備份與還原
 
@@ -197,3 +203,7 @@ Docker Compose 使用 `overdrive_app` 存取 `overdrive`，其密碼來自不進
 ## 016 密碼重設防濫用
 
 所有已支援來源再依序升級到 016。新增獨立 `account_password_reset_quotas`（複合主鍵 `scope + subject_hash`，無帳號外鍵，讓不存在的 Email 也能計次），並在 `account_password_resets` 新增可空的 `delivery_status`、`delivery_updated_at`。舊 token 雜湊、到期及使用狀態不變；NULL 代表舊資料，不能推定寄送成功。共 33 表、248 欄、51 外鍵。詳細政策、資料影響及復原見[密碼重設防濫用](password-reset-protection.md)。
+
+## 017 專案邀請
+
+新增 `project_invitations`，記錄已註冊會員的專案 Email 邀請、期限及接受／拒絕／撤銷狀態。`project_id + invited_user_id + pending_slot` 保證同一專案同一會員只有一筆待接受邀請；完成後清除 `pending_slot` 並保留歷史。接受時才在同一交易寫入 `project_members`，停用或移除專案權限時須撤銷未接受邀請。舊有專案、成員、白板及 Yjs 資料不回填或刪除。以現有 `project_members.role='blocked'` 與 `board_member_rules.is_allowed=0,role_override='blocked'` 表達個別排除，不更改既有欄位或約束。新增後共 34 表、260 欄、54 外鍵。

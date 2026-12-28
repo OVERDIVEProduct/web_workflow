@@ -2,7 +2,7 @@
 
 > 若 Windows PowerShell 因執行原則封鎖 `npm.ps1`，可將下列指令的 `npm` 改為 `npm.cmd`，例如 `npm.cmd --version`。
 
-適用於 MySQL 8.4、S14 修訂 016。只想更新資料庫的人請看[組員操作手冊](../docs/DATABASE_MIGRATION_GUIDE.md)。Seed 用於建立及升級測試資料，不改資料表結構、不寄信、不呼叫金流。
+適用於 MySQL 8.4、S14 修訂 017。只想更新資料庫的人請看[組員操作手冊](../docs/DATABASE_MIGRATION_GUIDE.md)。Seed 用於建立及升級測試資料，不改資料表結構、不寄信、不呼叫金流。
 
 ## 選擇要匯入的測試資料
 
@@ -59,7 +59,7 @@
 
 ## 自訂埠與隔離驗收
 
-這一節供需要手動指定目標的人使用。請另開乾淨的終端，在已核對的 MySQL 8.4 實例準備好 S14 修訂 016，再按下表在本機工作階段設定變數。不要把密碼貼到指令歷史、文件或 Git。
+這一節供需要手動指定目標的人使用。請另開乾淨的終端，在已核對的 MySQL 8.4 實例準備好 S14 修訂 017，再按下表在本機工作階段設定變數。不要把密碼貼到指令歷史、文件或 Git。
 
 | 設定 | 用途 |
 | --- | --- |
@@ -76,7 +76,7 @@
 
 固定白板 ID 為 `board-1766000000000-s14seedpersonal`、`board-1766000000000-s14seedteamopen`、`board-1766000000000-s14seedteamrestricted`、`board-1766000000000-s14seedprojectprivate`、`board-1766000000000-s14seedotherteam`。此格式符合正式白板 API 的 ID 驗證，能直接在編輯器開啟。其餘主鍵由腳本的固定命名空間推導，會員 ID 則取自既有註冊函式產生的 UUID。白板 `created_by_user_id`、`owner_user_id`／`direct_team_id`／`project_id` 遵守 S14 的互斥歸屬限制；只有團隊與專案白板有 `access_mode`。
 
-## 33 張表配置
+## 34 張表配置
 
 下表只計算**全新空庫選 1 匯入一般開發測試資料時的預期新增筆數**。Demo 資料另計。`schema_migrations` 由正式初始化 SQL 管理。其餘標記 0 的表由實際 API、WebSocket 或付款測試建立，避免直接寫入與商業流程不一致的資料。
 
@@ -95,6 +95,7 @@
 | `team_invitations` | 1 | Erin 待加入 Alpha；指向 Alpha、Alice、Erin |
 | `projects` | 2 | 各屬 Alpha／Beta；Alpha 為 Private |
 | `project_members` | 3 | Alpha：Alice、Bob；Beta：Dave；來源為團隊 |
+| `project_invitations` | 0 | 由專案成員管理的真實 Email 邀請建立；接受後才授權，Seed 不預先建立 |
 | `boards` | 5 | 個人、開放團隊、受限團隊、私人專案、另一團隊 |
 | `board_modules` | 5 | 使用現有 React Flow 圖形拆分函式建立每張白板的 canvas 模組，讓正式編輯器可讀取 |
 | `workflows` | 5 | 每張白板的 workflow 模組；Alice 個人白板含 Manual Trigger → Set → Output，多筆輸入 |

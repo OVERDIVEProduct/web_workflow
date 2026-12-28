@@ -22,11 +22,11 @@ function sources(dir) {
 
 test('S15 active source and fresh schema do not reference the seven retired tables',()=>{
   assert.equal(schemaContract.version,'V4.2-S14');
-  // S14 revision 016 added account_password_reset_quotas.
-  assert.equal(schemaContract.tables.length,33);
-  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.length,0),248);
-  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.filter(c=>c.name!=='onboarding_stage').length,0),247);
-  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.foreignKeys.length,0),51);
+  // S14 revision 017 adds project invitations with three foreign keys.
+  assert.equal(schemaContract.tables.length,34);
+  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.length,0),260);
+  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.columns.filter(c=>c.name!=='onboarding_stage').length,0),259);
+  assert.equal(schemaContract.tables.reduce((n,t)=>n+t.foreignKeys.length,0),54);
   const paths=['apps/api/src','apps/web/src','apps/worker/src','apps/collaboration','packages/shared/src'].flatMap(sources);
   assert.ok(paths.length>100);
   for(const path of paths)assert.doesNotMatch(read(path),retired,path);
@@ -41,10 +41,10 @@ test('S15 gateway does not log capability query strings or forward page referrer
   assert.match(format,/\$uri\b/);
   assert.doesNotMatch(format,/\$(?:request_uri|request\b|args|query_string|http_referer)/);
   assert.equal((nginx.match(/access_log \/var\/log\/nginx\/access\.log overdrive_safe;/g)||[]).length,2);
-  assert.match(nginx,/add_header Referrer-Policy "no-referrer" always;/);
+  assert.match(read('infra/nginx/00-browser-security.conf'),/add_header Referrer-Policy "no-referrer" always;/);
   assert.match(read('apps/web/index.html'),/<meta name="referrer" content="no-referrer"/);
   assert.match(nginx,/location \^~ \/demo-collab\/\s*\{[\s\S]*?proxy_pass http:\/\/main_api;/);
-  assert.match(read('apps/web/vite.config.ts'),/demo-collab.*ws: true/);
+  assert.match(read('apps/web/vite.config.ts'),/demo-collab[^}]*ws: true/);
 });
 
 async function freePort(){const server=createServer().listen(0,'127.0.0.1');await once(server,'listening');const port=server.address().port;await new Promise(resolve=>server.close(resolve));return port;}
