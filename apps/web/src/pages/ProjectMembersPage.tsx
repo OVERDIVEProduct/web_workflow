@@ -39,9 +39,6 @@ export default function ProjectMembersPage() {
   }
   return <div className="page-container">
     <PageTitle title={t(language, 'projectMemberManagement')} subtitle={`${team?.name ?? t(language, 'unassignedTeam')} · ${project.name}`} back={<Link to={returnPath} state={returnState}>{returnState?.teamProjects ? t(language, 'backToProjectList') : t(language, 'backToTeamManagement')}</Link>} />
-    <p className="notice">{project.privacy === 'Public'
-      ? t(language, 'publicProjectMemberNotice')
-      : t(language, 'privateProjectMemberNotice')}</p>
     <ProjectMembersEditor key={`${getRegisteredAccountId()}:${project.id}`} project={project} team={team} onSubmit={save} onReload={reload} />
   </div>;
 }

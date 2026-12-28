@@ -46,7 +46,11 @@ export default function ProjectEditPage() {
       priority:String(form.get('priority')||'')||null,
     });
     navigate(returnPath, { state: returnState });
-    } catch(e){setError(e instanceof Error?e.message:t(language, 'saveFailed'));setPrivacyConfirmation(null);}finally{setBusy(false);}
+    } catch(e){
+      setError((e as { code?: string }).code === 'PROJECT_OWNER_EXCLUDED'
+        ? t(language, 's26ProjectOwnerExcluded') : e instanceof Error ? e.message : t(language, 'saveFailed'));
+      setPrivacyConfirmation(null);
+    } finally {setBusy(false);}
   }
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,7 +68,10 @@ export default function ProjectEditPage() {
       <label>{t(language, 'projectOwnerOptional')}<select className="field-control" name="ownerEmail" value={activeOwner} onChange={e=>setSelectedOwner(e.target.value)}><option value="">{t(language, 'inheritTeamManagementDefault')}</option>{!data.teams.some(t=>t.id===activeTeam)&&activeOwner&&<option value={activeOwner}>{activeOwner}</option>}{(data.teams.find(item=>item.id===activeTeam)?.members??[]).map(member=><option key={member.userId??member.email} value={member.email}>{member.name||member.email}</option>)}</select></label>
       <label>{t(language, 'projectName')}<input className="field-control" name="name" required maxLength={80} defaultValue={project.name}/></label>
       <label>{t(language, 'projectDescriptionOptional')}<textarea className="field-control team-textarea" name="description" maxLength={400} defaultValue={project.description}/></label>
-      <label>{t(language, 'projectPrivacy')}<select className="field-control" name="privacy" defaultValue={projectPrivacy} disabled={!project.canManageMembers}><option value="Public">{t(language, 'publicTeamMembersAccess')}</option><option value="Private">{t(language, 'privateAuthorizedOnly')}</option></select></label>
+      {projectPrivacy === 'Private' && <>
+        <p className="notice">{t(language, 'legacyPrivateProjectNotice')}</p>
+        {project.canManageMembers && <label>{t(language, 'projectPrivacy')}<select className="field-control" name="privacy" defaultValue={projectPrivacy}><option value="Private">{t(language, 'privateAuthorizedOnly')}</option><option value="Public">{t(language, 'restoreTeamProjectAccess')}</option></select></label>}
+      </>}
       <label>{t(language, 'priority')}<select className="field-control" name="priority" defaultValue={project.priority ?? ''}><option value="">{t(language, 'noLabel')}</option><option value="high">{t(language, 'priorityHigh')}</option><option value="medium">{t(language, 'priorityMedium')}</option><option value="low">{t(language, 'priorityLow')}</option></select></label>
       {error && <p role="alert">{error}</p>}
       <div className="team-toolbar"><button type="submit" disabled={busy} className="primary-button">{busy?t(language, 'saving'):t(language, 'save')}</button><Link className="team-secondary" to={returnPath} state={returnState}>{t(language, 'cancel')}</Link></div>

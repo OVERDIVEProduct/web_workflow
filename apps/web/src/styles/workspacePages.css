@@ -197,8 +197,30 @@
 .project-member-identity strong, .project-member-identity small { overflow-wrap: anywhere; }
 .project-member-identity small { color: var(--text-secondary); }
 .project-member-list select { width: auto; min-width: 108px; }
+.s26-member-tabs { display: flex; gap: 8px; flex-wrap: wrap; border-bottom: 1px solid var(--surface-active); }
+.s26-member-tabs button { border: 0; border-bottom: 2px solid transparent; padding: 10px 12px; background: transparent; color: var(--text-secondary); font: inherit; cursor: pointer; }
+.s26-member-tabs button[aria-selected="true"] { border-bottom-color: var(--accent); color: var(--text-primary); font-weight: 600; }
+.s26-member-tabs button:focus-visible, .s26-member-menu summary:focus-visible, .s26-member-menu button:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
+.s26-member-search { width: 100%; }
+.s26-member-list { max-height: min(45dvh, 420px); }
+.s26-member-list li { position: relative; }
+.s26-member-role { flex: 0 0 auto; border: 1px solid var(--surface-active); border-radius: 999px; padding: 5px 10px; background: var(--surface-subtle); font-size: 13px; }
+.s26-member-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.s26-member-invite { display: grid; gap: 10px; border-top: 1px solid var(--surface-active); padding-top: 12px; }
+.s26-member-invite h3 { margin: 0; }
+.s26-member-invite label { display: grid; gap: 5px; }
+.s26-member-invite > button { justify-self: start; }
+.s26-member-menu { flex: 0 0 auto; position: relative; }
+.s26-member-menu summary { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--surface-active); border-radius: 8px; cursor: pointer; list-style: none; font-size: 22px; line-height: 1; }
+.s26-member-menu summary::-webkit-details-marker { display: none; }
+.s26-member-menu summary[aria-disabled="true"] { cursor: default; opacity: .5; }
+.s26-member-menu-items { position: absolute; z-index: 20; right: 0; top: calc(100% + 4px); display: grid; min-width: 150px; padding: 4px; border: 1px solid var(--surface-active); border-radius: 8px; background: var(--surface); box-shadow: 0 8px 20px #0002; }
+.s26-member-menu-items button { border: 0; border-radius: 4px; background: transparent; padding: 9px 10px; text-align: start; color: var(--text-primary); cursor: pointer; font: inherit; white-space: nowrap; }
+.s26-member-menu-items button:hover { background: var(--surface-subtle); }
+.s26-member-menu-items button.is-danger { color: #a32929; }
+@media(max-width: 600px) { .s26-member-list li { flex-wrap: wrap; } .s26-member-list .project-member-identity { flex-basis: calc(100% - 48px); } .s26-member-edit { order: 2; width: 100%; } }
 .project-member-email { display: grid; min-width: 0; gap: 4px; }
-.project-member-add .team-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) minmax(150px, 190px) auto; align-items: end; gap: 10px; }
+.project-member-add .team-toolbar { display: grid; grid-template-columns: minmax(0, 1fr) auto auto auto; align-items: end; gap: 10px; }
 .project-member-add .team-toolbar > label { display: grid; min-width: 0; gap: 4px; }
 .project-member-add .team-toolbar > button { white-space: nowrap; }
 .project-member-page-form > .primary-button { justify-self: end; }

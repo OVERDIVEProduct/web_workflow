@@ -263,6 +263,7 @@ async function run() {
   await until(() => document.querySelector('.share-feedback[role=status]')?.textContent === '已發送邀請', 'Confirmed send remains successful if refresh fails');
   failReload = false;
   await click('重新載入分享設定');
+  await click('待接受邀請 · 1');
   await until(() => document.querySelector('.share-row')?.textContent?.includes('member@example.test'), 'Pending invite displayed');
   assert(inviteWrites === 2, 'Reload must not resubmit the invitation');
   assert(invite?.duration === '24h' && invite?.expectedAccountId === accountId, 'Invite uses existing account and deadline');

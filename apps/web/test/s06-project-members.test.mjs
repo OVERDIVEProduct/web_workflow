@@ -34,12 +34,18 @@ test('S06 dirty draft keeps original role and join version across background ref
   assert.deepEqual(projectMemberChanges(initial, initial), []);
 });
 
-test('S06 diff identifies explicit removals and normalized additions without rewriting unchanged roles', () => {
+test('S26 diff distinguishes restoring team inheritance from persistent exclusion', () => {
   const draft = [{ ...bob, email: 'changed@example.test' }, { ...david, userId: null }, { ...eve, source: 'team' }];
   assert.deepEqual(projectMemberChanges([bob, carol], draft), [
-    { userId: carol.userId, expected: { role: viewer, source: 'team', membershipVersion: 1 }, role: null },
+    { userId: carol.userId, expected: { role: viewer, source: 'team', membershipVersion: 1 }, role: 'inherit' },
     { userId: null, email: david.email, role: viewer, membershipVersion: null, expected: null },
     { userId: eve.userId, email: eve.email, role: editor, membershipVersion: 3, expected: null },
+  ]);
+  assert.deepEqual(projectMemberChanges([bob], [{ ...bob, role: 'blocked' }]), [
+    { userId: bob.userId, expected: { role: viewer, source: 'team', membershipVersion: 1 }, role: null },
+  ]);
+  assert.deepEqual(projectMemberChanges([{ ...bob, role: 'blocked' }], [{ ...bob, role: 'inherit' }]), [
+    { userId: bob.userId, expected: { role: 'blocked', source: 'team', membershipVersion: 1 }, role: 'inherit' },
   ]);
 });
 

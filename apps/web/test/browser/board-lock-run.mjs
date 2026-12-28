@@ -88,6 +88,8 @@ async function stack() {
   const origin = `http://127.0.0.1:${port}`;
   const env = {
     PATH: process.env.PATH,
+    NODE_ENV: "development",
+    GOOGLE_COOKIE_SECURE: "false",
     MYSQL_HOST: "127.0.0.1",
     MYSQL_DATABASE: "overdrive",
     MYSQL_USER: "probe",
@@ -128,6 +130,7 @@ try {
   const filters = process.argv.slice(2).filter((s) => s !== "--mysql");
   if (!live) cases.push('board-actions.browser.mjs', 'board-transfer.browser.mjs');
   if (live && filters.includes('s22-sharing')) cases.push('s22-sharing.browser.mjs');
+  if (live) cases.push('s26-membership.browser.mjs');
   const files = filters.length
     ? filters.map((filter) => {
         const file = cases.find((f) => f === filter + ".browser.mjs");

@@ -15,7 +15,7 @@ export function useTeamData() {
 
 // Expiration itself does not emit a metadata event. Re-render at the next
 // deadline, including for an inbox or confirmation left open in another tab.
-export function usePendingTeamInvitations(invitations: TeamInvitation[] = []) {
+export function usePendingTeamInvitations<T extends Pick<TeamInvitation, 'status' | 'expiresAt'>>(invitations: T[] = []) {
   const [tick, render] = useState(0);
   const now = Date.now();
   const pending = invitations.filter(item => item.status === 'pending' &&

@@ -28,7 +28,6 @@ export default function TeamProjectsPage() {
   const initial = routeState?.teamProjects?.teamId === teamId ? routeState.teamProjects : undefined;
   const {data,loading,error}=useTeamData();
   const [query, setQuery] = useState(initial?.query ?? '');
-  const [privacy, setPrivacy] = useState(initial?.privacy ?? 'all');
   const [owner, setOwner] = useState(initial?.owner ?? '');
   const [sort, setSort] = useState(initial?.sort ?? 'newest');
   const [list, setList] = useState(initial?.list ?? true);
@@ -48,7 +47,6 @@ export default function TeamProjectsPage() {
     const ownerValue = project.ownerEmail ? normalizeEmail(project.ownerEmail) : '__unassigned';
     return access.canView &&
       (!query.trim() || `${project.name} ${project.description}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase())) &&
-      (privacy === 'all' || (project.privacy ?? 'Private') === privacy) &&
       (!owner || ownerValue === owner);
   });
   const totalPages = Math.max(1, Math.ceil(visibleProjects.length / pageSize));
@@ -61,7 +59,7 @@ export default function TeamProjectsPage() {
   }, [currentPage, page]);
 
   function listState(): TeamProjectsListState {
-    return { teamId, query, privacy, owner, sort, list, page: currentPage };
+    return { teamId, query, privacy: 'all', owner, sort, list, page: currentPage };
   }
 
   const returnOverview = () => {
@@ -110,9 +108,6 @@ export default function TeamProjectsPage() {
 
     <div className="team-toolbar team-filters team-projects-filters">
       <input className="field-control team-project-search" type="search" aria-label={t(language, 'searchProjectNameOrDescription')} placeholder={t(language, 'searchProjectNameOrDescription')} value={query} onChange={event => { setQuery(event.target.value); setPage(1); }} />
-      <select className="field-control" aria-label={t(language, 'visibilityScope')} value={privacy} onChange={event => { setPrivacy(event.target.value); setPage(1); }}>
-        <option value="all">{t(language, 'allVisibilityScopes')}</option><option value="Public">{t(language, 'public')}</option><option value="Private">{t(language, 'private')}</option>
-      </select>
       <select className="field-control" aria-label={t(language, 'owner')} value={owner} onChange={event => { setOwner(event.target.value); setPage(1); }}>
         <option value="">{t(language, 'allOwners')}</option>
         {ownerOptions.map(value => <option key={value} value={value}>{value === '__unassigned' ? t(language, 'inheritTeamManagement') : team.members.find(member => normalizeEmail(member.email) === value)?.name || value}</option>)}
@@ -131,7 +126,7 @@ export default function TeamProjectsPage() {
         return <li className="team-overview-project" key={project.id}>
           <Link className="team-project-main" to={ROUTES.projectBoards(project.id)} state={projectsRouteState}>
             <span className="team-project-identity"><strong>{project.name}</strong>
-            {(project.privacy === 'Public' || project.priority) && <span className="team-result-badges">{project.privacy === 'Public' && <span className="visibility-badge" data-privacy="Public">{t(language, 'public')}</span>}{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{t(language, project.priority === 'high' ? 'priorityHigh' : project.priority === 'medium' ? 'priorityMedium' : 'priorityLow')}</span>}</span>}
+            {(project.privacy === 'Private' || project.priority) && <span className="team-result-badges">{project.privacy === 'Private' && <span className="visibility-badge" data-privacy="Private">{t(language, 'legacyPrivateProject')}</span>}{project.priority && <span className={`privacy-badge priority-badge priority-${project.priority}`}>{t(language, project.priority === 'high' ? 'priorityHigh' : project.priority === 'medium' ? 'priorityMedium' : 'priorityLow')}</span>}</span>}
             </span>
             <span className="team-project-description">{project.description || t(language, 'noProjectDescription')}</span>
           </Link>

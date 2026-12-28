@@ -21,6 +21,7 @@ import { ROUTES } from '../../../app/routes';
 import { usePreferences } from '../../preferences/preferences';
 import { t } from '../../preferences/translations';
 import { useConfirmAction } from '../../../components/ui/ConfirmAction';
+import MemberActionMenu from '../../teams/MemberActionMenu';
 import './sharing.css';
 
 function Person({ person, detail }: { person: Member; detail: string }) {
@@ -72,6 +73,9 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
   const [check, setCheck] = useState<{ email: string; status: 'registered' | 'unregistered' | 'error' }>();
   const registration = check?.email === email ? check.status : undefined;
   const [manual, setManual] = useState(false);
+  const [tab, setTab] = useState<'members' | 'invitations' | 'requests' | 'removed'>(reviewRequestId ? 'requests' : 'members');
+  const [editingId, setEditingId] = useState<string>();
+  const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
@@ -213,10 +217,10 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
     if (registration === 'error') return t(language, 'boardInviteCheckFailed');
     return t(language, 'boardInviteChecking');
   }
-  function saveRule(id: string, allow: boolean, role?: Permission, mode = sharing!.accessMode) {
+  function saveRule(id: string, allow: boolean, role?: Permission | 'blocked', mode = sharing!.accessMode) {
     const data = sharing!;
     const ids = new Set(data.allowedMemberIds);
-    if (allow) ids.add(id);
+    if (allow && role !== 'blocked') ids.add(id);
     else ids.delete(id);
     const rules = data.memberPermissions.filter((p) => p.userId !== id);
     if (role)
@@ -286,12 +290,23 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
     if (value === 'viewer' || value === 'guest-viewer') return t(language, 'roleViewer');
     return tr('未授權', 'No access');
   }
+  function upperRoleLabel(value?: string | null) {
+    if (value === '擁有者' || value === 'owner') return t(language, 'roleOwner');
+    if (value === '編輯者' || value === 'editor') return t(language, 'roleEditor');
+    if (value === '檢視者' || value === 'viewer') return t(language, 'roleViewer');
+    return t(language, 's26RemovedMembers');
+  }
   useEffect(() => {
     if (!notice || busy || loadError) return;
     const timer = setTimeout(() => setNotice(''), 2500);
     return () => clearTimeout(timer);
   }, [notice, busy, loadError]);
   const waiting = sharing?.guests.filter((g) => g.status === '待接受') ?? [];
+  const accepted = sharing?.guests.filter((g) => g.status === '已接受') ?? [];
+  const removedIds = new Set(sharing?.memberPermissions.filter(rule => rule.permission === 'blocked').map(rule => rule.userId) ?? []);
+  const activeMembers = sharing?.members.filter(member => !removedIds.has(member.userId)) ?? [];
+  const removedMembers = sharing?.members.filter(member => removedIds.has(member.userId)) ?? [];
+  const matching = (person: { name?: string; email: string }) => `${person.name ?? ''} ${person.email}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   return (
     <dialog
       ref={ref}
@@ -372,9 +387,9 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
             </div>
           </form>
           <p className="notice">{t(language, 'boardInviteDurationNotice')}</p>
-          {sharing.teamId && (
+          {sharing.teamId && restricted && (
             <div className="share-mode">
-              <strong>{t(language, 'accessMode')}</strong>
+              <strong>{t(language, 's26LegacyRestrictedBoardNotice')}</strong>
               {(['團隊成員皆可存取', '僅限指定成員'] as const).map((mode) => (
                 <label key={mode}>
                   <input
@@ -401,15 +416,27 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
               ))}
             </div>
           )}
-          <h3>{t(language, 'authorizedMembers')}</h3>
-          {sharing.members.map((m) => {
+          {sharing.teamId && !restricted && <p className="notice">
+            {t(language, sharing.projectId ? 's26BoardInheritanceNotice' : 's26BoardTeamNotice')}
+          </p>}
+          <div className="s26-member-tabs" role="tablist" aria-label={t(language, 'share')}>
+            <button type="button" role="tab" aria-selected={tab === 'members'} onClick={() => setTab('members')}>{t(language, 'authorizedMembers')} · {activeMembers.length + accepted.length}</button>
+            <button type="button" role="tab" aria-selected={tab === 'invitations'} onClick={() => setTab('invitations')}>{t(language, 'pendingInvitations')} · {waiting.length}</button>
+            <button type="button" role="tab" aria-selected={tab === 'requests'} onClick={() => setTab('requests')}>{t(language, 's26AccessRequests')} · {sharing.requests.length}</button>
+            <button type="button" role="tab" aria-selected={tab === 'removed'} onClick={() => setTab('removed')}>{t(language, 's26RemovedMembers')} · {removedMembers.length}</button>
+          </div>
+          <input className="field-control s26-member-search" type="search" value={query}
+            aria-label={t(language, 's26SearchMembers')} placeholder={t(language, 's26SearchMembers')}
+            onChange={event => setQuery(event.target.value)} />
+          {tab === 'members' && <div className="s26-share-list">
+          {activeMembers.filter(matching).map((m) => {
             const locked = m.currentRole === 'owner' ? 'boardOwnerPermissionLocked'
               : m.userId === principal ? 'boardSelfPermissionLocked' : undefined;
             const checked = sharing.allowedMemberIds.includes(m.userId) || !!locked;
             const restriction = locked ?? (restricted && !checked ? 'boardMemberSelectionRequired' : undefined);
             const roleLabelText = t(language, 'boardPermissionForEmail', { email: m.email });
             const role = sharing.memberPermissions.find((p) => p.userId === m.userId)?.permission;
-            const roleText = t(language, role === '編輯者' ? 'roleEditor' : role === '檢視者' ? 'roleViewer' : 'inheritTeamRole');
+            const roleText = t(language, role === '編輯者' ? 'roleEditor' : role === '檢視者' ? 'roleViewer' : 's26InheritParentRole');
             const explain = () => {
               if (restriction && !pending.current) {
                 setNotice('');
@@ -436,16 +463,27 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                             tr('取消指定成員資格？', 'Remove specified access?'),
                             m.name + ' · ' + m.email,
                             t(language, 'removePermission'),
-                            () => saveRule(m.userId, false),
+                            () => saveRule(m.userId, false, 'blocked'),
                           )
                     }
                   />
                 )}
                 <Person
                   person={m}
-                  detail={tr('團隊', 'Team ') + m.role + ' · ' + tr('白板', 'Board ') + roleLabel(m.currentRole)}
+                  detail={t(language, m.source === 'project' ? 's26BoardProjectSource' : 's26BoardTeamSource', { role: upperRoleLabel(m.role) }) + ' · ' + t(language, 's26BoardEffectiveRole', { role: roleLabel(m.currentRole) })}
                 />
-                {restriction ? (
+                {editingId === m.userId && !restriction ? (
+                  <div className="s26-member-edit">
+                    <select aria-label={roleLabelText} value={role ?? ''} onChange={(e) => {
+                      const value = e.target.value as Permission | '';
+                      void run(() => saveRule(m.userId, restricted ? checked : false, value || undefined));
+                      setEditingId(undefined);
+                    }}>
+                      <option value="">{t(language, 's26InheritParentRole')}</option>{choices}
+                    </select>
+                    <button type="button" className="team-secondary" onClick={() => setEditingId(undefined)}>{t(language, 'cancel')}</button>
+                  </div>
+                ) : restriction ? (
                   <button
                     type="button"
                     className="share-restricted-role"
@@ -455,19 +493,14 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                   >
                     {roleText}
                   </button>
-                ) : (
-                  <select
-                    aria-label={roleLabelText}
-                    value={role ?? ''}
-                    onChange={(e) => {
-                      const value = e.target.value as Permission;
-                      void run(() => saveRule(m.userId, checked, value));
-                    }}
-                  >
-                    <option value="">{t(language, 'inheritTeamRole')}</option>
-                    {choices}
-                  </select>
-                )}
+                ) : <span className="s26-member-role">{roleText}</span>}
+                {!locked && <MemberActionMenu label={t(language, 'teamMoreOptions', { name: m.name || m.email })} disabled={busy}
+                  actions={[
+                    ...(!restriction ? [{ label: t(language, 's26EditPermission'), onSelect: () => setEditingId(m.userId) }] : []),
+                    { label: t(language, 'remove'), danger: true, onSelect: () => verify(
+                      t(language, 'remove'), `${m.name} · ${m.email} — ${t(language, 's26BoardRemovalWarning')}`,
+                      t(language, 'remove'), () => saveRule(m.userId, false, 'blocked'), 'remove') },
+                  ]} />}
               </div>
             );
           })}
@@ -502,25 +535,34 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
               </button>
             </p>
           )}
-          {sharing.guests.filter((g) => g.status === '已接受').map(guestRow)}
-          {!sharing.members.length && !sharing.guests.some((g) => g.status === '已接受') && (
+          {accepted.filter(matching).map(guestRow)}
+          {!activeMembers.filter(matching).length && !accepted.filter(matching).length && (
             <p className="notice">{t(language, 'noAuthorizedMembers')}</p>
           )}
-          <h3>
-            {t(language, 'pendingInvitations')} · {waiting.length}
-          </h3>
-          {waiting.length ? (
-            waiting.map(guestRow)
+          </div>}
+          {tab === 'removed' && <div className="s26-share-list">
+            {removedMembers.filter(matching).length ? removedMembers.filter(matching).map(m => <div className="share-row" key={m.userId}>
+              <Person person={m} detail={t(language, 's26RemovedFromBoard')} />
+              <span className="s26-member-role">{t(language, 's26RemovedMembers')}</span>
+              <MemberActionMenu label={t(language, 'teamMoreOptions', { name: m.name || m.email })} disabled={busy}
+                actions={[{ label: t(language, 's26RestoreParentRole'), onSelect: () => void run(() => saveRule(m.userId, restricted, undefined), 'update') }]} />
+            </div>) : <p className="notice">{t(language, 's26NoRemovedMembers')}</p>}
+          </div>}
+          {tab === 'invitations' && <div className="s26-share-list">
+          {waiting.filter(matching).length ? (
+            waiting.filter(matching).map(guestRow)
           ) : (
             <p className="notice">{t(language, 'noPendingInvitations')}</p>
           )}
+          </div>}
+          {tab === 'requests' && <div className="s26-share-list">
           <h3 ref={reviewHeading} tabIndex={-1}>
-            {tr('待審核存取申請', 'Access requests')} · {sharing.requests.length}
+            {t(language, 's26AccessRequests')} · {sharing.requests.length}
           </h3>
           {reviewRequestId && !sharing.requests.some((r) => r.id === reviewRequestId) && !notice && !busy && (
             <p role="status">{tr('這筆申請已處理或已取消。', 'This request was already reviewed or cancelled.')}</p>
           )}
-          {sharing.requests.map((r) => (
+          {sharing.requests.filter(matching).map((r) => (
             <div
               className="share-row"
               key={r.id}
@@ -553,6 +595,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
               </button>
             </div>
           ))}
+          </div>}
           <button
             className="team-secondary"
             onClick={async () => {

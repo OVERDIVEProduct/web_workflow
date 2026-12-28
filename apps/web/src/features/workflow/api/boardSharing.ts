@@ -10,15 +10,16 @@ export type BoardSharing = {
   boardName: string;
   version: string;
   teamId: string | null;
+  projectId?: string | null;
   accessMode: '團隊成員皆可存取' | '僅限指定成員';
   allowedMembers: string[];
   allowedMemberIds: string[];
-  memberPermissions: Array<{ userId: string; email: string; permission: Permission }>;
+  memberPermissions: Array<{ userId: string; email: string; permission: Permission | 'blocked' }>;
   createdByEmail: string;
   creatorId: string;
   staleRules: Array<{ userId: string; email: string }>;
   requests: AccessRequest[];
-  members: Array<Member & { role: string }>;
+  members: Array<Member & { role: string; source?: 'team' | 'project' }>;
   guests: Array<
     Member & {
       id: string;

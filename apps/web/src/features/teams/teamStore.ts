@@ -11,10 +11,11 @@ export type ProjectPrivacy = 'Public' | 'Private';
 export type ProjectPriority = 'high' | 'medium' | 'low' | null;
 export type ProjectMemberRole = Extract<Role, '編輯者' | '檢視者'>;
 export type ExternalProjectMember = { email: string; role: ProjectMemberRole };
-export type ProjectGrant = ExternalProjectMember & { userId: string; source: 'team' | 'external'; membershipVersion: number | null };
+export type ProjectGrant = Omit<ExternalProjectMember, 'role'> & { role: ProjectMemberRole | 'blocked'; userId: string; source: 'team' | 'external'; membershipVersion: number | null };
 export type Team = { id: string; name: string; owner: string; ownerEmail?: string; ownerUserId?: string; createdAt: number; members: Member[]; privacy?: TeamPrivacy; description?: string; canManage?: boolean; canDelete?: boolean; accessRole?: Role; projects?: Project[] };
 export type Project = { id: string; teamId: string; name: string; description: string; createdAt: number; ownerEmail?: string; privacy?: ProjectPrivacy; priority: ProjectPriority; memberGrants?: ProjectGrant[]; authorizedMemberEmails?: string[]; authorizedMemberRoles?: Record<string, ProjectMemberRole>; externalMembers?: ExternalProjectMember[]; legacyMemberAssignmentsMigrated?: boolean; teamName?: string; ownerUserId?: string | null; canManage?: boolean; canManageMembers?: boolean; canCreateBoard?: boolean; accessRole?: Role };
 export type TeamInvitation = { id: string; teamId: string; teamName?: string; email: string; role?: ProjectMemberRole; createdAt: number; status: 'pending' | 'accepted' | 'rejected' | 'revoked' | 'expired'; expiresAt?: string | null };
+export type ProjectInvitation = { id: string; projectId: string; projectName?: string; userId?: string; email: string; role: ProjectMemberRole; createdAt: string; status: 'pending' | 'accepted' | 'rejected' | 'revoked' | 'expired'; expiresAt?: string | null; respondedAt?: string | null };
 export type TeamData = { teams: Team[]; projects: Project[]; invitations?: TeamInvitation[] };
 const key = 'overdrive:team-preview';
 const empty: TeamData = { teams: [], projects: [], invitations: [] };
@@ -125,6 +126,16 @@ export async function mutateProject(path:string,method:string,body:Record<string
 export async function getTeamInvitations(id:string):Promise<TeamInvitation[]>{
   const result=await request(`/api/teams/${encodeURIComponent(id)}/invitations`);
   if(!Array.isArray(result.invitations))throw Error('團隊資料格式錯誤。');
+  return result.invitations;
+}
+export async function getProjectInvitations(id: string): Promise<ProjectInvitation[]> {
+  const result = await request(`/api/projects/${encodeURIComponent(id)}/invitations`);
+  if (!Array.isArray(result.invitations)) throw Error('專案邀請資料格式錯誤。');
+  return result.invitations;
+}
+export async function getProjectInvitationInbox(): Promise<ProjectInvitation[]> {
+  const result = await request('/api/project-invitations');
+  if (!Array.isArray(result.invitations)) throw Error('專案邀請資料格式錯誤。');
   return result.invitations;
 }
 export function makeTeamId() { return globalThis.crypto?.randomUUID?.() ?? `${Date.now()}-${Math.random().toString(36).slice(2)}`; }

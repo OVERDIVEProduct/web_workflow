@@ -3,7 +3,7 @@ import { csrfAwareFetch as fetch } from '../../security/csrf.ts';
 import { accountSessionRevision, advanceAccountSessionRevision, confirmAccountSession, invalidateAccountSession, markAccountSessionUnavailable } from '../accountSessionStore.ts';
 import { getPreferences } from '../../preferences/preferences.ts';
 import { t } from '../../preferences/translations.ts';
-import { AvatarUploadError } from '../avatarErrors';
+import { AvatarUploadError } from '../avatarErrors.ts';
 
 export const accountNameKey = 'overdrive:registered-display-name';
 export const accountAvatarVersionKey = 'overdrive:registered-avatar-version';
