@@ -14,6 +14,8 @@ import {
 import { apiBaseUrl } from '../features/profile/api/apiBase';
 import { usePreferences } from '../features/preferences/preferences';
 import { t } from '../features/preferences/translations';
+import { AvatarUploadError, avatarErrorKey } from '../features/profile/avatarErrors';
+import { avatarLimits } from '../../../../packages/shared/src/avatarLimits.js';
 
 function passwordError(password: string, language: 'zh-TW' | 'en') {
   if (password.length < 8 || password.length > 32) return t(language, 'passwordLengthError');
@@ -49,10 +51,15 @@ export default function ProfilePage() {
   const [avatarMessage, setAvatarMessage] = useState('');
   const [avatarVersion, setAvatarVersion] = useState(Date.now());
   const [avatarDraft, setAvatarDraft] = useState<AvatarDraft | null>(null);
+  const avatarSource = useRef<string | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const avatarDialog = useRef<HTMLDialogElement>(null);
   const avatarImage = useRef<HTMLImageElement>(null);
   const dragRef = useRef<{ startX: number; startY: number; x: number; y: number } | null>(null);
+  useEffect(() => () => {
+    if (avatarSource.current) URL.revokeObjectURL(avatarSource.current);
+    avatarSource.current = null;
+  }, []);
 
   useEffect(() => {
     if (avatarDraft && avatarDialog.current && !avatarDialog.current.open) avatarDialog.current.showModal();
@@ -67,6 +74,7 @@ export default function ProfilePage() {
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (savingProfile || savingAvatar) return;
     setSavingProfile(true);
     setProfileMessage('');
     try {
@@ -116,14 +124,25 @@ export default function ProfilePage() {
   }
 
   function closeAvatarDialog() {
-    if (avatarDraft) URL.revokeObjectURL(avatarDraft.src);
+    if (avatarSource.current) URL.revokeObjectURL(avatarSource.current);
+    avatarSource.current = null;
     setAvatarDraft(null);
   }
 
   function prepareAvatarCrop(file: File) {
+    closeAvatarDialog();
     const src = URL.createObjectURL(file);
+    avatarSource.current = src;
     const image = new Image();
     image.onload = () => {
+      if (avatarSource.current !== src) return;
+      if (!image.naturalWidth || !image.naturalHeight || image.naturalWidth > avatarLimits.width ||
+          image.naturalHeight > avatarLimits.height || image.naturalWidth * image.naturalHeight > avatarLimits.pixels) {
+        URL.revokeObjectURL(src);
+        avatarSource.current = null;
+        setAvatarMessage(t(language, 'avatarDimensionsExceeded'));
+        return;
+      }
       const coverScale = Math.max(avatarPreviewSize / image.naturalWidth, avatarPreviewSize / image.naturalHeight);
       setAvatarDraft({
         src,
@@ -136,7 +155,9 @@ export default function ProfilePage() {
       });
     };
     image.onerror = () => {
+      if (avatarSource.current !== src) return;
       URL.revokeObjectURL(src);
+      avatarSource.current = null;
       setAvatarMessage(t(language, 'imageReadFailed'));
     };
     image.src = src;
@@ -178,21 +199,23 @@ export default function ProfilePage() {
       canvas.width = avatarOutputSize;
       canvas.height = avatarOutputSize;
       const context = canvas.getContext('2d');
-      if (!context) throw new Error(t(language, 'imageReadFailed'));
+      if (!context) throw new AvatarUploadError('AVATAR_READ_FAILED');
       const scale = avatarOutputSize / avatarPreviewSize;
       const width = avatarDraft.baseWidth * avatarDraft.zoom * scale;
       const height = avatarDraft.baseHeight * avatarDraft.zoom * scale;
       context.drawImage(avatarImage.current, (avatarOutputSize - width) / 2 + avatarDraft.x * scale,
         (avatarOutputSize - height) / 2 + avatarDraft.y * scale, width, height);
       const blob = await new Promise<Blob | null>(resolve => canvas.toBlob(resolve, avatarDraft.fileType, .92));
-      if (!blob) throw new Error(t(language, 'imageReadFailed'));
-      await uploadAccountAvatar(new File([blob], 'avatar.' + (avatarDraft.fileType === 'image/png' ? 'png' : avatarDraft.fileType === 'image/webp' ? 'webp' : 'jpg'), { type: avatarDraft.fileType }));
+      if (!blob) throw new AvatarUploadError('AVATAR_READ_FAILED');
+      const mime = blob.type;
+      if (!['image/png', 'image/jpeg', 'image/webp'].includes(mime)) throw new AvatarUploadError('AVATAR_UNSUPPORTED_FORMAT');
+      await uploadAccountAvatar(new File([blob], 'avatar.' + (mime === 'image/png' ? 'png' : mime === 'image/webp' ? 'webp' : 'jpg'), { type: mime }));
       setProfile(current => current ? { ...current, hasAvatar: true } : current);
       setAvatarVersion(Date.now());
       setAvatarMessage(t(language, 'avatarUpdated'));
       closeAvatarDialog();
-    } catch {
-      setAvatarMessage(t(language, 'avatarUploadFailed'));
+    } catch (error) {
+      setAvatarMessage(t(language, avatarErrorKey(error)));
     } finally {
       setSavingAvatar(false);
     }
@@ -206,7 +229,7 @@ export default function ProfilePage() {
       setAvatarMessage(t(language, 'chooseSupportedAvatarImage'));
       return;
     }
-    if (file.size > 2 * 1024 * 1024) {
+    if (file.size > avatarLimits.inputBytes) {
       setAvatarMessage(t(language, 'avatarTooLarge'));
       return;
     }
@@ -245,8 +268,8 @@ export default function ProfilePage() {
                     alt={profile.hasAvatar ? t(language, 'avatarAlt', { name: profile.displayName }) : t(language, 'defaultAvatarAlt')}
                   />
                 </div>
-                <input ref={fileInput} className="profile-file-input" type="file" accept="image/png,image/jpeg,image/webp" onChange={uploadAvatar} />
-                <button className="profile-avatar-edit" type="button" aria-label={t(language, 'editAvatar')} title={t(language, 'editAvatar')} disabled={savingAvatar} onClick={() => fileInput.current?.click()}>
+                <input ref={fileInput} className="profile-file-input" type="file" accept="image/png,image/jpeg,image/webp" disabled={savingAvatar || savingProfile} onChange={uploadAvatar} />
+                <button className="profile-avatar-edit" type="button" aria-label={t(language, 'editAvatar')} title={t(language, 'editAvatar')} disabled={savingAvatar || savingProfile} onClick={() => fileInput.current?.click()}>
                   <Pencil size={18} aria-hidden="true" />
                   <span>{t(language, 'editAvatar')}</span>
                 </button>
@@ -260,7 +283,7 @@ export default function ProfilePage() {
               <label htmlFor="profile-email">{t(language, 'registeredEmail')}</label>
               <input className="field-control" id="profile-email" value={profile.email} readOnly />
               {profileMessage && <p className="profile-feedback" role="status">{profileMessage}</p>}
-              <button className="primary-button" type="submit" disabled={savingProfile}>
+              <button className="primary-button" type="submit" disabled={savingProfile || savingAvatar}>
                 {savingProfile ? t(language, 'saving') : t(language, 'saveProfile')}
               </button>
               </form>
@@ -300,6 +323,7 @@ export default function ProfilePage() {
         <label className="avatar-crop-zoom" htmlFor="avatar-crop-zoom">{t(language, 'avatarAdjustSize')}
           <input id="avatar-crop-zoom" type="range" min="1" max="3" step="0.01" value={avatarDraft.zoom} onChange={event => setAvatarDraft(current => current ? { ...current, zoom: Number(event.target.value), ...updateAvatarPosition(current.x, current.y, { ...current, zoom: Number(event.target.value) }) } : current)} />
         </label>
+        {avatarMessage && <p className="profile-feedback" role="alert">{avatarMessage}</p>}
         <button className="primary-button avatar-crop-save" type="button" disabled={savingAvatar} onClick={saveAvatarCrop}>{savingAvatar ? t(language, 'saving') : t(language, 'save')}</button>
       </dialog>}
     </div>

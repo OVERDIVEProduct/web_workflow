@@ -264,7 +264,12 @@ export default function AppLayout() {
     const accountId=principal.slice(7);
     return createMetadataSubscription({url:metadataSocketUrl(window.location.origin),accountId,
       isCurrent:()=>principalRef.current===principal&&getRegisteredAccountId()===accountId,
-      onReady:setMetadataReady,onInvalidation:()=>window.dispatchEvent(new Event(metadataChanged))});
+      onReady:setMetadataReady,onInvalidation:()=>window.dispatchEvent(new Event(metadataChanged)),
+      onDenied:()=>{
+        if(principalRef.current!==principal)return;
+        invalidateBoardSession(false);
+        void loadCurrentAccount().then(()=>refreshBoardsFromServer(true)).catch(()=>{ /* Existing auth/list state handles unavailable or expired sessions. */ });
+      }});
   },[authReady,principal]);
 
   // NEW-04 acceptance gate: until isolated MySQL/browser/real cross-device validation,

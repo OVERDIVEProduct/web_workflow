@@ -1,3 +1,5 @@
+import { processWebSocketQuotas } from '../webSocketQuotas.js';
+
 export class YjsPersistencePipelineError extends Error {
   constructor(stage, { durable, applied, cause }) {
     super(`Yjs update pipeline failed during ${stage}.`, { cause });
@@ -16,7 +18,8 @@ export class YjsPersistencePipelineError extends Error {
 export class YjsPersistencePipeline {
   #tails = new Map();
 
-  constructor({ persist, apply, broadcast }) {
+  constructor({ persist, apply, broadcast, quotas = processWebSocketQuotas }) {
+    this.quotas = quotas;
     for (const [name, callback] of Object.entries({ persist, apply, broadcast })) {
       if (typeof callback !== "function") throw new TypeError(`Yjs persistence pipeline requires ${name}().`);
     }
@@ -40,48 +43,39 @@ export class YjsPersistencePipeline {
     };
   }
 
-  async submit({ boardId, update, modules, expectedRevisions, actor, commentChange }) {
+  async submit({ boardId, update, modules, expectedRevisions, actor, commentChange, reservation }) {
     if (typeof boardId !== "string" || !boardId) throw new TypeError("A boardId is required.");
+    const releaseQuota = this.quotas.hasReservation(reservation, boardId) ? () => {} : this.quotas.reserveWork({
+      boardId, actor, bytes: typeof update === 'string' ? Buffer.byteLength(update) : update.byteLength,
+    });
     const queue = this.#queue(boardId);
-    await queue.wait;
-
-    let receipt;
+    let stage = 'persist', receipt;
     try {
+      await queue.wait;
       // The caller should bind this to BoardPersistenceService.appendYjsUpdate,
       // which performs server-side board authorization and durable MySQL append.
       receipt = await this.persist({ boardId, update, modules, expectedRevisions, actor, commentChange });
-    } catch (cause) {
-      queue.release();
-      throw new YjsPersistencePipelineError("persist", { durable: false, applied: false, cause });
-    }
-
-    try {
+      stage = 'apply';
       // Yjs updates are idempotent; replay on duplicate receipts repairs a prior
       // durable-but-not-applied attempt after a process-local failure.
       receipt = { ...receipt, durable: true };
       await this.apply({ boardId, update, actor, receipt });
-    } catch (cause) {
-      queue.release();
-      throw new YjsPersistencePipelineError("apply", { durable: true, applied: false, cause });
-    }
-
-    try {
+      stage = 'broadcast';
       await this.broadcast({ boardId, update, actor, receipt });
+      return {
+        boardId,
+        updateSeq: receipt.updateSeq,
+        duplicate: Boolean(receipt.duplicate),
+        moduleRevisions: receipt.moduleRevisions,
+        boardRevision: receipt.boardRevision,
+        durable: true,
+        applied: true,
+        broadcast: true,
+      };
     } catch (cause) {
-      queue.release();
-      throw new YjsPersistencePipelineError("broadcast", { durable: true, applied: true, cause });
+      throw new YjsPersistencePipelineError(stage, { durable: stage !== 'persist', applied: stage === 'broadcast', cause });
+    } finally {
+      queue.release(); releaseQuota();
     }
-
-    queue.release();
-    return {
-      boardId,
-      updateSeq: receipt.updateSeq,
-      duplicate: Boolean(receipt.duplicate),
-      moduleRevisions: receipt.moduleRevisions,
-      boardRevision: receipt.boardRevision,
-      durable: true,
-      applied: true,
-      broadcast: true,
-    };
   }
 }

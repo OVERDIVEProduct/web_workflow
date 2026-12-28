@@ -1,4 +1,7 @@
 import { metadataChanged } from "../api/metadataEvents";
+import { usePreferences } from '../../preferences/preferences';
+import { t } from '../../preferences/translations';
+import { createCollaborationRetry } from './collaborationRetry';
 import { awaitExecutionVersion } from "../api/executionSnapshot";
 import { boardAvatarSource } from "../api/workflowApi";
 import {getDemoRoom} from '../api/demoRooms';
@@ -7,6 +10,7 @@ import { accountAvatarVersionKey, accountChanged, accountNameKey, getRegisteredA
 import { defaultAvatar, isDefaultAvatar } from '../../profile/defaultAvatar';
 import { currentAvatarIdentity } from '../../profile/useCurrentAvatar';
 import { apiBaseUrl } from "../../profile/api/apiBase";
+import { reportClientDiagnostic } from '../api/clientDiagnostics';
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
 import { previewHistory } from './previewHistory';
 import * as Y from "yjs";
@@ -250,6 +254,9 @@ export function useCollaborativeWorkflow(
   recoveryKey = 0,
   onAccessLost?: () => void,
 ) {
+  const { language } = usePreferences();
+  const languageRef = useRef(language);
+  languageRef.current = language;
   const serverBoard = !localOnly && !templateTest && !demoRoom;
   const active = templateTest ? enabled || templatesEnabled : enabled;
   const roomId = demoRoom ? demoRoom.id : localOnly ? "" : templateTest ? "overdrive-template-test:" + workflowId : "overdrive-" + workflowId;
@@ -327,12 +334,14 @@ export function useCollaborativeWorkflow(
       serverUrl,
       room,
       doc,
-      { disableBc: true, connect: false, ...(demoRoom ? {params:{token:demoRoom.token}} : {}) },
+      { disableBc: true, connect: false,
+        ...(serverBoard ? { maxBackoffTime: 15_000, shouldReconnect: () => false } : {}),
+        ...(demoRoom ? {params:{token:demoRoom.token}} : {}) },
     );
     const diagnosticId = crypto.randomUUID?.() ?? String(Math.random());
     const report = (event: string, data: {status?: string; code?: number} = {}) => {
-      if (import.meta.env.VITE_COLLAB_DIAGNOSTICS !== '1' || !serverBoard) return;
-      void fetch(`${apiBaseUrl}/diagnostics/client`, {method:'POST',credentials:'include',headers:{'Content-Type':'application/json'},body:JSON.stringify({event,connectionId:diagnosticId,boardId:workflowId,...data})}).catch(()=>{});
+      if (!serverBoard) return;
+      void reportClientDiagnostic(event, { connectionId: diagnosticId, boardId: workflowId, ...data });
     };
     report('provider.created');
     const network = () => report('browser.network',{status:navigator.onLine?'online':'offline'});
@@ -354,6 +363,8 @@ export function useCollaborativeWorkflow(
     session.tracker = tracker;
     let confirmTimer: ReturnType<typeof setTimeout> | undefined;
     let timeoutTimer: ReturnType<typeof setTimeout> | undefined;
+    const retry = createCollaborationRetry(provider);
+    let quotaRetrying = false;
     let disposed = false;
     const refreshDurability = () => {
       if (tracker && !disposed) setDurability({ synced: tracker.online, saved: tracker.saved, dirty: tracker.dirty, receipt: tracker.receipt });
@@ -381,6 +392,7 @@ export function useCollaborativeWorkflow(
         if (!emitSynced || disposed) return;
         try {
           if (!tracker.acknowledge(JSON.parse(decoding.readVarString(decoder)))) return;
+          retry.confirmed();
           clearTimeout(timeoutTimer);
           refreshDurability();
           if (tracker.dirty) requestConfirmation();
@@ -533,6 +545,13 @@ export function useCollaborativeWorkflow(
       if (!event && terminalClose) return;
       terminalClose = Boolean(event && event.code >= 4400 && event.code < 4500);
       resetConfirmation();
+      if (serverBoard) retry.schedule(event?.code);
+      if (serverBoard && event?.code === 1013) {
+        quotaRetrying = true; session.synced = false;
+        setConnected(false); setReady(false); setConnectionStatus('error');
+        setConnectionError(t(languageRef.current, 'editorCollaborationLimited'));
+        return;
+      }
       if (serverBoard && !demoRoom && event && [4401,4403,4410].includes(event.code)) {
         session.synced=false;
         setConnected(false);setReady(false);setConnectionStatus("error");
@@ -600,6 +619,8 @@ export function useCollaborativeWorkflow(
       // y-websocket emits disconnected after connection-close. Do not erase
       // the terminal access/recovery error shown by that earlier event.
       if (terminalClose && status !== "connected") return;
+      if (quotaRetrying && status !== 'connected') { setConnected(false); return; }
+      if (status === 'connected') quotaRetrying = false;
       if (status === "connected") terminalClose = false;
       console.log("[Yjs] WebSocket status:", status, "Room:", roomId);
       setConnected(status === "connected");
@@ -706,7 +727,7 @@ export function useCollaborativeWorkflow(
       report("provider.destroyed");
       window.removeEventListener("online",network); window.removeEventListener("offline",network);
       document.removeEventListener("visibilitychange",visibility);
-      disposed = true; clearConfirmationTimers();
+      disposed = true; clearConfirmationTimers(); retry.dispose();
       window.removeEventListener("beforeunload", warnBeforeUnload);
       document.removeEventListener("click", guardNavigation, true);
       sessionRef.current = null;

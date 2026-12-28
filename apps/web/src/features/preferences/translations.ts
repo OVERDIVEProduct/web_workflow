@@ -1,5 +1,7 @@
 export const translations = {
   "zh-TW": {
+    editorCollaborationLimited:
+      "協作連線暫時超過配額，正在稍後重試。尚未確認的變更仍保留在此頁面，重新同步並確認儲存後才會標示為已儲存。",
     shopBrand: "星選商城",
     shopLabel: "模擬下單",
     shopLanguage: "English",
@@ -20,7 +22,8 @@ export const translations = {
     shopSubmit: "送出測試訂單",
     shopSending: "送出中…",
     shopSafety: "不會扣款或出貨。若流程已連接 Discord，可能會傳送通知。",
-    shopPreview: "預覽模式。請先設定商城的 Webhook 網址與金鑰，再重新啟動商城。",
+    shopPreview:
+      "預覽模式。請先設定商城的 Webhook 網址與金鑰，再重新啟動商城。",
     shopAccepted: "工作流程已受理",
     shopDuplicate: "此筆訂單已受理，未重複執行。",
     shopInspect: "請到白板查看執行結果及通知狀態。",
@@ -29,7 +32,8 @@ export const translations = {
     shopNext: "建立下一筆訂單",
     shopRetry: "重送同一筆訂單",
     shopDenied: "請確認 Webhook 已啟用、接收 POST，且商城的網址與金鑰正確。",
-    shopFailed: "未能確認送出結果。請檢查執行服務或在白板核對紀錄，再重送同一筆訂單。",
+    shopFailed:
+      "未能確認送出結果。請檢查執行服務或在白板核對紀錄，再重送同一筆訂單。",
     csrfOriginDenied: "目前網站來源未獲授權，請從正式網站入口重新開啟後再試。",
     resetHome: "OVERDRIVE 官網首頁",
     resetForgotTitle: "忘記密碼",
@@ -643,15 +647,19 @@ export const translations = {
     nodeWebhookTrigger: "Webhook 觸發節點",
     nodeWebhookTriggerSummary: "外部系統送出 HTTP 請求時，自動執行工作流程。",
     triggerRequired: "請先新增手動、Webhook 或排程觸發節點。",
-    triggerActivationHelp: "請登入並儲存白板，再從白板上方的「自動觸發」啟用。手動測試只會產生範例資料。",
+    triggerActivationHelp:
+      "請登入並儲存白板，再從白板上方的「自動觸發」啟用。手動測試只會產生範例資料。",
     triggerMethod: "接收的 HTTP 方法",
     triggerMethodInvalid: "請選擇 GET 或 POST。",
     triggerExtraFields: "請只保留觸發節點表單支援的欄位。請勿在白板儲存密鑰。",
-    triggerPayload: "POST 接收 JSON 內容（body）。GET 與 POST 都可將網址參數（query）和可用的標頭（headers）傳給後續節點。",
+    triggerPayload:
+      "POST 接收 JSON 內容（body）。GET 與 POST 都可將網址參數（query）和可用的標頭（headers）傳給後續節點。",
     nodeScheduleTrigger: "排程觸發節點",
     nodeScheduleShort: "排程",
-    nodeScheduleTriggerSummary: "每隔一段時間，或在每天、每週、每月的指定時間自動執行。",
-    scheduleActivationHelp: "請在會員白板儲存設定後，從上方的「自動觸發」啟用排程。手動測試會以當下時間執行，不會啟用排程。",
+    nodeScheduleTriggerSummary:
+      "每隔一段時間，或在每天、每週、每月的指定時間自動執行。",
+    scheduleActivationHelp:
+      "請在會員白板儲存設定後，從上方的「自動觸發」啟用排程。手動測試會以當下時間執行，不會啟用排程。",
     scheduleExtraFields: "請只保留排程表單支援的欄位。",
     triggerFrequency: "執行週期",
     triggerMinutes: "每隔幾分鐘",
@@ -666,7 +674,8 @@ export const translations = {
     triggerMonthSkip: "當月沒有這一天時，會跳過該月。",
     triggerTime: "執行時間",
     triggerTimeZone: "時區",
-    triggerCalendarInvalid: "請確認執行週期、時間和時區。間隔須為正整數，日期須介於 1 至 31 日。",
+    triggerCalendarInvalid:
+      "請確認執行週期、時間和時區。間隔須為正整數，日期須介於 1 至 31 日。",
     triggerFirstRun: "若現在啟用，預計首次執行時間為 {date}。",
     nodeHttpRequest: "HTTP Request",
     nodeHttpRequestSummary:
@@ -736,28 +745,37 @@ export const translations = {
     testThisNode: "測試到此節點",
     nodeDiscord: "Discord 通知",
     discordNodeDescription: "將工作流程資料傳送到 Discord 頻道",
-    discordConfirmSend: "這次執行可能會傳送 Discord 訊息或發送修改外部資料的 HTTP 請求。確定要繼續嗎？",
-    discordAutoConfirm: "此流程可能傳送 Discord 通知或寫入外部資料。是否允許之後每次自動執行？",
-    discordBroadcastConfirm: "這次執行可能在 Discord 頻道標記 {mention}，也可能修改外部資料。確定要繼續嗎？",
-    discordBroadcastAutoConfirm: "啟用後，每次自動執行都可能在 Discord 頻道標記 {mention}，也可能修改外部資料。確定要啟用嗎？",
-    discordBroadcastLimit: "同一次執行中，同一個 Discord Webhook 只能發送一則 @everyone 或 @here 通知。請檢查流程分支與節點。",
+    discordConfirmSend:
+      "這次執行可能會傳送 Discord 訊息或發送修改外部資料的 HTTP 請求。確定要繼續嗎？",
+    discordAutoConfirm:
+      "此流程可能傳送 Discord 通知或寫入外部資料。是否允許之後每次自動執行？",
+    discordBroadcastConfirm:
+      "這次執行可能在 Discord 頻道標記 {mention}，也可能修改外部資料。確定要繼續嗎？",
+    discordBroadcastAutoConfirm:
+      "啟用後，每次自動執行都可能在 Discord 頻道標記 {mention}，也可能修改外部資料。確定要啟用嗎？",
+    discordBroadcastLimit:
+      "同一次執行中，同一個 Discord Webhook 只能發送一則 @everyone 或 @here 通知。請檢查流程分支與節點。",
     discordConnectionRequired: "請先選擇或新增 Discord 連線。",
     discordConnectionNotFound: "找不到可用的連線，請選擇自己的 Discord 連線。",
     discordInvalidConfig: "請檢查 Discord 訊息設定。",
-    discordInvalidTemplate: "請使用 {{$json.欄位名稱}} 插入資料，僅支援目前輸入的欄位。",
+    discordInvalidTemplate:
+      "請使用 {{$json.欄位名稱}} 插入資料，僅支援目前輸入的欄位。",
     discordInvalidImage: "圖片須使用公開的 HTTPS 圖片網址。",
     discordInvalidColor: "請選擇有效的卡片顏色。",
     discordMessageTooLong: "訊息過長。請縮短內容或先用 Limit 限制輸入筆數。",
     discordMessageRequired: "請輸入訊息內容。",
     discordItemLimit: "每次執行最多傳送 5 則訊息。請合併訊息或減少輸入筆數。",
     discordMissingField: "找不到對應的輸入欄位。請核對欄位名稱及輸入資料。",
-    discordWebhookNotAllowed: "請勿在訊息或圖片中放入機密資料。Webhook 網址只能貼在「新增連線」中。",
+    discordWebhookNotAllowed:
+      "請勿在訊息或圖片中放入機密資料。Webhook 網址只能貼在「新增連線」中。",
     discordInvalidUrl: "請貼上從 Discord 複製的完整 Webhook 網址。",
     discordInvalidName: "請輸入有效的連線名稱。",
     discordDuplicate: "這個連線已存在，請檢查名稱或選擇已儲存的連線。",
     discordLimit: "連線數量已達上限，請刪除不再使用的連線。",
-    discordForbidden: "只有白板擁有者或編輯者可以使用 Discord 連線。外部編輯者無法使用。",
-    discordUnavailable: "目前無法使用 Discord 連線。請稍後重試，或請管理員確認伺服器設定。",
+    discordForbidden:
+      "只有白板擁有者或編輯者可以使用 Discord 連線。外部編輯者無法使用。",
+    discordUnavailable:
+      "目前無法使用 Discord 連線。請稍後重試，或請管理員確認伺服器設定。",
     discordVerifyFailed: "無法驗證 Webhook，請確認網址正確且仍然有效。",
     discordRateLimit: "Discord 請求過於頻繁，請稍後重試。",
     discordSendFailed: "傳送失敗。重試前請先檢查 Discord 頻道，以免重複傳送。",
@@ -773,8 +791,10 @@ export const translations = {
     discordEditConnection: "編輯 Discord 連線",
     discordReplaceUrl: "更換網址",
     discordKeepUrl: "保留原網址",
-    discordUrlWarning: "更換網址後，所有使用這組連線的工作流程都會改送至新的目的地。請先核對頻道及通知成員。",
-    discordUrlConfirm: "確定要更換「{name}」的網址嗎？所有使用這組連線的工作流程都會改送至新的目的地。",
+    discordUrlWarning:
+      "更換網址後，所有使用這組連線的工作流程都會改送至新的目的地。請先核對頻道及通知成員。",
+    discordUrlConfirm:
+      "確定要更換「{name}」的網址嗎？所有使用這組連線的工作流程都會改送至新的目的地。",
     discordChanged: "這組連線已在其他地方變更。請重新載入連線並核對最新設定。",
     discordReload: "重新載入連線",
     discordAudience: "通知對象",
@@ -782,13 +802,16 @@ export const translations = {
     discordMentionMembers: "指定成員",
     discordMentionEveryone: "所有成員（@everyone）",
     discordMentionHere: "在線成員（@here）",
-    discordEveryoneWarning: "每次傳送都會標記 @everyone，可能通知所有能查看這個頻道的成員。",
-    discordHereWarning: "每次傳送都會標記 @here，可能通知所有能查看這個頻道的在線成員。",
+    discordEveryoneWarning:
+      "每次傳送都會標記 @everyone，可能通知所有能查看這個頻道的成員。",
+    discordHereWarning:
+      "每次傳送都會標記 @here，可能通知所有能查看這個頻道的在線成員。",
     discordConfirmAudience: "資料將合併為一則訊息。確定要選擇這個通知對象嗎？",
     discordCombineRequired: "通知所有成員或在線成員時，資料會合併為一則訊息。",
     discordMembers: "已儲存的成員",
     discordSelectAll: "全選",
-    discordMemberHelp: "勾選後，每則訊息都會在頻道內標記這些成員。實際提醒依 Discord 通知設定而定。",
+    discordMemberHelp:
+      "勾選後，每則訊息都會在頻道內標記這些成員。實際提醒依 Discord 通知設定而定。",
     discordAddMember: "新增成員",
     discordNewMember: "新增通知成員",
     discordEditMember: "編輯通知成員",
@@ -797,30 +820,40 @@ export const translations = {
     discordMemberName: "成員名稱",
     discordMemberId: "Discord 使用者 ID",
     discordIdHelpTitle: "如何取得使用者 ID？",
-    discordIdHelp: "開啟 Discord 的「使用者設定 → 進階 → 開發者模式」，再對成員按右鍵，選「複製使用者 ID」。",
-    discordMemberPrivate: "僅供這組個人連線使用。請確認 ID 正確且成員可查看目標頻道。",
-    discordMemberIdConfirm: "要更換「{name}」的使用者 ID 嗎？這個節點會取消勾選原成員。其他選用原成員的節點也須重新選擇才能傳送。",
-    discordMemberDeleteConfirm: "確定從這組連線刪除「{name}」？其他選用這位成員的節點須更新通知名單才能傳送。",
-    discordInvalidMember: "請輸入成員名稱及 15 至 20 位數字的 Discord 使用者 ID。",
+    discordIdHelp:
+      "開啟 Discord 的「使用者設定 → 進階 → 開發者模式」，再對成員按右鍵，選「複製使用者 ID」。",
+    discordMemberPrivate:
+      "僅供這組個人連線使用。請確認 ID 正確且成員可查看目標頻道。",
+    discordMemberIdConfirm:
+      "要更換「{name}」的使用者 ID 嗎？這個節點會取消勾選原成員。其他選用原成員的節點也須重新選擇才能傳送。",
+    discordMemberDeleteConfirm:
+      "確定從這組連線刪除「{name}」？其他選用這位成員的節點須更新通知名單才能傳送。",
+    discordInvalidMember:
+      "請輸入成員名稱及 15 至 20 位數字的 Discord 使用者 ID。",
     discordInvalidMemberName: "請輸入成員名稱，不可包含 @、尖括號或網址。",
     discordDuplicateMember: "成員名稱或使用者 ID 已存在，請檢查名單。",
     discordMemberLimit: "每組連線最多可新增 20 位通知成員。",
-    discordMemberMissing: "有指定成員已失效，請移除失效成員並重新確認通知名單。",
+    discordMemberMissing:
+      "有指定成員已失效，請移除失效成員並重新確認通知名單。",
     discordRemoveMissing: "移除失效成員",
     discordDelete: "刪除連線",
-    discordDeleteConfirm: "確定要刪除「{name}」？所有使用此連線的節點都將無法傳送訊息。",
+    discordDeleteConfirm:
+      "確定要刪除「{name}」？所有使用此連線的節點都將無法傳送訊息。",
     discordConnectionName: "連線名稱",
     discordNameExample: "例如 YouBike 通知",
     discordWebhookUrl: "Discord Webhook 網址",
-    discordUrlHelp: "在 Discord 開啟「編輯頻道 → 整合 → Webhook」，複製 Webhook 網址後貼到這裡。",
-    discordPrivate: "網址只用於驗證及傳送，不會寫入白板或匯出檔。測試連線不會傳送訊息。",
+    discordUrlHelp:
+      "在 Discord 開啟「編輯頻道 → 整合 → Webhook」，複製 Webhook 網址後貼到這裡。",
+    discordPrivate:
+      "網址只用於驗證及傳送，不會寫入白板或匯出檔。測試連線不會傳送訊息。",
     discordTest: "測試連線",
     discordVerified: "連線成功 · {name}",
     discordSave: "儲存連線",
     discordTemplates: "通知範本",
     discordChooseTemplate: "選擇一個範本",
     discordApplyTemplate: "套用範本",
-    discordTemplateHint: "套用會取代標題、內容與格式。連線和通知對象保持不變，不會傳送訊息。",
+    discordTemplateHint:
+      "套用會取代標題、內容與格式。連線和通知對象保持不變，不會傳送訊息。",
     discordTemplateLive: "大安區 YouBike 即時排行",
     discordTemplateCommute: "早安通勤情報",
     discordTemplateHighOrder: "高額訂單待審核",
@@ -833,7 +866,8 @@ export const translations = {
     discordTitle: "標題",
     discordTitleHint: "例如 YouBike 即時排行",
     discordDefaultTitle: "大安區 YouBike 即時排行",
-    discordDefaultContent: "{{$json.站點}}　可借 {{$json.可借車輛}} 輛，空位 {{$json.可還車位}} 個",
+    discordDefaultContent:
+      "{{$json.站點}}　可借 {{$json.可借車輛}} 輛，空位 {{$json.可還車位}} 個",
     discordContent: "內容",
     discordContentHint: "例如 {{$json.站點}} 還有 {{$json.可借車輛}} 輛車",
     discordDragHint: "從左側拖曳欄位到標題或內容。每筆輸入會產生一行內容。",
@@ -848,7 +882,8 @@ export const translations = {
     discordRank: "顯示排名",
     discordTime: "顯示時間",
     discordPreview: "訊息預覽",
-    discordPreviewNote: "預覽不會傳送訊息。確認測試傳送或執行到這個節點時，訊息會送到 Discord。",
+    discordPreviewNote:
+      "預覽不會傳送訊息。確認測試傳送或執行到這個節點時，訊息會送到 Discord。",
     discordNoInput: "先執行上游節點或勾選「使用測試輸入」，即可預覽欄位內容。",
     discordNoItems: "沒有輸入資料，不會傳送訊息。",
     discordMessageCount: "{items} 筆資料 · {messages} 則訊息",
@@ -942,7 +977,8 @@ export const translations = {
     saveCopyFailedLocalPreserved: "另存失敗，本機白板仍保留。",
     backupExportFailed: "備份匯出失敗。",
     cannotPasteNodeLimit: "無法貼上。{reason}",
-    triggerNodeLimitReached: "每個工作流程只能有一個起點。請先移除現有的觸發節點。",
+    triggerNodeLimitReached:
+      "每個工作流程只能有一個起點。請先移除現有的觸發節點。",
     placeTemplateFailed: "無法放置範本。",
     noNearbySpaceForWorkflowObject: "附近沒有可放置流程物件的空間。",
     boardPermissionCheckFailedUnlock:
@@ -997,24 +1033,29 @@ export const translations = {
     autoEnable: "啟用",
     autoDisable: "暫停",
     autoReload: "重新整理",
-    autoHelp: "啟用後，關閉瀏覽器仍可接收請求。修改流程設定或連線後會暫停接收，請確認後重新啟用。",
-    autoPrivacy: "白板成員可以查看執行結果。請勿在請求內容中傳送密碼或個人資料。",
+    autoHelp:
+      "啟用後，關閉瀏覽器仍可接收請求。修改流程設定或連線後會暫停接收，請確認後重新啟用。",
+    autoPrivacy:
+      "白板成員可以查看執行結果。請勿在請求內容中傳送密碼或個人資料。",
     autoUrl: "Webhook 網址",
     autoToken: "驗證標頭",
     autoKeyOnce: "請現在複製驗證標頭並妥善保存。關閉視窗後將無法再次查看。",
-    autoRekey: "遺失金鑰時，請在「管理憑證」重新產生，再更新外部系統的驗證標頭。",
+    autoRekey:
+      "遺失金鑰時，請在「管理憑證」重新產生，再更新外部系統的驗證標頭。",
     autoCopy: "複製{label}",
     autoCopied: "已複製",
     autoManualCopy: "請選取欄位並手動複製。",
     autoReveal: "顯示驗證標頭",
     autoHide: "隱藏驗證標頭",
     scheduleDisable: "停用",
-    scheduleHelp: "啟用後，即使關閉瀏覽器，伺服器仍會執行流程。修改節點設定、連線或變更白板所屬專案後，請重新啟用。停用會清除下方的觸發紀錄。",
+    scheduleHelp:
+      "啟用後，即使關閉瀏覽器，伺服器仍會執行流程。修改節點設定、連線或變更白板所屬專案後，請重新啟用。停用會清除下方的觸發紀錄。",
     autoScheduled: "下次執行時間",
     autoHistory: "最近觸發紀錄",
     autoNone: "尚無觸發紀錄",
     autoBusy: "執行額滿",
-    autoWrite: "這個流程會向外部系統寫入資料。是否允許之後每次自動執行時傳送這些請求？",
+    autoWrite:
+      "這個流程會向外部系統寫入資料。是否允許之後每次自動執行時傳送這些請求？",
     autoChanged: "白板或啟用狀態已變更。請重新整理並確認後再試。",
     autoSavedRequired: "尚未確認儲存。請先確認白板已同步，再試一次。",
     autoInvalid: "請檢查觸發節點、設定及流程連線，再重新啟用。",
@@ -1023,14 +1064,18 @@ export const translations = {
     autoWait: "處理中…",
     autoPaused: "已暫停",
     autoResume: "重新啟用",
-    autoDeleteNodeConfirm: "確定要刪除 Webhook 觸發節點嗎？刪除後，外部系統無法再用原網址觸發流程。網址與憑證將一併移除，復原節點也不會還原這些設定。",
+    autoDeleteNodeConfirm:
+      "確定要刪除 Webhook 觸發節點嗎？刪除後，外部系統無法再用原網址觸發流程。網址與憑證將一併移除，復原節點也不會還原這些設定。",
     autoPath: "網址路徑",
-    autoPathHint: "首次留空會自動產生。自訂路徑需全站唯一，限 1 到 64 個小寫英文字母、數字、連字號或底線，開頭與結尾需為字母或數字。",
+    autoPathHint:
+      "首次留空會自動產生。自訂路徑需全站唯一，限 1 到 64 個小寫英文字母、數字、連字號或底線，開頭與結尾需為字母或數字。",
     autoPathPlaceholder: "例如 youbike-alerts",
-    autoPathInvalid: "請使用 1 到 64 個小寫英文字母、數字、連字號或底線，開頭與結尾需為字母或數字。",
+    autoPathInvalid:
+      "請使用 1 到 64 個小寫英文字母、數字、連字號或底線，開頭與結尾需為字母或數字。",
     autoPathTaken: "此路徑已被使用，請換一個。暫停中的 Webhook 仍保留路徑。",
     autoPendingChange: "重新啟用後，請更新外部系統的網址或驗證標頭。",
-    autoMethodChanged: "重新啟用後，請將外部系統的請求方法從 {before} 改為 {after}。",
+    autoMethodChanged:
+      "重新啟用後，請將外部系統的請求方法從 {before} 改為 {after}。",
     autoPauseHelp: "暫停後會保留網址和憑證，這時可修改路徑或切換憑證。",
     autoCredential: "驗證憑證",
     autoCredentials: "管理憑證",
@@ -1040,18 +1085,24 @@ export const translations = {
     autoCredentialAuto: "啟用時自動建立",
     autoCredentialLinked: "使用中",
     autoCredentialIssued: "以下金鑰屬於「{name}」",
-    autoCredentialUnselected: "目前選用的是其他憑證。如要使用這組金鑰，請在啟用前選取對應的憑證。",
+    autoCredentialUnselected:
+      "目前選用的是其他憑證。如要使用這組金鑰，請在啟用前選取對應的憑證。",
     autoCredentialRotate: "重新產生",
-    autoCredentialRotateConfirm: "確定要重新產生「{name}」的金鑰嗎？舊金鑰將立即失效，請同步更新外部系統。",
+    autoCredentialRotateConfirm:
+      "確定要重新產生「{name}」的金鑰嗎？舊金鑰將立即失效，請同步更新外部系統。",
     autoCredentialDelete: "刪除憑證",
-    autoCredentialDeleteConfirm: "確定要刪除「{name}」嗎？這組金鑰將無法再使用。",
-    autoCredentialInvalid: "請確認已選擇有效憑證，新增時請輸入 1 至 50 個字的名稱。",
+    autoCredentialDeleteConfirm:
+      "確定要刪除「{name}」嗎？這組金鑰將無法再使用。",
+    autoCredentialInvalid:
+      "請確認已選擇有效憑證，新增時請輸入 1 至 50 個字的名稱。",
     autoCredentialLimit: "每個 Webhook 最多可有 8 組憑證。",
     autoCredentialInUse: "這組憑證正在使用中，請先暫停 Webhook 再操作。",
     autoCredentialExists: "憑證名稱已使用，請換一個。",
     autoRetryTitle: "重試與避免重複執行",
-    autoRetryHelp: "請求未送達時，由發送端重試。服務忙碌時最多重試 2 次。HTTP 讀取和 Discord 限流只重試該次操作，不會重跑整個流程。",
-    autoDuplicateHelp: "建議在標頭擇一傳入 Idempotency-Key 或 X-Event-ID（1 至 128 個可見 ASCII 字元，不含空白或逗號）。每個 Webhook 保留最近 256 筆有識別碼的請求，最長 24 小時。相同識別碼和內容會回傳原執行編號（202），內容不同則拒絕（409）。未提供識別碼時，每次都會執行。",
+    autoRetryHelp:
+      "請求未送達時，由發送端重試。服務忙碌時最多重試 2 次。HTTP 讀取和 Discord 限流只重試該次操作，不會重跑整個流程。",
+    autoDuplicateHelp:
+      "建議在標頭擇一傳入 Idempotency-Key 或 X-Event-ID（1 至 128 個可見 ASCII 字元，不含空白或逗號）。每個 Webhook 保留最近 256 筆有識別碼的請求，最長 24 小時。相同識別碼和內容會回傳原執行編號（202），內容不同則拒絕（409）。未提供識別碼時，每次都會執行。",
     scheduleDenied: "只有白板擁有者與內部編輯者可管理排程。",
     runStatusQueued: "排隊中",
     runStatusRunning: "執行中",
@@ -1362,23 +1413,35 @@ export const translations = {
     avatarUpdated: "頭像已更新。",
     avatarUploadFailed: "頭像上傳失敗，請再試一次。",
     chooseSupportedAvatarImage: "請選擇 PNG、JPG 或 WebP 圖片。",
-    avatarTooLarge: "頭像大小需小於或等於 2 MB。",
+    avatarTooLarge: "頭像大小需小於或等於 2 MiB。",
+    avatarInvalidImage: "圖片已損壞、不完整或內容無效，請選擇其他圖片。",
+    avatarRequestTooLarge: "頭像上傳資料超過大小限制，請縮小圖片後再試。",
+    avatarDimensionsExceeded:
+      "圖片寬、高各不得超過 4096 像素，總像素不得超過 1600 萬。",
+    avatarAnimationUnsupported: "頭像不支援動畫或多幀圖片，請使用靜態圖片。",
+    avatarProcessingBusy: "頭像處理忙碌中，請稍後再試。",
+    avatarProcessingTimeout: "圖片處理逾時，請縮小圖片或選擇其他圖片後再試。",
+    avatarProcessingUnavailable: "頭像處理服務暫時無法使用，請稍後再試。",
     switchAccount: "切換帳號",
     logout: "登出",
     logoutFailed: "登出失敗。",
   },
   en: {
+    editorCollaborationLimited:
+      "Collaboration capacity was exceeded. Retrying shortly. Unconfirmed changes remain on this page and will be marked as saved only after resynchronization and storage confirmation.",
     shopBrand: "Star Select",
     shopLabel: "Demo checkout",
     shopLanguage: "繁體中文",
     shopChoose: "Choose a product",
-    shopDescription: "Place a test order and check its classification in OVERDRIVE.",
+    shopDescription:
+      "Place a test order and check its classification in OVERDRIVE.",
     shopMouse: "Wireless mouse",
     shopMouseDetail: "Ocean blue · Dual mode",
     shopLaptop: "Gaming laptop",
     shopLaptopDetail: "Graphite · 16-inch display",
     shopBatch: "Batch orders",
-    shopBatchDetail: "{other} mouse orders and {high} laptop orders, one item per order.",
+    shopBatchDetail:
+      "{other} mouse orders and {high} laptop orders, one item per order.",
     shopOrders: "{count} orders",
     shopSummary: "Order summary",
     shopQuantity: "Quantity",
@@ -1387,8 +1450,10 @@ export const translations = {
     shopTotal: "Order total",
     shopSubmit: "Place test order",
     shopSending: "Sending…",
-    shopSafety: "No charge or shipment. Connected workflows may send Discord notifications.",
-    shopPreview: "Preview mode. Configure the shop’s Webhook URL and key, then restart the shop.",
+    shopSafety:
+      "No charge or shipment. Connected workflows may send Discord notifications.",
+    shopPreview:
+      "Preview mode. Configure the shop’s Webhook URL and key, then restart the shop.",
     shopAccepted: "Workflow accepted the request",
     shopDuplicate: "Already accepted. The workflow did not start again.",
     shopInspect: "Check the board for results and notification status.",
@@ -1396,8 +1461,10 @@ export const translations = {
     shopBatchId: "Batch ID",
     shopNext: "Start another order",
     shopRetry: "Retry the same order",
-    shopDenied: "Check that the Webhook is active, accepts POST, and has the correct URL and key.",
-    shopFailed: "Delivery is unconfirmed. Check the execution service or board history before retrying this order.",
+    shopDenied:
+      "Check that the Webhook is active, accepts POST, and has the correct URL and key.",
+    shopFailed:
+      "Delivery is unconfirmed. Check the execution service or board history before retrying this order.",
     csrfOriginDenied:
       "This website origin is not authorized. Open the official website and try again.",
     resetHome: "OVERDRIVE home",
@@ -1562,12 +1629,16 @@ export const translations = {
     editorViewer: "Viewer (read-only)",
     boardCheckChecking: "Checking your sign-in and board access…",
     boardCheckOffline: "Connection lost. We’ll retry when you’re back online.",
-    boardCheckExpired: "Your session expired or the account changed. Check your sign-in.",
+    boardCheckExpired:
+      "Your session expired or the account changed. Check your sign-in.",
     boardCheckDenied: "You no longer have access to this board.",
     boardCheckDeleted: "This board has been deleted.",
-    boardCheckUnavailable: "We can’t verify board access right now. We’ll retry shortly.",
-    boardCheckUnknown: "Unable to open this board. Check your account or contact the owner.",
-    boardCheckPending: "Some changes are still unconfirmed. Keep this tab open.",
+    boardCheckUnavailable:
+      "We can’t verify board access right now. We’ll retry shortly.",
+    boardCheckUnknown:
+      "Unable to open this board. Check your account or contact the owner.",
+    boardCheckPending:
+      "Some changes are still unconfirmed. Keep this tab open.",
     boardCheckLogin: "Sign in again",
     boardCheckRetry: "Check access again",
     boardCheckRuns: "Recheck workflow access",
@@ -2038,17 +2109,23 @@ export const translations = {
     nodeManualTriggerSummary:
       "Start the workflow by running it. Useful for testing nodes and validating automation steps.",
     nodeWebhookTrigger: "Webhook trigger",
-    nodeWebhookTriggerSummary: "Run the workflow when an external system sends an HTTP request.",
+    nodeWebhookTriggerSummary:
+      "Run the workflow when an external system sends an HTTP request.",
     triggerRequired: "Add a manual, webhook, or schedule trigger first.",
-    triggerActivationHelp: "Sign in and save the board, then enable this trigger under “Automatic triggers” at the top of the board. Manual tests only produce sample data.",
+    triggerActivationHelp:
+      "Sign in and save the board, then enable this trigger under “Automatic triggers” at the top of the board. Manual tests only produce sample data.",
     triggerMethod: "Incoming HTTP method",
     triggerMethodInvalid: "Select GET or POST.",
-    triggerExtraFields: "Use only fields supported by this trigger’s form. Do not store secrets on the board.",
-    triggerPayload: "POST accepts a JSON body. Both GET and POST pass query parameters (query) and allowed headers (headers) to downstream nodes.",
+    triggerExtraFields:
+      "Use only fields supported by this trigger’s form. Do not store secrets on the board.",
+    triggerPayload:
+      "POST accepts a JSON body. Both GET and POST pass query parameters (query) and allowed headers (headers) to downstream nodes.",
     nodeScheduleTrigger: "Schedule trigger",
     nodeScheduleShort: "Schedule",
-    nodeScheduleTriggerSummary: "Run at regular intervals or at a specific time every day, week, or month.",
-    scheduleActivationHelp: "Save the board to your account and enable the schedule under “Automatic triggers” at the top. A manual test uses the current time and leaves the schedule unchanged.",
+    nodeScheduleTriggerSummary:
+      "Run at regular intervals or at a specific time every day, week, or month.",
+    scheduleActivationHelp:
+      "Save the board to your account and enable the schedule under “Automatic triggers” at the top. A manual test uses the current time and leaves the schedule unchanged.",
     scheduleExtraFields: "Use only the fields in the schedule form.",
     triggerFrequency: "Frequency",
     triggerMinutes: "Every N minutes",
@@ -2063,7 +2140,8 @@ export const translations = {
     triggerMonthSkip: "Months without this day will be skipped.",
     triggerTime: "Run time",
     triggerTimeZone: "Time zone",
-    triggerCalendarInvalid: "Check the frequency, time and time zone. Use a positive whole number for the interval and a day from 1 to 31.",
+    triggerCalendarInvalid:
+      "Check the frequency, time and time zone. Use a positive whole number for the interval and a day from 1 to 31.",
     triggerFirstRun: "If enabled now, the first run is expected on {date}.",
     nodeHttpRequest: "HTTP Request",
     nodeHttpRequestSummary:
@@ -2140,32 +2218,49 @@ export const translations = {
     testThisNode: "Run to this node",
     nodeDiscord: "Discord",
     discordNodeDescription: "Send workflow data to a Discord channel",
-    discordConfirmSend: "This run may send Discord messages or make HTTP requests that change external data. Continue?",
-    discordAutoConfirm: "This workflow may post to Discord or write to external systems. Allow this on every automatic run?",
-    discordBroadcastConfirm: "This run may mention {mention} in Discord and change external data. Continue?",
-    discordBroadcastAutoConfirm: "Each automatic run may mention {mention} in Discord and change external data. Enable this trigger?",
-    discordBroadcastLimit: "Each Discord webhook can send only one @everyone or @here message per run. Check your workflow branches and nodes.",
+    discordConfirmSend:
+      "This run may send Discord messages or make HTTP requests that change external data. Continue?",
+    discordAutoConfirm:
+      "This workflow may post to Discord or write to external systems. Allow this on every automatic run?",
+    discordBroadcastConfirm:
+      "This run may mention {mention} in Discord and change external data. Continue?",
+    discordBroadcastAutoConfirm:
+      "Each automatic run may mention {mention} in Discord and change external data. Enable this trigger?",
+    discordBroadcastLimit:
+      "Each Discord webhook can send only one @everyone or @here message per run. Check your workflow branches and nodes.",
     discordConnectionRequired: "Select or add a Discord connection first.",
-    discordConnectionNotFound: "Connection not found. Choose one of your own Discord connections.",
+    discordConnectionNotFound:
+      "Connection not found. Choose one of your own Discord connections.",
     discordInvalidConfig: "Check your Discord message settings.",
-    discordInvalidTemplate: "Use {{$json.field}} to insert fields from the current input.",
+    discordInvalidTemplate:
+      "Use {{$json.field}} to insert fields from the current input.",
     discordInvalidImage: "Use a public HTTPS URL for the image.",
     discordInvalidColor: "Select a valid card color.",
-    discordMessageTooLong: "Message too long. Shorten the content or add a Limit node to reduce the number of items.",
+    discordMessageTooLong:
+      "Message too long. Shorten the content or add a Limit node to reduce the number of items.",
     discordMessageRequired: "Enter a message.",
-    discordItemLimit: "Each run can send up to 5 messages. Combine messages or reduce the number of items.",
-    discordMissingField: "Input field not found. Check the field name and input data.",
-    discordWebhookNotAllowed: "Keep secrets out of messages and images. Paste webhook URLs only in Add connection.",
+    discordItemLimit:
+      "Each run can send up to 5 messages. Combine messages or reduce the number of items.",
+    discordMissingField:
+      "Input field not found. Check the field name and input data.",
+    discordWebhookNotAllowed:
+      "Keep secrets out of messages and images. Paste webhook URLs only in Add connection.",
     discordInvalidUrl: "Paste the full webhook URL copied from Discord.",
     discordInvalidName: "Enter a valid connection name.",
-    discordDuplicate: "This connection already exists. Check the name or select a saved connection.",
+    discordDuplicate:
+      "This connection already exists. Check the name or select a saved connection.",
     discordLimit: "Connection limit reached. Delete an unused connection.",
-    discordForbidden: "Only board owners and editors can use Discord connections. External editors cannot use them.",
-    discordUnavailable: "Discord connections are unavailable. Try again later or ask an administrator to check the server settings.",
-    discordVerifyFailed: "Could not verify the webhook. Check that the URL is correct and still active.",
+    discordForbidden:
+      "Only board owners and editors can use Discord connections. External editors cannot use them.",
+    discordUnavailable:
+      "Discord connections are unavailable. Try again later or ask an administrator to check the server settings.",
+    discordVerifyFailed:
+      "Could not verify the webhook. Check that the URL is correct and still active.",
     discordRateLimit: "Too many requests to Discord. Try again later.",
-    discordSendFailed: "Delivery failed. Check the Discord channel before retrying to avoid duplicates.",
-    discordPartialSend: "Some messages were sent. Check the Discord channel before retrying to avoid duplicates.",
+    discordSendFailed:
+      "Delivery failed. Check the Discord channel before retrying to avoid duplicates.",
+    discordPartialSend:
+      "Some messages were sent. Check the Discord channel before retrying to avoid duplicates.",
     discordTestSend: "Send test",
     discordSendTo: "Send to",
     discordChooseConnection: "Choose a Discord connection",
@@ -2177,22 +2272,30 @@ export const translations = {
     discordEditConnection: "Edit Discord connection",
     discordReplaceUrl: "Replace URL",
     discordKeepUrl: "Keep existing URL",
-    discordUrlWarning: "All workflows using this connection will send to the new destination. Check the channel and selected members first.",
-    discordUrlConfirm: "Replace the URL for “{name}”? All workflows using this connection will send to the new destination.",
-    discordChanged: "This connection changed elsewhere. Reload connections and review the latest settings.",
+    discordUrlWarning:
+      "All workflows using this connection will send to the new destination. Check the channel and selected members first.",
+    discordUrlConfirm:
+      "Replace the URL for “{name}”? All workflows using this connection will send to the new destination.",
+    discordChanged:
+      "This connection changed elsewhere. Reload connections and review the latest settings.",
     discordReload: "Reload connections",
     discordAudience: "Who to notify",
     discordMentionNone: "No mentions",
     discordMentionMembers: "Specific members",
     discordMentionEveryone: "Everyone (@everyone)",
     discordMentionHere: "Online members (@here)",
-    discordEveryoneWarning: "Each message will mention @everyone and may notify anyone who can view this channel.",
-    discordHereWarning: "Each message will mention @here and may notify anyone online who can view this channel.",
-    discordConfirmAudience: "All items will be combined into one message. Use this audience?",
-    discordCombineRequired: "Messages to everyone or online members always combine all items into one message.",
+    discordEveryoneWarning:
+      "Each message will mention @everyone and may notify anyone who can view this channel.",
+    discordHereWarning:
+      "Each message will mention @here and may notify anyone online who can view this channel.",
+    discordConfirmAudience:
+      "All items will be combined into one message. Use this audience?",
+    discordCombineRequired:
+      "Messages to everyone or online members always combine all items into one message.",
     discordMembers: "Saved members",
     discordSelectAll: "Select all",
-    discordMemberHelp: "Each message will mention the selected members in the channel. Alerts depend on their Discord notification settings.",
+    discordMemberHelp:
+      "Each message will mention the selected members in the channel. Alerts depend on their Discord notification settings.",
     discordAddMember: "Add member",
     discordNewMember: "Add notification member",
     discordEditMember: "Edit notification member",
@@ -2201,30 +2304,41 @@ export const translations = {
     discordMemberName: "Member name",
     discordMemberId: "Discord user ID",
     discordIdHelpTitle: "How do I find a user ID?",
-    discordIdHelp: "In Discord, open User Settings → Advanced and enable Developer Mode. Right-click the member and select Copy User ID.",
-    discordMemberPrivate: "Only this personal connection uses the contact. Check the ID and make sure the member can see the destination channel.",
-    discordMemberIdConfirm: "Change the user ID for “{name}”? This node will deselect the old member. Other nodes using the old ID must update their selection before sending.",
-    discordMemberDeleteConfirm: "Delete “{name}” from this connection? Other nodes using this member must update their selection before sending.",
-    discordInvalidMember: "Enter a member name and a 15–20 digit Discord user ID.",
+    discordIdHelp:
+      "In Discord, open User Settings → Advanced and enable Developer Mode. Right-click the member and select Copy User ID.",
+    discordMemberPrivate:
+      "Only this personal connection uses the contact. Check the ID and make sure the member can see the destination channel.",
+    discordMemberIdConfirm:
+      "Change the user ID for “{name}”? This node will deselect the old member. Other nodes using the old ID must update their selection before sending.",
+    discordMemberDeleteConfirm:
+      "Delete “{name}” from this connection? Other nodes using this member must update their selection before sending.",
+    discordInvalidMember:
+      "Enter a member name and a 15–20 digit Discord user ID.",
     discordInvalidMemberName: "Enter a name without @, angle brackets or URLs.",
     discordDuplicateMember: "This member name or user ID is already in use.",
-    discordMemberLimit: "Each connection can have up to 20 notification members.",
-    discordMemberMissing: "A selected member is no longer available. Remove unavailable members and review your selection.",
+    discordMemberLimit:
+      "Each connection can have up to 20 notification members.",
+    discordMemberMissing:
+      "A selected member is no longer available. Remove unavailable members and review your selection.",
     discordRemoveMissing: "Remove unavailable members",
     discordDelete: "Delete connection",
-    discordDeleteConfirm: "Delete “{name}”? All nodes using this connection will stop sending messages.",
+    discordDeleteConfirm:
+      "Delete “{name}”? All nodes using this connection will stop sending messages.",
     discordConnectionName: "Connection name",
     discordNameExample: "e.g. YouBike notifications",
     discordWebhookUrl: "Discord webhook URL",
-    discordUrlHelp: "In Discord, go to Edit Channel → Integrations → Webhooks. Copy the webhook URL and paste it here.",
-    discordPrivate: "The URL is used for verification and delivery only. It stays out of the board and exports. Testing the connection sends no message.",
+    discordUrlHelp:
+      "In Discord, go to Edit Channel → Integrations → Webhooks. Copy the webhook URL and paste it here.",
+    discordPrivate:
+      "The URL is used for verification and delivery only. It stays out of the board and exports. Testing the connection sends no message.",
     discordTest: "Test connection",
     discordVerified: "Connected · {name}",
     discordSave: "Save connection",
     discordTemplates: "Notification templates",
     discordChooseTemplate: "Choose a template",
     discordApplyTemplate: "Apply template",
-    discordTemplateHint: "Applying replaces the title, content and formatting. It keeps the connection and audience and sends no messages.",
+    discordTemplateHint:
+      "Applying replaces the title, content and formatting. It keeps the connection and audience and sends no messages.",
     discordTemplateLive: "Live YouBike rankings in Da'an",
     discordTemplateCommute: "Morning commute",
     discordTemplateHighOrder: "High-value order review",
@@ -2237,23 +2351,30 @@ export const translations = {
     discordTitle: "Title",
     discordTitleHint: "e.g. Live YouBike rankings",
     discordDefaultTitle: "Live YouBike rankings in Da'an",
-    discordDefaultContent: "{{$json.站點}} · {{$json.可借車輛}} bikes available, {{$json.可還車位}} empty docks",
+    discordDefaultContent:
+      "{{$json.站點}} · {{$json.可借車輛}} bikes available, {{$json.可還車位}} empty docks",
     discordContent: "Message",
-    discordContentHint: "e.g. {{$json.station}} has {{$json.bikes}} bikes available",
-    discordDragHint: "Drag fields from the left into the title or message. Each item adds one line.",
-    discordDirectOnly: "Select the actual input or the output of a directly connected node.",
+    discordContentHint:
+      "e.g. {{$json.station}} has {{$json.bikes}} bikes available",
+    discordDragHint:
+      "Drag fields from the left into the title or message. Each item adds one line.",
+    discordDirectOnly:
+      "Select the actual input or the output of a directly connected node.",
     discordInsertField: "Insert selected field",
     discordCombine: "Combine into one message",
     discordSeparate: "Each item sends a separate message, up to 5 per run.",
     discordAdvanced: "Advanced settings",
     discordImage: "Image URL",
-    discordImageHint: "Optional. Discord will load the public HTTPS image in the card.",
+    discordImageHint:
+      "Optional. Discord will load the public HTTPS image in the card.",
     discordColor: "Card color",
     discordRank: "Show ranking",
     discordTime: "Show time",
     discordPreview: "Message preview",
-    discordPreviewNote: "Previewing sends nothing. A message goes to Discord when you confirm a test send or the workflow reaches this node.",
-    discordNoInput: "Run the upstream node or enable test input to preview field values.",
+    discordPreviewNote:
+      "Previewing sends nothing. A message goes to Discord when you confirm a test send or the workflow reaches this node.",
+    discordNoInput:
+      "Run the upstream node or enable test input to preview field values.",
     discordNoItems: "No items to send. No messages will be sent.",
     discordMessageCount: "Items · {items}   Messages · {messages}",
     discordResults: "Results",
@@ -2356,7 +2477,8 @@ export const translations = {
       "Could not save a copy. The local board is still available.",
     backupExportFailed: "Backup export failed.",
     cannotPasteNodeLimit: "Could not paste. {reason}",
-    triggerNodeLimitReached: "Each workflow can have only one starting point. Remove the existing trigger first.",
+    triggerNodeLimitReached:
+      "Each workflow can have only one starting point. Remove the existing trigger first.",
     placeTemplateFailed: "Could not place the template.",
     noNearbySpaceForWorkflowObject:
       "There is no nearby space to place a workflow object.",
@@ -2422,41 +2544,58 @@ export const translations = {
     autoEnable: "Enable",
     autoDisable: "Pause",
     autoReload: "Refresh",
-    autoHelp: "After activation, requests can arrive with the browser closed. Editing workflow settings or connections pauses the webhook. Review the changes and enable it again.",
-    autoPrivacy: "Anyone with board access can view results. Keep passwords and personal data out of requests.",
+    autoHelp:
+      "After activation, requests can arrive with the browser closed. Editing workflow settings or connections pauses the webhook. Review the changes and enable it again.",
+    autoPrivacy:
+      "Anyone with board access can view results. Keep passwords and personal data out of requests.",
     autoUrl: "Webhook URL",
     autoToken: "Authorization header",
-    autoKeyOnce: "Copy this authorization header and keep it safe. It will no longer be visible after you close this dialog.",
-    autoRekey: "If you lose a key, generate a new one in Manage credentials and update the external system’s authorization header.",
+    autoKeyOnce:
+      "Copy this authorization header and keep it safe. It will no longer be visible after you close this dialog.",
+    autoRekey:
+      "If you lose a key, generate a new one in Manage credentials and update the external system’s authorization header.",
     autoCopy: "Copy {label}",
     autoCopied: "Copied",
     autoManualCopy: "Select the field and copy it manually.",
     autoReveal: "Show authorization header",
     autoHide: "Hide authorization header",
     scheduleDisable: "Disable",
-    scheduleHelp: "The server runs this workflow even when your browser is closed. Enable it again after changing node settings, rewiring the workflow or moving this board to a different project. Disabling clears the trigger history below.",
+    scheduleHelp:
+      "The server runs this workflow even when your browser is closed. Enable it again after changing node settings, rewiring the workflow or moving this board to a different project. Disabling clears the trigger history below.",
     autoScheduled: "Next scheduled run",
     autoHistory: "Recent triggers",
     autoNone: "No triggers yet",
     autoBusy: "At capacity",
-    autoWrite: "This workflow writes to external systems. Allow these requests on every automatic run?",
-    autoChanged: "The board or trigger changed. Refresh and check the current settings before trying again.",
+    autoWrite:
+      "This workflow writes to external systems. Allow these requests on every automatic run?",
+    autoChanged:
+      "The board or trigger changed. Refresh and check the current settings before trying again.",
     autoSavedRequired: "Save not confirmed. Check board sync and try again.",
-    autoInvalid: "Check your trigger, settings and workflow connections before enabling again.",
-    autoDenied: "Only the board owner and internal editors can manage webhooks.",
-    autoError: "Couldn’t verify the trigger status. Check the execution service and refresh.",
+    autoInvalid:
+      "Check your trigger, settings and workflow connections before enabling again.",
+    autoDenied:
+      "Only the board owner and internal editors can manage webhooks.",
+    autoError:
+      "Couldn’t verify the trigger status. Check the execution service and refresh.",
     autoWait: "Working…",
     autoPaused: "Paused",
     autoResume: "Resume",
-    autoDeleteNodeConfirm: "Delete the webhook trigger? The external system will no longer be able to start this workflow. The URL and credentials will be removed, even if you undo the deletion.",
+    autoDeleteNodeConfirm:
+      "Delete the webhook trigger? The external system will no longer be able to start this workflow. The URL and credentials will be removed, even if you undo the deletion.",
     autoPath: "URL path",
-    autoPathHint: "Leave blank for an automatically generated path. A custom path must be unique across the site. Use 1–64 lowercase letters, digits, hyphens or underscores. Start and end with a letter or digit.",
+    autoPathHint:
+      "Leave blank for an automatically generated path. A custom path must be unique across the site. Use 1–64 lowercase letters, digits, hyphens or underscores. Start and end with a letter or digit.",
     autoPathPlaceholder: "e.g. youbike-alerts",
-    autoPathInvalid: "Use 1–64 lowercase letters, digits, hyphens or underscores. Start and end with a letter or digit.",
-    autoPathTaken: "That path is in use. Paused webhooks keep their paths. Choose another one.",
-    autoPendingChange: "After resuming, update the URL or authorization header in the external system.",
-    autoMethodChanged: "After resuming, change the request method in the external system from {before} to {after}.",
-    autoPauseHelp: "Pausing keeps the URL and credentials. You can then change the path or select another credential.",
+    autoPathInvalid:
+      "Use 1–64 lowercase letters, digits, hyphens or underscores. Start and end with a letter or digit.",
+    autoPathTaken:
+      "That path is in use. Paused webhooks keep their paths. Choose another one.",
+    autoPendingChange:
+      "After resuming, update the URL or authorization header in the external system.",
+    autoMethodChanged:
+      "After resuming, change the request method in the external system from {before} to {after}.",
+    autoPauseHelp:
+      "Pausing keeps the URL and credentials. You can then change the path or select another credential.",
     autoCredential: "Credential",
     autoCredentials: "Manage credentials",
     autoCredentialName: "Credential name",
@@ -2465,19 +2604,26 @@ export const translations = {
     autoCredentialAuto: "Create on activation",
     autoCredentialLinked: "In use",
     autoCredentialIssued: "Key for “{name}”",
-    autoCredentialUnselected: "Another credential is selected. To use this key, select its credential before enabling the webhook.",
+    autoCredentialUnselected:
+      "Another credential is selected. To use this key, select its credential before enabling the webhook.",
     autoCredentialRotate: "Generate new key",
-    autoCredentialRotateConfirm: "Generate a new key for “{name}”? The old key will stop working immediately. Update the external system with the new key.",
+    autoCredentialRotateConfirm:
+      "Generate a new key for “{name}”? The old key will stop working immediately. Update the external system with the new key.",
     autoCredentialDelete: "Delete credential",
     autoCredentialDeleteConfirm: "Delete “{name}”? Its key will stop working.",
-    autoCredentialInvalid: "Choose a valid credential. For new credentials, enter a name of 1–50 characters.",
+    autoCredentialInvalid:
+      "Choose a valid credential. For new credentials, enter a name of 1–50 characters.",
     autoCredentialLimit: "A webhook can have up to 8 credentials.",
-    autoCredentialInUse: "This credential is in use. Pause the webhook before making this change.",
+    autoCredentialInUse:
+      "This credential is in use. Pause the webhook before making this change.",
     autoCredentialExists: "That credential name is in use. Choose another.",
     autoRetryTitle: "Retries and duplicate requests",
-    autoRetryHelp: "The sender must retry undelivered requests. If the service is busy, it retries up to twice. Retries for HTTP reads and Discord rate limits apply to that operation only.",
-    autoDuplicateHelp: "Send either Idempotency-Key or X-Event-ID with 1–128 visible ASCII characters and no spaces or commas. Each webhook remembers the last 256 identified requests for up to 24 hours. Reusing an ID with the same content returns the original run ID (202). Different content is rejected (409). Without an ID, each request starts a run.",
-    scheduleDenied: "Only the board owner and internal editors can manage the schedule.",
+    autoRetryHelp:
+      "The sender must retry undelivered requests. If the service is busy, it retries up to twice. Retries for HTTP reads and Discord rate limits apply to that operation only.",
+    autoDuplicateHelp:
+      "Send either Idempotency-Key or X-Event-ID with 1–128 visible ASCII characters and no spaces or commas. Each webhook remembers the last 256 identified requests for up to 24 hours. Reusing an ID with the same content returns the original run ID (202). Different content is rejected (409). Without an ID, each request starts a run.",
+    scheduleDenied:
+      "Only the board owner and internal editors can manage the schedule.",
     runStatusQueued: "Queued",
     runStatusRunning: "Running",
     runStatusSuccess: "Succeeded",
@@ -2835,7 +2981,21 @@ export const translations = {
     avatarUpdated: "Avatar updated.",
     avatarUploadFailed: "Could not upload the avatar. Please try again.",
     chooseSupportedAvatarImage: "Choose a PNG, JPG, or WebP image.",
-    avatarTooLarge: "Avatar must be 2 MB or smaller.",
+    avatarTooLarge: "Avatar must be 2 MiB or smaller.",
+    avatarInvalidImage:
+      "This image is damaged, incomplete, or invalid. Choose another image.",
+    avatarRequestTooLarge:
+      "The avatar upload exceeds the size limit. Try a smaller image.",
+    avatarDimensionsExceeded:
+      "Images must be no larger than 4096 pixels on either side and 16 million pixels in total.",
+    avatarAnimationUnsupported:
+      "Animated and multi-frame avatars are not supported. Choose a still image.",
+    avatarProcessingBusy:
+      "Avatar processing is busy. Please try again shortly.",
+    avatarProcessingTimeout:
+      "Image processing timed out. Try a smaller or different image.",
+    avatarProcessingUnavailable:
+      "Avatar processing is temporarily unavailable. Please try again later.",
     switchAccount: "Switch account",
     logout: "Sign out",
     logoutFailed: "Sign out failed.",

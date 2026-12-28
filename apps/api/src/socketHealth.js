@@ -24,10 +24,10 @@ export function monitorSocketHealth(ws, {kind, boardId, intervalMs=15_000}={}) {
   ws.on('error',()=>ws.terminate());
 }
 export function sendCollaborationFrame(ws, bytes) {
-  if(ws.readyState!==1)return false;
+  if(ws.readyState!==1||ws.quotaStopped)return false;
   // Preserve legitimate large sync frames, but bound the queued traffic of a
   // slow peer. Terminating forces normal state-vector sync/durability recovery.
-  if((ws.bufferedAmount??0)>16*1024*1024){
+  if((ws.bufferedAmount??0)+bytes.byteLength>16*1024*1024){
     diagnostic('ws.backpressure',{bufferedBytes:ws.bufferedAmount},'warn');
     ws.terminate();return false;
   }

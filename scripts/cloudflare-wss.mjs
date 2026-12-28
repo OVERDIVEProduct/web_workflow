@@ -1,12 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import WebSocket from 'ws';
+import { STARTUP_SOCKET_PROBE_PATH, STARTUP_SOCKET_PROBE_HEADER } from '../packages/shared/src/startupSocketProbe.js';
 
-// Exercise the existing run-events upgrade without subscribing or sending credentials.
-export function probeWss(origin, timeoutMs = 5000) {
-  const url = new URL('/api/boards/cloudflare-probe/run-events', origin);
+// Exercise a dedicated transport endpoint; never borrow a board's authenticated channel.
+export function probeWss(origin, timeoutMs = 5000, token = process.env.OVERDRIVE_STARTUP_PROBE_TOKEN) {
+  if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return Promise.reject(new Error('PROBE_TOKEN_MISSING'));
+  const url = new URL(STARTUP_SOCKET_PROBE_PATH, origin);
   url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:';
   return new Promise((resolve, reject) => {
-    const ws = new WebSocket(url.href, { origin, followRedirects: false, maxPayload: 1024 });
+    const ws = new WebSocket(url.href, { origin, headers: { [STARTUP_SOCKET_PROBE_HEADER]: token }, followRedirects: false, maxPayload: 1024 });
     const nonce = randomUUID();
     let opened = false;
     let done = false;

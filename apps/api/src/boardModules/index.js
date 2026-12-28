@@ -17,7 +17,7 @@ export function createBoardPersistenceService(pool, registry = boardModuleRegist
   });
 }
 
-export function createBoardYjsPersistencePipeline(service, { apply, broadcast }) {
+export function createBoardYjsPersistencePipeline(service, { apply, broadcast, quotas }) {
   if (!service || typeof service.persistCollaborativeUpdate !== "function") {
     throw new TypeError("A BoardPersistenceService with collaborative persistence is required.");
   }
@@ -26,6 +26,7 @@ export function createBoardYjsPersistencePipeline(service, { apply, broadcast })
       service.persistCollaborativeUpdate(boardId, update, modules, expectedRevisions, actor, commentChange),
     apply,
     broadcast,
+    quotas,
   });
 }
 

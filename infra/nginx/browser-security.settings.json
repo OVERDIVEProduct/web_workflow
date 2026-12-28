@@ -1,0 +1,6 @@
+{
+  "mode": "report-only",
+  "publicOrigins": ["https://overdrive.dpdns.org"],
+  "connectOrigins": [],
+  "hstsMaxAge": 300
+}

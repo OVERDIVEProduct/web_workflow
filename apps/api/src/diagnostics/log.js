@@ -28,7 +28,7 @@ export function safeFields(input={}) {
   if(!fields.has(key))continue;
   if(key.endsWith('Id')){if(typeof value==='string'&&value.length<=256)out[key]=createHash('sha256').update(value).digest('hex').slice(0,16);continue;}
   if(typeof value==='number'&&Number.isFinite(value))out[key]=value;
-  else if(typeof value==='string'&&(enums.has(value)||(key==='code'&&/^(?:E[A-Z_]{2,30}|ER_[A-Z_]{2,40}|RUN_[A-Z_]{2,40}|YJS_[A-Z_]{2,40})$/.test(value))))out[key]=value;
+  else if(typeof value==='string'&&(enums.has(value)||(key==='code'&&/^(?:E[A-Z_]{2,30}|ER_[A-Z_]{2,40}|RUN_[A-Z_]{2,40}|YJS_[A-Z_]{2,40}|WS_[A-Z_]{2,40})$/.test(value))))out[key]=value;
  }
  return out;
 }

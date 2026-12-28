@@ -5,6 +5,7 @@ import { inbox } from "./commentNotifications.js";
 import { createMetadataFeed } from './metadataFeed.js';
 import { attachDemoRooms } from './demoRooms.js';
 import { attachMetadataGateway } from './metadataGateway.js';
+import { processWebSocketQuotas } from './webSocketQuotas.js';
 import { createMetadataJournal } from './metadataJournal.js';
 import { handleBoardOwnershipRequest } from "./boardModules/boardOwnership.js";
 import { readJsonBody } from "./readJsonBody.js";
@@ -48,7 +49,7 @@ import { createMysqlPoolOptions } from "./mysqlConfig.js";
 import { assertSchemaVersion, schemaVersion } from "./schemaContract.js";
 import { createBoardPersistenceService } from "./boardModules/index.js";
 import { handleBoardApiRequest } from "./boardModules/boardHttpApi.js";
-import { sendAccountAvatar } from "./accountAvatar.js";
+import { sendAccountAvatar, uploadAccountAvatar } from "./accountAvatar.js";
 import { attachBoardCollaborationGateway } from "./boardModules/boardCollaboration.js";
 import {
   isEmailConfigured,
@@ -670,10 +671,17 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
           "UPDATE user_accounts SET display_name = ? WHERE id = ?",
           [displayName, session.id],
         );
+        const [[updated]] = await pool.execute(
+          "SELECT id, email, display_name, (password_hash IS NOT NULL AND password_hash <> '') AS has_password, (avatar_data IS NOT NULL) AS has_avatar FROM user_accounts WHERE id = ?",
+          [session.id],
+        );
+        if (!updated) return sendJson(res, 401, { error: "請先登入以管理帳號資訊。" });
         return sendJson(res, 200, {
-          id: session.id,
-          email: session.email,
-          displayName,
+          id: updated.id,
+          email: updated.email,
+          displayName: updated.display_name,
+          hasPassword: Boolean(updated.has_password),
+          hasAvatar: Boolean(updated.has_avatar),
         });
       }
 
@@ -705,44 +713,7 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
       }
 
       if (url.pathname === "/api/account/avatar" && req.method === "PUT") {
-        let body;
-        try {
-          body = await readJson(req, 3_000_000);
-        } catch {
-          return sendJson(res, 400, { error: "圖片資料無效或超過大小限制。" });
-        }
-        const match =
-          typeof body?.dataUrl === "string"
-            ? /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/.exec(
-                body.dataUrl,
-              )
-            : null;
-        if (!match)
-          return sendJson(res, 400, {
-            error: "頭像請使用 PNG、JPG 或 WebP 圖片。",
-          });
-        const image = Buffer.from(match[2], "base64");
-        if (!image.length || image.length > 2 * 1024 * 1024) {
-          return sendJson(res, 413, { error: "頭像大小需小於或等於 2 MB。" });
-        }
-        const mimeType = match[1];
-        const validSignature =
-          mimeType === "image/png"
-            ? image
-                .subarray(0, 8)
-                .equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-            : mimeType === "image/jpeg"
-              ? image[0] === 0xff && image[1] === 0xd8 && image[2] === 0xff
-              : image.length >= 12 &&
-                image.toString("ascii", 0, 4) === "RIFF" &&
-                image.toString("ascii", 8, 12) === "WEBP";
-        if (!validSignature)
-          return sendJson(res, 400, { error: "圖片內容與檔案格式不符。" });
-        await pool.execute(
-          "UPDATE user_accounts SET avatar_data = ?, avatar_mime_type = ? WHERE id = ?",
-          [image, mimeType, session.id],
-        );
-        return sendJson(res, 200, { ok: true });
+        return await uploadAccountAvatar({ req, res, pool, accountId: session.id });
       }
 
       return sendJson(res, 405, { error: "不支援的帳號操作。" });
@@ -855,6 +826,7 @@ try {
 }
 
 const collaborationGateway = attachBoardCollaborationGateway(server, {
+  quotas: processWebSocketQuotas,
   pool,
   service: boardPersistence,
   aclAdapter: boardAclAdapter,
@@ -870,7 +842,7 @@ const stopPayments = paymentConfig
   ? startReconciliation(paymentStore, paymentConfig)
   : async () => {};
 // Separate formal metadata channel on the existing /collab proxy; not a Yjs room.
-const metadataGateway=anonymousDevAdapter?null:attachMetadataGateway(server,{pool,allowedOrigins:boardOrigins});
+const metadataGateway=anonymousDevAdapter?null:attachMetadataGateway(server,{pool,allowedOrigins:boardOrigins,quotas:processWebSocketQuotas});
 const metadataFeed=metadataGateway?createMetadataFeed(pool,{
   onState:value=>metadataGateway.setReady(value),
   onBatch:async events=>{

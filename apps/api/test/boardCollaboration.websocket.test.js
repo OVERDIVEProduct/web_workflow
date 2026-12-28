@@ -503,7 +503,7 @@ test('1, 3, 5 and 10 collaboration connections synchronize 100, 500 and 1000 obj
     let previousSize = 0;
     for (const [connectionCount, objectCount] of [[1,100],[3,500],[5,1000],[10,1000]]) {
       const started = performance.now();
-      while (peers.length < connectionCount) peers.push(h.client('viewer'));
+      while (peers.length < connectionCount) peers.push(h.client(peers.length % 2 ? 'viewer' : 'owner'));
       await until(() => peers.every(peer => peer.provider.synced), 'matrix clients connected');
       owner.doc.transact(() => {
         for (let i=previousSize; i<objectCount; i++) note(owner.doc, `matrix-${i}`);
