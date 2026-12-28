@@ -5,6 +5,7 @@ export type Board = {
   createdAt: number; updatedAt?: number; width?: number; height?: number;
   pixelRatio?: number; projectId?: string; directTeamId?: string; teamId?: string; teamName?: string; projectName?: string; isMine?: boolean; isDirectShare?: boolean; canMove?: boolean; storage?: 'demo' | 'local' | 'server'; accessRole?: 'owner' | 'editor' | 'viewer' | 'guest-editor' | 'guest-viewer';
   isFavorite?: boolean;
+  canDelete?: boolean;
   description?: string; priority?: 'high' | 'medium' | 'low' | null;
 };
 const boardAccessRoles: readonly NonNullable<Board['accessRole']>[] = ['owner', 'editor', 'viewer', 'guest-editor', 'guest-viewer'];
@@ -51,6 +52,7 @@ export function normalizeServerBoard(row: Record<string, unknown>): Board {
     ...(typeof row.teamName === 'string' ? { teamName: row.teamName } : {}),
     ...(typeof row.projectName === 'string' ? { projectName: row.projectName } : {}),
     isMine: flag('isMine'), isDirectShare: flag('isDirectShare'), canMove: flag('canMove'),
+    canDelete: row.canDelete === true,
     ...(typeof metadata.description === 'string' && metadata.description ? { description: metadata.description } : {}),
     ...(metadata.priority === 'high' || metadata.priority === 'medium' || metadata.priority === 'low' ? { priority: metadata.priority } : {}),
     ...Object.fromEntries(['width', 'height', 'pixelRatio'].filter(key => typeof settings[key] === 'number' && Number.isFinite(settings[key])).map(key => [key, settings[key]])),

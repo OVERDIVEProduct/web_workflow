@@ -26,7 +26,7 @@ function fixture({source={},allowed=[],overrides=[],grants=[],targetRole='擁有
   throw Error(s);
  }};
  const repository={async transaction(work){events.push('begin');try{const r=await work(db);events.push('commit');return r;}catch(e){events.push('rollback');throw e;}},async lockBoard(_,key){assert.equal(key,id);events.push('lock-board');return {...board};}};
- const acl={async authorizeBoard(_,request){assert.equal(request.action,'board:delete');return sourceAuthorized;}};
+ const acl={async authorizeBoard(_,request){assert.equal(request.action,'board:manage');return sourceAuthorized;}};
  const call=(input=dest,commit=false,checkSession)=>changeBoardOwnership({repository,acl,session:actor,boardId:id,input,commit,checkSession});
  return {call,board,writes,events,allowed,overrides,grants};
 }

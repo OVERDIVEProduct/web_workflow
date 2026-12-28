@@ -9,7 +9,7 @@ export function createPersonalBoardAclAdapter(pool) {
       return action === 'board:create' && typeof userId === 'string' && Boolean(userId) && projectId == null;
     },
     async authorizeBoard(connection, { userId, boardId, action }) {
-      if (!userId || !['board:read','board:edit','board:delete','workflow:execute'].includes(action)) return false;
+      if (!userId || !['board:read','board:edit','board:manage','board:delete','workflow:execute'].includes(action)) return false;
       const [rows] = await connection.execute('SELECT id FROM boards WHERE id = ? AND owner_user_id = ? AND project_id IS NULL AND direct_team_id IS NULL AND deleted_at IS NULL', [boardId, userId]);
       return rows.length === 1;
     },
@@ -20,7 +20,7 @@ export function createPersonalBoardAclAdapter(pool) {
         b.created_by_user_id AS creatorId,'owner' AS accessRole,1 AS isMine,0 AS isDirectShare,1 AS canMove
         FROM boards b WHERE b.owner_user_id = ? AND b.project_id IS NULL AND b.direct_team_id IS NULL
         AND b.deleted_at IS NULL ORDER BY b.updated_at DESC`, [userId]);
-      return rows;
+      return rows.map(board => ({ ...board, canDelete: true }));
     },
   };
 }
