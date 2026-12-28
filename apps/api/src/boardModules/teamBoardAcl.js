@@ -34,17 +34,21 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
   // Existing board-specific overrides and direct accepted invitations remain independent.
   // Project membership gates inherited access; explicit board invitations retain their legacy scope.
   async function effectiveTeamRole(connection, boardId, userId, email, details = false, loaded) {
-    const result = (role, source, canMove = false) => details ? {role, source, canMove} : role;
     const context = loaded ?? await teamContext(connection, boardId, userId, email);
     if (!context) return null;
     const direct = () => loaded ? guestRole(loaded.directPermission) : directRole(connection, boardId, userId);
     const access = projectAccess(context,userId);
+    function result(role, source, canMove = false, canDelete = false) {
+      return details ? { role, source, canMove, canDelete } : role;
+    }
     if (access.canView) {
       const publicProject = context.projectVisibility === "Public";
       const mayManageAsCreator = context.creatorId === userId && (publicProject || (access.teamMember && access.canManage));
-      if (context.ownerId === userId || (publicProject && isTeamManager(context.teamRole)) || mayManageAsCreator) {
-        return result("owner", "inherited", access.teamMember);
-      }
+      if (context.ownerId === userId) return result("owner", "inherited", true, true);
+      // Keep legacy management rights separate from deletion. A creator may
+      // have left the team or been downgraded since creating the board.
+      const managesBoard = (publicProject && isTeamManager(context.teamRole)) || mayManageAsCreator;
+      if (managesBoard && !details) return "owner";
       // Board-level overrides still take precedence. Restricted mode cannot be bypassed by project role.
       let rule;
       if (access.teamMember) {
@@ -56,10 +60,16 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
       const override = ["檢視者", "編輯者"].includes(rule?.permission) ? rule.permission : null;
       const allowed = context.accessMode === TEAM_ACCESS
         || (access.teamMember && Number(rule?.isAllowed) === 1);
+      if (managesBoard) {
+        const ownsBoard = mayManageAsCreator && access.teamMember && access.canManage && !override;
+        const ownsProject = access.projectOwner && allowed && override !== "檢視者";
+        return result("owner", "inherited", access.teamMember, ownsBoard || ownsProject);
+      }
       if (allowed) {
         const canEdit = override ? override === "編輯者" : access.canManage ||
           (!access.teamMember && await direct()==="guest-editor");
-        return result(access.teamMember ? (canEdit ? "editor" : "viewer") : (canEdit ? "guest-editor" : "guest-viewer"), "inherited");
+        return result(access.teamMember ? (canEdit ? "editor" : "viewer") : (canEdit ? "guest-editor" : "guest-viewer"),
+          "inherited", false, access.projectOwner && canEdit);
       }
       // Preserve existing no-fallback rule for internal members with a restricted board.
       if (access.teamMember) return null;
@@ -118,10 +128,13 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
     return roles;
   }
   async function teamPermission(connection, boardId, userId, email, action) {
+    if (action === 'board:delete') {
+      return (await effectiveTeamRole(connection, boardId, userId, email, true))?.canDelete === true;
+    }
     const role=await effectiveTeamRole(connection,boardId,userId,email);
     if(action==='board:read') return Boolean(role);
     if(action==='board:edit'||action==='workflow:execute')return ['owner','editor','guest-editor'].includes(role);
-    if(action==='board:delete')return role==='owner';
+    if(action==='board:manage')return role==='owner';
     return false;
   }
 
@@ -145,7 +158,7 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
       const [rows] = await connection.execute("SELECT project_id AS projectId, direct_team_id AS directTeamId FROM boards WHERE id = ? AND deleted_at IS NULL LIMIT 1", [boardId]);
       if (!rows.length) return null;
       if (rows[0].projectId == null && rows[0].directTeamId == null) {
-        const owner = await personal.authorizeBoard(connection, { userId, anonymousSessionId, boardId, action: "board:delete" });
+        const owner = await personal.authorizeBoard(connection, { userId, anonymousSessionId, boardId, action: "board:manage" });
         if (owner) return "owner";
         const canEdit = await personal.authorizeBoard(connection, { userId, anonymousSessionId, boardId, action: "board:edit" });
         return canEdit ? "guest-editor" : directRole(connection,boardId,userId);
@@ -207,11 +220,11 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
         if(!board.projectId&&!board.directTeamId&&!board.teamId){
           if (personalIds.has(board.id)) continue;
           const role = guestRole(board.guestPermission);
-          if(role)visible.push({...board,accessRole:role,isMine:false,isDirectShare:true,canMove:false});
+          if(role)visible.push({...board,accessRole:role,isMine:false,isDirectShare:true,canMove:false,canDelete:false});
           continue;
         }
         const access = accessById.get(board.id);
-        if (access?.role) visible.push({ ...board, accessRole: access.role, isMine: board.creatorId === userId, isDirectShare: access.source === "direct", canMove: access.canMove });
+        if (access?.role) visible.push({ ...board, accessRole: access.role, isMine: board.creatorId === userId, isDirectShare: access.source === "direct", canMove: access.canMove, canDelete: access.canDelete });
       }
       return [...personalBoards, ...visible];
     },

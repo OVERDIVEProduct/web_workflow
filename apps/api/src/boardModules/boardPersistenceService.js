@@ -712,7 +712,7 @@ export class BoardPersistenceService {
       // Same owner/manager capability used by the board ACL. Recheck under
       // the board lock, even before activation and for a duplicate receipt.
       if (commentChange?.requiresOwner && (actor.anonymousDev || actor.anonymousGuest ||
-          !(await actor.authorizeBoard(connection, boardId, "board:delete")))) throw forbidden();
+          !(await actor.authorizeBoard(connection, boardId, "board:manage")))) throw forbidden();
 
       // An identical journal entry means the previous transaction committed
       // both its module projections and update. Return its receipt so the room

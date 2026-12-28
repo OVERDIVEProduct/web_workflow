@@ -35,7 +35,7 @@ export function createProjectRepository(pool,{journal}={}) {
   return {
    id:p.id,teamId:p.teamId,teamName:p.teamName,name:p.name,description:p.description??'',
    priority:p.priority,privacy:p.projectVisibility,createdAt:new Date(p.createdAt).getTime(),
-   ownerEmail:p.ownerEmail??undefined,ownerUserId:p.projectOwnerId,canManage:p.canManage,
+   ownerEmail:p.ownerEmail??undefined,ownerUserId:p.projectOwnerId,canManage:p.canManage,canDelete:p.canDelete,
    canManageMembers:p.canManage&&p.teamMember,canCreateBoard:p.canCreateBoard,accessRole:p.accessRole,
    memberGrants:members,
    authorizedMemberEmails:teamGrants.map(m=>m.email),
@@ -63,16 +63,20 @@ export function createProjectRepository(pool,{journal}={}) {
   const v=values(input);
   return tx(async db=>{
    const p=await mutateContext(db,id,actor,v.teamId);
-   let teamOwnerId=p.ownerId;
+   if(input.privacy===undefined)v.privacy=p.projectVisibility;
+   // An editor must not acquire deletion rights by changing ownership or scope.
+   if(!p.canDelete && (p.teamId!==v.teamId || p.projectVisibility!==v.privacy ||
+      (input.ownerEmail!=null && v.ownerEmail!==normalizeTeamEmail(p.ownerEmail)))){
+    fail(403,p.teamMember?'沒有專案管理權限。':'外部成員不可變更專案擁有者或隱私設定。');
+   }
    if(p.teamId!==v.teamId){
     await teamWrite(db,p.teamId,actor);
-    const targetTeam=await teamWrite(db,v.teamId,actor);
-    teamOwnerId=targetTeam.ownerId;
+    await teamWrite(db,v.teamId,actor);
     if(await one(db,'SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE',[id])||await one(db,'SELECT user_id FROM project_members WHERE project_id=? LIMIT 1',[id]))fail(409,'專案仍有白板或指定成員，不可跨團隊移動；請先處理歸屬。');
    }
-   let owner=await resolveOwner(db,v.teamId,v.ownerEmail);
-   if(!p.teamMember&&(p.projectOwnerId!==owner||p.projectVisibility!==v.privacy))fail(403,'外部成員不可變更專案擁有者或隱私設定。');
-   if(!owner&&p.projectVisibility!==v.privacy&&v.privacy==='Private'&&teamOwnerId!==actor.id)owner=actor.id;
+   // Omit ownerEmail to keep the assignment, or send '' to inherit team ownership.
+   const changeOwner=p.canDelete && (p.teamId!==v.teamId || input.ownerEmail!=null);
+   const owner=changeOwner?await resolveOwner(db,v.teamId,v.ownerEmail):p.projectOwnerId;
    await checkName(db,'project',v.teamId,v.name,id);
    const before=await capture(db,id,p.projectVisibility!==v.privacy||p.projectOwnerId!==owner?'scope':undefined);
    await db.execute('UPDATE projects SET team_id=?,name=?,description=?,priority=?,owner_user_id=?,visibility=? WHERE id=?',[v.teamId,v.name,v.description,v.priority,owner,v.privacy,id]);
@@ -81,7 +85,8 @@ export function createProjectRepository(pool,{journal}={}) {
   },prepareNameWrite);
  }
  async function remove(actor,id){return tx(async db=>{
-  await mutateContext(db,id,actor);
+  const p=await mutateContext(db,id,actor);
+  if(!p.canDelete)fail(403,'沒有專案管理權限。');
   if(await one(db,'SELECT id FROM boards WHERE project_id=? AND deleted_at IS NULL LIMIT 1 FOR UPDATE',[id]))fail(409,'專案仍有未刪除白板，不可刪除。');
   const deletedBoards=await rows(db,'SELECT id FROM boards WHERE project_id=? AND deleted_at IS NOT NULL ORDER BY id FOR UPDATE',[id]);
   const before=await capture(db,id);

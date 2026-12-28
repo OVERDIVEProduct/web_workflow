@@ -5,6 +5,8 @@ import BoardCards from '../../src/components/ui/BoardCards';
 import { FloatingMenuProvider } from '../../src/components/ui/FloatingMenu';
 import TeamProjectsPage from '../../src/pages/TeamProjectsPage';
 import TeamsPage from '../../src/pages/TeamsPage';
+import ProjectEditPage from '../../src/pages/ProjectEditPage';
+import { refreshTeamData } from '../../src/features/teams/teamStore';
 import { EditorHeaderActions } from '../../src/features/workflow/components/EditorChrome';
 import BoardSharingDialog from '../../src/features/workflow/components/BoardSharingDialog';
 import { normalizeServerBoard } from '../../src/features/workflow/boardState';
@@ -21,15 +23,16 @@ const teams = Array.from({ length: 103 }, (_, index) => ({
 }));
 const projects = Array.from({ length: 102 }, (_, index) => ({
   id: `p${index}`, teamId: 't101', name: index === 101 ? `最後專案 ${'長名稱'.repeat(40)}` : `專案 ${index}`,
-  canManage: true, canCreateBoard: true, createdAt: index,
+  canManage: true, canCreateBoard: true, canDelete: index === 100, createdAt: index,
 }));
-projects.push({ id: 'same-name', teamId: 't100', name: '專案 0', canManage: true, canCreateBoard: true, createdAt: 0 });
+projects.push({ id: 'same-name', teamId: 't100', name: '專案 0', canManage: true, canCreateBoard: true, canDelete: false, createdAt: 0 });
 // Only teams with at least one writable project are valid move destinations.
 for (const team of teams.filter(t => t.id !== 't100' && t.id !== 't101')) {
   projects.push({ id: 'project-' + team.id, teamId: team.id, name: '其他專案', canManage: false,
-    canCreateBoard: team.id !== 't0', createdAt: 0 });
+    canCreateBoard: team.id !== 't0', canDelete: false, createdAt: 0 });
 }
-const board = normalizeServerBoard({ id: 'test-board', name: '測試白板', ownerName: '測試會員', canMove: true });
+const board = normalizeServerBoard({ id: 'test-board', name: '測試白板', ownerName: '測試會員', canMove: true, canDelete: true });
+const projectUpdates: Record<string, unknown>[] = [];
 const previews: Array<{ target: Record<string, string>; respond: (token: string, status?: number) => void }> = [];
 const moves: Record<string, string>[] = [];
 let invite: Record<string, string> | undefined;
@@ -47,6 +50,10 @@ window.fetch = async (input, options) => {
   if (pathname.endsWith('/api/auth/board-session')) return Response.json({ kind: 'member', principalId: accountId, canCreateServer: true, devAvailable: false, personal: true });
   if (pathname.endsWith('/api/teams')) return Response.json({ accountId, teams });
   if (pathname.endsWith('/api/projects')) return Response.json({ accountId, projects });
+  if (pathname.endsWith('/api/projects/p99') && options?.method === 'PATCH') {
+    projectUpdates.push(body);
+    return Response.json({ ok: true });
+  }
   if (pathname.endsWith('/api/team-invitations')) return Response.json({ accountId, invitations: [] });
   if (pathname.endsWith('/ownership/preview')) return new Promise(resolve => {
     previews.push({ target: body, respond: (token, status = 200) => resolve(Response.json(status === 200
@@ -125,6 +132,7 @@ async function run() {
   }
   const projectBoard = normalizeServerBoard({
     id: 'project-card', name: '專案白板', teamName: '設計團隊', projectName: '夏季企劃', isFavorite: true,
+    accessRole: 'editor', canDelete: false,
   });
   mount(<BoardCards boards={[board, projectBoard]} allowOwnership />);
   const [card, projectCard] = document.querySelectorAll<HTMLElement>('.board-card');
@@ -136,6 +144,16 @@ async function run() {
   assert(card.querySelector('img[src*="board-preview"]') && card.querySelector('button[aria-pressed="false"]:enabled'), 'Preview and favorite');
   assert(projectCard.querySelector('button[aria-pressed="true"]:enabled'), 'Favorited project board');
   if (screenshot === 'card') return finish();
+  await click('「專案白板」的更多選項');
+  await until(() => document.querySelector('[role="menu"]'), 'Board editor menu');
+  assert(!button('刪除白板'), 'Editing a board does not grant deletion');
+  await click('「測試白板」的更多選項');
+  await click('刪除白板');
+  await until(() => document.querySelector('dialog'), 'Board owner delete confirmation');
+  mount(<BoardCards boards={[{ ...board, canDelete: false }, projectBoard]} allowOwnership />);
+  assert(!document.querySelector('dialog'), 'Revocation closes an open board delete confirmation');
+  mount(<BoardCards boards={[board, projectBoard]} allowOwnership />);
+  assert(!document.querySelector('dialog'), 'Restoring access does not reopen a prior confirmation');
   await click('「測試白板」的更多選項');
   await click('移動白板');
   await until(() => document.querySelectorAll('.ownership-options button').length === 102, 'Missing full team list');
@@ -208,6 +226,7 @@ async function run() {
   const [first, second] = projectMenus;
   first.click();
   await until(() => first.getAttribute('aria-expanded') === 'true', 'Open project menu');
+  assert(!button('刪除專案') && button('專案編輯'), 'Project editor may edit but cannot delete');
   first.click();
   await until(() => first.getAttribute('aria-expanded') === 'false', 'Toggle project menu');
   first.click();
@@ -228,6 +247,9 @@ async function run() {
   await click('刪除專案');
   await until(() => document.querySelector('dialog')?.textContent?.includes('刪除專案'), 'Original delete confirmation');
   assert(!document.querySelector('[role="menu"]'), 'Menu action closes menu');
+  projects[100].canDelete = false;
+  await refreshTeamData(true);
+  await until(() => !document.querySelector('dialog'), 'Revocation closes the project delete confirmation');
 
   mount(<TeamsPage />, '/teams');
   const teamDisclosure = await until(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.team-disclosure'))
@@ -238,10 +260,44 @@ async function run() {
     const trigger = await until(() => document.querySelector<HTMLButtonElement>('.team-overview-project .team-row-actions > button'), 'Missing overview project menu');
     trigger.click();
     await until(() => trigger.getAttribute('aria-expanded') === 'true', 'Open overview project menu');
+    assert(!button('刪除專案') && button('專案編輯'), 'Overview also protects the project delete action');
     document.body.dispatchEvent(new PointerEvent('pointerdown', { bubbles: true }));
     await until(() => !document.querySelector('[role="menu"]'), 'Outside closes overview project menu');
     assert(trigger.getAttribute('aria-expanded') === 'false', `Project menu closed in ${view}`);
   }
+
+  Object.assign(projects[99], { privacy: 'Private', ownerEmail: 'owner@example.test', canManageMembers: true });
+  await refreshTeamData(true);
+  const editPage = <Routes><Route path="/edit/:projectId" element={<ProjectEditPage />} /><Route path="*" element={<div />} /></Routes>;
+  mount(editPage, '/edit/p99');
+  const fieldFor = (name: string) => document.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
+  assert(fieldFor('teamId')?.disabled && fieldFor('ownerEmail')?.disabled && fieldFor('privacy')?.disabled, 'Editor cannot transfer ownership or change access');
+  input(document.querySelector<HTMLInputElement>('input[name="name"]')!, '編輯專案名稱');
+  document.querySelector<HTMLFormElement>('.project-edit-form')!.requestSubmit();
+  await until(() => projectUpdates[0], 'Editor can update project content');
+  assert(projectUpdates[0].teamId === 't101' && projectUpdates[0].privacy === 'Private' && !('ownerEmail' in projectUpdates[0]), 'Content edits preserve project ownership and scope');
+  await until(() => !document.querySelector('.project-edit-form'), 'Editor save completed');
+  projects[99].canDelete = true;
+  await refreshTeamData(true);
+  mount(editPage, '/edit/p99/');
+  assert(fieldFor('teamId')?.disabled === false && fieldFor('privacy')?.disabled === false && fieldFor('ownerEmail')?.value === 'owner@example.test', 'Owner may change project scope');
+  fieldFor('privacy')!.value = 'Public';
+  document.querySelector<HTMLFormElement>('.project-edit-form')!.requestSubmit();
+  await until(() => document.querySelector('dialog'), 'Project scope change requires confirmation');
+  projects[99].canDelete = false;
+  await refreshTeamData(true);
+  await until(() => !document.querySelector('dialog') && fieldFor('privacy')?.disabled, 'Revocation closes the privacy confirmation');
+  assert(fieldFor('privacy')?.value === 'Private' && projectUpdates.length === 1, 'Revocation discards unconfirmed scope changes');
+  projects[99].canDelete = true;
+  await refreshTeamData(true);
+  await until(() => fieldFor('ownerEmail')?.disabled === false, 'Owner may edit again');
+  const ownerField = fieldFor('ownerEmail')!;
+  ownerField.value = '';
+  ownerField.dispatchEvent(new Event('change', { bubbles: true }));
+  document.querySelector<HTMLFormElement>('.project-edit-form')!.requestSubmit();
+  await until(() => projectUpdates[1], 'Owner may explicitly restore team ownership');
+  assert(projectUpdates[1].ownerEmail === '', 'Returning ownership to the team sends an explicit empty owner');
+  await until(() => !document.querySelector('.project-edit-form'), 'Owner save completed');
 
   const editorProps = { connected: true, ready: true, collaborators: [], connectionStatus: 'connected' as const,
     connectionError: '', roomId: 'test-room', boardName: board.name };

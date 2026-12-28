@@ -52,7 +52,7 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
     }
     const fresh=checkSession?await checkSession(db):session;
     if(!fresh||fresh.id!==session.id||normalizeEmail(fresh.email)!==normalizeEmail(session.email))fail(401,'SESSION_CHANGED','登入身分已變更。');
-    if(!await acl.authorizeBoard(db,{userId:session.id,email:fresh.email,boardId,action:'board:delete'}))fail(403,'BOARD_FORBIDDEN','沒有來源白板管理權限。');
+    if(!await acl.authorizeBoard(db,{userId:session.id,email:fresh.email,boardId,action:'board:manage'}))fail(403,'BOARD_FORBIDDEN','沒有來源白板管理權限。');
     // A board-specific external editor may edit the content but cannot relocate organizational assets.
     if(sourceTeam){const c=await contextFor(db,{...source,teamId:sourceTeam},session.id);if(!projectAccess(c,session.id).teamMember)fail(403,'BOARD_MOVE_FORBIDDEN','外部協作者不能移動組織白板。');}
     const destination=await contextFor(db,target,session.id);

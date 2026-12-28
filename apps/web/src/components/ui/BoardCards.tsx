@@ -1,11 +1,11 @@
 import { Link } from 'react-router';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { ROUTES } from '../../app/routes';
 import { deleteBoard, updateBoardSettings, setBoardFavorite, type Board } from '../../features/workflow/boards';
 import FloatingMenu from './FloatingMenu';
 import BoardOwnershipDialog from '../../features/workflow/components/BoardOwnershipDialog';
 import BoardSharingDialog from '../../features/workflow/components/BoardSharingDialog';
-import { canManageBoardSharing } from '../../features/workflow/boardState';
+import { boardMode, canManageBoardSharing } from '../../features/workflow/boardState';
 import TeamDialog from '../../features/teams/TeamDialog';
 import BoardCardPreview from './BoardCardPreview';
 import { usePreferences } from '../../features/preferences/preferences';
@@ -21,6 +21,10 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
   const path = ROUTES.workflow(board.id);
   const canShare = board.storage === 'server' && canManageBoardSharing(board.accessRole);
   const canEditSettings = board.storage !== 'server' || canShare;
+  const canDelete = boardMode(board.id, board) !== 'server' || board.canDelete === true;
+  useEffect(() => {
+    if (!canDelete) setDeleting(false);
+  }, [canDelete]);
   const saved = board.storage === "server" ? board.updatedAt || board.createdAt : Number(localStorage.getItem(`overdrive:board-updated:${board.id}`)) || board.createdAt;
   const date = saved ? new Date(saved).toLocaleDateString(language === 'en' ? 'en-US' : 'zh-TW') : board.owner === 'demo' ? '2026/11/26' : '—';
   const teamName = board.teamName?.trim();
@@ -50,14 +54,14 @@ function BoardCard({ board, list, allowOwnership }: { board: Board; list: boolea
         { label: t(language, 'boardSettings'), icon: 'edit', onSelect: () => setRenaming(true) },
         ...(canShare ? [{ label: t(language, 'boardShareSettings'), icon: 'share' as const, onSelect: () => setSharing(true) }] : []),
         ...(allowOwnership && board.storage==='server' && board.canMove ? [{ label: t(language, 'boardMove'), icon: 'move' as const, onSelect: () => setMoving(true) }] : []),
-        ...(['guest-editor', 'guest-viewer'].includes(board.accessRole ?? '') ? [] : [{ label: t(language, 'boardDelete'), icon: 'trash' as const, onSelect: () => setDeleting(true) }]),
+        ...(canDelete ? [{ label: t(language, 'boardDelete'), icon: 'trash' as const, onSelect: () => setDeleting(true) }] : []),
       ]} />
     </div>
     {error && <p className="notice" role="alert">{error}</p>}
   </article>
   {canShare && sharing && <BoardSharingDialog boardId={board.id} boardName={board.name} onClose={() => setSharing(false)} />}
   {moving && <BoardOwnershipDialog board={board} onClose={()=>{setMoving(false); void import('../../features/workflow/boards').then(({refreshBoardsFromServer})=>refreshBoardsFromServer(true).catch(()=>{}));}}/>}
-  {deleting && <TeamDialog title={t(language, 'deleteBoardTitle')} action={t(language, 'confirmDelete')} danger
+  {deleting && canDelete && <TeamDialog title={t(language, 'deleteBoardTitle')} action={t(language, 'confirmDelete')} danger
     onClose={() => setDeleting(false)} onSubmit={() => deleteBoard(board)}>
     <p>{t(language, 'deleteBoardPrompt', { name: board.name })}{board.storage === 'server' ? t(language, 'deleteSharedBoardInfo') : t(language, 'deleteLocalBoardInfo')}</p>
   </TeamDialog>}

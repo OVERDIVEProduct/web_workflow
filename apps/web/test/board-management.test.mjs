@@ -75,6 +75,15 @@ test('S3 normalize list and direct GET: metadata and server timestamps use autho
   assert.throws(() => normalizeServerBoard({ id:'demo', name:'fake' }));
 });
 
+test('Board deletion requires an explicit server grant, independent of role, metadata and move access', () => {
+  const editor = { ...row('board-x'), accessRole: 'editor', canMove: false };
+  assert.equal(normalizeServerBoard({ ...editor, canDelete: true }).canDelete, true);
+  const owner = { ...editor, accessRole: 'owner', canMove: true, metadata: { canDelete: true } };
+  for (const canDelete of [undefined, null, false, 'true', 'false', 1]) {
+    assert.equal(normalizeServerBoard({ ...owner, canDelete }).canDelete, false);
+  }
+});
+
 test('S3 catalogue: superseded responses cannot undo rename, delete or failure', () => {
   const catalogue = new ServerBoardCatalogue();
   const initial = catalogue.begin(); catalogue.resolve(initial, [remote('board-a','before')]);
