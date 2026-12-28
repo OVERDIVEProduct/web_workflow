@@ -526,26 +526,38 @@ const inputViewKey = JSON.stringify([
                   runs={allRuns}
                   currentRun={currentRun}
                   onSelectRun={selectRun}
-                  error={error}
-                  executionError={historyId || standaloneStep ? "" : executionError}
-                  running={running}
-                  executionBusy={executionBusy}
-                  targetStatus={runStatus}
-                  outputPort={outputPort}
-                  outputHandle={effectiveOutputHandle}
-                  stale={currentStale || !!(currentRun && draftChanged)}
-                  datasetKey={JSON.stringify([
-                    workflowId,
-                    node.id,
-                    historyId || defaultViewerGroupId,
-                    currentRun?.id,
-                    effectiveOutputHandle,
-                  ])}
-                  onSelectOutputHandle={setOutputHandle}
-                  items={showingOutput}
-                  pinnedData={node.data.pinnedData}
-                  canPin={Boolean(definition?.outputHandles.length)}
-                  onPinData={readOnly ? undefined : onPinnedDataChange}
+                  ancestors={ancestors}
+                  distances={distances}
+                  nodeLabels={nodeLabels}
+                  sourceId={sourceId}
+                  preview={!!preview && selectedSourceId === undefined}
+                  onSelectSource={(id) => {
+                    setSourceId(id);
+                    setSourceRunId("");
+                    setSourcePort("");
+                  }}
+                  sourceRuns={sourceRuns}
+                  sourceRun={sourceRun}
+                  onSelectSourceRun={(id) => {
+                    setSourceRunId(id);
+                    setSourcePort("");
+                  }}
+                  ports={ports}
+                  activePort={activePort}
+                  onSelectPort={setSourcePort}
+                  edges={recordedEdges}
+                  inputItems={inputItems}
+                  inputStale={inputStale}
+                  datasetKey={inputViewKey}
+                  emptyText={inputEmptyText(sourceId, sourceData, language)}
+                  sourceStaleIds={groupStale}
+                  actualRunIsStep={standaloneStep}
+                  mockMode={mockMode}
+                  onMockModeChange={setMockMode}
+                  mockText={mockText}
+                  onMockTextChange={setMockText}
+                  allowFieldMapping={!readOnly && supportsParameterMapping(kind) && !inputStale}
+                  readOnly={readOnly}
                   panels={panels}
                 />
 
@@ -678,6 +690,7 @@ const inputViewKey = JSON.stringify([
               panels={panels}
             />
           </div>
+        </div>
       </div>
     </ConditionFieldMapping.Provider>
   );
