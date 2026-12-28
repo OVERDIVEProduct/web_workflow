@@ -30,14 +30,84 @@ export function invitationDays(value='7d') {
   if(typeof value!=='string'||!Object.hasOwn(teamInvitationDays,value)) fail(400,'邀請期限無效。');
   return teamInvitationDays[value];
 }
-// Called under the team lock, on removal or before inserting a missing membership.
-// Only board_member_rules belong to a team roster. Independent shares live in board_members.
+// On joining, clear only orphaned inherited grants. Explicit exclusions and
+// board rules backed by an independent external Project membership survive.
 async function expireTeamGrants(db,teamId,userId) {
   await db.execute(`DELETE pm FROM project_members pm JOIN projects p ON p.id=pm.project_id
     WHERE pm.user_id=? AND pm.source='team' AND p.team_id=?`,[userId,teamId]);
   await db.execute(`DELETE r FROM board_member_rules r JOIN boards b ON b.id=r.board_id
     LEFT JOIN projects p ON p.id=b.project_id
-    WHERE r.user_id=? AND COALESCE(b.direct_team_id,p.team_id)=?`,[userId,teamId]);
+    LEFT JOIN project_members pm ON pm.project_id=b.project_id AND pm.user_id=r.user_id
+      AND pm.source='external' AND pm.role IN ('編輯者','檢視者')
+    WHERE r.user_id=? AND COALESCE(b.direct_team_id,p.team_id)=?
+      AND NOT (r.is_allowed=0 AND r.role_override='blocked') AND pm.user_id IS NULL`,[userId,teamId]);
+}
+
+// A board-only invitation can predate Team membership. Once the invitee joins
+// the Team, the ACL evaluates their inherited role instead of board_members.
+// Carry the accepted share into the board's individual rule without replacing
+// an existing explicit role, exclusion, or restricted-board selection.
+async function preserveBoardSharesOnJoin(db,teamId,userId) {
+  const shares=await rows(db,`SELECT m.board_id AS boardId,m.role,b.access_mode AS accessMode,
+      r.user_id AS ruleUserId,r.is_allowed AS isAllowed,r.role_override AS ruleRole
+    FROM board_members m JOIN boards b ON b.id=m.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    LEFT JOIN board_member_rules r ON r.board_id=b.id AND r.user_id=m.user_id
+    WHERE m.user_id=? AND m.revoked_at IS NULL AND b.deleted_at IS NULL
+      AND COALESCE(b.direct_team_id,p.team_id)=?
+    ORDER BY m.board_id FOR UPDATE`,[userId,teamId]);
+  for(const share of shares) {
+    if(!validRoles.has(share.role)) fail(409,'既有白板分享角色無效，請管理者檢查。');
+    if(share.ruleUserId==null) {
+      await db.execute('INSERT INTO board_member_rules(board_id,user_id,is_allowed,role_override) VALUES (?,?,1,?)',
+        [share.boardId,userId,share.role]);
+    } else if(share.ruleRole==null && (Number(share.isAllowed)===1 || share.accessMode==='團隊成員皆可存取')) {
+      await db.execute('UPDATE board_member_rules SET is_allowed=1,role_override=? WHERE board_id=? AND user_id=?',
+        [share.role,share.boardId,userId]);
+    }
+    // The accepted invitation is immutable history; only its direct grant is
+    // superseded. Legacy Private Projects and blocked Projects still deny access
+    // before the board rule is considered by the ACL.
+    await db.execute(`UPDATE board_members SET revoked_at=CURRENT_TIMESTAMP(3),updated_at=CURRENT_TIMESTAMP(3)
+      WHERE board_id=? AND user_id=? AND revoked_at IS NULL`,[share.boardId,userId]);
+  }
+}
+
+async function closePendingChildInvitations(db,teamId,userId) {
+  await db.execute(`UPDATE board_invitations i JOIN boards b ON b.id=i.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    SET i.status='已撤銷',i.pending_slot=NULL,i.responded_at=CURRENT_TIMESTAMP(3)
+    WHERE i.invited_user_id=? AND COALESCE(b.direct_team_id,p.team_id)=? AND i.status='待接受'`,[userId,teamId]);
+  await db.execute(`UPDATE project_invitations i JOIN projects p ON p.id=i.project_id
+    SET i.status='revoked',i.pending_slot=NULL,i.responded_at=CURRENT_TIMESTAMP(3)
+    WHERE i.invited_user_id=? AND p.team_id=? AND i.status='pending'`,[userId,teamId]);
+}
+
+// A former team member must not keep independent grants or actionable requests
+// beneath that team. Keep explicit denial rows, and free pending invitation slots.
+async function revokeFormerMemberAccess(db,teamId,userId,reviewerId) {
+  await db.execute(`UPDATE project_members pm JOIN projects p ON p.id=pm.project_id
+    SET pm.source='external'
+    WHERE pm.user_id=? AND p.team_id=? AND pm.role='blocked' AND pm.source='team'`,[userId,teamId]);
+  await db.execute(`DELETE pm FROM project_members pm JOIN projects p ON p.id=pm.project_id
+    WHERE pm.user_id=? AND p.team_id=? AND pm.role<>'blocked'`,[userId,teamId]);
+  await db.execute(`DELETE r FROM board_member_rules r JOIN boards b ON b.id=r.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    WHERE r.user_id=? AND COALESCE(b.direct_team_id,p.team_id)=?
+      AND NOT (r.is_allowed=0 AND r.role_override='blocked')`,[userId,teamId]);
+  await db.execute(`UPDATE board_members m JOIN boards b ON b.id=m.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    SET m.revoked_at=CURRENT_TIMESTAMP(3),m.updated_at=CURRENT_TIMESTAMP(3)
+    WHERE m.user_id=? AND COALESCE(b.direct_team_id,p.team_id)=? AND m.revoked_at IS NULL`,[userId,teamId]);
+  await closePendingChildInvitations(db,teamId,userId);
+  await db.execute(`UPDATE board_access_requests r JOIN boards b ON b.id=r.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    SET r.status='cancelled',r.pending_slot=NULL,r.reviewer_id=?,r.responded_at=CURRENT_TIMESTAMP(3)
+    WHERE r.user_id=? AND COALESCE(b.direct_team_id,p.team_id)=? AND r.status='pending'`,[reviewerId,userId,teamId]);
+  await db.execute(`UPDATE team_invitations i JOIN user_accounts u ON u.id=?
+    SET i.status='revoked',i.responded_at=CURRENT_TIMESTAMP(3)
+    WHERE i.team_id=? AND i.status='pending'
+      AND (i.invited_user_id=u.id OR (i.invited_user_id IS NULL AND i.invitee_email=LOWER(u.email)))`,[userId,teamId]);
 }
 
 export function createTeamRepository(pool, {journal}={}) {
@@ -124,7 +194,7 @@ export function createTeamRepository(pool, {journal}={}) {
     if(removeMember && await one(db,'SELECT id FROM projects WHERE team_id=? AND owner_user_id=? LIMIT 1 FOR UPDATE',[id,userId])) fail(409,'此成員仍是專案擁有者，請先重新指派。');
     const before=await capture(db,id,[userId]);
     if(removeMember) {
-      await expireTeamGrants(db,id,userId);
+      await revokeFormerMemberAccess(db,id,userId,actor.id);
       await db.execute('DELETE FROM team_members WHERE team_id=? AND user_id=?',[id,userId]);
     } else await db.execute('UPDATE team_members SET role=? WHERE team_id=? AND user_id=?',[role,id,userId]);
     await record(db,actor,id,removeMember?'team.member.removed':'team.member.role.changed',before,{userId,oldRole:target.role,newRole:removeMember?null:role});
@@ -149,6 +219,9 @@ export function createTeamRepository(pool, {journal}={}) {
       if(await one(db,'SELECT 1 FROM team_members WHERE team_id=? AND user_id=? FOR UPDATE',[item.team_id,actor.id])) fail(409,'已是團隊成員，不能重複接受。');
       // Older versions left orphaned team grants behind. Never run on a role change.
       await expireTeamGrants(db,item.team_id,actor.id);
+      await preserveBoardSharesOnJoin(db,item.team_id,actor.id);
+      // A team member cannot accept a former external invitation to its children.
+      await closePendingChildInvitations(db,item.team_id,actor.id);
       await db.execute('INSERT INTO team_members(team_id,email,role,user_id) VALUES (?,?,?,?)',[item.team_id,item.invitee_email,item.role,actor.id]);
     }
     if(accept&&!item.email_verified) {

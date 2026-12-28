@@ -42,8 +42,8 @@ test('S22 revoking one grant respects a surviving role, including project or tea
   );
 });
 
-test('S22 team and board notices follow the invitation ID and never send decision details to other users', async () => {
-  for (const type of ['team', 'board']) {
+test('team, project and board notices follow the invitation ID without exposing decision details', async () => {
+  for (const type of ['team', 'project', 'board']) {
     const { db, writes } = events();
     const none = { state: { invitations: [] } };
     const pending = { state: { invitations: [{ id: 'invite', invited_user_id: 'recipient' }] } };

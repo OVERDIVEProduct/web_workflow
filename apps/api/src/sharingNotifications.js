@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { inbox as comments } from './commentNotifications.js';
 import { createTeamBoardAclAdapter } from './boardModules/teamBoardAcl.js';
+import { projectAccess } from './projectAccess.js';
 
 const query = async (db, sql, args) => (await db.execute(sql, args))[0];
 const writers = new Set(['owner', 'editor', 'guest-editor']);
@@ -12,7 +13,7 @@ export async function recordSharingEvents(
   { type, id, action, before, after, detail, notices = [], changes = [] },
 ) {
   const events = [...notices];
-  if (type === 'team' || type === 'board') {
+  if (type === 'team' || type === 'board' || type === 'project') {
     const pending = new Map((before?.state?.invitations ?? []).map((i) => [i.id, i]));
     for (const item of after.state.invitations ?? []) {
       if (!pending.has(item.id) && item.invited_user_id)
@@ -22,7 +23,7 @@ export async function recordSharingEvents(
     if (previous?.invited_user_id && action.endsWith('.revoked'))
       events.push({ userId: previous.invited_user_id, kind: type + '.revoked', key: previous.id });
     if (previous && /\.invitation\.(accepted|rejected)$/.test(action)) {
-      const table = type === 'board' ? 'board_invitations' : 'team_invitations';
+      const table = type === 'board' ? 'board_invitations' : type === 'project' ? 'project_invitations' : 'team_invitations';
       const [sender] = await query(db, 'SELECT invited_by_user_id AS id FROM ' + table + ' WHERE id=?', [
         previous.id,
       ]);
@@ -63,11 +64,14 @@ async function expired(db, userId) {
        UNION ALL
        SELECT 'team.expired', team_id, id, expires_at FROM team_invitations
        WHERE invited_user_id=? AND status IN ('pending','expired') AND expires_at<=CURRENT_TIMESTAMP(3)
+       UNION ALL
+       SELECT 'project.expired', project_id, id, expires_at FROM project_invitations
+       WHERE invited_user_id=? AND status IN ('pending','expired') AND expires_at<=CURRENT_TIMESTAMP(3)
      ) i
      WHERE NOT EXISTS (SELECT 1 FROM notifications n
        WHERE n.recipient_id=? AND n.event_kind=i.kind AND n.event_key=i.id)
      ORDER BY i.kind, i.id`,
-    [userId, userId, userId],
+    [userId, userId, userId, userId],
   );
   const batchSize = 100;
   for (let offset = 0; offset < missing.length; offset += batchSize) {
@@ -123,7 +127,7 @@ export async function notificationInbox(db, user, { filter, read, before, commen
   const conditions = {
     all: '',
     unread: 'AND read_at IS NULL',
-    invitations: "AND (event_kind LIKE 'team.%' OR event_kind LIKE 'board.%')",
+    invitations: "AND (event_kind LIKE 'team.%' OR event_kind LIKE 'board.%' OR event_kind LIKE 'project.%')",
     permissions: "AND event_kind LIKE 'permission.%'",
     requests: "AND event_kind LIKE 'request.%'",
   };
@@ -151,7 +155,21 @@ export async function notificationInbox(db, user, { filter, read, before, commen
   items.sort((a, b) => Number(b.created) - Number(a.created));
   const visible = items.slice(0, 20);
   const acl = createTeamBoardAclAdapter();
-  const boardIds = [...new Set(visible.filter(item => item.resourceId && !item.kind.startsWith('team.'))
+  const projectIds = [...new Set(visible.filter(item => item.resourceId && item.kind.startsWith('project.')).map(item => item.resourceId))];
+  const projectNames = new Map();
+  if (projectIds.length) {
+    const projects = await query(db, `SELECT p.id,p.name,p.visibility AS projectVisibility,p.owner_user_id AS projectOwnerId,
+      t.owner_user_id AS ownerId,tm.role AS teamRole,pm.role AS projectRole,pm.source AS projectMemberSource,
+      i.id AS pendingInviteId FROM projects p JOIN teams t ON t.id=p.team_id
+      LEFT JOIN team_members tm ON tm.team_id=p.team_id AND tm.user_id=?
+      LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=?
+      LEFT JOIN project_invitations i ON i.project_id=p.id AND i.invited_user_id=? AND i.email_snapshot=?
+        AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3))
+      WHERE p.id IN (${projectIds.map(() => '?').join(',')})`,
+    [user.id, user.id, user.id, user.email.toLowerCase(), ...projectIds]);
+    for (const project of projects) if (project.pendingInviteId || projectAccess(project, user.id).canView) projectNames.set(project.id, project.name);
+  }
+  const boardIds = [...new Set(visible.filter(item => item.resourceId && !item.kind.startsWith('team.') && !item.kind.startsWith('project.'))
     .map(item => item.resourceId))];
   const roles = await acl.getBoardRoles(db, boardIds.map(boardId => ({ boardId, userId: user.id, email: user.email })));
   const access = new Map(boardIds.map((id, i) => [id, roles[i]]));
@@ -167,6 +185,7 @@ export async function notificationInbox(db, user, { filter, read, before, commen
     delete item.requestId;
     if (!item.resourceId) continue;
     if (item.kind.startsWith('team.')) continue;
+    if (item.kind.startsWith('project.')) { item.projectName = projectNames.get(item.resourceId); continue; }
     item.boardName = labels.get(item.resourceId);
     const role = access.get(item.resourceId);
     if (labels.has(item.resourceId) && (role === 'owner' || role === 'editor') && requestId) item.requestId = requestId;

@@ -75,8 +75,9 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
       const ctx=await contextFor(db,target,uid), access=projectAccess(ctx,uid);
       contextRecords.push({email,uid,ctx:ctx?{ownerId:ctx.ownerId,teamRole:ctx.teamRole,projectRole:ctx.projectRole,projectOwnerId:ctx.projectOwnerId,projectVisibility:ctx.projectVisibility,projectMemberSource:ctx.projectMemberSource}:null});
       const internal=rules.some(g=>g.userId===uid);
-      if(internal&&(!access.teamMember||!access.canView))conflicts.push({email,reason:'指定成員或角色覆寫不符合目標位置的團隊／專案權限。'});
+      if(internal&&!access.canView)conflicts.push({email,reason:'指定成員或角色覆寫不符合目標位置的團隊／專案權限。'});
       for(const grant of grants.filter(g=>g.userId===uid)){
+        if(access.excluded)conflicts.push({email,reason:'此成員已從目標專案移除，請先確認分享權限。'});
         if(grant.status==='待接受'&&normalizeEmail(grant.emailSnapshot)!==email)conflicts.push({email,reason:'待接受邀請的 Email 已變更，請先處理。'});
         if(sourceTeam && projectAccess(await contextFor(db,{...source,teamId:sourceTeam},uid),uid).teamMember && !access.teamMember)conflicts.push({email,reason:'原內部成員的外部邀請可能在移動後重新生效，請先確認。'});
         if(access.teamMember)conflicts.push({email,reason:'既有外部分享在目標位置屬內部成員，須先確認授權方式。'});

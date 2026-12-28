@@ -17,7 +17,8 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
   const live=i=>i.status==='待接受'&&(i.deadline===null||i.deadline>now);
   const active=g=>g.revoked_at==null;
   const find=i=>state.invites.find(r=>r.id===i);
-  const context=id=>({id:boardId,teamId:org?'team-a':null,projectId:project?'project-a':null,directTeamId:scope==='team'?'team-a':null,boardOwnerId:org?null:owner.id,creatorId:owner.id,creatorEmail:owner.email,ownerId:org?owner.id:null,teamRole:org?(id===owner.id?'擁有者':id===recipient.id?recipientRole:null):null,projectVisibility:'Public',accessMode:state.mode});
+  const context=id=>({id:boardId,teamId:org?'team-a':null,projectId:project?'project-a':null,directTeamId:scope==='team'?'team-a':null,boardOwnerId:org?null:owner.id,creatorId:owner.id,creatorEmail:owner.email,ownerId:org?owner.id:null,teamRole:org?(id===owner.id?'擁有者':id===recipient.id?recipientRole:null):null,projectVisibility:'Public',accessMode:state.mode,
+    projectRole:id===recipient.id?state.projectRole:null,projectMemberSource:recipientRole?'team':'external'});
   const pool={async getConnection(){let snap;return {async beginTransaction(){events.push('begin');snap=structuredClone(state);},async commit(){events.push('commit');},async rollback(){events.push('rollback');state=snap;},release(){events.push('release');},execute:pool.execute};},async execute(sql,a=[]){
     const read=r=>[r];const write=()=>{writes.push([sql,a]);return [{affectedRows:1}];};
     reads.push([sql,a]);
@@ -30,6 +31,7 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
         return [{...context(userId),pos:i+1,userId,isAllowed:rule?.[2],permission:rule?.[3],directPermission:grant?.role}];
       }));
     }
+    if(sql.startsWith('SELECT b.project_id,COALESCE'))return read(a[0]===boardId?[{project_id:project?'project-a':null,teamId:org?'team-a':null}]:[]);
     if(sql.startsWith('SELECT id,project_id,direct_team_id FROM boards')){assert.match(sql,/FOR UPDATE/);events.push('board-lock');return read(a[0]===boardId?[{id:boardId,project_id:project?'project-a':null,direct_team_id:scope==='team'?'team-a':null}]:[]);}
     if(sql.startsWith('SELECT id,team_id FROM projects')){events.push('project-lock');return read([{id:'project-a',team_id:'team-a'}]);}
     if(sql.startsWith('SELECT id FROM teams')){events.push('team-lock');return read([{id:'team-a'}]);}
@@ -56,7 +58,7 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
     if(sql.startsWith('INSERT INTO board_members')){if(failGrant)throw Error('injected write failure');state.grants=state.grants.filter(g=>!(g.board_id===a[0]&&g.user_id===a[1]));state.grants.push({board_id:a[0],user_id:a[1],source_invitation_id:a[2],role:a[3],revoked_at:null});return write();}
     if(sql.startsWith('UPDATE board_members SET ')){const remove=sql.includes('SET revoked_at'),v=remove?a:a.slice(1);const g=state.grants.find(x=>x.board_id===v[0]&&x.user_id===v[1]&&x.source_invitation_id===v[2]&&active(x));if(!g)return [{affectedRows:0}];if(remove)g.revoked_at=now;else g.role=a[0];return write();}
     if(sql.includes('FROM board_member_rules r JOIN'))return read(state.rules.map(r=>({userId:r[1],email:accounts.find(a=>a.id===r[1])?.email,is_allowed:r[2],permission:r[3]})));
-    if(sql.includes('FROM team_members m JOIN user_accounts'))return read([{userId:owner.id,email:owner.email,role:'擁有者'},...(recipientRole?[{userId:recipient.id,email:recipient.email,role:recipientRole,membershipVersion:state.membershipVersion}]:[])]);
+    if(sql.includes('AS roster'))return read([{userId:owner.id,email:owner.email,teamRole:'擁有者'},...(recipientRole||state.projectRole?[{userId:recipient.id,email:recipient.email,teamRole:recipientRole,projectRole:state.projectRole,projectMemberSource:recipientRole?'team':'external',membershipVersion:state.membershipVersion}]:[])]);
     if(sql.includes('FROM board_invitations i JOIN user_accounts'))return read(state.invites.filter(i=>live(i)||state.grants.some(g=>active(g)&&g.source_invitation_id===i.id)).map(i=>({id:i.id,email:accounts.find(a=>a.id===i.invited_user_id)?.email,permission:state.grants.find(g=>active(g)&&g.source_invitation_id===i.id)?.role??i.role,status:i.status})));
     if(sql.includes('FROM board_invitations i JOIN boards b'))return read(state.invites.filter(i=>i.invited_user_id===a[0]&&i.email_snapshot===a[1]&&live(i)));
     if(sql.startsWith('UPDATE boards SET access_mode=')){state.mode=a[0];return write();}
@@ -155,7 +157,7 @@ test('S08 five invite durations; default 24h and forever NULL, no invalid option
   for(const value of ['0d','2h',0,null,'__proto__'])assert.throws(()=>boardInvitationDays(value),{status:400});
 });
 test('S08 all three scopes allow legal manager to invite a registered member and lock target scope',async()=>{
-  for(const scope of ['personal','team','project']){const f=fixture({scope});const {id}=await f.repo.invite(owner,boardId,inviteInput);assert.equal(f.state.invites[0].id,id);assert.deepEqual(f.events,['begin','board-lock',...(scope==='project'?['project-lock']:[]),...(scope!=='personal'?['team-lock']:[]),'commit','release']);assert.equal(f.state.invites[0].invited_user_id,recipient.id);assert.equal((await f.repo.inbox(recipient)).length,1);assert.equal((await f.repo.inbox(other)).length,0);}
+  for(const scope of ['personal','team','project']){const f=fixture({scope});const {id}=await f.repo.invite(owner,boardId,inviteInput);assert.equal(f.state.invites[0].id,id);assert.deepEqual(f.events,['begin',...(scope!=='personal'?['team-lock']:[]),...(scope==='project'?['project-lock']:[]),'board-lock','commit','release']);assert.equal(f.state.invites[0].invited_user_id,recipient.id);assert.equal((await f.repo.inbox(recipient)).length,1);assert.equal((await f.repo.inbox(other)).length,0);}
 });
 test('S08 deny outsider manager, self, unknown/ambiguous account, internal member, elevated role and switched session',async()=>{
   for(const [opts,actor,input,status] of [[{},other,inviteInput,403],[{},owner,{...inviteInput,email:owner.email},400],[{unknown:true},owner,inviteInput,400],[{ambiguous:true},owner,inviteInput,400],[{scope:'project',recipientRole:'檢視者'},owner,inviteInput,409],[{},owner,{...inviteInput,permission:'擁有者'},400],[{sessionChanged:true},owner,inviteInput,401]]){const f=fixture(opts);await assert.rejects(f.repo.invite(actor,boardId,input),{status});assert.equal(f.state.invites.length,0);assert.equal(f.state.grants.length,0);}
@@ -201,6 +203,45 @@ test('S08 internal rule save uses exact member IDs and cannot grant outsider or 
   assert.equal(f.state.rules.length,2);
   assert.equal(f.state.grants.length,0);
   await assert.rejects(f.repo.updateRules(owner,boardId,{version,accessMode:'團隊成員皆可存取',allowedMembers:[recipient.email],memberPermissions:[]}),{status:400});
+});
+test('S26 sharing shows the effective project role and rejects stale board forms on parent changes',async()=>{
+  for(const recipientRole of ['編輯者',null]){
+    const f=fixture({scope:'project',recipientRole});
+    f.state.projectRole='檢視者';
+    const share=()=>f.repo.sharing(owner,boardId);
+    const save=(snapshot,permission)=>f.repo.updateRules(owner,boardId,{...snapshot,
+      memberPermissions:permission?[{userId:recipient.id,permission}]:[]});
+    const find=data=>data.members.find(member=>member.userId===recipient.id);
+    const initial=await share();
+    assert.equal(find(initial).role,'檢視者');
+    assert.equal(find(initial).source,'project');
+    assert.equal(find(initial).currentRole,recipientRole?'viewer':'guest-viewer');
+    await save(initial,'編輯者');
+    const edited=await share();
+    assert.equal(find(edited).currentRole,recipientRole?'editor':'guest-editor');
+    await save(edited,'blocked');
+    const blocked=await share();
+    assert.equal(find(blocked).currentRole,null);
+    f.state.projectRole='編輯者';
+    await assert.rejects(save(blocked,null),{status:409});
+    assert.equal(find(await share()).currentRole,null);
+    await save(await share(),null);
+    assert.equal(find(await share()).currentRole,recipientRole?'editor':'guest-editor');
+    f.state.projectRole='blocked';
+    assert.equal(find(await share()),undefined);
+    await assert.rejects(f.repo.invite(owner,boardId,inviteInput),{status:409});
+  }
+});
+test('S26 a stale invitation or direct editor grant cannot bypass project exclusion',async()=>{
+  const f=fixture({scope:'project'});
+  const {id}=await f.repo.invite(owner,boardId,inviteInput);
+  f.state.projectRole='blocked';
+  await assert.rejects(f.repo.respond(recipient,id,true),{status:409});
+  f.state.grants.push({board_id:boardId,user_id:recipient.id,role:'編輯者',revoked_at:null});
+  const acl=createTeamBoardAclAdapter(f.pool);
+  const who={boardId,userId:recipient.id,email:recipient.email};
+  assert.equal(await acl.getBoardRole(f.pool,who),null);
+  assert.deepEqual(await acl.getBoardRoles(f.pool,[who]),[null]);
 });
 test('03 missing or stale version rejects the complete form, even after a rejoin with no overrides',async()=>{
   const f=fixture({scope:'team',recipientRole:'檢視者'});

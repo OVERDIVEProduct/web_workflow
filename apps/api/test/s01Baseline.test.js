@@ -30,6 +30,7 @@ function fixture({ role = '編輯者', override, mode = '團隊成員皆可存�
       if (sql.includes('FROM JSON_TABLE(')) {
         return [[{ ...board, pos: 1, userId, permission: override, isAllowed: Number(allowed), directPermission: guest }]];
       }
+      if (sql.startsWith('SELECT b.project_id,COALESCE')) return [exists ? [{project_id:projectId,teamId:'team-1'}] : []];
       if (sql.startsWith('SELECT id,project_id,direct_team_id FROM boards WHERE id=? AND deleted_at IS NULL FOR UPDATE')) return [exists ? [{id:boardId,project_id:projectId}] : []];
       if(sql.startsWith('SELECT id,team_id FROM projects'))return [[{id:projectId,team_id:'team-1'}]];
       if(sql.startsWith('SELECT id FROM teams'))return [[{id:'team-1'}]];
@@ -42,7 +43,7 @@ function fixture({ role = '編輯者', override, mode = '團隊成員皆可存�
       if (sql.includes('FROM board_members i JOIN boards b')) return [exists && guest ? [{ ...board, guestPermission: guest }] : []];
       if (sql.includes("SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules")) return [allowed || override ? [{ permission: override, isAllowed: Number(allowed) }] : []];
       if (sql.includes('SELECT role AS permission FROM board_members')) return [guest ? [{ permission: guest }] : []];
-      if (sql.includes('FROM board_member_rules r JOIN') || sql.includes('FROM team_members m JOIN user_accounts') || sql.includes('FROM board_access_requests') || sql.includes('FROM board_invitations i JOIN')) return [[]];
+      if (sql.includes('FROM board_member_rules r JOIN') || sql.includes('AS roster') || sql.includes('FROM board_access_requests') || sql.includes('FROM board_invitations i JOIN')) return [[]];
       if (/^\s*(INSERT|DELETE|UPDATE)\b/i.test(sql)) { writes.push({ sql, params }); return [{ affectedRows: 1 }]; }
       throw new Error(`Unexpected SQL: ${sql}`);
     },
@@ -53,7 +54,7 @@ function fixture({ role = '編輯者', override, mode = '團隊成員皆可存�
 const headers = { cookie: 'overdrive_account_session=s01-test', origin, 'content-type': 'application/json' };
 
 test('S01 sharing endpoints deny viewers and guest editors, not merely the UI', async () => {
-  for (const options of [{ role:'檢視者' }, { role:'編輯者', override:'檢視者' }, { role:null, guest:'檢視者' }, { role:null, guest:'編輯者' }]) {
+  for (const options of [{ role:'檢視者' }, {role:'檢視者',creator:true}, { role:'編輯者', override:'檢視者' }, { role:null, guest:'檢視者' }, { role:null, guest:'編輯者' }]) {
     const {pool,writes} = fixture(options);
     await serve((req,res) => handleBoardSharingRequest({req,res,pathname:new URL(req.url,'http://local').pathname,pool,allowedOrigins:new Set([origin])}), async base => {
       for (const [path,method,body] of [['sharing','GET'],['sharing','PUT',{accessMode:'團隊成員皆可存取',memberPermissions:[{email,permission:'編輯者'}]}],['guests','POST',{email:'other@example.invalid',permission:'編輯者'}],['guests/invite-1','PUT',{permission:'檢視者'}],['guests/invite-1','DELETE']]) {
@@ -66,7 +67,7 @@ test('S01 sharing endpoints deny viewers and guest editors, not merely the UI', 
 });
 
 test('S01 creator and existing team managers retain legitimate sharing management', async () => {
-  for (const options of [{role:'檢視者',creator:true},{role:'管理員'},{role:null,owner:true}]) {
+  for (const options of [{role:'編輯者',creator:true},{role:'管理員'},{role:null,owner:true}]) {
     const {pool,writes} = fixture(options);
     await serve((req,res) => handleBoardSharingRequest({req,res,pathname:new URL(req.url,'http://local').pathname,pool,allowedOrigins:new Set([origin])}), async base => {
       const path = `${base}/api/boards/${boardId}/sharing`;
@@ -84,7 +85,7 @@ test('S01 team list uses effective role, deduplicates guest/member overlap and d
   for (const [options, expected] of [
     [{role:'編輯者',override:'檢視者',guest:'編輯者'}, 'viewer'],
     [{role:'檢視者',override:'編輯者',guest:'檢視者'}, 'editor'],
-    [{role:'檢視者',creator:true}, 'owner'],
+    [{role:'檢視者',creator:true}, 'viewer'],
     [{role:'編輯者',mode:'僅限指定成員',guest:'編輯者'}, null],
     [{role:'檢視者',mode:'僅限指定成員',override:'編輯者',allowed:false}, null],
     [{role:'檢視者',mode:'僅限指定成員',override:'編輯者',allowed:true}, 'editor'],

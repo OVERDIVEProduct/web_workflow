@@ -87,14 +87,14 @@ async function checkMembershipLifecycle(db,team,board,owner,member) {
   await assert.rejects(broken.memberChange(manager,team,member,null,true),/audit failed/);
   assert.deepEqual(await state(),[1,1,1,2]);
   await teams.memberChange(manager,team,member,null,true);
-  assert.deepEqual(await state(),[0,0,1,0]);
+  assert.deepEqual(await state(),[0,0,0,0]);
   // Simulate orphaned rows from an old release.
   await db.execute("INSERT INTO project_members(project_id,user_id,role,source) VALUES (?,?,'編輯者','team')",[project,member]);
   await db.execute("INSERT INTO board_member_rules(board_id,user_id,is_allowed,role_override) VALUES (?,?,1,'檢視者')",[board,member]);
   const join=async()=>{
     const {id}=await teams.sendInvite(manager,team,{email:user.email,role:'檢視者'});
     await teams.respond(user,id,true);
-    assert.deepEqual(await state(),[1,0,1,0]);
+    assert.deepEqual(await state(),[1,0,0,0]);
   };
   await join();
   const {version}=await sharing.sharing(manager,board);
@@ -103,7 +103,7 @@ async function checkMembershipLifecycle(db,team,board,owner,member) {
   const update={accessMode:'僅限指定成員',allowedMemberIds:[member],memberPermissions:[{userId:member,permission:'編輯者'}]};
   await assert.rejects(sharing.updateRules(manager,board,{...update,version}),{status:409});
   await assert.rejects(sharing.updateRules(manager,board,update),{status:409});
-  assert.deepEqual(await state(),[1,0,1,0]);
+  assert.deepEqual(await state(),[1,0,0,0]);
   await sharing.updateRules(manager,board,{...update,version:(await sharing.sharing(manager,board)).version});
   assert.equal((await sharing.sharing(manager,board)).members.find(m=>m.userId===member).currentRole,'editor');
 }

@@ -474,6 +474,23 @@ test('S11 import creates a distinct personal board and initial Yjs snapshot with
   assert.equal(repository.boards.size,2);
 });
 
+test('board JSON export requires edit access while viewer can still read the board', async () => {
+  const { service: persistence } = service();
+  const created = await persistence.createBoard({ projectId: 'project-1', name: 'Shared board' }, allowActor);
+  const checkedActions = [];
+  const viewer = {
+    ...allowActor,
+    async authorizeBoard(_connection, _boardId, action) {
+      checkedActions.push(action);
+      return action === 'board:read';
+    },
+  };
+  await persistence.loadReactFlowBoardGraph(created.id, viewer);
+  await assert.rejects(persistence.exportBoardJson(created.id, viewer), { code: 'BOARD_FORBIDDEN', status: 403 });
+  assert.deepEqual(checkedActions, ['board:read', 'board:edit']);
+  assert.equal((await persistence.exportBoardJson(created.id, allowActor)).format, 'overdrive.board');
+});
+
 test('S11 import rolls back new board and modules if initial snapshot fails', async () => {
   const {repository,service:persistence}=service(undefined,{async saveSnapshot(){throw Error('snapshot failed');}});
   const {exportBoardTransfer}=await import('../src/boardModules/boardTransfer.js');

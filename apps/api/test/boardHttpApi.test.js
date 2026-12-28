@@ -183,7 +183,7 @@ test("Board JSON import remains fail-closed and delegates the target Project che
 test("Board JSON export requires the injected Board ACL and returns the server document", async () => {
   let received;
   const service = { async exportBoardJson(id, actor, options) {
-    received = { id, allowed: await actor.authorizeBoard({}, id, "board:read"), options };
+    received = { id, allowed: await actor.authorizeBoard({}, id, "board:edit"), options };
     return { format: "overdrive.board", schemaVersion: 1 };
   } };
   const denied = response();
@@ -199,7 +199,7 @@ test("Board JSON export requires the injected Board ACL and returns the server d
     req: Object.assign(Readable.from([]), { method: "GET", url: "/api/boards/board-00000000-0000-4000-8000-000000000001/export?includePinnedData=true" }), res: allowed,
     pathname: "/api/boards/board-00000000-0000-4000-8000-000000000001/export", pool: {}, service, getSession,
     aclAdapter: { async authorizeBoard(_connection, principal) {
-      return principal.userId === session.id && principal.action === "board:read";
+      return principal.userId === session.id && principal.action === "board:edit";
     } },
   });
   assert.equal(allowed.status, 200);

@@ -199,7 +199,7 @@ export class BoardPersistenceService {
   }
 
   async exportBoardJson(boardId, rawActor, { includePinnedData = false } = {}) {
-    const loaded = await this.loadReactFlowBoardGraph(boardId, rawActor);
+    const loaded = await this.loadReactFlowBoardGraph(boardId, rawActor, "board:edit");
     const metadata = parseMetadata(loaded.board.metadata_json);
     return exportBoardTransfer({
       board: { name: loaded.board.name, settings: metadata.settings },
@@ -352,14 +352,14 @@ export class BoardPersistenceService {
     }, { nameWrite: true });
   }
 
-  async loadBoard(boardId, rawActor) {
+  async loadBoard(boardId, rawActor, requiredAction = "board:read") {
     if (!isBoardId(boardId)) throw invalidBoardId();
     const actor = requireActor(rawActor);
     if (typeof actor.authorizeBoard !== "function") throw persistenceUnavailable();
     return this.repository.transaction(async connection => {
       const board = await this.repository.lockBoard(connection, boardId);
       if (!board) throw new BoardPersistenceError("BOARD_NOT_FOUND", "Board was not found.", 404);
-      if (!(await actor.authorizeBoard(connection, boardId, "board:read"))) throw forbidden();
+      if (!(await actor.authorizeBoard(connection, boardId, requiredAction))) throw forbidden();
       const storedModules = await this.repository.listModules(connection, boardId);
       const modules = [];
       for (const module of storedModules) {
@@ -799,8 +799,8 @@ export class BoardPersistenceService {
     ], expectedRevisions, actor);
   }
 
-  async loadReactFlowBoardGraph(boardId, actor) {
-    const loaded = await this.loadBoard(boardId, actor);
+  async loadReactFlowBoardGraph(boardId, actor, requiredAction = "board:read") {
+    const loaded = await this.loadBoard(boardId, actor, requiredAction);
     const modules = new Map(loaded.modules.map(module => [module.type, module]));
     const canvas = modules.get("canvas")?.data ?? { objects: [], connections: [], groups: [] };
     const workflow = modules.get("workflow")?.data ?? { nodes: [], edges: [] };

@@ -31,34 +31,35 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
     return rows[0] ?? null;
   }
 
-  // Existing board-specific overrides and direct accepted invitations remain independent.
-  // Project membership gates inherited access; explicit board invitations retain their legacy scope.
+  // Use the same precedence for a single board, list, WebSocket and notification audience.
   async function effectiveTeamRole(connection, boardId, userId, email, details = false, loaded) {
     const result = (role, source, canMove = false) => details ? {role, source, canMove} : role;
     const context = loaded ?? await teamContext(connection, boardId, userId, email);
     if (!context) return null;
     const direct = () => loaded ? guestRole(loaded.directPermission) : directRole(connection, boardId, userId);
     const access = projectAccess(context,userId);
+    if (access.excluded) return null;
     if (access.canView) {
       const publicProject = context.projectVisibility === "Public";
-      const mayManageAsCreator = context.creatorId === userId && (publicProject || (access.teamMember && access.canManage));
-      if (context.ownerId === userId || (publicProject && isTeamManager(context.teamRole)) || mayManageAsCreator) {
+      if (context.ownerId === userId || (publicProject && access.canManage && isTeamManager(context.teamRole))) {
         return result("owner", "inherited", access.teamMember);
       }
-      // Board-level overrides still take precedence. Restricted mode cannot be bypassed by project role.
-      let rule;
-      if (access.teamMember) {
-        rule = loaded ?? (await connection.execute(
-          "SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules WHERE board_id = ? AND user_id = ? LIMIT 1",
-          [boardId, userId],
-        ))[0][0];
-      }
+      const rule = loaded ?? (await connection.execute(
+        "SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules WHERE board_id = ? AND user_id = ? LIMIT 1",
+        [boardId, userId],
+      ))[0][0];
+      if (rule?.permission === 'blocked') return null;
       const override = ["檢視者", "編輯者"].includes(rule?.permission) ? rule.permission : null;
-      const allowed = context.accessMode === TEAM_ACCESS
-        || (access.teamMember && Number(rule?.isAllowed) === 1);
+      if (!access.teamMember && !override && rule?.isAllowed == null) {
+        const legacy = await direct();
+        if (legacy) return result(legacy, "direct");
+      }
+      if (context.creatorId === userId && access.teamMember && access.canManage && !override) {
+        return result("owner", "inherited", true);
+      }
+      const allowed = context.accessMode === TEAM_ACCESS || Number(rule?.isAllowed) === 1;
       if (allowed) {
-        const canEdit = override ? override === "編輯者" : access.canManage ||
-          (!access.teamMember && await direct()==="guest-editor");
+        const canEdit = override ? override === "編輯者" : access.canManage;
         return result(access.teamMember ? (canEdit ? "editor" : "viewer") : (canEdit ? "guest-editor" : "guest-viewer"), "inherited");
       }
       // Preserve existing no-fallback rule for internal members with a restricted board.
