@@ -15,6 +15,7 @@
     "test:security:headers": "node --test scripts/security/*.test.mjs",
     "test:security:headers:browser": "node apps/web/test/browser/browser-security.browser.mjs",
     "dev": "npm run dev --workspace web",
+    "demo:shop": "node scripts/demo-shop/server.mjs",
     "dev:local": "powershell -ExecutionPolicy Bypass -File scripts/start-local.ps1",
     "dev:cloudflare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-cloudflare.ps1",
     "stop:cloudflare": "powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start-cloudflare.ps1 -StopOnly",
