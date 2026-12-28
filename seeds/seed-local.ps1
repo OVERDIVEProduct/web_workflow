@@ -11,11 +11,12 @@ if ($CheckOnly) {
 } else {
     Write-Host '請選擇要匯入的測試資料 / Import test data'
 }
-Write-Host '1. 一般開發測試資料（5 個帳號、5 張白板） / Development (5 accounts, 5 boards)'
+Write-Host '1. 一般開發測試資料（5 個帳號、10 張白板，含 S26 權限練習）'
+Write-Host '   Development (5 accounts, 10 boards, including S26 permissions)'
 Write-Host '2. Demo 展示資料（5 個帳號、4 個團隊、8 個專案、28 張白板）'
 Write-Host '   Demo (5 accounts, 4 teams, 8 projects, 28 boards)'
-if ($CheckOnly) { Write-Host '3. 全部檢查（10 個帳號、33 張白板） / Check both (10 accounts, 33 boards)' }
-else { Write-Host '3. 全部匯入（10 個帳號、33 張白板） / Import both (10 accounts, 33 boards)' }
+if ($CheckOnly) { Write-Host '3. 全部檢查（10 個帳號、38 張白板） / Check both (10 accounts, 38 boards)' }
+else { Write-Host '3. 全部匯入（10 個帳號、38 張白板） / Import both (10 accounts, 38 boards)' }
 Write-Host '0. 取消 / Cancel'
 
 do {
@@ -30,6 +31,9 @@ $modes = if ($CheckOnly) {
     @{ '1' = 'seed'; '2' = 'demo'; '3' = 'all' }
 }
 $mode = $modes[$choice]
+if (!$CheckOnly -and $choice -in '1','3') {
+    Write-Host '舊版一般資料會補上 S26 練習，重跑不重設權限或邀請。 / Adds S26 to older development fixtures without resetting permissions or invitations.'
+}
 if (!$CheckOnly -and $choice -in '2','3') {
     Write-Host '升級保留原有白板與權限。舊五人三團隊版請另用全新開發庫。 / Upgrades preserve existing boards and permissions. The old five-account, three-team edition requires a separate fresh database.'
 }
