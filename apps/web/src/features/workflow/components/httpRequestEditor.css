@@ -389,18 +389,38 @@
   margin-top: 20px;
 }
 
+.http-request-editor .nce-condition-modes {
+  display: inline-flex;
+  flex-wrap: nowrap;
+  align-items: center;
+  gap: 4px;
+  min-height: 30px;
+}
+
+.http-request-editor .nce-condition-modes button {
+  min-height: 28px;
+  padding: 4px 8px;
+  white-space: nowrap;
+}
+
 .http-request-editor .kv-head,
 .http-request-editor .kv-row {
   display: grid;
-  grid-template-columns: 35px minmax(70px, 0.7fr) minmax(100px, 1.3fr) 25px;
-  gap: 6px;
+  grid-template-columns: 40px minmax(0, 0.8fr) minmax(0, 1.2fr) 25px;
+  column-gap: 8px;
   align-items: center;
 }
 
 .http-request-editor .kv-head {
   font-size: 11px;
+  line-height: 1.35;
   color: #848b95;
   padding-bottom: 5px;
+}
+
+.http-request-editor .kv-head > span {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .http-request-editor .kv-row {
@@ -423,6 +443,24 @@
 
 .http-request-editor .expression-input input {
   padding-right: 30px !important;
+}
+
+.http-request-editor .kv-row .nce-parameter-mapping {
+  min-width: 0;
+}
+
+.http-request-editor .kv-row .nce-parameter-actions button {
+  min-height: 26px;
+  border: 1px solid #dce0e6;
+  border-radius: 14px;
+  background: #fff;
+  color: #444445;
+  line-height: 1.2;
+  cursor: pointer;
+}
+
+.http-request-editor .kv-row .nce-parameter-actions button:hover {
+  background: #f3f4f8;
 }
 
 .http-request-editor .expression-input input.expression-active {

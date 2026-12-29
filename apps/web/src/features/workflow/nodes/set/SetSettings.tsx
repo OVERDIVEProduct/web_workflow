@@ -30,7 +30,7 @@ export default function SetSettings({
   return (
     <>
       <div className="nce-section-head">
-        <h3>Fields to Set</h3>
+        <h3>{t(language, "workflowSetFieldsToSet")}</h3>
         <span>{t(language, "workflowSetOrderHint")}</span>
       </div>
       {fields.map((f, i) => (
@@ -69,8 +69,8 @@ export default function SetSettings({
           {!f.remove && (
             <MappingTarget<Pick<FieldRow,"value"|"valueMode">> label={t(language, "workflowSetFieldValue")} kind="value" clearValue={()=>({value:"",valueMode:"fixed"})} value={{value:f.value,valueMode:f.valueMode}} fromMapping={m=>({value:m.value,valueMode:m.mode})} onChange={patch=>modify(i,patch)}>
               <div className="nce-condition-modes" role="group" aria-label={t(language, "workflowSetValueMode")}>
-                <button type="button" aria-pressed={inferValueMode(f.value,f.valueMode)==="fixed"} onClick={()=>modify(i,{valueMode:"fixed"})}>Fixed</button>
-                <button type="button" aria-pressed={inferValueMode(f.value,f.valueMode)==="expression"} onClick={()=>modify(i,{valueMode:"expression",value:typeof f.value==="string"?f.value:""})}>Expression</button>
+                <button type="button" aria-pressed={inferValueMode(f.value,f.valueMode)==="fixed"} onClick={()=>modify(i,{valueMode:"fixed"})}>{t(language, "workflowFixed")}</button>
+                <button type="button" aria-pressed={inferValueMode(f.value,f.valueMode)==="expression"} onClick={()=>modify(i,{valueMode:"expression",value:typeof f.value==="string"?f.value:""})}>{t(language, "workflowExpression")}</button>
               </div>
               <FieldValue label={t(language, "workflowSetFieldValue")} value={f.value} onChange={v=>modify(i,{value:v})} />
             </MappingTarget>

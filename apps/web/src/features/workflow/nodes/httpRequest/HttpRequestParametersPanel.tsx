@@ -15,23 +15,23 @@ export default function HttpRequestParametersPanel({ config, update, embedded, o
 }) {
   const { language } = usePreferences();
   return <>
-    <label>Method</label>
+    <label>{t(language, "workflowHttpMethod")}</label>
     <select value={config.method} onChange={(event) => update({ method: event.target.value as HttpMethod, bodyEnabled: ["GET", "HEAD"].includes(event.target.value) ? false : config.bodyEnabled })}>
       {(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as HttpMethod[]).map((method) => <option key={method}>{method}</option>)}
     </select>
-    <label>URL</label>
-    <MappingTarget<Pick<Config,"url"|"urlMode">> label="URL" kind="url" clearValue={()=>({url:"",urlMode:"fixed"})} value={{url:config.url,urlMode:config.urlMode}} fromMapping={m=>({url:String(m.value),urlMode:m.mode})} onChange={update}>
-      <div className="field-with-icon"><input aria-label="URL" value={config.url} onChange={(event) => update({ url: event.target.value })} /><button title={t(language, "workflowExpressionPreview")} aria-label={t(language, "workflowExpressionPreview")} onClick={onExpressionPreview}><Braces size={16} /></button></div>
-      <div className="nce-condition-modes" role="group" aria-label={t(language, "workflowUrlMode")}><button type="button" aria-pressed={inferValueMode(config.url,config.urlMode)==="fixed"} onClick={()=>update({urlMode:"fixed"})}>Fixed</button><button type="button" aria-pressed={inferValueMode(config.url,config.urlMode)==="expression"} onClick={()=>update({urlMode:"expression"})}>Expression</button></div>
+    <label>{t(language, "workflowUrl")}</label>
+    <MappingTarget<Pick<Config,"url"|"urlMode">> label={t(language, "workflowUrl")} kind="url" clearValue={()=>({url:"",urlMode:"fixed"})} value={{url:config.url,urlMode:config.urlMode}} fromMapping={m=>({url:String(m.value),urlMode:m.mode})} onChange={update}>
+      <div className="field-with-icon"><input aria-label={t(language, "workflowUrl")} value={config.url} onChange={(event) => update({ url: event.target.value })} /><button title={t(language, "workflowExpressionPreview")} aria-label={t(language, "workflowExpressionPreview")} onClick={onExpressionPreview}><Braces size={16} /></button></div>
+      <div className="nce-condition-modes" role="group" aria-label={t(language, "workflowUrlMode")}><button type="button" aria-pressed={inferValueMode(config.url,config.urlMode)==="fixed"} onClick={()=>update({urlMode:"fixed"})}>{t(language, "workflowFixed")}</button><button type="button" aria-pressed={inferValueMode(config.url,config.urlMode)==="expression"} onClick={()=>update({urlMode:"expression"})}>{t(language, "workflowExpression")}</button></div>
     </MappingTarget>
     <label>{t(language, "workflowAuthentication")}</label>
-    <select value="None" disabled><option>{language === "zh-TW" ? "None（純前端測試版）" : "None (browser test only)"}</option></select>
-    <HttpRequestFields title="Query Parameters" values={config.query} onChange={(query) => update({ query })} />
-    <HttpRequestFields title="Headers" values={config.headers} onChange={(headers) => update({ headers })} />
+    <select value="None" disabled><option>{t(language, "workflowNone")}（{language === "zh-TW" ? "純前端測試版" : "browser test only"}）</option></select>
+    <HttpRequestFields title={t(language, "workflowQueryParameters")} values={config.query} onChange={(query) => update({ query })} />
+    <HttpRequestFields title={t(language, "workflowHeaders")} values={config.headers} onChange={(headers) => update({ headers })} />
     <label className="toggle-line"><span>{t(language, "workflowSendBody")}</span><Checkbox checked={config.bodyEnabled} disabled={["GET", "HEAD"].includes(config.method)} onChange={(event) => update({ bodyEnabled: event.target.checked })} /></label>
-    {config.bodyEnabled && !["GET", "HEAD"].includes(config.method) && <MappingTarget<Pick<Config,"body"|"bodyMode">> label="Body" kind="body" clearValue={()=>({body:"",bodyMode:"fixed"})} value={{body:config.body,bodyMode:config.bodyMode}} fromMapping={m=>({body:String(m.value),bodyMode:m.mode})} onChange={update}>
-      <textarea aria-label="Body" className="body-editor" value={config.body} onChange={(event) => update({ body: event.target.value })} />
-      <div className="nce-condition-modes" role="group" aria-label={t(language, "workflowBodyMode")}><button type="button" aria-pressed={inferValueMode(config.body,config.bodyMode)==="fixed"} onClick={()=>update({bodyMode:"fixed"})}>Fixed</button><button type="button" aria-pressed={inferValueMode(config.body,config.bodyMode)==="expression"} onClick={()=>update({bodyMode:"expression"})}>Expression</button></div>
+    {config.bodyEnabled && !["GET", "HEAD"].includes(config.method) && <MappingTarget<Pick<Config,"body"|"bodyMode">> label={t(language, "workflowBody")} kind="body" clearValue={()=>({body:"",bodyMode:"fixed"})} value={{body:config.body,bodyMode:config.bodyMode}} fromMapping={m=>({body:String(m.value),bodyMode:m.mode})} onChange={update}>
+      <textarea aria-label={t(language, "workflowBody")} className="body-editor" value={config.body} onChange={(event) => update({ body: event.target.value })} />
+      <div className="nce-condition-modes" role="group" aria-label={t(language, "workflowBodyMode")}><button type="button" aria-pressed={inferValueMode(config.body,config.bodyMode)==="fixed"} onClick={()=>update({bodyMode:"fixed"})}>{t(language, "workflowFixed")}</button><button type="button" aria-pressed={inferValueMode(config.body,config.bodyMode)==="expression"} onClick={()=>update({bodyMode:"expression"})}>{t(language, "workflowExpression")}</button></div>
     </MappingTarget>}
     <div className="option-head"><b>{t(language, "workflowHttpOptions")}</b><ChevronDown size={16} /></div>
     <p className="option-label">{t(language, "workflowHttpTimeoutNote", { seconds: config.timeout / 1000 })}</p>
