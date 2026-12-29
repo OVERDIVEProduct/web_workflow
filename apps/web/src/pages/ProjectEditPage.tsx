@@ -3,6 +3,7 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import PageTitle from '../components/ui/PageTitle';
 import TeamDialog from '../features/teams/TeamDialog';
 import { mutateProject } from '../features/teams/teamStore';
+import { projectOwnerCandidates } from '../features/teams/projectMemberChanges';
 import { useTeamData } from '../features/teams/useTeamData';
 import { ROUTES, type TeamRouteState } from '../app/routes';
 import { usePreferences } from '../features/preferences/preferences';
@@ -41,13 +42,17 @@ export default function ProjectEditPage() {
   const projectPrivacy = currentProject.privacy ?? 'Private';
   const activeTeam = (canChangeOwnership ? selectedTeam : null) ?? project.teamId;
   const activeOwner = (canChangeOwnership ? selectedOwner : null) ?? project.ownerEmail ?? '';
-  const members = data.teams.find(item => item.id === activeTeam)?.members ?? [];
+  const members = projectOwnerCandidates(project, data.teams.find(item => item.id === activeTeam));
+  const missingOwner = Boolean(activeOwner) && !members.some(member => member.email === activeOwner);
+  const ownerUnavailable = missingOwner && (activeTeam !== project.teamId || activeOwner !== project.ownerEmail);
   async function save(form: FormData) {
     if(busy)return;setBusy(true);setError('');
     try {
     const name = String(form.get('name') ?? '').trim();
     const description = String(form.get('description') ?? '').trim();
     const teamId = canChangeOwnership ? String(form.get('teamId') ?? '') : currentProject.teamId;
+    // A roster refresh must not turn a stale selection into a transfer to the team.
+    if (canChangeOwnership && ownerUnavailable) throw Error(t(language, 's26OwnerUnavailable'));
     // An explicit empty owner selection returns management to the team.
     const ownerEmail = canChangeOwnership && selectedOwner !== null ? String(form.get('ownerEmail') ?? activeOwner) : undefined;
     const privacy = canChangeOwnership ? String(form.get('privacy') ?? projectPrivacy) : projectPrivacy;
@@ -58,7 +63,9 @@ export default function ProjectEditPage() {
     });
     navigate(returnPath, { state: returnState });
     } catch(e){
-      setError((e as { code?: string }).code === 'PROJECT_OWNER_EXCLUDED'
+    const code = (e as { code?: string }).code;
+    setError(code === 'PROJECT_DESTINATION_OWNER_EXCLUDED'
+      ? t(language, 's26DestinationOwnerExcluded') : code === 'PROJECT_OWNER_EXCLUDED'
         ? t(language, 's26ProjectOwnerExcluded') : e instanceof Error ? e.message : t(language, 'saveFailed'));
       setPrivacyConfirmation(null);
     } finally {setBusy(false);}
@@ -76,7 +83,11 @@ export default function ProjectEditPage() {
     <PageTitle title={t(language, 'projectEdit')} subtitle={`${team?.name ?? t(language, 'unassignedTeam')} · ${project.name}`} back={<Link to={returnPath} state={returnState}>{returnState?.teamProjects ? t(language, 'backToProjectList') : t(language, 'backToTeamManagement')}</Link>} />
     <form className="panel project-edit-form" onSubmit={submit}>
       <label>{t(language, 'teamName')}<select className="field-control" name="teamId" required disabled={!canChangeOwnership} value={activeTeam} onChange={e=>{setSelectedTeam(e.target.value);setSelectedOwner('');}}>{!team && <option value={project.teamId}>{project.teamName??t(language, 'owningTeam')}</option>}{data.teams.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
-      <label>{t(language, 'projectOwnerOptional')}<select className="field-control" name="ownerEmail" disabled={!canChangeOwnership} value={activeOwner} onChange={e=>setSelectedOwner(e.target.value)}><option value="">{t(language, 'inheritTeamManagementDefault')}</option>{activeOwner && !members.some(member => member.email === activeOwner) && <option value={activeOwner}>{activeOwner}</option>}{members.map(member=><option key={member.userId??member.email} value={member.email}>{member.name||member.email}</option>)}</select></label>
+      <label>{t(language, 'projectOwnerOptional')}<select className="field-control" name="ownerEmail" disabled={!canChangeOwnership} value={activeOwner} onChange={e=>setSelectedOwner(e.target.value)}>
+        <option value="">{t(language, 'inheritTeamManagementDefault')}</option>
+        {missingOwner && <option value={activeOwner} disabled={ownerUnavailable}>{ownerUnavailable ? t(language, 's26OwnerUnavailable') : activeOwner}</option>}
+        {members.map(member=><option key={member.userId??member.email} value={member.email}>{member.name||member.email}</option>)}
+      </select></label>
       <label>{t(language, 'projectName')}<input className="field-control" name="name" required maxLength={80} defaultValue={project.name}/></label>
       <label>{t(language, 'projectDescriptionOptional')}<textarea className="field-control team-textarea" name="description" maxLength={400} defaultValue={project.description}/></label>
       {projectPrivacy === 'Private' && <>

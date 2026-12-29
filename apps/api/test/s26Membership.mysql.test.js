@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import mysql from 'mysql2/promise';
 import { tools84, withTemporaryMysql } from '../../../scripts/database/local-backup.mjs';
 import { createTeamRepository } from '../src/teamRepository.js';
+import { createMetadataJournal } from '../src/metadataJournal.js';
 import { createProjectRepository } from '../src/projectRepository.js';
 import { createProjectInvitationRepository } from '../src/projectInvitationRepository.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
@@ -258,8 +259,123 @@ test('S26 team, project and board permissions survive invitations, removal and r
       await db.execute("INSERT INTO project_members(project_id,user_id,role,source) VALUES (?,?,'檢視者','team')",
         [privateProject, dave.id]);
       assert.equal(await roleOf(dave, privateBoard), 'editor');
+    await verifyInvitationAuthority({ db, pool, owner, bob, carol, dave, roleOf });
     } finally {
       await pool.end();
     }
   });
 });
+
+async function verifyInvitationAuthority({ db, pool, owner, bob, carol, dave, roleOf }) {
+  const journal = createMetadataJournal();
+  const teams = createTeamRepository(pool, { journal });
+  const projects = createProjectRepository(pool, { journal });
+  const invitations = createProjectInvitationRepository(pool, { journal });
+  const sharing = createBoardShareRepository(pool, { journal });
+  const { id: teamId } = await teams.create(owner, { name: 'Invitation authority' });
+  const { id: projectId } = await projects.create(owner, { teamId, name: 'Sharing' });
+  const { id: otherId } = await projects.create(owner, { teamId, name: 'Other' });
+  const board = randomUUID(), other = randomUUID();
+  for (const [id, project] of [[board, projectId], [other, otherId]]) {
+    await db.execute("INSERT INTO boards(id,project_id,created_by_user_id,name,metadata_json) VALUES (?,?,?,?, '{}')",
+      [id, project, owner.id, 'Invitation board']);
+  }
+  const join = async id => {
+    const invite = await teams.sendInvite(owner, id, { email: bob.email, role: '編輯者' });
+    await teams.respond(bob, invite.id, true);
+  };
+  const exclude = async id => {
+    const roster = (await teams.list(owner)).find(t => t.id === teamId).members;
+    const { membershipVersion } = roster.find(m => m.userId === bob.id);
+    await projects.patchMembers(owner, id, { teamId, changes: [{
+      expected: null, userId: bob.id, email: bob.email, role: null, membershipVersion,
+    }] });
+  };
+  const setOverride = async permission => {
+    const { version } = await sharing.sharing(owner, board);
+    await sharing.updateRules(owner, board, { version, accessMode: TEAM_ACCESS, allowedMemberIds: [],
+      memberPermissions: permission ? [{ userId: bob.id, permission }] : [] });
+  };
+  const inviteProject = (actor, id = projectId) => invitations.sendInvite(actor, id, { email: carol.email, role: '檢視者' });
+  const inviteBoard = (actor, id = board, target = carol) => sharing.invite(actor, id, { email: target.email, permission: '檢視者' });
+  const state = async (project, sheet, expected) => {
+    const [[row]] = await db.execute(`SELECT p.status AS projectStatus,p.pending_slot AS projectSlot,
+      b.status AS boardStatus,b.pending_slot AS boardSlot
+      FROM project_invitations p JOIN board_invitations b ON b.id=? WHERE p.id=?`, [sheet.id, project.id]);
+    assert.deepEqual([row.projectStatus, row.projectSlot, row.boardStatus, row.boardSlot], expected);
+  };
+  const revoked = ['revoked', null, '已撤銷', null];
+  await join(teamId);
+  const accepted = await inviteBoard(bob, board, dave);
+  await sharing.respond(dave, accepted.id, true);
+  const first = await inviteProject(bob), second = await inviteBoard(bob);
+  const ownProject = await inviteProject(owner, otherId), ownBoard = await inviteBoard(owner, other);
+  await setOverride('編輯者');
+  await teams.memberChange(owner, teamId, bob.id, '檢視者');
+  // Bob still manages this board via an explicit rule, but no longer manages the project.
+  await state(first, second, ['revoked', null, '待接受', 1]);
+  const [notices] = await db.execute("SELECT resource_id FROM notifications WHERE recipient_id=? AND event_kind='project.revoked' AND event_key=?",
+    [carol.id, first.id]);
+  assert.deepEqual(notices, [{ resource_id: projectId }]);
+  await setOverride(null);
+  await state(first, second, revoked);
+  await teams.memberChange(owner, teamId, bob.id, '編輯者');
+  await assert.rejects(sharing.respond(carol, second.id, true), { status: 404 });
+  await assert.rejects(invitations.respond(carol, first.id, true), { status: 404 });
+
+  const projectInvite = await inviteProject(bob), boardInvite = await inviteBoard(bob);
+  await exclude(projectId);
+  await state(projectInvite, boardInvite, revoked);
+  assert.equal(await roleOf(carol, board), null);
+  assert.equal(await roleOf(dave, board), 'guest-viewer');
+
+  // Simulate invitations written by previous releases. A failed acceptance must free the slot.
+  async function legacy() {
+    const project = await inviteProject(owner), sheet = await inviteBoard(owner);
+    await db.execute('UPDATE project_invitations SET invited_by_user_id=? WHERE id=?', [bob.id, project.id]);
+    await db.execute('UPDATE board_invitations SET invited_by_user_id=? WHERE id=?', [bob.id, sheet.id]);
+    return [project, sheet];
+  }
+  const [oldProject, oldBoard] = await legacy();
+  assert.equal((await invitations.inbox(carol)).some(item => item.id === oldProject.id), false);
+  assert.equal((await invitations.invitations(owner, projectId)).some(item => item.id === oldProject.id), false);
+  assert.equal((await sharing.inbox(carol)).some(item => item.id === oldBoard.id), false);
+  assert.equal((await sharing.own(carol, board)).invitationId, null);
+  assert.equal((await sharing.sharing(owner, board)).guests.some(item => item.id === oldBoard.id), false);
+  await state(oldProject, oldBoard, ['pending', 1, '待接受', 1]);
+  await assert.rejects(sharing.respond(carol, oldBoard.id, true), { status: 409 });
+  await assert.rejects(invitations.respond(carol, oldProject.id, true), { status: 409 });
+  await state(oldProject, oldBoard, revoked);
+  assert.equal(await roleOf(carol, board), null);
+  const [staleProject, staleBoard] = await legacy();
+  await inviteProject(owner);
+  await inviteBoard(owner);
+  await state(staleProject, staleBoard, revoked);
+  await assert.rejects(inviteProject(owner), { status: 409 });
+  await assert.rejects(inviteBoard(owner), { status: 409 });
+
+  // A block alone does not prevent moving an empty project. A move cannot grant Bob ownership.
+  const { id: empty } = await projects.create(owner, { teamId, name: 'Empty' });
+  const { id: target } = await teams.create(owner, { name: 'Destination' });
+  const { id: ownedByBob } = await teams.create(bob, { name: 'Bob destination' });
+  const ownerInvite = await teams.sendInvite(bob, ownedByBob, { email: owner.email, role: '編輯者' });
+  await teams.respond(owner, ownerInvite.id, true);
+  await exclude(empty);
+  await assert.rejects(projects.update(owner, empty, { teamId: ownedByBob, name: 'Empty' }), { code: 'PROJECT_DESTINATION_OWNER_EXCLUDED' });
+  const moveInvite = await inviteProject(owner, empty);
+  await assert.rejects(projects.update(owner, empty, { teamId: target, name: 'Empty' }), { status: 409 });
+  await db.execute('UPDATE project_invitations SET invited_by_user_id=? WHERE id=?', [bob.id, moveInvite.id]);
+  await projects.update(owner, empty, { teamId: target, name: 'Empty' });
+  await join(target);
+  await assert.rejects(projects.get(bob, empty), { status: 404 });
+  assert.equal((await projects.get(owner, empty)).teamId, target);
+
+  const outgoing = await invitations.sendInvite(bob, otherId, { email: dave.email, role: '編輯者' });
+  const pending = await inviteBoard(bob, other, dave);
+  await teams.memberChange(owner, teamId, bob.id, null, true);
+  await state(outgoing, pending, revoked);
+  await state(ownProject, ownBoard, ['pending', 1, '待接受', 1]);
+  assert.equal(await roleOf(dave, board), 'guest-viewer');
+  await assert.rejects(sharing.respond(dave, pending.id, true), { status: 404 });
+  await assert.rejects(invitations.respond(dave, outgoing.id, true), { status: 404 });
+}

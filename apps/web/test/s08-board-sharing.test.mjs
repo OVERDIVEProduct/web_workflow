@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { checkBoardRegistration, inviteBoardGuest, updateBoardGuest, revokeBoardGuest, fetchBoardSharing, fetchBoardGuestInvitations, respondBoardGuestInvitation } from '../src/features/workflow/api/boardSharing.ts';
 import { normalizeServerBoard, filterBoardList } from '../src/features/workflow/boardState.ts';
-import { boardInviteFailure, boardRecipientIssue, sharingFailure } from '../src/features/workflow/sharingFeedback.ts';
+import { boardInviteFailure, boardRecipientIssue, sharingFailure, sharingSuccess } from '../src/features/workflow/sharingFeedback.ts';
 const key='overdrive:registered-account-id';
 function setup(t,id='a'){
   const oldStorage=globalThis.localStorage,oldFetch=globalThis.fetch;
@@ -51,9 +51,9 @@ test('S22 registration failures, malformed responses and account changes are nev
   globalThis.fetch=async()=>{store.set(key,'b');return Response.json({accountId:'a',registered:true});};
   await assert.rejects(check());
 });
-test('11 only known conflicts block a registered recipient, preserving expired and external project eligibility',()=>{
+test('S26 duplicate invitations distinguish inherited team, project, removed and expired access',()=>{
   const email='person@example.test';
-  const data={ accountId:'self', members:[], guests:[] };
+  const data={ accountId:'self', members:[], guests:[], memberPermissions:[] };
   const issue=()=>boardRecipientIssue(email,undefined,data);
   assert.equal(boardRecipientIssue(email,email.toUpperCase(),data),'boardInviteSelf');
   assert.equal(issue(),undefined);
@@ -61,6 +61,13 @@ test('11 only known conflicts block a registered recipient, preserving expired a
   assert.equal(issue(),'boardInviteSelf');
   data.members[0].userId='other';
   assert.equal(issue(),'boardInviteTeamMember');
+  data.members[0].teamMember=false;
+  assert.equal(issue(),'boardInviteProjectMember');
+  data.memberPermissions.push({userId:'other',permission:'blocked'});
+  assert.equal(issue(),'boardInviteRestoreMember');
+  data.memberPermissions=[];
+  data.members[0].source='personal';
+  assert.equal(issue(),'boardInviteHasAccess');
   data.members=[];
   const guest={email:email.toUpperCase(),status:'待接受',expiresAt:null};
   data.guests.push(guest);
@@ -84,8 +91,17 @@ test('11 bilingual sharing feedback covers API conflicts and access control with
     assert.ok(boardInviteFailure(issue,'zh-TW').includes(message.includes('管理分享')?'管理此白板分享':message));
   }
   assert.ok(!boardInviteFailure(new Error('internal error'),'en').includes('internal error'));
+  const excluded = new Error('請先恢復此會員的專案權限。');
+  assert.match(boardInviteFailure(excluded,'en'),/project access/);
+  const projectMember = new Error('此會員已有專案權限，請在白板成員清單設定。');
+  assert.match(boardInviteFailure(projectMember,'en'),/project member/);
+  assert.match(boardInviteFailure(projectMember,'zh-TW'),/專案/);
+  assert.equal(sharingSuccess('remove','zh-TW'),'已從白板移除成員');
+  assert.equal(sharingSuccess('remove','en'),'Member removed from the board');
   assert.match(sharingFailure('save',new Error('無法在此變更自己的白板權限。'),'en'),/your own board permissions/);
   assert.match(sharingFailure('save',new Error('無法在此變更白板擁有者的權限。'),'en'),/board owner/);
+  assert.match(sharingFailure('request',new Error('請先聯絡專案管理者恢復專案權限，再申請白板存取。'),'en'),/restore your project access/);
+  assert.match(sharingFailure('approve',new Error('請先恢復這位會員的專案權限。'),'en'),/project access before approving/);
 });
 test('S08 invite sends role, five deadline values, cookie and immutable session expectation',async t=>{
   const {calls}=setup(t);
@@ -93,9 +109,21 @@ test('S08 invite sends role, five deadline values, cookie and immutable session 
   assert.deepEqual(calls.map(c=>JSON.parse(c.options.body).duration),['24h','3d','7d','30d','forever']);
   for(const c of calls){assert.match(c.url,/board%2Fa\/guests$/);assert.equal(c.options.credentials,'include');assert.equal(JSON.parse(c.options.body).expectedAccountId,'a');}
 });
-test('S08 role changes and revoke target invitation ID, not email; inbox accept/reject preserve account',async t=>{
-  const {calls}=setup(t);await updateBoardGuest('b','i/1','編輯者','a');await revokeBoardGuest('b','i/1','a');await respondBoardGuestInvitation('i/1','accept','a');await respondBoardGuestInvitation('i/1','reject','a');
-  assert.deepEqual(calls.map(c=>c.options.method),['PUT','DELETE','POST','POST']);assert.ok(calls.every(c=>c.url.includes('i%2F1')));assert.ok(calls.every(c=>JSON.parse(c.options.body).expectedAccountId==='a'));
+test('S26 guest edits and removals bind the original role, status, invitation ID and account',async t=>{
+  const {calls}=setup(t);
+  for (const status of ['待接受','已接受']) {
+    await updateBoardGuest('b','i/1','編輯者','a',status,'檢視者');
+    await revokeBoardGuest('b','i/1','a',status,'編輯者');
+    const [change,remove] = calls.slice(-2);
+    assert.equal(change.options.method,'PUT');
+    assert.deepEqual(JSON.parse(change.options.body),{expectedRole:'檢視者',expectedStatus:status,permission:'編輯者',expectedAccountId:'a'});
+    assert.equal(remove.options.method,'DELETE');
+    assert.deepEqual(JSON.parse(remove.options.body),{expectedRole:'編輯者',expectedStatus:status,expectedAccountId:'a'});
+  }
+  await respondBoardGuestInvitation('i/1','accept','a');await respondBoardGuestInvitation('i/1','reject','a');
+  assert.deepEqual(calls.slice(-2).map(c=>c.options.method),['POST','POST']);
+  assert.ok(calls.every(c=>c.url.includes('i%2F1')));
+  assert.ok(calls.every(c=>JSON.parse(c.options.body).expectedAccountId==='a'));
 });
 test('S08 mismatched account blocks mutation before network and stale response is rejected',async t=>{
   const {store,calls}=setup(t);await assert.rejects(inviteBoardGuest('b','c@example.invalid','編輯者','24h','other'));assert.equal(calls.length,0);

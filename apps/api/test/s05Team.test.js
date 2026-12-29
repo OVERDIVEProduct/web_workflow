@@ -28,6 +28,12 @@ function fixture({names=[],memberRole='檢視者',project=false,inviteVerified=t
    if(sql.startsWith('SELECT team_id FROM team_invitations'))return [[{team_id:'team'}]];
    if(sql.startsWith('SELECT i.*,u.email')){assert.match(sql,/FOR UPDATE/);assert.match(sql,/expires_at>CURRENT_TIMESTAMP/);return [inviteStatus==='pending'&&!expired?[{id:'invite',team_id:'team',invitee_email:viewer.email,invited_user_id:invitedUserId,current_email:params[0]===viewer.id?viewer.email:other.email,email_verified:inviteVerified,role:'檢視者'}]:[]];}
    if(sql.startsWith('SELECT m.board_id AS boardId'))return [[]];
+   if(sql.startsWith('SELECT i.id,i.invited_by_user_id AS userId')){
+     assert.match(sql,/FROM (project|board)_invitations i JOIN/);
+     assert.match(sql,/i\.invited_by_user_id IN \(\?\)/);
+     assert.deepEqual(params,['team',viewer.id]);
+     return [[]];
+   }
    if(/^\s*(INSERT|UPDATE|DELETE)/.test(sql)){writes.push({sql,params});if(failWrite?.test(sql))throw Error('simulated child revocation failure');return [{affectedRows:1}];}
    throw Error('Unexpected SQL: '+sql);
  }};
@@ -167,7 +173,9 @@ test('S05 HTTP cookie, origin, expected-account binding, CRUD and invitation rou
   assert.equal(editAction,'editInvitationRole');
   assert.deepEqual(editArgs,['team','invite',editBody]);
   assert.equal((await post('/api/team-invitations/invite/accept',{expectedAccountId:owner.id,expectedRole:'檢視者'})).status,200);
-  assert.deepEqual(requests.at(-1)[1].slice(1),['invite',true,'檢視者']);
+  assert.deepEqual(requests.at(-1)[1].slice(1),['invite',true,'檢視者',undefined]);
+  assert.equal((await post('/api/team-invitations/invite/accept',{expectedAccountId:owner.id,expectedRole:'檢視者',expectedJoinImpact:'project,removed'})).status,200);
+  assert.deepEqual(requests.at(-1)[1].slice(1),['invite',true,'檢視者','project,removed']);
   for(const [path,method,op] of [['/api/teams','POST','create'],['/api/teams/team','PATCH','update'],['/api/teams/team','DELETE','remove'],['/api/teams/team/members/viewer-id','PATCH','memberChange'],['/api/teams/team/invitations','POST','sendInvite'],['/api/teams/team/invitations/invite','DELETE','revoke'],['/api/team-invitations/invite/accept','POST','respond'],['/api/team-invitations/invite/reject','POST','respond']]){
    const r=await post(path,{expectedAccountId:owner.id},headers,method);assert.ok(r.ok,`${method} ${path}`);assert.equal(requests.at(-1)[0],op);assert.equal(requests.at(-1)[1][0].id,owner.id);
   }

@@ -1,4 +1,4 @@
-import { Link, useLocation, useNavigate, useParams } from 'react-router';
+import { Link, useLocation, useParams } from 'react-router';
 import PageTitle from '../components/ui/PageTitle';
 import ProjectMembersEditor from '../features/teams/ProjectMembersEditor';
 import type { ProjectMemberChange } from '../features/teams/projectMemberChanges';
@@ -13,7 +13,6 @@ export default function ProjectMembersPage() {
   const { language } = usePreferences();
   const { projectId = '' } = useParams();
   const location = useLocation();
-  const navigate = useNavigate();
   const returnState = location.state as TeamRouteState | null;
   const returnPath = returnState?.teamProjects
     ? { pathname: ROUTES.teamProjects(returnState.teamProjects.teamId) }
@@ -27,7 +26,6 @@ export default function ProjectMembersPage() {
   if(!project.canManageMembers||!team)return <div className="page-container"><p role="alert">{t(language, 'noProjectMemberManagementPermission')}</p><Link to={ROUTES.teams}>{t(language, 'backToTeamManagement')}</Link></div>;
   async function save(teamId: string, changes: ProjectMemberChange[]) {
     await mutateProject(`/api/projects/${encodeURIComponent(projectId)}/members`,'PATCH',{teamId, changes});
-    navigate(returnPath,{state:returnState});
   }
   async function reload() {
     await refreshTeamData(true);
@@ -39,6 +37,6 @@ export default function ProjectMembersPage() {
   }
   return <div className="page-container">
     <PageTitle title={t(language, 'projectMemberManagement')} subtitle={`${team?.name ?? t(language, 'unassignedTeam')} · ${project.name}`} back={<Link to={returnPath} state={returnState}>{returnState?.teamProjects ? t(language, 'backToProjectList') : t(language, 'backToTeamManagement')}</Link>} />
-    <ProjectMembersEditor key={`${getRegisteredAccountId()}:${project.id}`} project={project} team={team} onSubmit={save} onReload={reload} />
+    <ProjectMembersEditor key={`${getRegisteredAccountId()}:${project.id}`} project={project} team={team} onSubmit={save} onReload={reload} refreshFailed={Boolean(teamError)} />
   </div>;
 }

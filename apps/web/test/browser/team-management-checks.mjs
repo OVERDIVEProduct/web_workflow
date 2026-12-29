@@ -5,7 +5,8 @@ export async function checkTeamDraft({ page, form, team, member, invitee, shot =
   const rolePath = '/api/teams/' + team + '/members/' + member.id;
   const writes = [];
   const record = request => {
-    if (request.url().includes('/api/teams/' + team + '/') && request.method() !== 'GET') writes.push(request.method());
+    const path = new URL(request.url()).pathname;
+    if (path.includes('/api/teams/' + team + '/') && !path.endsWith('/email-registration') && request.method() !== 'GET') writes.push(request.method());
   };
   await form.locator('[data-s26-invite]').click();
   const email = form.locator('input[type=email]');
@@ -16,6 +17,7 @@ export async function checkTeamDraft({ page, form, team, member, invitee, shot =
     await form.getByRole('tab').first().click();
     await memberRow().locator('.s26-member-menu').click();
     await page.getByRole('menuitem', { name: '修改權限', exact: true }).click();
+    assert.ok(await memberRow().getByRole('button', { name: '儲存' }).isDisabled());
     await memberRow().locator('select').selectOption(value);
     await memberRow().getByRole('button', { name: '儲存' }).click();
   };
@@ -35,7 +37,10 @@ export async function checkTeamDraft({ page, form, team, member, invitee, shot =
   page.on('request', record);
   await page.route(projects, unavailable);
   try {
+    await email.fill('incomplete@');
+    assert.ok(await form.locator('button[type=submit]').isDisabled());
     await email.fill(invitee.email);
+    await form.getByText('此 Email 已註冊。', {exact:true}).waitFor();
     await role.selectOption('編輯者');
     await duration.selectOption('30d');
     // Searching while the invite form is open must not send the invite.
@@ -51,19 +56,29 @@ export async function checkTeamDraft({ page, form, team, member, invitee, shot =
     await assertDraft();
     await shot(page, '09-draft-projects-503');
     const retry = form.getByRole('button', { name: '重試' });
-    await retry.evaluate(button => button.addEventListener('click', () => {
-      window.teamRetryClicked = true;
-    }, { once: true, capture: true }));
-    const recovered = page.waitForResponse(r => r.url().endsWith('/api/projects') && r.status() === 200);
-    await retry.click();
-    await recovered;
+    // A metadata refresh can remount the retry button. Observe the actual click
+    // on the document instead of the old node, without shortening the outage.
+    await page.evaluate(() => {
+      window.recordTeamRetry = event => {
+        if (event.target.closest('.team-member-page-form [role=alert] button')) window.teamRetryClicked = true;
+      };
+      document.addEventListener('click', window.recordTeamRetry, true);
+    });
+    await Promise.all([
+      retry.click(),
+      page.waitForResponse(r => r.url().endsWith('/api/projects') && r.status() === 200),
+    ]);
     await form.getByRole('alert').waitFor({ state: 'hidden' });
     await memberRow().getByText('檢視者', { exact: true }).waitFor();
     await assertDraft();
     assert.deepEqual(writes, ['PATCH']);
   } finally {
     await page.unroute(projects, unavailable);
-    await page.evaluate(() => { delete window.teamRetryClicked; });
+    await page.evaluate(() => {
+      document.removeEventListener('click', window.recordTeamRetry, true);
+      delete window.recordTeamRetry;
+      delete window.teamRetryClicked;
+    });
     page.off('request', record);
   }
   await editRole('編輯者');
