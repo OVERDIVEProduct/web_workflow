@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {projectAccess,readProjectContext,isTeamManager,isEditor} from './projectAccess.js';
 import {normalizeTeamEmail} from './teamRepository.js';
 import {membershipVersionSql} from './teamMembership.js';
+import {revokeInvalidInvitations,revokeInvalidProjectInvitations} from './pendingInvitations.js';
 const rows=async(db,sql,args=[]) => (await db.execute(sql,args))[0];
 const one=async(db,sql,args=[]) => (await rows(db,sql,args))[0];
 const fail=(status,message)=>{throw Object.assign(Error(message),{status});};
@@ -38,7 +39,7 @@ function values(input) {
 }
 export function createProjectRepository(pool,{journal}={}) {
  const capture=(db,id,affected)=>journal?.capture(db,'project',id,affected);
- const record=(db,actor,id,action,before,detail)=>journal?.append(db,{actor,action,type:'project',id,before,detail});
+  const record=(db,actor,id,action,before,detail,notices)=>journal?.append(db,{actor,action,type:'project',id,before,detail,notices});
  async function tx(work, prepare){const db=await pool.getConnection();try{await prepare?.(db); await db.beginTransaction();const result=await work(db);await db.commit();return result;}catch(e){await db.rollback();throw e;}finally{db.release();}}
  async function lockTeams(db,ids){for(const id of [...new Set(ids)].sort()){if(!await one(db,'SELECT id FROM teams WHERE id=? FOR UPDATE',[id]))fail(404,'找不到團隊。');}}
  async function teamWrite(db,id,actor){const row=await one(db,'SELECT t.owner_user_id AS ownerId, m.role FROM teams t LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=? WHERE t.id=?',[actor.id,id]);if(!row||!(row.ownerId===actor.id||isTeamManager(row.role)||isEditor(row.role)))fail(403,'沒有建立或移動專案的團隊權限。');return row;}
@@ -94,23 +95,35 @@ export function createProjectRepository(pool,{journal}={}) {
     fail(403,p.teamMember?'沒有專案管理權限。':'外部成員不可變更專案擁有者或隱私設定。');
    }
    let teamOwnerId=p.ownerId;
+    let notices;
    if(p.teamId!==v.teamId){
     await teamWrite(db,p.teamId,actor);
     teamOwnerId=(await teamWrite(db,v.teamId,actor)).ownerId;
-    if(await one(db,'SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE',[id])||await one(db,'SELECT user_id FROM project_members WHERE project_id=? LIMIT 1',[id]))fail(409,'專案仍有白板或指定成員，不可跨團隊移動；請先處理歸屬。');
+      if(await one(db,'SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE',[id])||await one(db,"SELECT user_id FROM project_members WHERE project_id=? AND role<>'blocked' LIMIT 1 FOR UPDATE",[id]))fail(409,'專案仍有白板或指定成員，不可跨團隊移動；請先處理歸屬。');
+      if(await one(db,"SELECT user_id FROM project_members WHERE project_id=? AND user_id=? AND role='blocked' FOR UPDATE",[id,teamOwnerId])){
+        throw Object.assign(Error('請先恢復目標團隊擁有者的專案權限，再移動專案。'),{status:409,code:'PROJECT_DESTINATION_OWNER_EXCLUDED'});
+      }
+      // A hidden invitation from an ineligible sender must not permanently lock an empty project.
+      notices=await revokeInvalidProjectInvitations(db,{projectId:id});
     if(await one(db,"SELECT id FROM project_invitations WHERE project_id=? AND status='pending' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3)) LIMIT 1 FOR UPDATE",[id]))fail(409,'請先撤銷待接受的專案邀請。');
    }
    // Omit ownerEmail to keep the assignment, or send '' to inherit team ownership.
    const changeOwner=p.canDelete && (p.teamId!==v.teamId || input.ownerEmail!=null);
    const owner=changeOwner?await resolveOwner(db,v.teamId,v.ownerEmail):p.projectOwnerId;
-   if(owner && owner!==p.projectOwnerId && owner!==teamOwnerId && await one(db,
+    if(owner && (owner!==p.projectOwnerId || p.teamId!==v.teamId) && owner!==teamOwnerId && await one(db,
     "SELECT user_id FROM project_members WHERE project_id=? AND user_id=? AND role='blocked' FOR UPDATE",[id,owner])){
     throw Object.assign(Error('請先恢復此成員的專案權限，再指派為擁有者。'),{status:409,code:'PROJECT_OWNER_EXCLUDED'});
    }
    await checkName(db,'project',v.teamId,v.name,id);
    const before=await capture(db,id,p.projectVisibility!==v.privacy||p.projectOwnerId!==owner?'scope':undefined);
    await db.execute('UPDATE projects SET team_id=?,name=?,description=?,priority=?,owner_user_id=?,visibility=? WHERE id=?',[v.teamId,v.name,v.description,v.priority,owner,v.privacy,id]);
-   await record(db,actor,id,'project.updated',before,{metadataChanged:true});
+    if(p.teamId!==v.teamId){
+      // Exclusions must remain effective even if the former member joins the new team later.
+      await db.execute("UPDATE project_members SET source='external' WHERE project_id=? AND role='blocked' AND source='team'",[id]);
+    }else if(p.projectVisibility!==v.privacy||p.projectOwnerId!==owner){
+      notices=await revokeInvalidInvitations(db,{projectId:id});
+    }
+    await record(db,actor,id,'project.updated',before,{metadataChanged:true},notices);
    return {ok:true};
   },prepareNameWrite);
  }
@@ -198,7 +211,8 @@ export function createProjectRepository(pool,{journal}={}) {
     else await db.execute('UPDATE project_members SET role=? WHERE project_id=? AND user_id=?',[role,id,userId]);
    }
    await revokeProjectAccess(db,id,writes.filter(w=>w.role==='blocked').map(w=>w.userId).sort());
-   await record(db,actor,id,'project.members.changed',before);
+    const notices=await revokeInvalidInvitations(db,{projectId:id,inviterIds:writes.map(w=>w.userId)});
+    await record(db,actor,id,'project.members.changed',before,undefined,notices);
    return {ok:true};
   // The routing read precedes the team lock. Re-read membership history and
   // journal snapshots after a concurrent writer has committed and released it.

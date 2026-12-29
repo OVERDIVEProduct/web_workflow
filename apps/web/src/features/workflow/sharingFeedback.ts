@@ -77,7 +77,10 @@ export function sharingFailure(action: SharingAction, issue: unknown, language: 
   } else if (status && status >= 500) {
     detail = en ? 'Refresh and check the result before trying again.' : '服務暫時異常，請先重新整理並確認結果再重試。';
   } else if (issue instanceof Error && !(issue instanceof TypeError) && issue.name === 'Error' && issue.message) {
-    const restriction = ['boardSelfPermissionLocked', 'boardOwnerPermissionLocked', 'boardMemberSelectionRequired'] as const;
+    const restriction = [
+      'boardSelfPermissionLocked', 'boardOwnerPermissionLocked', 'boardMemberSelectionRequired',
+      'boardRequestRestoreProject', 'boardReviewRestoreProject',
+    ] as const;
     const key = restriction.find(k => issue.message === t('zh-TW', k));
     detail = key ? t(language, key) : issue.message;
   } else {

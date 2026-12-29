@@ -9,7 +9,7 @@ import { t } from '../preferences/translations';
 import { sharingSuccess } from '../workflow/sharingFeedback';
 import MemberActionMenu, { InvitationActions } from './MemberActionMenu';
 import MemberGroup, { RemovedMembersLink } from './MemberGroup';
-import { memberSnapshot, projectMemberEdit, projectRecipientIssue, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
+import { memberSnapshot, projectMemberEdit, projectRecipientIssue, removedProjectMembers, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
 import { getProjectInvitations, mutateProject, type Project, type ProjectInvitation, type ProjectMemberRole, type Team } from './teamStore';
 
 type DisplayMember = ManagedMember & { inherited?: boolean; rawRole?: string };
@@ -121,10 +121,18 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
     ...members.filter(member => member.role !== 'blocked' && !isOwner(member)).map(member => ({ ...member, inherited: false })),
     ...inheritedMembers,
   ].sort((a, b) => a.email.localeCompare(b.email));
-  const removedMembers = members.filter(member => member.role === 'blocked' && !isOwner(member));
   const pendingInvitations = usePendingTeamInvitations(invitations);
+  const pendingEmails = new Set(pendingInvitations.map(item => item.email.trim().toLowerCase()));
+  const removedMembers = removedProjectMembers(snapshot, pendingEmails).filter(member => !isOwner(member));
+  useEffect(() => {
+    if (tab === 'removed' && !removedMembers.length) {
+      setTab('members');
+      setQuery('');
+    }
+  }, [tab, removedMembers.length]);
   const knownTeamMember = memberByEmail.has(email.trim().toLowerCase());
-  const recipientIssue = projectRecipientIssue(email, project, team, snapshot, currentId, rejoiningId);
+  const recipientIssue = projectRecipientIssue(email, project, team, snapshot, currentId, rejoiningId, pendingEmails);
+  const alreadyInvited = recipientIssue === 's26ProjectInvitationPending';
   const needsCheck = showInvite && !knownTeamMember && !recipientIssue;
   const check = useInvitationCheck('projects', project.id, needsCheck ? email : '');
   const matches = (member: { email: string; name?: string }) => `${member.name ?? ''} ${member.email}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
@@ -159,7 +167,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
   }
 
   async function addOrInvite() {
-    if (disabled || writing.current) return;
+    if (disabled || writing.current || alreadyInvited) return;
     setNotice('');
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { setError(t(language, 'validEmailRequired')); return; }
@@ -173,7 +181,6 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       if (saved) finishInvite('members');
       return;
     }
-    if (pendingInvitations.some(item => item.email.toLowerCase() === address)) { setError(t(language, 's26ProjectInvitationPending')); return; }
     writing.current = true;
     setBusy(true);
     setError('');
@@ -241,9 +248,9 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
         <label>{t(language, 'invitationDuration')}<select className="field-control" disabled={disabled || knownTeamMember} value={duration} onChange={event => setDuration(event.target.value)}>
           {[['24h','duration24h'],['3d','duration3d'],['7d','duration7d'],['30d','duration30d'],['forever','neverExpires']].map(([value,key]) => <option key={value} value={value}>{t(language, key as 'duration24h'|'duration3d'|'duration7d'|'duration30d'|'neverExpires')}</option>)}
         </select></label>
-        <button type="button" className="team-secondary" disabled={disabled || !email.trim() || (needsCheck && !check.ready)} onClick={() => void addOrInvite()}>{t(language, knownTeamMember ? 'addMember' : 'sendInvitation')}</button>
+        <button type="button" className="team-secondary" disabled={disabled || !email.trim() || alreadyInvited || (needsCheck && !check.ready)} onClick={() => void addOrInvite()}>{t(language, knownTeamMember ? 'addMember' : 'sendInvitation')}</button>
       </div>
-      {check.feedback}
+      {alreadyInvited ? <p role="status">{t(language, 's26ProjectInvitationPending')}</p> : check.feedback}
     </section>}
     <div className="s26-toolbar">
     <div className="s26-member-tabs" role="tablist" aria-label={t(language, 'projectMemberManagement')}>
@@ -301,16 +308,14 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
         <UserAvatar className="team-avatar" kind="member" identity={member.userId || member.email} width={36} height={36} alt="" />
         <span className="project-member-identity"><strong>{member.name || member.email}</strong><small>{member.email}</small><small>{t(language, 's26RemovedFromProject')}</small></span>
         <span className="s26-member-role">{t(language, 's26RemovedMembers')}</span>
-        <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={disabled} actions={member.source === 'team' && memberByEmail.has(member.email.toLowerCase())
-          ? project.privacy === 'Private'
+        <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={disabled} actions={project.privacy === 'Private'
             ? [{ label: t(language, 'addMember'), onSelect: () => startRejoin(member) }]
             : [{ label: t(language, 's26RestoreTeamRole'), onSelect: () => confirm({
               title: t(language, 's26RestoreMember'),
               detail: `${project.name} · ${member.email} — ${t(language, 's26RestoreProjectHint')}`,
               label: t(language, 's26RestoreMember'),
               execute: async () => { if (await saveMember(member, 'inherit')) { setQuery(''); setTab('members'); } },
-            }) }]
-          : [{ label: t(language, 's26Reinvite'), onSelect: () => startRejoin(member) }]} />
+            }) }]} />
       </li>)}</ul> : <p className="notice">{t(language, 's26NoRemovedMembers')}</p>}
     </section>}
       {confirmation}{error && <p role="alert">{error}</p>}{notice && !refreshFailed && <p role="status">{notice}</p>}

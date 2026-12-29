@@ -11,6 +11,7 @@ const clientCodes = new Set([
   "PROJECT_MEMBER_LIMIT",
   "PROJECT_INVITATION_REQUIRED",
   "PROJECT_OWNER_EXCLUDED",
+  "PROJECT_DESTINATION_OWNER_EXCLUDED",
 ]);
 const reply = (res, status, body) => {
   res.writeHead(status, {

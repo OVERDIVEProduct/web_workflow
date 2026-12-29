@@ -40,6 +40,9 @@ function fixture({ manager = true, count = 0, grant = null, shares = [], rules =
       if (q.startsWith('SELECT role FROM project_members') || q.startsWith('SELECT role,source FROM project_members')) return [state.grant ? [state.grant] : []];
       if (q.startsWith('SELECT COUNT(*) AS count FROM project_members')) return [[{ count: state.count }]];
       if (q.startsWith('SELECT 1 FROM project_invitations')) return [state.invitations.filter(i => i.status === 'pending').map(() => ({ 1: 1 }))];
+    if (q.startsWith('SELECT i.id,i.invited_by_user_id AS userId')) return [state.invitations.filter(i => i.status === 'pending').map(i => ({
+      id: i.id, userId: i.invited_by_user_id, projectVisibility: 'Public', teamRole: state.manager ? '編輯者' : '檢視者',
+    }))];
       if (q.startsWith('SELECT project_id FROM project_invitations')) {
         const invitation = state.invitations.find(i => i.id === args[0] && i.invited_user_id === args[1]);
         return [invitation ? [{ project_id: invitation.project_id }] : []];
@@ -145,11 +148,15 @@ test('acceptance rechecks inviter management and 200-member limit', async () => 
   const f = fixture();
   const invitation = await f.repo.sendInvite(owner, 'project', { email: recipient.email, role: '檢視者' });
   f.state.manager = false;
+  assert.deepEqual(await f.repo.inbox(recipient), []);
   await assert.rejects(f.repo.respond(recipient, invitation.id, true), { status: 409 });
   assert.equal(f.state.grant, null);
+  assert.equal(f.state.invitations[0].status, 'revoked');
   f.state.manager = true;
+  await assert.rejects(f.repo.respond(recipient, invitation.id, true), { status: 404 });
+  const replacement = await f.repo.sendInvite(owner, 'project', { email: recipient.email, role: '檢視者' });
   f.state.count = 200;
-  await assert.rejects(f.repo.respond(recipient, invitation.id, true), { status: 400 });
+  await assert.rejects(f.repo.respond(recipient, replacement.id, true), { status: 400 });
   assert.equal(f.state.grant, null);
 });
 

@@ -111,6 +111,7 @@ export function AccessApplication({ boardId, viewer = false }: { boardId: string
           </button>
         </div>
       )}
+      {state?.projectAccessRequired && <p role="status">{t(language, 'boardRequestRestoreProject')}</p>}
       {state?.invitationId ? (
         <Link className="primary-button" to={ROUTES.workflows}>
           查看既有邀請
@@ -123,7 +124,7 @@ export function AccessApplication({ boardId, viewer = false }: { boardId: string
           </button>
         </p>
       ) : (
-        state && (
+        state && !state.projectAccessRequired && (
           <>
             {!viewer && <p>你目前沒有此白板的存取權限。</p>}
             <label>

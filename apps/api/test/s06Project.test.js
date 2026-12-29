@@ -31,6 +31,7 @@ test('project-specific role takes precedence over public team inheritance',()=>{
 function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=[],joinVersion=null,ownerFound=true,projectOwner=null,visibility='Private',failOn=null,journal}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
  if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
+  if(sql.startsWith('SELECT i.id,i.invited_by_user_id AS userId') && /FROM (project|board)_invitations i/.test(sql))return [[]];
  if(sql==='SELECT id,name FROM projects WHERE team_id=?'){assert.equal(a[0],'team');return [names];}
  if(sql.startsWith('SELECT DISTINCT p.id'))return [[{id:'project'}]];
  if(sql.startsWith('SELECT p.id,p.team_id')){if(sql.endsWith('FOR UPDATE'))events.push('lock-project');return [[{...base,projectVisibility:visibility,teamRole:a[0]===owner.id?'擁有者':a[0]===viewer.id?teamRole:null,projectRole:a[0]===owner.id?null:memberRole,projectMemberSource:memberSource,projectOwnerId:projectOwner?.id??null,ownerEmail:projectOwner?.email??null}]];}

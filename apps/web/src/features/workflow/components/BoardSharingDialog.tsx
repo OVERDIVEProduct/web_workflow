@@ -27,7 +27,7 @@ import MemberGroup, { RemovedMembersLink } from '../../teams/MemberGroup';
 import { useUnexpiredInvitations } from '../../teams/useTeamData';
 import './sharing.css';
 
-function Person({ person, detail }: { person: Member; detail?: string }) {
+function Person({ person, detail, warning }: { person: Member; detail?: string; warning?: string }) {
   return (
     <span className="share-person">
       <UserAvatar kind="member" identity={person.userId || person.email.toLowerCase()} src={person.avatar}
@@ -36,6 +36,7 @@ function Person({ person, detail }: { person: Member; detail?: string }) {
         <strong>{person.name || person.email}</strong>
         <small>{person.email}</small>
         {detail && <small>{detail}</small>}
+        {warning && <strong>{warning}</strong>}
       </span>
     </span>
   );
@@ -620,10 +621,12 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
             >
               <Person
                 person={r}
+                warning={r.projectAccessRequired ? t(language, 'boardReviewRestoreProject') : undefined}
                 detail={`${roleLabel(r.currentRole)} → ${upperRoleLabel(r.permission)} · ${date(r.createdAt)} ${r.reason}`}
               />
               <button
                 className="team-secondary"
+                disabled={r.projectAccessRequired}
                 onClick={() => void run(() => decideAccess(boardId, principal, r.id, 'approve'), 'approve')}
               >
                 {t(language, 's26Approve')}

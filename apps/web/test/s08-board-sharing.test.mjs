@@ -100,6 +100,8 @@ test('11 bilingual sharing feedback covers API conflicts and access control with
   assert.equal(sharingSuccess('remove','en'),'Member removed from the board');
   assert.match(sharingFailure('save',new Error('無法在此變更自己的白板權限。'),'en'),/your own board permissions/);
   assert.match(sharingFailure('save',new Error('無法在此變更白板擁有者的權限。'),'en'),/board owner/);
+  assert.match(sharingFailure('request',new Error('請先聯絡專案管理者恢復專案權限，再申請白板存取。'),'en'),/restore your project access/);
+  assert.match(sharingFailure('approve',new Error('請先恢復這位會員的專案權限。'),'en'),/project access before approving/);
 });
 test('S08 invite sends role, five deadline values, cookie and immutable session expectation',async t=>{
   const {calls}=setup(t);

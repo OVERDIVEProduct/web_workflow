@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { projectAccess } from '../projectAccess.js';
+import { revokeInvalidBoardInvitations, visibleInvitations } from '../pendingInvitations.js';
 
 const fail = (status, message) => {
   throw Object.assign(new Error(message), { status });
@@ -15,6 +16,14 @@ export const avatarSql = `IF(OCTET_LENGTH(u.avatar_data)<=64000 AND u.avatar_mim
 
 export function boardRequests({ transaction, manager, acl, context, storage, validRole }) {
   const roleOf = (db, boardId, user) => acl.getBoardRole(db, { boardId, userId: user.id, email: user.email });
+  const excluded = async (db, boardId, userId) =>
+    projectAccess(await context(db, boardId, userId, storage), userId).excluded;
+  // Before creating or approving a request, release stale invitations under the board lock.
+  async function hasPendingInvitation(db, boardId, recipientId) {
+    if (!await one(db, activeInvite, [boardId, recipientId])) return false;
+    const revoked = await revokeInvalidBoardInvitations(db, { boardId, recipientId, acl });
+    return revoked.length === 0;
+  }
   async function listRequests(db, boardId) {
     return rows(
       db,
@@ -31,8 +40,13 @@ export function boardRequests({ transaction, manager, acl, context, storage, val
         `SELECT id,role AS permission FROM board_access_requests WHERE board_id=? AND user_id=? AND ${pending}`,
         [boardId, a.id],
       );
+      // Keep an old request cancellable without exposing project or board details.
+      if (await excluded(db, boardId, a.id))
+        return { request: request ?? null, invitationId: null, projectAccessRequired: true };
       const invite = await one(db, activeInvite + ' AND email_snapshot=?', [boardId, a.id, a.email.toLowerCase()]);
-      return { request: request ?? null, invitationId: invite?.id ?? null };
+      const [visible] = invite ? await visibleInvitations(db, 'board', [{ id: invite.id, status: '待接受' }],
+        { boardId, recipientId: a.id, acl }) : [];
+      return { request: request ?? null, invitationId: visible?.id ?? null };
     });
   }
   function submit(actor, boardId, input) {
@@ -43,10 +57,11 @@ export function boardRequests({ transaction, manager, acl, context, storage, val
       boardId,
       actor,
       async (db, a, before) => {
+        if (await excluded(db, boardId, a.id)) fail(403, '請先聯絡專案管理者恢復專案權限，再申請白板存取。');
         const existing = await roleOf(db, boardId, a);
         if (canWrite(existing) || (existing && role === '檢視者')) fail(409, '你已擁有所需權限。');
         const args = [boardId, a.id];
-        if (await one(db, activeInvite, args)) fail(409, '已有待接受邀請，請先查看邀請。');
+        if (await hasPendingInvitation(db, boardId, a.id)) fail(409, '已有待接受邀請，請先查看邀請。');
         // Serialize the per-account limit even when requests target different boards.
         await db.execute('SELECT id FROM user_accounts WHERE id=? FOR UPDATE', [a.id]);
         const recent = await rows(
@@ -113,7 +128,7 @@ export function boardRequests({ transaction, manager, acl, context, storage, val
                 [boardId, user.id, role],
               );
             } else {
-              if (await one(db, activeInvite, [boardId, user.id])) fail(409, '已有待接受邀請，請先處理邀請。');
+              if (await hasPendingInvitation(db, boardId, user.id)) fail(409, '已有待接受邀請，請先處理邀請。');
               // Preserve the composite grant FK. The applicant already opted in; record the actual origin.
               await db.execute(
                 `INSERT INTO board_invitations (id,board_id,invited_user_id,email_snapshot,invited_by_user_id,role,status,origin,created_at,responded_at)

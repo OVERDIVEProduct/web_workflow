@@ -21,7 +21,7 @@ export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,jo
     }
     if(inbox) {
       if(!inbox[1]&&method==='GET')return reply(res,200,{accountId:actor.id,invitations:await repository.inbox(actor)});
-      if(inbox[1]&&method==='POST')return reply(res,200,await repository.respond(actor,decodeURIComponent(inbox[1]),inbox[2]==='accept',body.expectedRole));
+      if(inbox[1]&&method==='POST')return reply(res,200,await repository.respond(actor,decodeURIComponent(inbox[1]),inbox[2]==='accept',body.expectedRole,body.expectedJoinImpact));
     } else {
       const id=team[1]&&decodeURIComponent(team[1]),kind=team[2],sub=team[3]&&decodeURIComponent(team[3]);
       if(kind==='email-registration'&&!sub&&method==='POST'){

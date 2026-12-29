@@ -19,9 +19,51 @@ import { t } from '../features/preferences/translations';
 type Dialog = { kind: 'team' | 'project' } | { kind: 'editTeam' | 'deleteTeam'; team: Team } | { kind: 'deleteProject'; project: Project };
 const normalizeEmail = (email: string | undefined) => email?.trim().toLocaleLowerCase() ?? '';
 
+function TeamInvitationRow({ invitation, busy, respond }: {
+  invitation: TeamInvitation;
+  busy: boolean;
+  respond: (item: TeamInvitation, action: 'accept' | 'reject') => void;
+}) {
+  const { language } = usePreferences();
+  const { confirm, confirmation } = useConfirmAction();
+  const impact = invitation.joinImpact?.split(',') ?? [];
+  const projects = impact.includes('project');
+  const boards = impact.includes('board');
+  const lostShare = impact.includes('lostShare');
+  const warning = [
+    lostShare && t(language, 's26JoinLostShare'),
+    (projects || boards) && t(language, projects && boards ? 's26JoinBothInvites' : projects ? 's26JoinProjectInvites' : 's26JoinBoardInvites'),
+    impact.includes('removed') && t(language, 's26JoinRemoved'),
+  ].filter(Boolean).join(' ');
+  const description = [
+    invitation.teamName,
+    t(language, invitation.role === '編輯者' ? 'roleEditor' : 'roleViewer'),
+    invitation.expiresAt ? new Date(invitation.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') : t(language, 'neverExpires'),
+  ].join(' · ');
+  function accept() {
+    if (!projects && !boards && !lostShare) return respond(invitation, 'accept');
+    confirm({
+      title: t(language, 's26JoinConfirm'), detail: description + ' · ' + warning,
+      label: t(language, 's26JoinAnyway'), execute: () => respond(invitation, 'accept'),
+    });
+  }
+  return <div>
+    {confirmation}
+    <div className="team-toolbar">
+      <span>{description}</span>
+      <button className="team-secondary" disabled={busy} onClick={accept}>{t(language, 'accept')}</button>
+      <button className="team-secondary" disabled={busy} onClick={() => confirm({
+        title: t(language, 'reject'), detail: invitation.teamName + ' · ' + invitation.email,
+        label: t(language, 'reject'), execute: () => respond(invitation, 'reject'),
+      })}>{t(language, 'reject')}</button>
+    </div>
+    {warning && <p className="notice">{warning}</p>}
+  </div>;
+}
+
 export default function TeamsPage() {
   const { language } = usePreferences();
-  const {confirm,confirmation}=useConfirmAction();
+  const [projectInboxRevision, setProjectInboxRevision] = useState(0);
   const location = useLocation();
   const routeState = (location.state as TeamRouteState | null)?.teamOverview;
   const {data,loading,ready,error}=useTeamData();
@@ -101,7 +143,13 @@ export default function TeamsPage() {
     setInviteBusy(true);
     const operation = action === 'accept' ? 'accept' : 'decline';
     try {
-      await mutateTeam(`/api/team-invitations/${encodeURIComponent(invitation.id)}/${action}`,'POST',{expectedRole:invitation.role});
+      await mutateTeam(`/api/team-invitations/${encodeURIComponent(invitation.id)}/${action}`,'POST',{
+        expectedRole: invitation.role,
+        expectedJoinImpact: action === 'accept' ? invitation.joinImpact : undefined,
+      });
+      if (action === 'accept' && invitation.joinImpact?.split(',').includes('project')) {
+        setProjectInboxRevision(value => value + 1);
+      }
       setInvitationNotice(sharingSuccess(operation, language));
     } catch (issue) {
       const { status, code } = issue as { status?: number; code?: string };
@@ -120,9 +168,13 @@ export default function TeamsPage() {
     <p className="notice team-preview-note">{t(language, 'teamProjectServerNotice')}</p>
     {loading&&!ready&&<p role="status" className="notice">{t(language, 'loadingTeams')}</p>}
     {error&&<p role="alert" className="notice">{t(language, 'teamQueryFailed')} <button type="button" className="team-secondary" disabled={loading} onClick={()=>void refreshTeamData(true)}>{t(language, 'retry')}</button></p>}
-    {confirmation}{inviteError&&<p role="alert">{inviteError}</p>}
-    {invitationNotice&&<p role="status">{invitationNotice}</p>}{!!pendingInvitations.length&&<section className="panel"><h3>{t(language, 'teamInvitations')}</h3>{pendingInvitations.map(i=><div className="team-toolbar" key={i.id}><span>{i.teamName} · {t(language, i.role === '編輯者' ? 'roleEditor' : 'roleViewer')} · {i.expiresAt ? new Date(i.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') : t(language, 'neverExpires')}</span><button className="team-secondary" disabled={inviteBusy} onClick={()=>void respond(i,'accept')}>{t(language, 'accept')}</button><button className="team-secondary" disabled={inviteBusy} onClick={()=>confirm({title:t(language,'reject'),detail:i.teamName+' · '+i.email,label:t(language,'reject'),execute:()=>void respond(i,'reject')})}>{t(language, 'reject')}</button></div>)}</section>}
-    <ProjectInvitationInbox key={getRegisteredAccountId()} />
+    {inviteError&&<p role="alert">{inviteError}</p>}
+    {invitationNotice&&<p role="status">{invitationNotice}</p>}
+    {!!pendingInvitations.length && <section className="panel">
+      <h3>{t(language, 'teamInvitations')}</h3>
+      {pendingInvitations.map(i => <TeamInvitationRow key={`${i.id}/${i.role}/${i.joinImpact}`} invitation={i} busy={inviteBusy} respond={respond} />)}
+    </section>}
+    <ProjectInvitationInbox key={`${getRegisteredAccountId()}/${projectInboxRevision}`} />
     <section aria-label={t(language, 'teamsAndProjects')}>
       <div className="team-toolbar team-filters">
         <select className="field-control" aria-label={t(language, 'selectTeam')} value={teamId} onChange={event => setTeamId(event.target.value)}>

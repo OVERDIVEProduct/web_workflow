@@ -161,12 +161,67 @@ runBoardTest('S26 成員繼承、專案邀請、兩個分享入口與即時撤�
   await bob.call(project, 'GET', {}, [404]);
   assert.equal(await role(carol), 'guest-viewer');
   await owner.call(board + '/guests', 'POST', { email: bob.email, permission: editor }, [409]);
+  // A saved link must explain a project exclusion without offering a board-only bypass.
+  await bob.page.goto(boardUrl);
+  await expect(bob.page.getByText('請先聯絡專案管理者恢復專案權限，再申請白板存取。', { exact: true })).toBeVisible();
+  await expect(bob.page.getByRole('button', { name: /^申請(檢視|編輯)權限$/ })).toHaveCount(0);
+  await bob.call(board + '/access-requests', 'POST', { permission: viewer }, [403]);
+  assert.equal((await bob.call(board + '/access-requests')).request, null);
+
+  // The project owner selector must not offer a member excluded from this project.
+  const projectEdit = LIVE + '/' + project + '/edit';
+  const ownerSelector = page.locator('select[name=ownerEmail]');
+  const ownerOption = email => ownerSelector.locator('option[value="' + email + '"]');
+  await page.goto(projectEdit);
+  await expect(ownerOption(owner.email)).toHaveCount(1);
+  await expect(ownerOption(bob.email)).toHaveCount(0);
+  await owner.call(project, 'PATCH', { teamId, name: '網站專案', ownerEmail: bob.email }, [409]);
+
+  // Removing the same member from the team hides the restore action. A fresh
+  // invitation must not unlock the project or appear in both lists.
+  const restore = page.getByRole('button', { name: '查看與恢復' });
   await page.goto(membersPage);
-  await page.getByRole('button', { name: '查看與恢復' }).click();
+  await restore.click();
+  await expect(member).toContainText('已從此專案移除');
+  await owner.call('teams/' + teamId + '/members/' + bob.userId, 'DELETE');
+  await expect(page.getByRole('tab').first()).toHaveAttribute('aria-selected', 'true');
+  await expect(restore).toHaveCount(0);
+  await expect(member).toHaveCount(0);
+  await inviteButton.click();
+  const recipient = inviteForm.locator('input[type=email]');
+  const sendInvitation = inviteForm.locator('.team-toolbar button');
+  await recipient.fill(bob.email);
+  await expect(inviteForm).toContainText('此 Email 已註冊。');
+  await change(project + '/invitations', 'POST', () => sendInvitation.click());
+  await expect(page.getByRole('tab').last()).toHaveAttribute('aria-selected', 'true');
+  await expect(member).toBeVisible();
+  await page.getByRole('tab').first().click();
+  await expect(restore).toHaveCount(0);
+  await expect(member).toHaveCount(0);
+  await inviteButton.click();
+  await recipient.fill(bob.email.toUpperCase());
+  await expect(inviteForm.getByRole('status')).toContainText('已有待接受的專案邀請');
+  await expect(sendInvitation).toBeDisabled();
+  await recipient.press('Enter');
+  const pendingForBob = async () => (await bob.call('project-invitations')).invitations.filter(i => i.projectId === projectId);
+  assert.equal((await pendingForBob()).length, 1);
+  await bob.call(project, 'GET', {}, [404]);
+  await denied(bob);
+
+  // Rejoining the team cancels the pending invitation but keeps the exclusion
+  // until the owner explicitly restores the inherited role.
+  const rejoin = await owner.call('teams/' + teamId + '/invitations', 'POST', { email: bob.email, role: editor });
+  await bob.call('team-invitations/' + rejoin.id + '/accept', 'POST');
+  assert.equal((await pendingForBob()).length, 0);
+  await bob.call(project, 'GET', {}, [404]);
+  await page.goto(membersPage);
+  await restore.click();
   await menu(member, 0);
   await denied(bob);
   await save(() => page.getByRole('dialog').getByRole('button', { name: '恢復成員' }).click());
   assert.equal(await role(bob), 'editor');
+  await page.goto(projectEdit);
+  await expect(ownerOption(bob.email)).toHaveCount(1);
 
   const last = db('s26-roster', teamId, owner.userId);
   const checkRoster = async (surface, expanded) => {

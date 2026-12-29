@@ -2,6 +2,7 @@ import { checkName, prepareNameWrite } from './resourceNames.js';
 import { randomUUID } from 'node:crypto';
 import { projectAccess } from "./projectAccess.js";
 import { membershipVersionSql } from './teamMembership.js';
+import { revokeInvalidInvitations } from './pendingInvitations.js';
 
 const managers = new Set(['擁有者','管理員','owner','admin']);
 const editors = new Set(['編輯者','editor','成員','member']);
@@ -24,6 +25,35 @@ const liveInvite = `status='pending' AND (expires_at IS NULL OR expires_at>CURRE
 // A failed challenge is also marked consumed after five attempts. Require successful-attempt shape and matching current verified account.
 export const teamVerifiedEmailSql = `u.google_sub IS NOT NULL AND u.google_verified_at IS NOT NULL AND EXISTS (SELECT 1 FROM account_login_verifications v WHERE v.user_account_id=u.id AND LOWER(v.email)=LOWER(u.email) AND v.consumed_at IS NOT NULL AND v.attempts<5 AND v.consumed_at<=v.expires_at)`;
 const verifiedEmail = teamVerifiedEmailSql;
+// Only the invitee sees these flags. Never expose restricted resource names or IDs.
+// Use the same indexed recipient lookups in the inbox and under the team lock.
+const joinImpactSql = `CONCAT_WS(',',
+  IF(EXISTS (SELECT 1 FROM project_invitations pi JOIN projects p ON p.id=pi.project_id
+    WHERE pi.invited_user_id=u.id AND pi.status='pending' AND pi.email_snapshot=LOWER(u.email)
+      AND (pi.expires_at IS NULL OR pi.expires_at>CURRENT_TIMESTAMP(3)) AND p.team_id=i.team_id), 'project', NULL),
+  IF(EXISTS (SELECT 1 FROM board_invitations bi JOIN boards b ON b.id=bi.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    WHERE bi.invited_user_id=u.id AND bi.status='待接受' AND bi.email_snapshot=LOWER(u.email)
+      AND (bi.expires_at IS NULL OR bi.expires_at>CURRENT_TIMESTAMP(3)) AND b.deleted_at IS NULL
+      AND COALESCE(b.direct_team_id,p.team_id)=i.team_id), 'board', NULL),
+  IF(EXISTS (SELECT 1 FROM project_members pm JOIN projects p ON p.id=pm.project_id
+    WHERE pm.user_id=u.id AND pm.source='external' AND pm.role='blocked' AND p.team_id=i.team_id)
+    OR EXISTS (SELECT 1 FROM board_member_rules r JOIN boards b ON b.id=r.board_id
+      LEFT JOIN projects p ON p.id=b.project_id
+      WHERE r.user_id=u.id AND r.is_allowed=0 AND r.role_override='blocked' AND b.deleted_at IS NULL
+        AND COALESCE(b.direct_team_id,p.team_id)=i.team_id), 'removed', NULL),
+  /* A direct guest share can currently work outside the project. Once the
+     recipient joins, retained board exclusions and private projects take precedence.
+     External project members already follow project ACL before joining. */
+  IF(EXISTS (SELECT 1 FROM board_members m JOIN boards b ON b.id=m.board_id
+    LEFT JOIN projects p ON p.id=b.project_id
+    LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=m.user_id AND pm.source='external'
+    LEFT JOIN board_member_rules r ON r.board_id=b.id AND r.user_id=m.user_id
+    WHERE m.user_id=u.id AND m.revoked_at IS NULL AND b.deleted_at IS NULL
+      AND COALESCE(b.direct_team_id,p.team_id)=i.team_id AND pm.user_id IS NULL
+      AND ((r.is_allowed=0 AND r.role_override='blocked')
+        OR (p.visibility='Private' AND NOT (p.owner_user_id <=> u.id)))), 'lostShare', NULL)
+) AS joinImpact`;
 
 export const teamInvitationDays = Object.freeze({'24h':1,'3d':3,'7d':7,'30d':30,forever:null});
 export function invitationDays(value='7d') {
@@ -118,7 +148,7 @@ export function createTeamRepository(pool, {journal}={}) {
     finally { db.release(); }
   }
   const capture=(db,id,affected)=>journal?.capture(db,'team',id,affected);
-  const record=(db,actor,id,action,before,detail)=>journal?.append(db,{actor,action,type:'team',id,before,detail});
+  const record=(db,actor,id,action,before,detail,notices)=>journal?.append(db,{actor,action,type:'team',id,before,detail,notices});
   async function lockTeam(db,id) {
     const team=await one(db,'SELECT id, owner_user_id FROM teams WHERE id=? FOR UPDATE',[id]);
     if(!team) fail(404,'找不到團隊或沒有權限。');
@@ -207,23 +237,26 @@ export function createTeamRepository(pool, {journal}={}) {
       await revokeFormerMemberAccess(db,id,userId,actor.id);
       await db.execute('DELETE FROM team_members WHERE team_id=? AND user_id=?',[id,userId]);
     } else await db.execute('UPDATE team_members SET role=? WHERE team_id=? AND user_id=?',[role,id,userId]);
-    await record(db,actor,id,removeMember?'team.member.removed':'team.member.role.changed',before,{userId,oldRole:target.role,newRole:removeMember?null:role});
+    const notices=await revokeInvalidInvitations(db,{teamId:id,inviterIds:[userId]});
+    await record(db,actor,id,removeMember?'team.member.removed':'team.member.role.changed',before,{userId,oldRole:target.role,newRole:removeMember?null:role},notices);
     return {ok:true};
   });}
   async function sendInvite(actor,id,input) {return transaction(async db=>{await access(db,id,actor,true);const before=await capture(db,id);const inviteId=await invite(db,id,actor,input);await record(db,actor,id,'team.invitation.created',before,{invitationId:inviteId});return {id:inviteId};});}
   async function invitations(actor,id) {return transaction(async db=>{await access(db,id,actor,true);return rows(db,`SELECT id,invitee_email AS email,role,CASE WHEN status='pending' AND expires_at<=CURRENT_TIMESTAMP(3) THEN 'expired' ELSE status END AS status,created_at AS createdAt,expires_at AS expiresAt,responded_at AS respondedAt FROM team_invitations WHERE team_id=? ORDER BY created_at DESC`,[id]);});}
-  async function inbox(actor) {return rows(pool,`SELECT i.id,i.team_id AS teamId,t.name AS teamName,i.invitee_email AS email,i.role,i.status,i.created_at AS createdAt,i.expires_at AS expiresAt,(${verifiedEmail}) AS emailVerified, 1 AS canAccept
+  async function inbox(actor) {return rows(pool,`SELECT i.id,i.team_id AS teamId,t.name AS teamName,i.invitee_email AS email,i.role,i.status,i.created_at AS createdAt,i.expires_at AS expiresAt,(${verifiedEmail}) AS emailVerified, 1 AS canAccept, ${joinImpactSql}
     FROM team_invitations i JOIN teams t ON t.id=i.team_id JOIN user_accounts u ON u.id=?
     WHERE (i.invited_user_id=u.id OR (i.invited_user_id IS NULL AND i.invitee_email=LOWER(u.email) AND ${verifiedEmail})) AND i.invitee_email=LOWER(u.email) AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) ORDER BY i.created_at DESC`,[actor.id]);}
-  async function respond(actor,inviteId,accept,expectedRole) {
+  async function respond(actor,inviteId,accept,expectedRole,expectedJoinImpact) {
     // Resolve routing outside the transaction so its consistent reads start after the team lock.
     const route=await one(pool,'SELECT team_id FROM team_invitations WHERE id=?',[inviteId]);
     if(!route) fail(404,'找不到有效邀請。');
     return transaction(async db=>{
     await lockTeam(db,route.team_id);
-    const item=await one(db,`SELECT i.*,u.email AS current_email,(${verifiedEmail}) AS email_verified FROM team_invitations i JOIN user_accounts u ON u.id=? WHERE i.id=? AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) FOR UPDATE`,[actor.id,inviteId]);
+    const checkImpact=accept&&expectedJoinImpact!==undefined;
+    const item=await one(db,`SELECT i.*,u.email AS current_email,(${verifiedEmail}) AS email_verified${checkImpact?', '+joinImpactSql:''} FROM team_invitations i JOIN user_accounts u ON u.id=? WHERE i.id=? AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) FOR UPDATE`,[actor.id,inviteId]);
     if(!item||item.team_id!==route.team_id||item.invitee_email!==normalizeTeamEmail(item.current_email)||(item.invited_user_id?item.invited_user_id!==actor.id:!item.email_verified)) fail(404,'找不到有效邀請。');
     if(expectedRole!==undefined&&expectedRole!==item.role) fail(409,'邀請權限已變更，請重新確認。');
+    if(checkImpact&&expectedJoinImpact!==item.joinImpact) fail(409,'加入團隊的影響已變更，請重新確認。');
     const before=await capture(db,item.team_id,accept?[actor.id]:undefined);
     if(accept) {
       if(!validRoles.has(item.role)) fail(409,'邀請角色無效。');

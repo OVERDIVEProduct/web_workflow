@@ -849,7 +849,9 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await d.goto(origin + '/login');
   await loginD();
   await d.goto(url);
-  await btn(d, '申請檢視權限').waitFor();
+  await d.getByText('請先聯絡專案管理者恢復專案權限，再申請白板存取。', { exact: true }).waitFor();
+  assert.equal(await btn(d, '申請檢視權限').count(), 0);
+  assert.equal(await btn(d, '申請編輯權限').count(), 0);
   await role(D);
   assert.equal(await d.locator('.react-flow').count(), 0);
   assert.ok([403,404].includes((await result(D)).status()));

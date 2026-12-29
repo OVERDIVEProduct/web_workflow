@@ -43,6 +43,11 @@ let pendingCheck: AbortSignal | null | undefined;
 let failReload = false;
 let clipboard = '';
 let checks = 0;
+const teamOffers = [
+  { id: 'review', teamName: '受影響的邀請', role: '檢視者', status: 'pending', joinImpact: 'project,board,removed,lostShare' },
+  { id: 'plain', teamName: '一般邀請', role: '編輯者', status: 'pending', joinImpact: '' },
+];
+const joinReviews: string[] = [];
 
 localStorage.setItem('overdrive:registered-account-id', accountId);
 Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (value: string) => { clipboard = value; } } });
@@ -56,7 +61,16 @@ window.fetch = async (input, options) => {
     projectUpdates.push(body);
     return Response.json({ ok: true });
   }
-  if (pathname.endsWith('/api/team-invitations')) return Response.json({ accountId, invitations: [] });
+  if (pathname.endsWith('/api/team-invitations')) return Response.json({ accountId, invitations: teamOffers });
+  if (pathname.endsWith('/api/project-invitations')) return Response.json({ accountId, invitations: teamOffers.some(i => i.id === 'review')
+    ? [{ id: 'child', projectName: '待接受的子專案', email: 'member@example.test', status: 'pending', role: '檢視者' }] : [] });
+  if (pathname.includes('/api/team-invitations/') && pathname.endsWith('/accept')) {
+    const index = teamOffers.findIndex(i => pathname.endsWith('/' + i.id + '/accept'));
+    if (index < 0) return Response.json({}, { status: 404 });
+    teamOffers.splice(index, 1);
+    joinReviews.push(body.expectedJoinImpact);
+    return Response.json({ ok: true });
+  }
   if (pathname.endsWith('/ownership/preview')) return new Promise(resolve => {
     previews.push({ target: body, respond: (token, status = 200, details = {}) => resolve(Response.json(status === 200
       ? { token, target: body, canMove: true, conflicts: [], notice: '移動檢查完畢', ...details }
@@ -285,6 +299,20 @@ async function run() {
   await until(() => !document.querySelector('dialog'), 'Revocation closes the project delete confirmation');
 
   mount(<TeamsPage />, '/teams');
+  await until(() => document.body.textContent?.includes('待接受的子專案') && document.body.textContent.includes('受影響的邀請'), 'Separate team and project invitations');
+  await click('接受');
+  const review = await until(() => document.querySelector('dialog')?.textContent, 'Review access loss before joining');
+  assert(review.includes('無法開啟') && review.includes('專案和白板邀請會取消') && review.includes('不會自動恢復'), 'Review cancellations, lost shares and retained removals');
+  await click('取消');
+  await until(() => !document.querySelector('dialog'), 'Dismiss team join review');
+  assert(!joinReviews.length, 'Cancelling the review preserves both offers');
+  await click('接受');
+  await click('仍要加入');
+  await until(() => !document.body.textContent?.includes('待接受的子專案') && !document.body.textContent?.includes('受影響的邀請'), 'Refresh project inbox after team acceptance');
+  assert(joinReviews[0] === 'project,board,removed,lostShare', 'Acceptance binds the reviewed consequences');
+  await click('接受');
+  await until(() => !document.body.textContent?.includes('一般邀請'), 'An unaffected team invite still takes one click');
+  assert(joinReviews[1] === '' && !document.querySelector('dialog'), 'No extra prompt for an unaffected invite');
   const teamDisclosure = await until(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.team-disclosure'))
     .find(item => item.querySelector('strong')?.textContent === '團隊 101'), 'Missing overview team');
   teamDisclosure.click();

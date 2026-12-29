@@ -7,6 +7,7 @@ import { projectAccess } from '../projectAccess.js';
 import { isValidEmail } from '../registerAccount.js';
 
 import { boardAccessMode } from './boardAccessMode.js';
+import { canInviteToBoard, revokeInvalidBoardInvitations, visibleInvitations } from '../pendingInvitations.js';
 
 export const TEAM_ACCESS = '團隊成員皆可存取';
 const RESTRICTED = '僅限指定成員';
@@ -26,8 +27,8 @@ export function boardInvitationDays(value = '7d') { return invitationDays(value)
 const readRules=async(db,boardId)=>await rows(db,`SELECT r.user_id AS userId,LOWER(u.email) AS email,r.is_allowed,r.role_override AS permission FROM board_member_rules r JOIN user_accounts u ON u.id=r.user_id WHERE r.board_id=? ORDER BY u.email`,[boardId]);
 async function readSharingState(db,board,boardId) {
   const rules=await readRules(db,boardId);
-  const members=[],legacyShares=[];
-  if(!board.teamId)return {rules,members,legacyShares};
+  const members=[],legacyShares=[],projectExclusions=new Set();
+  if(!board.teamId)return {rules,members,legacyShares,projectExclusions};
   const {teamId,projectId=null}=board;
   const candidates=await rows(db,`SELECT u.id AS userId,LOWER(u.email) AS email,m.role AS teamRole,
     pm.role AS projectRole,pm.source AS projectMemberSource,bm.role AS directRole,u.display_name AS name,${avatarSql},
@@ -43,6 +44,7 @@ async function readSharingState(db,board,boardId) {
   for(const candidate of candidates){
     const {userId,email,name,avatar,membershipVersion}=candidate;
     const access=projectAccess({...board,...candidate},userId);
+    if(access.excluded)projectExclusions.add(userId);
     if(!access.canView)continue;
     members.push({userId,email,name,avatar,membershipVersion,teamMember:access.teamMember,
       role:access.accessRole,source:projectId?'project':'team'});
@@ -54,7 +56,7 @@ async function readSharingState(db,board,boardId) {
       if(!old)rules.push({userId,email,is_allowed:1,permission:candidate.directRole});
     }
   }
-  return {rules,members,legacyShares};
+  return {rules,members,legacyShares,projectExclusions};
 }
 // Even a board without overrides must reject an old form after someone leaves and rejoins.
 const version=(board,rules,members)=>createHash('sha256').update(JSON.stringify([
@@ -96,7 +98,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
     return fresh;
   }
   function requireManager(role){
-    if(role!=='owner'&&role!=='editor')fail(403,'只有白板擁有者與內部編輯者可管理分享。');
+    if(!canInviteToBoard(role))fail(403,'只有白板擁有者與內部編輯者可管理分享。');
   }
   async function manager(db,boardId,actor){
     const board=await context(db,boardId,actor.id,accessModeStorage);
@@ -125,7 +127,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       const fresh=await currentActor(db,actor);
       const before=action?await journal?.capture(db,'board',boardId):null;
       const result=await work(db,fresh,before);
-      if(action)await journal?.append(db,{actor:fresh,action,type:'board',id:boardId,before,notices:result.notices,detail:result.auditDetail??{invitationId:result.id??null}});
+      if(action)await journal?.append(db,{actor:fresh,action:result.invalidated?'board.sharing.revoked':action,type:'board',id:boardId,before,notices:result.notices,detail:result.auditDetail??{invitationId:result.id??null}});
       // Audit-only data is never returned to a client.
       delete result.notices;
       if(result.auditDetail)delete result.auditDetail;
@@ -149,7 +151,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
   async function sharing(actor,boardId){
     return transaction(boardId,actor,async(db,a)=>{
     const b=await manager(db,boardId,a);
-    const {rules,members}=await readSharingState(db,b,boardId);
+    const {rules,members,projectExclusions}=await readSharingState(db,b,boardId);
     const revision=version(b,rules,members);
     // A moved personal board may have a different owner from its original creator.
     if (!b.teamId && b.boardOwnerId) {
@@ -165,6 +167,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       WHERE i.board_id=? AND ((i.status='待接受' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3))) OR (i.status='已接受' AND m.user_id IS NOT NULL)) ORDER BY i.created_at DESC`,[boardId]);
     const memberIds = new Set(members.map(member => member.userId));
     const pendingRequests = await requests.listRequests(db,boardId);
+    for(const request of pendingRequests)if(projectExclusions.has(request.userId))request.projectAccessRequired=true;
     const people = [...members, ...pendingRequests];
     const unique = new Map(people.map(({userId,email}) => [userId,{boardId,userId,email}]));
     const subjects = [...unique.values()];
@@ -178,7 +181,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       memberPermissions:visible.filter(r=>r.permission&&(r.permission==='blocked'||b.accessMode!==RESTRICTED||Number(r.is_allowed)===1))
         .map(({userId,email,permission})=>({userId,email,permission})),
       createdByEmail:normalizeShareEmail(b.creatorEmail),creatorId:b.creatorId,members,
-      guests:guests.filter(g=>!memberIds.has(g.userId)),
+        guests:await visibleInvitations(db,'board',guests.filter(g=>!memberIds.has(g.userId)),{boardId,acl}),
       staleRules:rules.filter(r=>r.permission!=='blocked'&&!memberIds.has(r.userId)).map(({userId,email})=>({userId,email}))};
     });
   }
@@ -238,7 +241,8 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       for(const args of prepared)await db.execute('INSERT INTO board_member_rules (board_id,user_id,is_allowed,role_override) VALUES (?,?,?,?)',args);
       if(legacyShares.length)await db.execute(`UPDATE board_members SET revoked_at=CURRENT_TIMESTAMP(3),updated_at=CURRENT_TIMESTAMP(3)
         WHERE board_id=? AND revoked_at IS NULL AND user_id IN (${legacyShares.map(()=>'?').join(',')})`,[boardId,...legacyShares]);
-      return {ok:true,accessMode:mode};
+      const notices=await revokeInvalidBoardInvitations(db,{boardId,acl});
+      return {ok:true,accessMode:mode,notices};
     },'board.rules.changed');
   }
   async function invite(actor,boardId,input){
@@ -251,7 +255,10 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       await recipientAllowed(db,boardId,recipient.id,accessModeStorage);
       await expire(db,boardId,recipient.id);
       if(await one(db,'SELECT 1 FROM board_members WHERE board_id=? AND user_id=? AND revoked_at IS NULL FOR UPDATE',[boardId,recipient.id]))fail(409,'此會員已有白板存取權限。');
-      if(await one(db,`SELECT 1 FROM board_invitations WHERE board_id=? AND invited_user_id=? AND ${live} FOR UPDATE`,[boardId,recipient.id]))fail(409,'已發送邀請，正在等待對方接受。');
+      if(await one(db,`SELECT 1 FROM board_invitations WHERE board_id=? AND invited_user_id=? AND ${live} FOR UPDATE`,[boardId,recipient.id])){
+        const revoked=await revokeInvalidBoardInvitations(db,{boardId,acl,recipientId:recipient.id});
+        if(!revoked.length)fail(409,'已發送邀請，正在等待對方接受。');
+      }
       const id=randomUUID();
       await db.execute(`INSERT INTO board_invitations (id,board_id,invited_user_id,email_snapshot,invited_by_user_id,role,status,origin,created_at,expires_at,pending_slot)
         VALUES (?,?,?,?,?,?,'待接受','live',CURRENT_TIMESTAMP(3),DATE_ADD(CURRENT_TIMESTAMP(3),INTERVAL ? DAY),1)`,[id,boardId,recipient.id,normalizeShareEmail(recipient.email),a.id,role,days]);
@@ -259,7 +266,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
     },'board.invitation.created');
   }
   async function inbox(actor){
-    return rows(pool,`SELECT i.id,i.board_id AS boardId,b.name AS boardName,i.email_snapshot AS email,i.role AS permission,i.status,i.expires_at AS expiresAt,
+    const items=await rows(pool,`SELECT i.id,i.board_id AS boardId,b.name AS boardName,i.email_snapshot AS email,i.role AS permission,i.status,i.expires_at AS expiresAt,
       i.created_at AS createdAt,u.display_name AS inviterName,
       CASE WHEN pm.source='external' AND pm.role IN ('檢視者','編輯者') THEN p.name END AS projectName,
       ${avatarSql}
@@ -268,16 +275,19 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       LEFT JOIN project_members pm ON pm.project_id=p.id AND pm.user_id=i.invited_user_id
       WHERE i.invited_user_id=? AND i.email_snapshot=? AND b.deleted_at IS NULL
       AND i.status='待接受' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) ORDER BY i.created_at DESC`,[actor.id,normalizeShareEmail(actor.email)]);
+    return visibleInvitations(pool,'board',items,{inboxId:actor.id,acl});
   }
   async function respond(actor,id,accept,expectedRole){
     const candidate=await one(pool,'SELECT board_id FROM board_invitations WHERE id=? AND invited_user_id=?',[id,actor.id]);
     if(!candidate)fail(404,'找不到有效邀請。');
     const boardId=candidate.board_id;
-    return transaction(boardId,actor,async(db,a)=>{
+    const result=await transaction(boardId,actor,async(db,a)=>{
       const invite=await one(db,`SELECT * FROM board_invitations WHERE id=? AND board_id=? AND invited_user_id=? AND email_snapshot=? AND ${live} FOR UPDATE`,[id,boardId,a.id,normalizeShareEmail(a.email)]);
       if(!invite)fail(404,'邀請不存在、已處理或已逾期。');
       if(expectedRole!==undefined&&expectedRole!==invite.role)fail(409,'邀請權限已變更，請重新確認。');
       if(!accept){const [result]=await db.execute(`UPDATE board_invitations SET status='已拒絕',pending_slot=NULL,responded_at=CURRENT_TIMESTAMP(3) WHERE id=? AND ${live}`,[id]);if(!result.affectedRows)fail(404,'邀請已逾期。');return {ok:true,boardId,auditDetail:{invitationId:id,userId:a.id,role:invite.role}};}
+      const revoked=await revokeInvalidBoardInvitations(db,{boardId,acl,recipientId:a.id});
+      if(revoked.length)return {invalidated:true,auditDetail:{invitationId:id,reason:'inviter_access_lost'}};
       await recipientAllowed(db,boardId,a.id,accessModeStorage);
       const account=await one(db,`SELECT u.id,u.email,(${teamVerifiedEmailSql}) AS verified FROM user_accounts u WHERE u.id=? FOR UPDATE`,[a.id]);
       if(!account||normalizeShareEmail(account.email)!==invite.email_snapshot)fail(403,'受邀會員 Email 已變更。');
@@ -289,6 +299,8 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
         VALUES (?,?,?,?,CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3),NULL) ON DUPLICATE KEY UPDATE source_invitation_id=VALUES(source_invitation_id),role=VALUES(role),granted_at=VALUES(granted_at),updated_at=VALUES(updated_at),revoked_at=NULL`,[boardId,a.id,id,validRole(invite.role)]);
       return {ok:true,boardId,auditDetail:{invitationId:id,userId:a.id,role:invite.role,verificationDeferred:deferred}};
     },accept?'board.invitation.accepted':'board.invitation.rejected');
+    if(result.invalidated)fail(409,'邀請者已失去白板分享權限，請重新取得邀請。');
+    return result;
   }
   async function change(actor,boardId,id,role,remove,expectedStatus,expectedRole){
     if(typeof id!=='string'||!id)fail(400,'請指定邀請 ID。');
