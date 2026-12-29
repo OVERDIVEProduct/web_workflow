@@ -647,7 +647,7 @@
 :root[data-theme="dark"] .editor-dock button:hover:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"]) img { filter: brightness(0) invert(1); }
 :root[data-theme="dark"] .editor-dock button:disabled img { filter: brightness(0) invert(.48); }
 .editor-dock-divider { width: 1px; height: 28px; flex-shrink: 0; background: #e8e8ed; margin: 0 5px; }
-.editor-canvas-controls:not(.config-open) { bottom: 96px !important; }
+.editor-canvas-controls { bottom: 96px !important; }
 .editor-canvas-minimap { bottom: 96px !important; width: 140px !important; height: 90px !important; }
 .editor-avatars { display: flex; align-items: center; }
 .editor-avatar { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; margin-right: -8px; }
@@ -881,9 +881,6 @@
 .template-card:disabled,
 .editor-durability-status button:disabled { opacity: .45; cursor: not-allowed; }
 .react-flow__edge .react-flow__edge-text { font-size: 12px; }
-
-/* Keep the existing lock accessible while the full-screen settings dialog is open. */
-.editor-canvas-controls.config-open { position: fixed; z-index: 1; background: white; }
 
 /* General editor controls; px and color geometry is retained. */
 .editor-tool-search, .editor-invite-notice input, .template-group-panel input, .annotation-panel select { border-radius: 4px; }
