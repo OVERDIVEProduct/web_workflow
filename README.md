@@ -1,11 +1,5 @@
 # OVERDRIVE－視覺化工作流程與多人協作白板平台
 
-登入／註冊頻率限制、可信代理與安全事件設定，請見 [API 安全設定](apps/api/README.md#登入與註冊安全--authentication-security)。
-
-登入與帳號修改、其他寫入 API 的 Origin 規則、OAuth／付款通知例外及驗收方式，請見 [CSRF 防護與路由盤點](docs/csrf-protection.md)。
-
-正式 HTTPS、本機 HTTP 與 Cloudflare／Docker 的 Cookie 設定及驗收，請見 [Cookie 安全設定](docs/cookie-security.md)。
-
 ![React](https://img.shields.io/badge/React-19-149ECA?style=flat-square&labelColor=555555)
 ![TypeScript](https://img.shields.io/badge/TypeScript-6-3178C6?style=flat-square&labelColor=555555)
 ![Vite](https://img.shields.io/badge/Vite-8-646CFF?style=flat-square&labelColor=555555)
@@ -86,17 +80,6 @@
 
 ---
 
-## 專案成員
-
-| 成員名稱 | GitHub | 負責內容 |
-| --- | --- | --- |
-| 待補 | 待補 | 待補 |
-| 待補 | 待補 | 待補 |
-| 待補 | 待補 | 待補 |
-| 待補 | 待補 | 待補 |
-
----
-
 ## OVERDRIVE 使用方式
 
 1. **註冊並登入帳號**：進入自己的工作空間。
@@ -108,7 +91,20 @@
 
 ---
 
-## OVERDRIVE 提供
+### Demo 測試帳號
+以下提供五組 Demo 帳號，歡迎體驗 OVERDRIVE 的多人協作、團隊管理與白板權限功能。
+
+| 編號 | 姓名 | 帳號 | 展示角色 |
+| --- | --- | --- | --- |
+| A | 林若晴 | demo@od.test | 擁有者 |
+| B | 林子維 | edit@od.test | 編輯者 |
+| C | 許子涵 | view@od.test | 檢視者 |
+| D | 王浩然 | member@od.test | 跨團隊成員 |
+| E | 陳思妤 | guest@od.test | 外部會員 |
+
+**五組帳號的測試密碼皆為：`A123456789b`**
+
+歡迎切換不同帳號，體驗各角色的操作權限與協作流程。
 
 ### 核心功能
 
