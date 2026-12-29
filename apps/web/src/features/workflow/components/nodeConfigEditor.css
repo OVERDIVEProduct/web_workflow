@@ -62,8 +62,9 @@
   color: #8995a6;
 }
 .nce-title strong, .nce-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nce-top-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 20px; }
-.nce-top .nce-execute { justify-content: center; width: 125px; height: 37px; padding: 0 16px; font: 400 14px var(--font-chinese); letter-spacing: .12em; white-space: nowrap; }
+.nce-top-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; white-space: nowrap; }
+.nce-top-actions .ns-status { flex: 0 0 auto; }
+.nce-top .nce-execute { justify-content: center; flex: 0 0 auto; width: max-content; min-width: 160px; height: 37px; padding: 0 16px; font: 400 14px var(--font-chinese); letter-spacing: .08em; white-space: nowrap; }
 .nce-save {
   background: #285ed6;
   border: 1px solid #285ed6;
@@ -868,6 +869,8 @@
 /* V3.2 condition controls: scoped to Filter/IF. */
 .nce-condition-stack { display: flex; flex-direction: column; gap: 12px; }
 .nce-condition-stack .nce-condition-operand { margin-bottom: 0; }
+.nce-condition-operand .nce-value-head { min-width: 0; flex-wrap: wrap; }
+.nce-condition-operand .nce-value-head > label { min-width: 0; overflow-wrap: anywhere; }
 .nce-condition-modes { display: inline-flex; gap: 2px; flex-wrap: wrap; }
 .nce-condition-modes button { border: 1px solid transparent; background: transparent; color: #64748b; padding: 3px 6px; border-radius: 4px; font: inherit; font-size: 11px; cursor: pointer; }
 .nce-condition-modes button[aria-pressed="true"] { background: #f5f5f5; border-color: #dbdbe0; color: #444445; }

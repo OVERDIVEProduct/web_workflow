@@ -75,8 +75,8 @@ export default function NodeConfigParametersPanel(props: Props) {
         <img src="/images/editor/node-discord.svg" width={22} height={22} alt="" />
         {t(language, "nodeDiscord")}
       </div> : <div className="nce-tabs">
-        <button className={tab === "Parameters" ? "active" : ""} onClick={() => onTabChange("Parameters")}>Parameters</button>
-        <button className={tab === "Settings" ? "active" : ""} onClick={() => onTabChange("Settings")}>Settings</button>
+        <button className={tab === "Parameters" ? "active" : ""} onClick={() => onTabChange("Parameters")}>{t(language, "workflowParameters")}</button>
+        <button className={tab === "Settings" ? "active" : ""} onClick={() => onTabChange("Settings")}>{t(language, "workflowSettings")}</button>
         {kind !== "httpRequest" && (
           <button className="nce-advanced" onClick={onToggleAdvanced}>
             <Braces size={15} />

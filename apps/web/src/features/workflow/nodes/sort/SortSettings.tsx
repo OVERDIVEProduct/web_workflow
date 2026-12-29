@@ -1,6 +1,8 @@
 import { useState } from "react";
 import MappingTarget from "../shared/MappingTarget";
 import { Plus, Trash2 } from "lucide-react";
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 
 type Config = Record<string, unknown>;
 type SortRow = { field: string; direction: string };
@@ -14,6 +16,7 @@ export default function SortSettings({
   config: Config;
   onChange: (p: Config) => void;
 }) {
+  const { language } = usePreferences();
   const [rowEpoch, setRowEpoch] = useState(0);
   const fields: SortRow[] = Array.isArray(config.fields)
     ? (config.fields as SortRow[])
@@ -27,16 +30,16 @@ export default function SortSettings({
   return (
     <>
       <div className="nce-section-head">
-        <h3>Sort by</h3>
-        <span>由上往下依序排序</span>
+        <h3>{t(language, "workflowSortBy")}</h3>
+        <span>{t(language, "workflowSortOrderHint")}</span>
       </div>
       {fields.map((f, i) => (
         <div className="nce-row nce-sort" key={`${rowEpoch}:${i}`}>
           <div className="nce-control nce-grow">
-            <label>欄位路徑</label>
-            <MappingTarget label="排序欄位" kind="path" clearValue={()=>""} value={f.field} fromMapping={m => String(m.value)} onChange={field => setFields(fields.map((x,j) => i===j ? {...x,field}:x))}>
+            <label>{t(language, "workflowSortFieldPath")}</label>
+            <MappingTarget label={t(language, "workflowSortFieldPath")} kind="path" clearValue={()=>""} value={f.field} fromMapping={m => String(m.value)} onChange={field => setFields(fields.map((x,j) => i===j ? {...x,field}:x))}>
             <input
-              aria-label="排序欄位" placeholder="例如 price"
+              aria-label={t(language, "workflowSortFieldPath")} placeholder={language === "zh-TW" ? "例如 price" : "e.g. price"}
               value={f.field}
               onChange={(e) =>
                 setFields(
@@ -49,7 +52,7 @@ export default function SortSettings({
             </MappingTarget>
           </div>
           <div className="nce-control">
-            <label>排序方向</label>
+            <label>{t(language, "workflowSortDirection")}</label>
             <select
               value={f.direction}
               onChange={(e) =>
@@ -60,13 +63,13 @@ export default function SortSettings({
                 )
               }
             >
-              <option value="asc">升冪 A → Z</option>
-              <option value="desc">降冪 Z → A</option>
+              <option value="asc">{t(language, "workflowSortAscending")}</option>
+              <option value="desc">{t(language, "workflowSortDescending")}</option>
             </select>
           </div>
           <button
             className="nce-icon-button"
-            aria-label="刪除此排序欄位"
+            aria-label={language === "zh-TW" ? "刪除此排序欄位" : "Delete this sort field"}
             disabled={fields.length === 1}
             onClick={() => {setRowEpoch(v=>v+1);setFields(fields.filter((_, j) => i !== j));}}
           >
@@ -78,7 +81,7 @@ export default function SortSettings({
         className="nce-add"
         onClick={() => setFields([...fields, emptySort()])}
       >
-        <Plus size={15} /> 新增排序欄位
+        <Plus size={15} /> {t(language, "workflowSortAddField")}
       </button>
     </>
   );

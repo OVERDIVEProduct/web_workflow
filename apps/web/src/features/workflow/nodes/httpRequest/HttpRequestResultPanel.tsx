@@ -3,8 +3,11 @@ import { AlertTriangle, CheckCircle2, Code2, Copy, Search } from "lucide-react";
 import Checkbox from "../../../../components/ui/Checkbox";
 import type { Outcome, OutputTab } from "./httpRequestTypes";
 import { asRows, valueText } from "./httpRequestUtils";
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 
 export default function HttpRequestResultPanel({ result, status, error, context, resetToken }: { result: Outcome | null; status: "idle" | "running" | "success" | "failed" | "cancelled"; error: string; context: Record<string, unknown>; resetToken: number }) {
+  const { language } = usePreferences();
   const [outputTab, setOutputTab] = useState<OutputTab>("Table");
   const [search, setSearch] = useState("");
   const [page, setPage] = useState(1);
@@ -45,7 +48,7 @@ export default function HttpRequestResultPanel({ result, status, error, context,
             <div className="pagination"><button disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>‹</button><span>{page} / {pageCount}</span><button disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>›</button><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>{[25, 50, 100].map((size) => <option key={size}>{size}</option>)}</select></div>
           </> : outputTab === "Schema" ? <div className="schema-list">{columns.map((column) => <div className="schema-row" key={column}><b>{column}</b><span>{Array.isArray(filteredRows[0]?.[column]) ? "array" : typeof filteredRows[0]?.[column]}</span><small>{valueText(filteredRows[0]?.[column])}</small></div>)}</div> : <div className="json-output"><button className="copy" onClick={() => void navigator.clipboard.writeText(JSON.stringify(filteredRows, null, 2))}><Copy size={14} /> Copy</button><pre>{JSON.stringify(filteredRows, null, 2)}</pre></div>}
         </> : <pre className="raw-output">{result.type === "text" ? String(result.data) : "（空回應）"}</pre>}
-        <details className="details"><summary>Response Headers</summary><pre>{JSON.stringify(result.headers, null, 2)}</pre></details>
+        <details className="details"><summary>{t(language, "workflowResponseHeaders")}</summary><pre>{JSON.stringify(result.headers, null, 2)}</pre></details>
       </>}
     </div>
   </section>;
