@@ -7,8 +7,7 @@ import { MysqlCommentRepository } from '../apps/api/src/boardModules/mysqlCommen
 import { MysqlCommentProjectionState } from '../apps/api/src/boardModules/mysqlCommentProjectionState.js';
 import { boardAccessMode } from '../apps/api/src/boardModules/boardAccessMode.js';
 import { boardModuleRegistry, MysqlBoardRepository, MysqlYjsRepository, splitReactFlowBoardGraph } from '../apps/api/src/boardModules/index.js';
-import { runWorkflow } from '../apps/worker/src/engine.js';
-import { demoStations } from './demo-graphs.js';
+import { checkDispatch } from './demo-graphs.js';
 import { demoSnapshot } from './demo-comments.js';
 import { demoBoards, demoMembers, demoProjects, demoTeams } from './demo-workspace.js';
 import { checkAutomation } from './demo-automation.js';
@@ -50,26 +49,6 @@ export async function addBoard(db, repository, board, users) {
   const saved = await new MysqlCommentRepository().applyChanges(db, id, [], comments, { verifiedAuthors });
   assert.equal(saved.inserted, board.threads.length * 2);
   await new MysqlCommentProjectionState().activate(db, id, { boardRevision: revision, throughUpdateSeq: 0 });
-}
-
-async function checkFlow(board, graph) {
-  // The preflight must never fetch real data, including when someone edits a stored URL.
-  const expected = board.graph();
-  const http = expected.nodes.find(node => node.type === 'httpRequest');
-  let requests = 0;
-  const run = await runWorkflow({ id: board.id, ...graph }, {
-    triggerId: 'trigger',
-    fetchImpl: async (url, options) => {
-      requests++;
-      assert.equal(options.method, 'GET');
-      assert.ok(http && url.href === http.data.config.url, 'Demo HTTP 網址已變更。');
-      return Response.json(demoStations);
-    },
-  });
-  const outputId = graph.nodes.find(node => node.type === 'output')?.id;
-  const output = run.nodeRuns.find(step => step.nodeId === outputId);
-  assert.ok(run.status === 'success' && requests === (http ? 1 : 0) && output, board.name + ' 無法完成預期流程。');
-  assert.deepEqual(output.inputItems.map(({ json }) => json.可借車輛), [24, 19, 15, 11, 7], board.name + ' 排行結果不符。');
 }
 
 async function createAccounts(db, users, password) {
@@ -125,9 +104,11 @@ async function createWorkspace(db, repository, users, upgrade) {
 // Identity and scope must match before supplementing a legacy workspace. Renamed
 // boards, custom contents, invitation decisions and board-specific ACLs are user data.
 async function verifyWorkspace(db, users, legacy) {
+  const teams = [], projects = [];
   for (const team of demoTeams.slice(0, legacy ? 1 : undefined)) {
-    const [[row]] = await db.execute('SELECT owner_user_id AS owner FROM teams WHERE id=?', [team.id]);
+    const [[row]] = await db.execute('SELECT owner_user_id AS owner,name FROM teams WHERE id=?', [team.id]);
     assert.ok(row?.owner === users[team.owner].id, team.name + ' 擁有者不符 / Unexpected team owner');
+    teams.push(row.name);
     const [roles] = await db.execute('SELECT user_id,role FROM team_members WHERE team_id=?', [team.id]);
     for (const [index, role] of team.roles.entries()) {
       if (role) assert.ok(roles.some(r => r.user_id === users[index].id && r.role === role),
@@ -135,9 +116,10 @@ async function verifyWorkspace(db, users, legacy) {
     }
   }
   for (const project of demoProjects.slice(0, legacy ? 1 : undefined)) {
-    const [[row]] = await db.execute("SELECT id FROM projects WHERE id=? AND team_id=? AND owner_user_id=? AND visibility='Public'",
+    const [[row]] = await db.execute("SELECT name FROM projects WHERE id=? AND team_id=? AND owner_user_id=? AND visibility='Public'",
       [project.id, project.team.id, users[project.team.owner].id]);
     assert.ok(row, project.name + ' 專案歸屬或公開範圍已變更 / Project scope changed');
+    projects.push(row.name);
   }
   const boards = [];
   for (const board of demoBoards) {
@@ -154,15 +136,16 @@ async function verifyWorkspace(db, users, legacy) {
     assert.ok(stored, board.name + ' 白板已移動、刪除或內容不完整。 / Board moved, deleted or incomplete.');
     boards.push({name: stored.name, path: '/workflows/' + board.id});
   }
-  return boards;
+  return { teams, projects, boards };
 }
 
-async function verifyBoards(db, repository, users, added, upgrade) {
+async function verifyBoards(db, repository, users, added, upgrade, storedBoards) {
   const acl = createTeamBoardAclAdapter(db);
   const warnings = [];
   let verifiedWorkflows = 0;
   let guestEditor = false;
-  for (const board of demoBoards) {
+  for (const [index, board] of demoBoards.entries()) {
+    const name = storedBoards[index].name;
     const team = board.project?.team;
     const expected = users.map((_, i) => {
       if (!team) return i === 0 ? 'owner' : null;
@@ -175,7 +158,7 @@ async function verifyBoards(db, repository, users, added, upgrade) {
     if (added.includes(board)) {
       assert.deepEqual(roles, expected, board.name + ' 的成員權限不符。');
     } else if (expected.some((role, i) => role && role !== 'guest-editor' && roles[i] !== role)) {
-      warnings.push(board.name + ' 的示範角色已變更，保留目前權限。 / Board roles changed and preserved.');
+      warnings.push(name + ' 的示範角色已變更，保留目前權限。 / Board roles changed and preserved.');
     }
     if (['discussion', 'research'].includes(board.key) && roles[3] === 'guest-editor') guestEditor = true;
 
@@ -184,11 +167,11 @@ async function verifyBoards(db, repository, users, added, upgrade) {
     // Only run known fixture graphs. Never execute user-edited workflow commands during import.
     if (!isDeepStrictEqual(data, splitReactFlowBoardGraph(board.graph()).workflow)) {
       assert.ok(!added.includes(board), board.name + ' 新增的流程資料不符 / Stored workflow mismatch');
-      warnings.push(board.name + ' 與預設流程不同，已保留並跳過試跑。 / Custom workflow preserved, test skipped.');
+      warnings.push(name + ' 與預設流程不同，已保留並跳過試跑。 / Custom workflow preserved, test skipped.');
       continue;
     }
     if (board.automation) await checkAutomation(board.key, data);
-    else await checkFlow(board, data);
+    else await checkDispatch(board.key, data);
     verifiedWorkflows++;
   }
   if (!guestEditor) warnings.push('D 的跨團隊白板編輯權限已變更，未重新授權。 / Guest editor access changed and preserved.');
@@ -237,10 +220,10 @@ export async function prepareDemo(db, password, checkOnly) {
   }
 
   const users = await readAccounts(db, password, demoMembers);
-  const boards = await verifyWorkspace(db, users, false);
-  const checks = await verifyBoards(db, repository, users, added, legacy);
+  const workspace = await verifyWorkspace(db, users, false);
+  const checks = await verifyBoards(db, repository, users, added, legacy, workspace.boards);
   return {
     status, ...checks, members: users.map(({ email, displayName, role }) => ({ email, displayName, role })),
-    teams: demoTeams.map(t => t.name), projects: demoProjects.map(p => p.name), boards,
+    ...workspace,
   };
 }

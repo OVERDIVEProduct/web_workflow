@@ -1,0 +1,8 @@
+{
+  "periods": [
+    {"tripId": "YL-0515", "day": 1, "town": "五結鄉", "activity": "傳藝園區", "startTime": "2027-05-15T09:00:00+08:00", "endTime": "2027-05-15T12:00:00+08:00", "pop": 20, "source": "模擬預報"},
+    {"tripId": "YL-0515", "day": 1, "town": "羅東鎮", "activity": "羅東夜市", "startTime": "2027-05-15T18:00:00+08:00", "endTime": "2027-05-15T21:00:00+08:00", "pop": 40, "source": "模擬預報"},
+    {"tripId": "YL-0515", "day": 2, "town": "冬山鄉", "activity": "上午果園導覽", "startTime": "2027-05-16T09:00:00+08:00", "endTime": "2027-05-16T12:00:00+08:00", "pop": 60, "source": "模擬預報"},
+    {"tripId": "YL-0515", "day": 2, "town": "冬山鄉", "activity": "梅花湖散步", "startTime": "2027-05-16T12:00:00+08:00", "endTime": "2027-05-16T15:00:00+08:00", "pop": 80, "source": "模擬預報"}
+  ]
+}
