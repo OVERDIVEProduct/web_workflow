@@ -11,6 +11,8 @@ import { ConditionFieldMapping, type InputFieldReference } from "./conditionFiel
 import { chooseConditionOperator, defaultLiteral, emptyOperandHistory, formatFieldExpression, mapConditionLeft, operandFromFieldReference, parseConditionExpression, parseFixedValue, rememberOperand, sampleOperand, travelOperandHistory } from "./conditionInput";
 
 import { literalMatches, operandFromMapping, parsePastedOperand, valueType } from "./smartOperandInput";
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 
 const labels: Record<ConditionType, string> = {
   string: "文字", number: "數字", dateTime: "日期與時間",
@@ -33,6 +35,7 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
   onChange: (operand: OperandDraft) => void;
   onReference: (reference: InputFieldReference) => void;
 }) {
+  const { language } = usePreferences();
   const mapping = useContext(ConditionFieldMapping);
   const [editingText, setEditingText] = useState<string | null>(null);
   const history = useRef(emptyOperandHistory());
@@ -131,7 +134,7 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
         {/* Native text controls may consume a drop; use a dedicated hit surface
             only for an active internal mapping drag. Normal editing stays untouched. */}
         <span className="nce-condition-drop-surface" aria-hidden={!mapping?.dragging} title={mapping?.dragHint ?? undefined}>
-          {mapping?.dragHint && <span>放開：{mapping.dragHint}</span>}
+          {mapping?.dragHint && <span>{language === "zh-TW" ? "放開：" : "Drop: "}{mapping.dragHint}</span>}
         </span>
         <input ref={inputRef} aria-label={label} aria-invalid={invalid || undefined}
           className={`nce-field-control${!fixed ? " nce-condition-expression" : ""}`}
@@ -143,7 +146,7 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
           }} onBlur={() => setEditingText(null)}
           spellCheck={false} placeholder={fixed ? (literalType === "dateTime" ? "2026-12-02T00:00:00Z" : literalType === "boolean" ? "true / false" : "輸入或貼上比較值") : "拖入 Key，或貼上 {{$json.price}}"} />
         {fixed && literalType === "boolean" && <datalist id={booleanOptionsId}><option value="true"/><option value="false"/></datalist>}
-        <button type="button" className="nce-icon-button nce-condition-clear" aria-label={`清除${label}`} title={`清除${label}`}
+        <button type="button" className="nce-icon-button nce-condition-clear" aria-label={`${t(language, "workflowClear")}${label}`} title={`${t(language, "workflowClear")}${label}`}
           disabled={displayed === ""} onClick={clear}><X size={16} aria-hidden="true" /></button>
       </div>
       {literalMismatch && operand.kind === "literal" && <small role="status" className="nce-error">固定值型別為 {valueType(operand.value)}，比較型別為 {expected}。原值已保留；請確認比較方式或自動轉換型別。</small>}
@@ -161,6 +164,7 @@ export function TypedConditionEditor({ config, onChange }: {
   config: ConditionForm;
   onChange: (patch: Partial<ConditionForm>) => void;
 }) {
+  const { language } = usePreferences();
   const { conditions } = config;
   // Local keys keep input/history state attached to its own rule after deletion.
   const nextKey = useRef(0);
@@ -169,8 +173,8 @@ export function TypedConditionEditor({ config, onChange }: {
     onChange({ conditions: conditions.map((current, i) => i === index ? rule : current) });
   return (
     <>
-      <div className="nce-section-head"><h3>條件</h3><span>逐筆判斷輸入資料</span></div>
-      <small className="nce-condition-preview">整欄貼上會自動辨識 Fixed／Expression；選取部分文字貼上則保留編輯模式。</small>
+      <div className="nce-section-head"><h3>{t(language, "workflowConditions")}</h3><span>{t(language, "workflowEvaluateEachInputItem")}</span></div>
+      <small className="nce-condition-preview">{t(language, "workflowConditionPasteHelp")}</small>
       {conditions.map((rule, index) => {
         const operators = rule.type && Object.hasOwn(conditionOperators, rule.type)
           ? conditionOperators[rule.type] : undefined;
@@ -182,25 +186,25 @@ export function TypedConditionEditor({ config, onChange }: {
               <option value="and">AND — 全部符合</option><option value="or">OR — 任一符合</option>
             </select></div>}
             <div className="nce-condition-stack">
-              <OperandInput label={`條件 ${index + 1} 左值`} operand={rule.left}
+              <OperandInput label={t(language, "workflowConditionLeft", { number: index + 1 })} operand={rule.left}
                 expected={rule.operator === "exists" || rule.operator === "notExists" ? "any" : rule.type || "string"}
                 onChange={(left) => changeRule(index, { ...rule, left })}
                 onReference={reference => changeRule(index, mapConditionLeft(rule, reference))} />
               <div className="nce-row">
                 <div className="nce-control nce-grow">
-                  <label>資料型別與比較方式</label>
+              <label>{t(language, "workflowConditionTypeAndComparison")}</label>
                   <select className="nce-field-control" aria-label={`條件 ${index + 1} 比較方式`} value={rule.type && rule.operator && operators && Object.hasOwn(operators, rule.operator) ? `${rule.type}:${rule.operator}` : ""}
                     onChange={e => { const [type, operator] = e.target.value.split(":"); changeRule(index, chooseConditionOperator(rule, type as ConditionType, operator)); }}>
                     <option value="" disabled>選擇比較方式</option>
-                    {Object.entries(labels).map(([type, label]) => <optgroup key={type} label={label}>
-                      {Object.keys(conditionOperators[type as ConditionType]).map(op => <option key={op} value={`${type}:${op}`}>{label} · {operatorLabels[op]}</option>)}
+                    {Object.entries(labels).map(([type]) => <optgroup key={type} label={type === "string" ? t(language, "workflowConditionString") : labels[type as ConditionType]}>
+                      {Object.keys(conditionOperators[type as ConditionType]).map(op => <option key={op} value={`${type}:${op}`}>{type === "string" ? t(language, "workflowConditionString") : labels[type as ConditionType]} · {type === "string" && op === "eq" ? t(language, "workflowConditionEquals") : operatorLabels[op]}</option>)}
                     </optgroup>)}
                   </select>
                 </div>
                 <button type="button" className="nce-icon-button" aria-label={`刪除條件 ${index + 1}`}
                   disabled={conditions.length <= 1} onClick={() => { setRuleKeys(keys => keys.filter((_, i) => i !== index)); onChange({ conditions: conditions.filter((_, i) => i !== index) }); }}><Trash2 size={16} /></button>
               </div>
-              {expected && rule.right && <OperandInput label={`條件 ${index + 1} 右值`} operand={rule.right}
+              {expected && rule.right && <OperandInput label={t(language, "workflowConditionRight", { number: index + 1 })} operand={rule.right}
                 expected={expected} onChange={(right) => changeRule(index, { ...rule, right })}
                 onReference={reference => changeRule(index, { ...rule, right: operandFromFieldReference(reference) })} />}
             </div>
@@ -211,11 +215,11 @@ export function TypedConditionEditor({ config, onChange }: {
         const key = nextKey.current++;
         setRuleKeys(keys => [...keys, key]);
         onChange({ conditions: [...conditions, { type: "string", operator: "exists", left: { kind: "path", segments: [] } }] });
-      }}><Plus size={15} /> 新增條件</button>
+      }}><Plus size={15} /> {t(language, "workflowConditionAdd")}</button>
       <label className="nce-check"><Checkbox checked={config.typeValidation === "loose"}
-        onChange={(e) => onChange({ typeValidation: e.target.checked ? "loose" : "strict" })} /> 自動轉換型別</label>
+        onChange={(e) => onChange({ typeValidation: e.target.checked ? "loose" : "strict" })} /> {t(language, "workflowConditionConvertTypes")}</label>
       <label className="nce-check"><Checkbox checked={config.ignoreCase}
-        onChange={(e) => onChange({ ignoreCase: e.target.checked })} /> 忽略大小寫</label>
+        onChange={(e) => onChange({ ignoreCase: e.target.checked })} /> {t(language, "workflowConditionIgnoreCase")}</label>
     </>
   );
 }

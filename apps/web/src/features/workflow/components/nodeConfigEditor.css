@@ -62,8 +62,9 @@
   color: #8995a6;
 }
 .nce-title strong, .nce-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.nce-top-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 20px; }
-.nce-top .nce-execute { justify-content: center; width: 125px; height: 37px; padding: 0 16px; font: 400 14px var(--font-chinese); letter-spacing: .12em; white-space: nowrap; }
+.nce-top-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; white-space: nowrap; }
+.nce-top-actions .ns-status { flex: 0 0 auto; }
+.nce-top .nce-execute { justify-content: center; flex: 0 0 auto; width: max-content; min-width: 160px; height: 37px; padding: 0 16px; font: 400 14px var(--font-chinese); letter-spacing: .08em; white-space: nowrap; }
 .nce-save {
   background: #285ed6;
   border: 1px solid #285ed6;

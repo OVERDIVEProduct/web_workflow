@@ -78,7 +78,7 @@ export default function NodeConfigInputPanel(props: Props) {
         </>}
       </div>
       {sourceId && <p className="nce-viewer-context">{t(language, props.preview ? "upstreamPreview" : "browseUpstream")}{sourceRun ? ` · ${sourceRun.id.slice(0, 8)}` : ""}{activePort ? ` · ${portLabel(activePort)}` : ""}</p>}
-      {!sourceId && currentRun && <p className="nce-viewer-context" title={currentRun.sourceEdgeId || undefined}>實際 INPUT · {actualRunIsStep ? "獨立 Step" : actualEdge ? `${nodeLabels[actualEdge.source] || actualEdge.source} · ${portLabel(actualEdge.sourceHandle || "main")}` : "此 Node Run 的輸入"}{currentRun.sourceNodeRunId ? ` · ${currentRun.sourceNodeRunId.slice(0, 8)}` : ""}</p>}
+      {!sourceId && currentRun && <p className="nce-viewer-context" title={currentRun.sourceEdgeId || undefined}>{t(language, "workflowActualInput")} · {actualRunIsStep ? t(language, "workflowInputActualStep") : actualEdge ? `${nodeLabels[actualEdge.source] || actualEdge.source} · ${portLabel(actualEdge.sourceHandle || "main")}` : t(language, "workflowInputNodeRun")}{currentRun.sourceNodeRunId ? ` · ${currentRun.sourceNodeRunId.slice(0, 8)}` : ""}</p>}
       {inputStale && <p className="nce-viewer-stale" role="status">{t(language, "workflowStaleInput")}</p>}
       {mockMode ? <textarea className="ns-mock nce-field-control" readOnly={readOnly} spellCheck={false} aria-label={language === "zh-TW" ? "測試輸入 JSON" : "Test input JSON"} value={mockText} onChange={(event) => onMockTextChange(event.target.value)} /> : <NodeDataViewer
         key={datasetKey}
