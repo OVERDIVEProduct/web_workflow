@@ -591,7 +591,7 @@ test("comment readiness, journal cutover and writes use the locked collaboration
       return true;
     },
   });
-  assert.deepEqual(actions, ["board:edit", "board:delete"]);
+  assert.deepEqual(actions, ["board:edit", "board:manage"]);
   assert.deepEqual(events.splice(0), ["lock", "dedupe", "state", "journal", "project", "comments"]);
   assert.equal(repository.boards.get(id).revision, 5);
   await assert.rejects(write(2), { code: "COLLABORATIVE_WRITE_REQUIRED" });

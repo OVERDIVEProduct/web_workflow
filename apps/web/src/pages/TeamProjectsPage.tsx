@@ -32,11 +32,15 @@ export default function TeamProjectsPage() {
   const [sort, setSort] = useState(initial?.sort ?? 'newest');
   const [list, setList] = useState(initial?.list ?? true);
   const [page, setPage] = useState(initial?.page ?? 1);
-  const [deleteProject, setDeleteProject] = useState<Project | null>(null);
+  const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
   const team = data.teams.find(item => item.id === teamId);
 
   const allProjects = useMemo(() => data.projects.filter(project => project.teamId === teamId)
     .sort((a, b) => sortProjects(a, b, sort)), [data.projects, sort, teamId]);
+  const deleteProject = allProjects.find(project => project.id === deleteProjectId && project.canDelete === true);
+  useEffect(() => {
+    if (deleteProjectId && !deleteProject) setDeleteProjectId(null);
+  }, [deleteProjectId, deleteProject]);
 
   function accessFor(project: Project) {
     return {canManage:project.canManage===true,canView:true};
@@ -76,7 +80,7 @@ export default function TeamProjectsPage() {
   async function removeProject() {
     if (!deleteProject) return;
     await mutateProject(`/api/projects/${encodeURIComponent(deleteProject.id)}`,'DELETE');
-    setDeleteProject(null);
+    setDeleteProjectId(null);
   }
 
   if (!team && (loading||error)) return <div className="page-container"><p role="status">{error||t(language, 'loadingTeams')}</p></div>;
@@ -136,7 +140,7 @@ export default function TeamProjectsPage() {
               <FloatingMenu key={location.key + ':' + currentPage} label={t(language, 'teamMoreOptions', { name: project.name })} items={[
                 ...(project.canManageMembers ? [{ label: t(language, 'memberManagement'), icon: 'members' as const, onSelect: () => navigateProject(ROUTES.projectMembers(project.id)) }] : []),
                 { label: t(language, 'projectEdit'), icon: 'edit', onSelect: () => navigateProject(ROUTES.projectEdit(project.id)) },
-                { label: t(language, 'deleteProject'), icon: 'trash', onSelect: () => setDeleteProject(project) },
+                ...(project.canDelete === true ? [{ label: t(language, 'deleteProject'), icon: 'trash' as const, onSelect: () => setDeleteProjectId(project.id) }] : []),
               ]} />
             </div>}
             <TeamRoleBadge role={project.accessRole} scope="project" />
@@ -154,7 +158,7 @@ export default function TeamProjectsPage() {
       </nav>}
     </footer>
 
-    {deleteProject && <TeamDialog title={t(language, 'deleteProject')} action={t(language, 'confirmDelete')} danger onClose={() => setDeleteProject(null)} onSubmit={removeProject}>
+    {deleteProject && <TeamDialog title={t(language, 'deleteProject')} action={t(language, 'confirmDelete')} danger onClose={() => setDeleteProjectId(null)} onSubmit={removeProject}>
       <p>{t(language, 'deleteNamedProjectPrompt', { name: deleteProject.name })}</p>
     </TeamDialog>}
   </div>;

@@ -28,16 +28,17 @@ test('project-specific role takes precedence over public team inheritance',()=>{
  assert.equal(excluded.excluded,true);
  assert.equal(projectAccess({...common,projectRole:'blocked'},owner.id).canManage,true);
 });
-function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=[],joinVersion=null,ownerFound=true,visibility='Private',failOn=null,journal}={}){
+function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=[],joinVersion=null,ownerFound=true,projectOwner=null,visibility='Private',failOn=null,journal}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
  if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
  if(sql==='SELECT id,name FROM projects WHERE team_id=?'){assert.equal(a[0],'team');return [names];}
  if(sql.startsWith('SELECT DISTINCT p.id'))return [[{id:'project'}]];
- if(sql.startsWith('SELECT p.id,p.team_id')){if(sql.endsWith('FOR UPDATE'))events.push('lock-project');return [[{...base,projectVisibility:visibility,teamRole:a[0]===owner.id?'擁有者':a[0]===viewer.id?teamRole:null,projectRole:a[0]===owner.id?null:memberRole,projectMemberSource:memberSource,ownerEmail:owner.email}]];}
+ if(sql.startsWith('SELECT p.id,p.team_id')){if(sql.endsWith('FOR UPDATE'))events.push('lock-project');return [[{...base,projectVisibility:visibility,teamRole:a[0]===owner.id?'擁有者':a[0]===viewer.id?teamRole:null,projectRole:a[0]===owner.id?null:memberRole,projectMemberSource:memberSource,projectOwnerId:projectOwner?.id??null,ownerEmail:projectOwner?.email??null}]];}
  if(sql.startsWith('SELECT team_id FROM projects'))return [[{team_id:'team'}]];
  if(sql.startsWith('SELECT id FROM teams')){events.push('lock-team');return [[{id:'team'}]];}
  if(sql.startsWith('SELECT t.owner_user_id'))return [[{ownerId:owner.id,role:a[0]===owner.id?'擁有者':teamRole}]];
- if(sql.startsWith('SELECT u.id FROM team_members'))return [ownerFound?[{id:owner.id}]:[]];
+ if(sql.startsWith('SELECT u.id FROM team_members'))return [ownerFound?[{id:a[1]===viewer.email?viewer.id:owner.id}]:[]];
+ if(sql.startsWith('SELECT user_id FROM project_members')&&sql.includes("role='blocked'"))return [existing.filter(m=>m.userId===a[1]&&m.role==='blocked')];
  if(sql==='SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE')return [board?[{id:'active-board'}]:[]];
  if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NULL')){assert.match(sql,/FOR UPDATE/);return [board?[{id:'active-board'}]:[]];}
  if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NOT NULL')){assert.match(sql,/FOR UPDATE/);return [deletedBoards.map(id=>({id}))];}
@@ -71,6 +72,34 @@ test('project lists and direct reads require explicit private access and inherit
  assert.deepEqual(await publicProject.repo.list(outsider),[]);
  assert.equal((await f.repo.list(owner))[0].name,'Project');assert.equal((await f.repo.get(owner,'project')).canManageMembers,true);
 });
+test('project list, detail and locked deletion agree for owners, editors and viewers',async()=>{
+ for(const [actor,options,canDelete] of [
+  [owner,{projectOwner:viewer},true],
+  [viewer,{projectOwner:viewer},true],
+  [viewer,{visibility:'Public',teamRole:'管理員'},false],
+  [viewer,{visibility:'Public',teamRole:'編輯者'},false],
+  [viewer,{memberSource:'team',memberRole:'編輯者'},false],
+  [outsider,{memberSource:'external',memberRole:'編輯者'},false],
+  [viewer,{visibility:'Public'},false],
+ ]){
+  const f=fixture(options);
+  assert.equal((await f.repo.list(actor))[0].canDelete,canDelete);
+  assert.equal((await f.repo.get(actor,'project')).canDelete,canDelete);
+  if(canDelete){
+   await f.repo.remove(actor,'project');
+   assert.deepEqual(f.writes,[{sql:'DELETE FROM projects WHERE id=?',a:['project']}]);
+  }else{
+   await assert.rejects(f.repo.remove(actor,'project'),{status:403});
+   assert.deepEqual(f.writes,[]);
+   assert.deepEqual(f.events,['begin','lock-team','lock-project','rollback','release']);
+  }
+ }
+ const active=fixture({projectOwner:viewer,board:true});
+ await assert.rejects(active.repo.remove(viewer,'project'),{status:409});
+ const former=fixture({projectOwner:outsider,memberSource:'external',memberRole:'編輯者',deletedBoards:['deleted']});
+ await assert.rejects(former.repo.remove(outsider,'project'),{status:403});
+ assert.deepEqual(former.writes,[]);
+});
 test('S06 deletion refuses active boards, removes soft-deleted board dependencies in order, then removes project',async()=>{
  const f=fixture({board:true});await assert.rejects(f.repo.remove(owner,'project'),{status:409});assert.equal(f.writes.length,0);assert.deepEqual(f.events,['begin','lock-team','lock-project','rollback','release']);
  const g=fixture();await g.repo.remove(owner,'project');assert.equal(g.writes[0].sql,'DELETE FROM projects WHERE id=?');
@@ -100,6 +129,19 @@ test('S06 project deletion rollback and audit stay in the same transaction',asyn
 test('S06 rename, visibility and guarded cross-team move',async()=>{
  const f=fixture();await f.repo.update(owner,'project',{...data,name:'Changed',privacy:'Public'});assert.deepEqual(f.writes[0].a,['team','Changed','',null,owner.id,'Public','project']);
  const g=fixture({board:true});await assert.rejects(g.repo.update(owner,'project',{...data,teamId:'other'}),{status:409});assert.equal(g.writes.length,0);
+});
+test('owners preserve privacy and ownership on partial edits and can transfer or clear ownership explicitly',async()=>{
+ const edit={teamId:'team',name:'Renamed'};
+ const f=fixture({projectOwner:viewer});
+ for(const actor of [owner,viewer]){
+  await f.repo.update(actor,'project',edit);
+  assert.deepEqual(f.writes.at(-1).a,['team','Renamed','',null,viewer.id,'Private','project']);
+ }
+ await f.repo.update(viewer,'project',{...edit,ownerEmail:''});
+ assert.equal(f.writes.at(-1).a[4],null);
+ const transfer=fixture({visibility:'Public'});
+ await transfer.repo.update(owner,'project',{...edit,ownerEmail:viewer.email});
+ assert.equal(transfer.writes[0].a[4],viewer.id);
 });
 const externalGrant={userId:outsider.id,email:outsider.email,source:'external',role:'檢視者',membershipVersion:null};
 const teamGrant={userId:viewer.id,email:viewer.email,source:'team',role:'檢視者',membershipVersion:1};
@@ -252,16 +294,35 @@ test('team inheritance applies to public projects without bypassing private proj
  assert.equal(await acl.getBoardRole(sharedPrivate, request), 'viewer');
 });
 
-test('private project creator retains access and external editors cannot broaden visibility', async () => {
+test('private project creator retains access and editors cannot change project ownership or scope', async () => {
  const f=fixture({teamRole:'編輯者'});
  await f.repo.create(viewer,{...data,ownerEmail:''});
  assert.equal(f.writes[0].a[5],viewer.id);
  const publicProject=fixture({teamRole:'編輯者',visibility:'Public'});
- await publicProject.repo.update(viewer,'project',{...data,ownerEmail:''});
- assert.equal(publicProject.writes[0].a[4],viewer.id);
+ const edit={teamId:'team',name:'Renamed',description:'Edited',priority:'high'};
+ for(const change of [{ownerEmail:viewer.email},{teamId:'other'},{privacy:'Private'}]){
+  await assert.rejects(publicProject.repo.update(viewer,'project',{...edit,...change}),{status:403});
+ }
+ assert.deepEqual(publicProject.writes,[]);
+ await publicProject.repo.update(viewer,'project',edit);
+ assert.deepEqual(publicProject.writes[0].a,['team','Renamed','Edited','high',null,'Public','project']);
+ const delegated=fixture({projectOwner:owner,memberSource:'team',memberRole:'編輯者'});
+ await assert.rejects(delegated.repo.update(viewer,'project',{...edit,ownerEmail:''}),{status:403});
+ await delegated.repo.update(viewer,'project',edit);
+ assert.deepEqual(delegated.writes[0].a,['team','Renamed','Edited','high',owner.id,'Private','project']);
  const external=fixture({memberSource:'external',memberRole:'編輯者'});
  await assert.rejects(external.repo.update(outsider,'project',{...data,ownerEmail:'',privacy:'Public'}),{status:403});
  assert.equal(external.writes.length,0);
+ await external.repo.update(outsider,'project',edit);
+ assert.deepEqual(external.writes[0].a,['team','Renamed','Edited','high',null,'Private','project']);
+});
+test('delegating ownership requires restoring an excluded user, while omitting the field preserves the active owner',async()=>{
+ const f=fixture({existing:[{userId:viewer.id,role:'blocked'}]});
+ await assert.rejects(f.repo.update(owner,'project',{...data,ownerEmail:viewer.email}),{status:409,code:'PROJECT_OWNER_EXCLUDED'});
+ assert.equal(f.writes.length,0);
+ const g=fixture({projectOwner:viewer});
+ await g.repo.update(owner,'project',{teamId:'team',name:'Edited'});
+ assert.equal(g.writes[0].a[4],viewer.id);
 });
 test('S06 HTTP routes require valid session, allowed origin and expected account for writes',async()=>{
  const calls=[];const repository=new Proxy({}, {get:(_,name)=>async(...args)=>{calls.push([name,args]);return {ok:true};}});const pool={async execute(s,a){assert.match(s,/FROM account_sessions/);return [a[0].equals(hashSessionToken('s06'))?[owner]:[]];}};

@@ -129,6 +129,7 @@ try {
   ).map((s) => "board-lock" + s + ".browser.mjs");
   const filters = process.argv.slice(2).filter((s) => s !== "--mysql");
   if (!live) cases.push('board-actions.browser.mjs', 'board-transfer.browser.mjs');
+  if (live) cases.push('resource-deletion.browser.mjs');
   if (live && filters.includes('s22-sharing')) cases.push('s22-sharing.browser.mjs');
   if (live) cases.push('s26-membership.browser.mjs');
   const files = filters.length

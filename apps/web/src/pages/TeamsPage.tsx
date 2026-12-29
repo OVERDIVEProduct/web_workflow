@@ -51,6 +51,13 @@ export default function TeamsPage() {
   const [params] = useSearchParams();
   const query = params.get('q')?.trim().toLocaleLowerCase() ?? '';
   const [dialog, setDialog] = useState<Dialog | null>(null);
+  // A refresh may revoke deletion while the confirmation is still open.
+  const deletionDenied =
+    (dialog?.kind === 'deleteTeam' && !data.teams.some(item => item.id === dialog.team.id && item.canDelete === true)) ||
+    (dialog?.kind === 'deleteProject' && !data.projects.some(item => item.id === dialog.project.id && item.canDelete === true));
+  useEffect(() => {
+    if (deletionDenied) setDialog(null);
+  }, [deletionDenied]);
   const navigate = useNavigate();
   const overviewState: TeamOverviewState = { search: location.search, teamId, sort, owner, list, expanded };
   const owners = [...new Set(data.teams.map(team => team.owner))];
@@ -60,7 +67,7 @@ export default function TeamsPage() {
   const hasUnassignedProjects = data.projects.some(project => !data.teams.some(team => team.id === project.teamId) && (!query || `外部協作專案 ${project.name} ${project.description}`.toLocaleLowerCase().includes(query)) && !owner && !teamId);
 
   async function save(form: FormData) {
-    if (!dialog) return;
+    if (!dialog || deletionDenied) return;
     const name = String(form.get('name') ?? '').trim();
     if (!name && !dialog.kind.startsWith('delete')) throw new Error(t(language, 'nameRequired'));
     if (dialog.kind === 'team') {
@@ -90,7 +97,7 @@ export default function TeamsPage() {
     return [
       ...(project.canManageMembers ? [{ label: t(language, 'memberManagement'), icon: 'members' as const, onSelect: () => navigate(ROUTES.projectMembers(project.id), { state: { teamOverview: overviewState } }) }] : []),
       { label: t(language, 'projectEdit'), icon: 'edit', onSelect: () => navigate(ROUTES.projectEdit(project.id), { state: { teamOverview: overviewState } }) },
-      { label: t(language, 'deleteProject'), icon: 'trash', onSelect: () => setDialog({ kind: 'deleteProject', project }) },
+      ...(project.canDelete === true ? [{ label: t(language, 'deleteProject'), icon: 'trash' as const, onSelect: () => setDialog({ kind: 'deleteProject', project }) }] : []),
     ];
   }
 
@@ -150,7 +157,7 @@ export default function TeamsPage() {
                   <FloatingMenu label={t(language, 'teamMoreOptions', { name: team.name })} items={[
                     { label: t(language, 'memberManagement'), icon: 'members', onSelect: () => { clearInvitationFeedback(); setMemberTeamId(team.id); void refreshTeamData(); } },
                     { label: t(language, 'rename'), icon: 'rename', onSelect: () => setDialog({ kind: 'editTeam', team }) },
-                    ...(team.canDelete ? [{ label: t(language, 'deleteTeam'), icon: 'trash' as const, onSelect: () => setDialog({ kind: 'deleteTeam', team }) }] : []),
+                    ...(team.canDelete === true ? [{ label: t(language, 'deleteTeam'), icon: 'trash' as const, onSelect: () => setDialog({ kind: 'deleteTeam', team }) }] : []),
                   ]} />
                 </div>}
                 <TeamRoleBadge role={team.accessRole} scope="team" />
@@ -200,7 +207,7 @@ export default function TeamsPage() {
     </section>
     {memberTeam && <TeamMembersDialog key={`${getRegisteredAccountId()}:${memberTeam.id}`} team={memberTeam} onClose={closeMembers}
       loading={loading} refreshFailed={Boolean(error)} />}
-    {dialog && <TeamDialog title={t(language, dialog.kind === 'team' ? 'createTeam' : dialog.kind === 'project' ? 'createProject' : dialog.kind === 'editTeam' ? 'renameTeam' : dialog.kind === 'deleteTeam' ? 'deleteTeam' : 'deleteProject')} action={t(language, dialog.kind.startsWith('delete') ? 'confirmDelete' : dialog.kind === 'team' || dialog.kind === 'project' ? 'create' : 'save')} danger={dialog.kind.startsWith('delete')} disabled={dialog.kind === 'project' && !data.teams.length} onClose={() => setDialog(null)} onSubmit={save}>
+    {dialog && !deletionDenied && <TeamDialog title={t(language, dialog.kind === 'team' ? 'createTeam' : dialog.kind === 'project' ? 'createProject' : dialog.kind === 'editTeam' ? 'renameTeam' : dialog.kind === 'deleteTeam' ? 'deleteTeam' : 'deleteProject')} action={t(language, dialog.kind.startsWith('delete') ? 'confirmDelete' : dialog.kind === 'team' || dialog.kind === 'project' ? 'create' : 'save')} danger={dialog.kind.startsWith('delete')} disabled={dialog.kind === 'project' && !data.teams.length} onClose={() => setDialog(null)} onSubmit={save}>
       {dialog.kind === 'deleteTeam' ? <p>{t(language, 'deleteTeamPrompt', { name: dialog.team.name })}</p> : dialog.kind === 'deleteProject' ? <p>{t(language, 'deleteNamedProjectPrompt', { name: dialog.project.name })}</p> : <>
         {dialog.kind === 'project' && <label>{t(language, 'teamName')}<select className="field-control" name="teamId" required value={selectedProjectTeam} onChange={e=>{setSelectedProjectTeam(e.target.value);setSelectedOwner('');}}><option value="" disabled>{t(language, 'selectTeam')}</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>}
         {dialog.kind === 'project' && <label>{t(language, 'projectOwnerOptional')}<select className="field-control" name="ownerEmail" value={selectedOwner} onChange={e=>setSelectedOwner(e.target.value)}><option value="">{t(language, 'inheritTeamManagementDefault')}</option>{(data.teams.find(t=>t.id===selectedProjectTeam)?.members??[]).map(member => <option key={member.userId??member.email} value={member.email}>{member.name || member.email}</option>)}</select></label>}

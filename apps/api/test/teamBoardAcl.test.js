@@ -2,15 +2,18 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { createTeamBoardAclAdapter } from "../src/boardModules/teamBoardAcl.js";
 
-function fakeConnection({ role = "編輯者", projectRole = null, projectMemberSource = null, mode = "團隊成員皆可存取", override = null, allowed = false, creator = false } = {}) {
+function fakeConnection({ role = "編輯者", mode = "團隊成員皆可存取", override = null, allowed = false, creator = false,
+  ownerId, projectOwnerId, projectRole, projectMemberSource } = {}) {
   return {
     async execute(sql, params) {
       if (sql.includes("SELECT project_id AS projectId, direct_team_id AS directTeamId FROM boards")) return [[{ projectId: "project-1" }]];
       if (sql.includes("FROM boards b") && sql.includes("JOIN projects p")) return [[{
         id: "board-1", projectId: "project-1", creatorId: creator ? "user-1" : "other-user",
-        teamId: "team-1", ownerEmail: "owner@example.com", teamRole: role, projectRole, projectMemberSource, projectVisibility: "Public", accessMode: mode,
+        teamId: "team-1", ownerId, projectOwnerId, projectRole, projectMemberSource,
+        ownerEmail: "owner@example.com", teamRole: role, projectVisibility: "Public", accessMode: mode,
       }]];
       if (sql.includes("SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules")) return [allowed || override ? [{ permission: override, isAllowed: Number(allowed) }] : []];
+      if (sql.includes("SELECT role AS permission FROM board_members")) return [[]];
       throw new Error(`Unexpected SQL: ${sql} (${params})`);
     },
   };
@@ -52,10 +55,24 @@ test("S26 project and board exclusions deny access despite inherited team permis
   assert.equal(await acl.authorizeBoard(fakeConnection({override:'blocked'}), {...input,action:'board:read'}), false);
 });
 
-test("creator and team manager retain destructive access", async () => {
+test("board deletion requires ownership, independently of editing and management", async () => {
   const acl = createTeamBoardAclAdapter({});
-  assert.equal(await acl.authorizeBoard(fakeConnection({ creator: true }), { ...input, action: "board:delete" }), true);
-  assert.equal(await acl.authorizeBoard(fakeConnection({ role: "管理員" }), { ...input, action: "board:delete" }), true);
+  const can = (options, action = "board:delete") => acl.authorizeBoard(fakeConnection(options), { ...input, action });
+  const projectOwner = { projectOwnerId: input.userId };
+  assert.equal(await can({ ownerId: input.userId, role: null }), true);
+  assert.equal(await can({ creator: true }), true);
+  assert.equal(await can({ creator: true, role: "檢視者" }), false);
+  assert.equal(await can({ creator: true, override: "檢視者" }), false);
+  assert.equal(await can({ creator: true, override: "編輯者" }), false);
+  assert.equal(await can({ creator: true, role: null, projectRole: "編輯者", projectMemberSource: "external" }), false);
+  assert.equal(await can({ role: "管理員" }, "board:manage"), true);
+  assert.equal(await can({ role: "管理員" }), false);
+  assert.equal(await can({ role: "編輯者" }), false);
+  assert.equal(await can(projectOwner), true);
+  assert.equal(await can(projectOwner, "board:manage"), false);
+  assert.equal(await can({ ...projectOwner, override: "檢視者" }), false);
+  assert.equal(await can({ ...projectOwner, mode: "僅限指定成員" }), false);
+  assert.equal(await can({ ...projectOwner, role: null }), false);
 });
 
 test("accepted external guest can only use the invited board permission", async () => {

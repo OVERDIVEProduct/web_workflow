@@ -3,12 +3,20 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { Check, LockKeyhole, Maximize2, X } from 'lucide-react';
 import { paidTemplate } from '../../../../../packages/shared/src/templateAccess.js';
-import { boardTemplates } from '../workflow/templates/catalog';
+import { usePreferences } from '../preferences/preferences';
+import { t, type TranslationKey } from '../preferences/translations';
+import { boardTemplates, templatePreview } from '../workflow/templates/catalog';
 import { TemplateThumbnail } from '../workflow/templates/TemplateCards';
 import { createTestOrder, loadOrder, PaymentApiError } from './api/paymentApi';
 import { useTemplateAccess, type TemplateAccessState } from './useTemplateAccess';
 import { ROUTES } from '../../app/routes';
 import './templateUnlock.css';
+
+const descriptions: Record<string, TranslationKey> = {
+  'mind-map': 'unlockMindMap',
+  'learning-map': 'unlockLearningMap',
+  'journey-map': 'unlockJourneyMap',
+};
 
 export function ResumedTemplatePurchase({ templateId, onClose }: { templateId: string; onClose: () => void }) {
   const access = useTemplateAccess();
@@ -22,13 +30,14 @@ export default function TemplateUnlockDialog({ templateId, access, onClose }: {
   const titleId = useId();
   const navigate = useNavigate();
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [orderFailed, setOrderFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [policy, setPolicy] = useState(false);
   const submitting = useRef(false);
   const active = useRef(true);
   const product = paidTemplate(templateId)!;
-  const template = boardTemplates.find(item => item.id === templateId)!;
+  const { language } = usePreferences();
+  const template = templatePreview(boardTemplates.find(item => item.id === templateId)!, language);
   const unlocked = access.unlocked.includes(templateId);
   useEffect(() => {
     active.current = true;
@@ -48,7 +57,7 @@ export default function TemplateUnlockDialog({ templateId, access, onClose }: {
       onClose(); navigate(ROUTES.login); return;
     }
     if (!access.checkoutEnabled || access.status !== 'ready') return;
-    submitting.current = true; setBusy(true); setError('');
+    submitting.current = true; setBusy(true); setOrderFailed(false);
     try {
       // Retain one order per account/product through uncertain network responses.
       const draftKey = `overdrive:template-order:${access.account}:${product.id}`;
@@ -72,7 +81,7 @@ export default function TemplateUnlockDialog({ templateId, access, onClose }: {
       onClose(); navigate(ROUTES.order(orderId));
     } catch (reason) {
       if (!active.current) return;
-      setError(reason instanceof Error ? reason.message : '無法建立訂單，請重試。');
+      setOrderFailed(true);
       if (reason instanceof PaymentApiError && reason.status === 409) void access.refresh();
     } finally { submitting.current = false; if (active.current) setBusy(false); }
   }
@@ -81,33 +90,33 @@ export default function TemplateUnlockDialog({ templateId, access, onClose }: {
     onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }}
     onClick={event => { const rect = ref.current!.getBoundingClientRect(); if (event.target === ref.current &&
       (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom)) onClose(); }}>
-    <button type="button" className="template-unlock-close" aria-label="關閉付費解鎖視窗" onClick={onClose}><X size={20} /></button>
+    <button type="button" className="template-unlock-close" aria-label={t(language, 'unlockClose')} onClick={onClose}><X size={20} /></button>
     <div className={`template-unlock-layout${expanded ? ' is-expanded' : ''}`}>
-      <button type="button" className="template-unlock-preview" aria-label={expanded ? '縮小範本預覽' : '放大範本預覽'}
+      <button type="button" className="template-unlock-preview" aria-label={expanded ? t(language, 'unlockShrinkLabel') : t(language, 'unlockExpandLabel')}
         aria-expanded={expanded} onClick={() => setExpanded(value => !value)}>
-        <TemplateThumbnail template={template} /><span><Maximize2 size={15} />{expanded ? '縮小預覽' : '放大預覽'}</span>
+        <TemplateThumbnail template={template} /><span><Maximize2 size={15} />{expanded ? t(language, 'unlockShrink') : t(language, 'unlockExpand')}</span>
       </button>
       <section className="template-unlock-details" aria-busy={busy || access.status === 'loading'}>
-        <span className="template-unlock-label">{unlocked ? <Check size={16} /> : <LockKeyhole size={16} />}{unlocked ? '已解鎖' : '付費範本'}</span>
-        <h2 id={titleId}>{unlocked ? `已成功解鎖${product.name}` : `解鎖${product.name}`}</h2>
-        <p>{product.description}</p>
-        <div className="template-unlock-price">500 <span>元</span></div>
-        <p className="template-unlock-lifetime">一次購買，永久使用</p>
-        <ul><li>個人帳號專屬授權</li><li>不限白板及新增數量</li><li>支援離線使用</li></ul>
-        {access.environment === 'stage' && <p className="template-unlock-notice">目前為綠界測試環境，僅開通測試授權；請使用測試卡。</p>}
-        <button type="button" className="template-unlock-policy" aria-expanded={policy} onClick={() => setPolicy(value => !value)}>退款政策</button>
-        {policy && <p className="template-unlock-notice">退款申請需要網路連線。退款期限與核准條件尚未定案，目前未開放線上申請。</p>}
-        {!access.online && <p role="status">購買需要網路連線，已解鎖範本仍可離線使用。</p>}
-        {access.status === 'loading' && <p role="status">正在確認範本權限…</p>}
-        {access.status === 'ready' && !access.checkoutEnabled && !unlocked && <p role="status">購買服務尚未開放。</p>}
-        {(error || access.error) && <p className="template-unlock-error" role="alert">{error || access.error}</p>}
+        <span className="template-unlock-label">{unlocked ? <Check size={16} /> : <LockKeyhole size={16} />}{unlocked ? t(language, 'editorUnlocked') : t(language, 'unlockPaid')}</span>
+        <h2 id={titleId}>{t(language, unlocked ? 'unlockSuccess' : 'unlockTitle', { name: template.name })}</h2>
+        <p>{t(language, descriptions[templateId])}</p>
+        <div className="template-unlock-price">500 <span>{t(language, 'unlockCurrency')}</span></div>
+        <p className="template-unlock-lifetime">{t(language, 'unlockLifetime')}</p>
+        <ul><li>{t(language, 'unlockPersonal')}</li><li>{t(language, 'unlockUnlimited')}</li><li>{t(language, 'unlockOfflineUse')}</li></ul>
+        {access.environment === 'stage' && <p className="template-unlock-notice">{t(language, 'unlockStage')}</p>}
+        <button type="button" className="template-unlock-policy" aria-expanded={policy} onClick={() => setPolicy(value => !value)}>{t(language, 'unlockRefund')}</button>
+        {policy && <p className="template-unlock-notice">{t(language, 'unlockPolicy')}</p>}
+        {!access.online && <p role="status">{t(language, 'unlockOffline')}</p>}
+        {access.status === 'loading' && <p role="status">{t(language, 'unlockLoading')}</p>}
+        {access.status === 'ready' && !access.checkoutEnabled && !unlocked && <p role="status">{t(language, 'unlockUnavailable')}</p>}
+        {(orderFailed || access.error) && <p className="template-unlock-error" role="alert">{t(language, orderFailed ? 'unlockOrderError' : 'unlockAccessError')}</p>}
         <div className="template-unlock-actions">
-          <button type="button" className="template-unlock-secondary" onClick={onClose}>稍後再說</button>
-          {unlocked ? <button type="button" className="template-unlock-primary" onClick={onClose}>立即使用</button>
-            : access.status === 'error' ? <button type="button" className="template-unlock-primary" disabled={!access.online} onClick={() => void access.refresh()}>重新查詢</button>
+          <button type="button" className="template-unlock-secondary" onClick={onClose}>{t(language, 'unlockLater')}</button>
+          {unlocked ? <button type="button" className="template-unlock-primary" onClick={onClose}>{t(language, 'unlockUse')}</button>
+            : access.status === 'error' ? <button type="button" className="template-unlock-primary" disabled={!access.online} onClick={() => void access.refresh()}>{t(language, 'editorRetry')}</button>
             : <button type="button" className="template-unlock-primary" disabled={busy || !access.online || access.status === 'loading' ||
                 (access.status === 'ready' && !access.checkoutEnabled)} onClick={() => void buy()}>
-                {busy ? '建立訂單中…' : access.status === 'anonymous' ? '登入並購買' : '立即購買'}</button>}
+                {busy ? t(language, 'unlockBusy') : access.status === 'anonymous' ? t(language, 'unlockLogin') : t(language, 'unlockBuy')}</button>}
         </div>
       </section>
     </div>
