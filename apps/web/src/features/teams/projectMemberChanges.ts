@@ -13,6 +13,28 @@ export function memberSnapshot(project: Project, team: Team) {
   return { teamId: project.teamId, initial, roster };
 }
 
+// An inherited member has no grant row. Looking only at memberGrants would let
+// the invite form silently replace their team role with its default (viewer).
+export function projectRecipientIssue(
+  address: string, project: Project, team: Team, snapshot: ReturnType<typeof memberSnapshot>,
+  currentId: string | null, rejoiningId?: string,
+) {
+  const email = address.trim().toLowerCase();
+  if (!email) return;
+  const member = snapshot.roster.get(email);
+  const existing = snapshot.initial.find(grant => grant.email.toLowerCase() === email);
+  const id = member?.userId ?? existing?.userId;
+  if ((id && id === project.ownerUserId) || email === project.ownerEmail?.trim().toLowerCase()) return 's26ProjectOwnerDuplicate';
+  if ((id && id === team.ownerUserId) || email === team.ownerEmail?.trim().toLowerCase()) return 's26TeamOwnerDuplicate';
+  if (id && id === currentId) return 'boardInviteSelf';
+  if (existing?.role === 'blocked') {
+    if (existing.userId !== rejoiningId || (member && project.privacy !== 'Private')) return 's26ProjectRemovedDuplicate';
+    return;
+  }
+  if (existing) return 'memberAlreadyInProject';
+  if (member && project.privacy !== 'Private') return 's26ProjectInheritedDuplicate';
+}
+
 // Inherited rows are display-only. They never enter either of these lists.
 export function projectMemberChanges(initial: ProjectGrant[], draft: ManagedMember[]): ProjectMemberChange[] {
   const changes: ProjectMemberChange[] = [];

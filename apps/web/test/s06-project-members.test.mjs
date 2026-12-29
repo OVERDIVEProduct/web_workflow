@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memberSnapshot, projectMemberChanges } from '../src/features/teams/projectMemberChanges.ts';
+import { memberSnapshot, projectMemberChanges, projectRecipientIssue } from '../src/features/teams/projectMemberChanges.ts';
 import { t } from '../src/features/preferences/translations.ts';
 
 const viewer = '檢視者', editor = '編輯者';
@@ -8,6 +8,32 @@ const bob = { userId: 'bob', email: 'bob@example.test', role: viewer, source: 't
 const carol = { ...bob, userId: 'carol', email: 'carol@example.test' };
 const david = { userId: 'david', email: 'david@example.test', role: viewer, source: 'external', membershipVersion: null };
 const eve = { userId: 'eve', email: 'eve@example.test', role: editor, projectId: 'project', membershipVersion: 3 };
+
+test('S26 an owner, current user or inherited editor cannot accidentally receive the default invitation role', () => {
+  const project = { privacy: 'Public', ownerUserId: 'carol', memberGrants: [carol, david] };
+  const team = { ownerUserId: 'bob', members: [bob, carol, eve] };
+  const roster = memberSnapshot(project, team);
+  const check = (email, current = 'bob') => projectRecipientIssue(email, project, team, roster, current);
+  assert.equal(check(' CAROL@example.test '), 's26ProjectOwnerDuplicate');
+  assert.equal(check(bob.email), 's26TeamOwnerDuplicate');
+  assert.equal(check(eve.email, 'eve'), 'boardInviteSelf');
+  assert.equal(check(eve.email), 's26ProjectInheritedDuplicate');
+  assert.equal(check(david.email), 'memberAlreadyInProject');
+  assert.equal(check('fresh@example.test'), undefined);
+  assert.equal(projectRecipientIssue(eve.email, { ...project, privacy: 'Private' }, team, roster, 'bob'), undefined);
+});
+
+test('S26 an excluded member must use the right restore action before an invitation can be sent', () => {
+  const project = { privacy: 'Public', memberGrants: [bob, david].map(member => ({ ...member, role: 'blocked' })) };
+  const team = { members: [bob] };
+  const roster = memberSnapshot(project, team);
+  const check = (email, rejoiningId) => projectRecipientIssue(email, project, team, roster, 'alice', rejoiningId);
+  assert.equal(check(bob.email), 's26ProjectRemovedDuplicate');
+  assert.equal(check(bob.email, 'bob'), 's26ProjectRemovedDuplicate');
+  assert.equal(check(david.email), 's26ProjectRemovedDuplicate');
+  assert.equal(check(david.email, 'david'), undefined);
+  assert.equal(projectRecipientIssue(bob.email, { ...project, privacy: 'Private' }, team, roster, 'alice', 'bob'), undefined);
+});
 
 test('S06 snapshot excludes inherited members, preserving independent external grants even for team accounts', () => {
   const project = { id: 'project', privacy: 'Public', memberGrants: [bob, david] };

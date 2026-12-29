@@ -7,7 +7,7 @@ import { usePreferences } from '../preferences/preferences';
 import { t } from '../preferences/translations';
 import MemberActionMenu, { InvitationActions } from './MemberActionMenu';
 import MemberGroup, { RemovedMembersLink } from './MemberGroup';
-import { memberSnapshot, projectMemberChanges, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
+import { memberSnapshot, projectMemberChanges, projectRecipientIssue, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
 import { getProjectInvitations, mutateProject, type Project, type ProjectInvitation, type ProjectMemberRole, type Team } from './teamStore';
 
 type DisplayMember = ManagedMember & { inherited?: boolean; rawRole?: string };
@@ -30,6 +30,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
   const [query, setQuery] = useState('');
   const [showInvite, setShowInvite] = useState(false);
   const [email, setEmail] = useState('');
+  const [rejoiningId, setRejoiningId] = useState<string>();
   const [role, setRole] = useState<ProjectMemberRole>('檢視者');
   const [duration, setDuration] = useState('7d');
   const [editingId, setEditingId] = useState<string>();
@@ -110,6 +111,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
   const removedMembers = members.filter(member => member.role === 'blocked' && !isOwner(member));
   const pendingInvitations = usePendingTeamInvitations(invitations);
   const knownTeamMember = memberByEmail.has(email.trim().toLowerCase());
+  const recipientIssue = projectRecipientIssue(email, project, team, snapshot, currentId, rejoiningId);
   const matches = (member: { email: string; name?: string }) => `${member.name ?? ''} ${member.email}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const changes = projectMemberChanges(initial, members);
   // Metadata refreshes must not overwrite an open editor or unsaved changes.
@@ -133,16 +135,27 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
     setNotice('');
   }
 
+  function startRejoin(member: ManagedMember) {
+    setEmail(member.email);
+    setRejoiningId(member.userId ?? undefined);
+    setRole('檢視者');
+    setDuration('7d');
+    setShowInvite(true);
+    setQuery('');
+    setTab('members');
+    setError('');
+    setNotice('');
+  }
+
   async function addOrInvite() {
     if (busy) return;
+    setNotice('');
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { setError(t(language, 'validEmailRequired')); return; }
-    const existing = members.find(member => member.email.toLowerCase() === address);
-    if (existing && existing.role !== 'blocked' && existing.role !== 'inherit') { setError(t(language, 'memberAlreadyInProject')); return; }
+    if (recipientIssue) { setError(t(language, recipientIssue)); return; }
     const teamMember = memberByEmail.get(address);
     if (teamMember) {
       if (!teamMember.userId) { setError(t(language, 'projectMemberReloadFailed')); return; }
-      if (ownerIds.has(teamMember.userId) || teamMember.userId === currentId) { setError(t(language, 'memberAlreadyInProject')); return; }
       updateMember({ email: address, name: teamMember.name, userId: teamMember.userId,
         membershipVersion: teamMember.membershipVersion ?? null, role, source: 'team' }, role);
       setEmail('');
@@ -216,7 +229,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       <p className="notice">{t(language, 's26ProjectInviteNotice')}</p>
       <div className="team-toolbar">
         <label className="project-member-email">{t(language, 'memberEmail')}<input className="field-control" disabled={busy} type="email" value={email} maxLength={254} placeholder="name@example.com"
-          onChange={event => { setEmail(event.target.value); setError(''); }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void addOrInvite(); } }} /></label>
+          onChange={event => { setEmail(event.target.value); setRejoiningId(undefined); setError(''); }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void addOrInvite(); } }} /></label>
         <label>{t(language, 'projectPermission')}<select className="field-control" disabled={busy} value={role} onChange={event => setRole(event.target.value as ProjectMemberRole)}><option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option></select></label>
         <label>{t(language, 'invitationDuration')}<select className="field-control" disabled={busy || knownTeamMember} value={duration} onChange={event => setDuration(event.target.value)}>
           {[['24h','duration24h'],['3d','duration3d'],['7d','duration7d'],['30d','duration30d'],['forever','neverExpires']].map(([value,key]) => <option key={value} value={value}>{t(language, key as 'duration24h'|'duration3d'|'duration7d'|'duration30d'|'neverExpires')}</option>)}
@@ -281,14 +294,14 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
         <span className="s26-member-role">{t(language, 's26RemovedMembers')}</span>
         <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={busy} actions={member.source === 'team' && memberByEmail.has(member.email.toLowerCase())
           ? project.privacy === 'Private'
-            ? [{ label: t(language, 'addMember'), onSelect: () => { setEmail(member.email); setShowInvite(true); setQuery(''); setTab('members'); } }]
+            ? [{ label: t(language, 'addMember'), onSelect: () => startRejoin(member) }]
             : [{ label: t(language, 's26RestoreTeamRole'), onSelect: () => confirm({
               title: t(language, 's26RestoreMember'),
               detail: `${project.name} · ${member.email} — ${t(language, 's26RestoreProjectHint')}`,
               label: t(language, 's26RestoreMember'),
               execute: () => { updateMember(member, 'inherit'); setQuery(''); setTab('members'); },
             }) }]
-          : [{ label: t(language, 's26Reinvite'), onSelect: () => { setEmail(member.email); setShowInvite(true); setQuery(''); setTab('members'); } }]} />
+          : [{ label: t(language, 's26Reinvite'), onSelect: () => startRejoin(member) }]} />
       </li>)}</ul> : <p className="notice">{t(language, 's26NoRemovedMembers')}</p>}
     </section>}
       {confirmation}{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
