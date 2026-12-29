@@ -1,5 +1,12 @@
 # SyncBoard 專案開發規格（更新版）
 
+## 首頁英文翻譯（已確認覆寫）
+
+首頁主視覺標題與說明、三組產品特色、三個功能分頁名稱／標題／說明／重點、範本名稱與用途／體驗入口、七組 FAQ 問答及草稿留言提醒使用既有 preferences／translations／t 提供繁中與英文。沿用既有導覽／按鈕／頁尾翻譯；翻譯 key 穩定，切換語言保留分頁選取及 FAQ 展開。主視覺中文原文保留，英文分為 Bring ideas together／Move forward as a team；覆寫舊版主標題固定中文的規則。英文主標題使用 clamp(30px, 3.2vw, 44px) 以容納文案，內容欄 min-width:0 避免手機溢出，Logo 仍依標題實際寬度量測。
+
+依使用者指定，首屏動畫、功能示意（含專用無障礙名稱、游標、協作者、範例留言／資料）及範本縮圖內文字保留原文；此為本次翻譯範圍例外，不將其改為英文。範本名稱重用既有 key，縮圖維持原始 boardTemplates。保留 Segoe UI、英文主要按鈕 0.04em 字距、會員行為、lazy loading、動畫及鍵盤操作；不新增功能或翻譯套件。驗收 `node apps/web/test/browser/homepage-i18n.browser.mjs`、homepage-flicker／homepage-auth／homepage-member-return，涵蓋中英文初始化與切換、390／740／1440px、FAQ／分頁鍵盤操作及示意原文保留。
+
+
 ## 英文主要按鈕字距（已確認覆寫）
 
 英文模式共用黃色主要按鈕（primary-button／button-link）的預設字距由 0.12em 改為 0.04em，沿用既有 preferences，同步 data-language 與共用 --primary-button-letter-spacing。中文維持 0.12em，側欄文字、字級、字重、內距、高度及圓角不變。官網 Sign up 正常字距、執行按鈕 0 字距等既有覆寫保留；白底登入樣式維持原字距。黃色註冊入口同步縮小。驗收中英文初始化與即時切換、18／20／14px 主要按鈕、手機長文案及既有覆寫不受影響。

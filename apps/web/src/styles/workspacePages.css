@@ -386,7 +386,9 @@ html:has(.public-site) { scroll-behavior: smooth; }
   display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: minmax(0, 1fr); align-items: center; gap: 24px;
 }
 .public-hero .hero-animation { max-height: 404px; }
+.public-hero-content { min-width: 0; }
 .public-hero h1 { width: max-content; max-width: 100%; font-size: clamp(34px, 5.5vw, 64px); line-height: 1.13; }
+:root[data-language="en"] .public-hero h1 { font-size: clamp(30px, 3.2vw, 44px); }
 .public-hero p { max-width: 470px; margin: 20px 0; }
 .public-hero .public-workspace-link { display: inline-flex; align-items: center; gap: 4px; font-size: 13px; }
 .public-section { max-width: 1060px; margin: 0 auto; padding: 34px clamp(16px, 5vw, 48px); }
