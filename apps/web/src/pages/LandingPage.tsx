@@ -36,6 +36,7 @@ export default function LandingPage() {
     const mobile = window.matchMedia('(max-width: 680px)');
     const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)');
     let frame = 0;
+    let measureFrame = 0;
     let origin = { left: 0, top: 0, width: 156 };
     const render = () => {
       frame = 0;
@@ -64,7 +65,12 @@ export default function LandingPage() {
     if (['features', 'templates', 'faq'].includes(sectionId)) {
       document.getElementById(sectionId)?.scrollIntoView({ behavior: 'instant', block: 'start' });
     }
-    const observer = new ResizeObserver(measure);
+    const observer = new ResizeObserver(() => {
+      if (!measureFrame) measureFrame = requestAnimationFrame(() => {
+        measureFrame = 0;
+        measure();
+      });
+    });
     observer.observe(header);
     observer.observe(source);
     if (title) observer.observe(title);
@@ -75,6 +81,7 @@ export default function LandingPage() {
     return () => {
       observer.disconnect();
       cancelAnimationFrame(frame);
+      cancelAnimationFrame(measureFrame);
       window.removeEventListener('scroll', onScroll);
       window.removeEventListener('resize', measure);
       mobile.removeEventListener('change', measure);
@@ -87,8 +94,8 @@ export default function LandingPage() {
       <section className="public-hero">
         <div className="public-hero-content">
           <div className="public-hero-brand" ref={heroBrand} aria-hidden="true"><BrandLogo /></div>
-          <h1>把想法放在一起<br />讓團隊一起往前</h1>
-          <p>用白板整理討論，用節點串起工作，讓每個下一步都更清楚。</p>
+          <h1>{t(language, 'landingHeroTitleFirst')}<br />{t(language, 'landingHeroTitleSecond')}</h1>
+          <p>{t(language, 'landingHeroDescription')}</p>
           <div className="team-toolbar public-hero-actions">
             <ActionSlot labels={[t(language, 'landingTryDemo'), t(language, 'landingDemo')]}>
               {confirmed ? <Link className={auth.status === 'member' ? 'team-secondary' : 'button-link'} to={ROUTES.demo}>{t(language, auth.status === 'guest' ? 'landingTryDemo' : 'landingDemo')}</Link> : <span className="public-action-placeholder" aria-hidden="true" />}

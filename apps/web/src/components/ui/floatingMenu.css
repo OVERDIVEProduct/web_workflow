@@ -10,12 +10,12 @@
   position: fixed; z-index: 10000; width: 168px; box-sizing: border-box;
   padding: 12px 20px; display: flex; flex-direction: column; gap: 4px;
   border-radius: 8px; background: var(--surface); color: var(--text-primary);
-  box-shadow: 0 4px 4px rgb(81 71 34 / 10%); font-family: var(--font-chinese);
+  box-shadow: 0 4px 4px rgb(81 71 34 / 10%); font-family: var(--font-ui);
 }
 .floating-menu button {
   width: 128px; height: 36px; padding: 0 8px; display: flex; align-items: center;
   justify-content: space-between; gap: 8px; border: 0; border-radius: 4px;
-  background: transparent; color: inherit; font: 400 16px var(--font-chinese); white-space: nowrap;
+  background: transparent; color: inherit; font: 400 16px var(--font-ui); white-space: nowrap;
 }
 .floating-menu button:hover, .floating-menu button:focus-visible { background: var(--surface-subtle); }
 .floating-menu button img { display: block; flex-shrink: 0; }

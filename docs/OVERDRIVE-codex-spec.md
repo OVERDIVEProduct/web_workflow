@@ -1,5 +1,21 @@
 # OVERDRIVE 給 Codex 的介面實作規格
 
+## 首頁英文翻譯（已確認覆寫）
+
+首頁主視覺標題與說明、三組產品特色、三個功能分頁名稱／標題／說明／重點、範本名稱與用途／體驗入口、七組 FAQ 問答及草稿留言提醒使用既有 preferences／translations／t 提供繁中與英文。沿用既有導覽／按鈕／頁尾翻譯；翻譯 key 穩定，切換語言保留分頁選取及 FAQ 展開。主視覺中文原文保留，英文分為 Bring ideas together／Move forward as a team；覆寫舊版主標題固定中文的規則。英文主標題使用 clamp(30px, 3.2vw, 44px) 以容納文案，內容欄 min-width:0 避免手機溢出，Logo 仍依標題實際寬度量測。
+
+依使用者指定，首屏動畫、功能示意（含專用無障礙名稱、游標、協作者、範例留言／資料）及範本縮圖內文字保留原文；此為本次翻譯範圍例外，不將其改為英文。範本名稱重用既有 key，縮圖維持原始 boardTemplates。保留 Segoe UI、英文主要按鈕 0.04em 字距、會員行為、lazy loading、動畫及鍵盤操作；不新增功能或翻譯套件。驗收 `node apps/web/test/browser/homepage-i18n.browser.mjs`、homepage-flicker／homepage-auth／homepage-member-return，涵蓋中英文初始化與切換、390／740／1440px、FAQ／分頁鍵盤操作及示意原文保留。
+
+
+## 英文主要按鈕字距（已確認覆寫）
+
+英文模式共用黃色主要按鈕（primary-button／button-link）的預設字距由 0.12em 改為 0.04em，沿用既有 preferences，同步 data-language 與共用 --primary-button-letter-spacing。中文維持 0.12em，側欄文字、字級、字重、內距、高度及圓角不變。官網 Sign up 正常字距、執行按鈕 0 字距等既有覆寫保留；白底登入樣式維持原字距。黃色註冊入口同步縮小。驗收中英文初始化與即時切換、18／20／14px 主要按鈕、手機長文案及既有覆寫不受影響。
+
+
+## 介面英文字體（已確認覆寫）
+
+介面英文優先使用本機 Segoe UI，未安裝時依序使用 Arial 與既有中文字體備援。共用 token 為 `--font-ui`，取代原 `--font-inter`；套用於官網、工作區導覽、表單、選單、節點設定與執行結果等介面，以及獨立示範商城。中文仍使用 Noto Sans TC／Microsoft JhengHei；白板物件、範本與使用者指定字型，以及程式碼等寬字體維持既有規則。不下載或嵌入英文字型檔、不新增外部字體請求；跨裝置可因本機字型不同而顯示備援字體。驗收須確認中英文、桌機／手機排版與實際英文渲染字型。
+
 ## 官網聯絡頁（2026-12-29 最新覆寫）
 
 公開 `/contact` 使用 lazy route、共用 PublicNavbar 與 LandingFooter。首頁原 Logo 動畫 refs 保留，共用導覽沿用 accountSessionStore 驗證／重試／會員選單；聯絡頁白底 sticky 導覽，回首頁區段使用原生 /#features、/#templates、/#faq。頁尾新增聯絡入口並以 aria-current 標示，覆寫舊版不新增聯絡入口規則。內容僅單一標題、說明及透明無框 GitHub 專案區；保留間距、移除白底／外框／圓角，圖示改為提供的本機 /images/brand/github.svg，深色主題以 CSS filter 顯示白色、淺色保留原黑色及原始比例，兩個外連分別連專案與 Issues，新分頁及安全 rel；不含 Contact Us 副標、另開分頁文字、信箱及表單。使用既有 i18n，無新增依賴或資料庫異動。完整版面與驗收見切版規格「官網聯絡我們」。

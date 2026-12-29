@@ -3,7 +3,7 @@ body {
   margin: 0;
   color: #363743;
   background: #f7f7f5;
-  font: 16px/1.5 Inter, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
+  font: 16px/1.5 "Segoe UI", Arial, "Noto Sans TC", "Microsoft JhengHei", sans-serif;
   font-variant-numeric: tabular-nums;
 }
 button { cursor: pointer; background: white; color: inherit; font: inherit; border: none; border-radius: 8px; }

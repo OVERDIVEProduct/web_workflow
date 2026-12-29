@@ -1,5 +1,5 @@
 .http-request-editor {
-  font-family: Inter, "Segoe UI", "Microsoft JhengHei", Arial, sans-serif;
+  font-family: var(--font-ui);
   color: #262b35;
   background: #f6f7fa;
   font-synthesis: none;
@@ -206,7 +206,7 @@
   border-radius: 8px;
   min-height: 37px;
   padding: 4px 13px;
-  font: 400 18px var(--font-inter);
+  font: 400 18px var(--font-ui);
   letter-spacing: .12em;
   display: inline-flex;
   gap: 7px;
@@ -358,7 +358,7 @@
   border-radius: 8px;
   background: var(--surface);
   color: var(--text-primary);
-  font: 400 12px var(--font-chinese);
+  font: 400 12px var(--font-ui);
 }
 
 .http-request-editor .config-scroll select {
@@ -944,7 +944,7 @@
   inset: 0;
   z-index: 9999;
   background: #fff;
-  font-family: Inter, "Segoe UI", "Microsoft JhengHei", Arial, sans-serif;
+  font-family: var(--font-ui);
   color: #262b35;
 }
 

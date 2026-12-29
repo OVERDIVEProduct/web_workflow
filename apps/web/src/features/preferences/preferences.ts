@@ -27,10 +27,12 @@ function readPreferences(): UserPreferences {
 }
 
 let current = readPreferences();
-function applyTheme() {
-  if (typeof document !== "undefined") document.documentElement.dataset.theme = current.theme;
+function applyDocumentPreferences() {
+  if (typeof document === "undefined") return;
+  document.documentElement.dataset.theme = current.theme;
+  document.documentElement.dataset.language = current.language;
 }
-applyTheme();
+applyDocumentPreferences();
 
 export function getPreferences() { return current; }
 export function subscribePreferences(listener: () => void) {
@@ -39,7 +41,7 @@ export function subscribePreferences(listener: () => void) {
 }
 export function updatePreferences(changes: Partial<UserPreferences>) {
   current = { ...current, ...changes };
-  applyTheme();
+  applyDocumentPreferences();
   try {
     localStorage.setItem(STORAGE_KEY, JSON.stringify(current));
     if (changes.theme) localStorage.setItem("overdrive:theme", changes.theme);

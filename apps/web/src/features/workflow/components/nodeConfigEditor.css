@@ -43,7 +43,7 @@
   white-space: nowrap;
 }
 .nce-back img { display: block; flex-shrink: 0; }
-.nce-top .nce-back { font: 400 13px var(--font-chinese); }
+.nce-top .nce-back { font: 400 13px var(--font-ui); }
 .nce-top button:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .nce-top button:disabled { cursor: not-allowed; opacity: .5; }
 .nce-title {
@@ -55,16 +55,16 @@
   margin-left: 37px;
 }
 .nce-title strong {
-  font: 600 16px/19px var(--font-inter);
+  font: 600 16px/19px var(--font-ui);
 }
 .nce-title span {
-  font: 400 11px/13px var(--font-inter);
+  font: 400 11px/13px var(--font-ui);
   color: #8995a6;
 }
 .nce-title strong, .nce-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .nce-top-actions { display: flex; flex: 0 0 auto; align-items: center; gap: 12px; white-space: nowrap; }
 .nce-top-actions .ns-status { flex: 0 0 auto; }
-.nce-top .nce-execute { justify-content: center; flex: 0 0 auto; width: max-content; min-width: 160px; height: 37px; padding: 0 16px; font: 400 14px var(--font-chinese); letter-spacing: .08em; white-space: nowrap; }
+.nce-top .nce-execute { justify-content: center; flex: 0 0 auto; width: max-content; min-width: 160px; height: 37px; padding: 0 16px; font: 400 14px var(--font-ui); letter-spacing: .08em; white-space: nowrap; }
 .nce-save {
   background: #285ed6;
   border: 1px solid #285ed6;
@@ -497,7 +497,7 @@
   padding: 0;
   border: 0;
   background: transparent;
-  font: 400 12px/14px var(--font-chinese);
+  font: 400 12px/14px var(--font-ui);
   letter-spacing: 0;
   text-align: center;
   color: #777;

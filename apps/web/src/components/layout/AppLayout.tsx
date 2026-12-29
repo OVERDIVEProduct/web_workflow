@@ -319,7 +319,7 @@ export default function AppLayout() {
                   aria-label={label}
                   title={label}
                   className={({ isActive }) =>
-                    `nav-item${key === "navTeams" && language === "en" ? " nav-team-en" : ""}${isActive || (to === ROUTES.teams && isProjectPage) ? " active" : ""}`
+                    `nav-item${isActive || (to === ROUTES.teams && isProjectPage) ? " active" : ""}`
                   }
                 >
                   {icon === "team" ? (

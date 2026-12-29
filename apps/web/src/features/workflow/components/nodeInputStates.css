@@ -6,7 +6,7 @@
   padding-inline: 9px;
   background: var(--surface, #fff);
   color: var(--text-primary, #444445);
-  font: 400 12px/1.45 var(--font-chinese, 'Noto Sans TC', sans-serif);
+  font: 400 12px/1.45 var(--font-ui, 'Noto Sans TC', sans-serif);
   letter-spacing: 0;
   outline: none;
   box-shadow: none;
