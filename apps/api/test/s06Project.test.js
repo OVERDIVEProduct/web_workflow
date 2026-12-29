@@ -14,6 +14,20 @@ test('S06 project privacy and role matrix, including departed internal member',(
   const a=projectAccess({...base,...ctx},actor.id);assert.equal(a.canView,view);assert.equal(a.canManage,manage);assert.equal(a.canCreateBoard,manage);
  }
 });
+test('project-specific role takes precedence over public team inheritance',()=>{
+ const common={...base,projectVisibility:'Public',teamRole:'編輯者',projectRole:'檢視者',projectMemberSource:'team'};
+ const viewerAccess=projectAccess(common,viewer.id);
+ assert.equal(viewerAccess.canView,true);
+ assert.equal(viewerAccess.canManage,false);
+ assert.equal(viewerAccess.accessRole,'檢視者');
+ const promoted=projectAccess({...common,teamRole:'檢視者',projectRole:'編輯者'},viewer.id);
+ assert.equal(promoted.canManage,true);
+ assert.equal(promoted.accessRole,'編輯者');
+ const excluded=projectAccess({...common,projectRole:'blocked'},viewer.id);
+ assert.equal(excluded.canView,false);
+ assert.equal(excluded.excluded,true);
+ assert.equal(projectAccess({...common,projectRole:'blocked'},owner.id).canManage,true);
+});
 function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',memberSource=null,memberRole=null,verified=false,existing=[],joinVersion=null,ownerFound=true,projectOwner=null,visibility='Private',failOn=null,journal}={}){
  const writes=[],events=[];const p={async getConnection(){return {execute:p.execute,async beginTransaction(){events.push('begin')},async commit(){events.push('commit')},async rollback(){events.push('rollback')},release(){events.push('release')}}},async execute(sql,a){
  if(sql==='SET TRANSACTION ISOLATION LEVEL READ COMMITTED')return [[]];
@@ -24,6 +38,7 @@ function fixture({names=[],board=false,deletedBoards=[],teamRole='檢視者',mem
  if(sql.startsWith('SELECT id FROM teams')){events.push('lock-team');return [[{id:'team'}]];}
  if(sql.startsWith('SELECT t.owner_user_id'))return [[{ownerId:owner.id,role:a[0]===owner.id?'擁有者':teamRole}]];
  if(sql.startsWith('SELECT u.id FROM team_members'))return [ownerFound?[{id:a[1]===viewer.email?viewer.id:owner.id}]:[]];
+ if(sql.startsWith('SELECT user_id FROM project_members')&&sql.includes("role='blocked'"))return [existing.filter(m=>m.userId===a[1]&&m.role==='blocked')];
  if(sql==='SELECT id FROM boards WHERE project_id=? LIMIT 1 FOR UPDATE')return [board?[{id:'active-board'}]:[]];
  if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NULL')){assert.match(sql,/FOR UPDATE/);return [board?[{id:'active-board'}]:[]];}
  if(sql.startsWith('SELECT id FROM boards')&&sql.includes('deleted_at IS NOT NULL')){assert.match(sql,/FOR UPDATE/);return [deletedBoards.map(id=>({id}))];}
@@ -133,12 +148,11 @@ const teamGrant={userId:viewer.id,email:viewer.email,source:'team',role:'檢視�
 const addition={email:outsider.email,role:'檢視者',expected:null,userId:null,membershipVersion:null};
 const edit=(grant,role)=>({userId:grant.userId,expected:{role:grant.role,source:grant.source,membershipVersion:grant.membershipVersion},role});
 const save=(f,...changes)=>f.repo.patchMembers(owner,'project',{teamId:'team',changes});
-test('S06 external assignment accepts registered unverified recipient; external editor cannot manage grants',async()=>{
+test('S26 external assignment requires accepted invitation; external editor cannot manage grants',async()=>{
  for(const verified of [false,true]){
   const f=fixture({verified});
-  await save(f,{...addition,source:'team'});
-  assert.deepEqual(f.writes[0].a,['project',outsider.id,'檢視者','external']);
-  assert.doesNotMatch(f.writes[0].sql,/ON DUPLICATE/);
+  await assert.rejects(save(f,{...addition,source:'team'}),{status:409,code:'PROJECT_INVITATION_REQUIRED'});
+  assert.equal(f.writes.length,0);
  }
  const h=fixture({existing:[externalGrant]});
  await save(h,edit(externalGrant,'編輯者'));
@@ -146,7 +160,7 @@ test('S06 external assignment accepts registered unverified recipient; external 
  const j=fixture({memberSource:'external',memberRole:'編輯者'});
  await assert.rejects(j.repo.patchMembers(outsider,'project',{teamId:'team',changes:[addition]}),{status:403});
  assert.equal(j.writes.length,0);
- const k=fixture({verified:true});await assert.rejects(save(k,addition,addition),{status:400});assert.equal(k.writes.length,0);
+ const k=fixture({joinVersion:2});const teamAdd={...addition,userId:outsider.id,membershipVersion:2};await assert.rejects(save(k,teamAdd,teamAdd),{status:400});assert.equal(k.writes.length,0);
 });
 test('S06 PATCH only writes changed IDs, with locked reads and an audit of affected users',async()=>{
  const audit=[];
@@ -159,7 +173,11 @@ test('S06 PATCH only writes changed IDs, with locked reads and an audit of affec
  assert.deepEqual((await f.repo.members(owner,'project')),project.memberGrants);
  await save(f,edit(teamGrant,null));
  assert.deepEqual(f.events,['begin','lock-team','lock-project','lock-grants','commit','release']);
- assert.deepEqual(f.writes,[{sql:'DELETE FROM project_members WHERE project_id=? AND user_id=?',a:['project',viewer.id]}]);
+ for(const table of ['project_invitations','board_member_rules','board_members','board_invitations','board_access_requests']){
+  assert.ok(f.writes.some(w=>w.sql.includes(table)),table);
+ }
+ assert.deepEqual(f.writes[0],{sql:'UPDATE project_members SET role=? WHERE project_id=? AND user_id=?',a:['blocked','project',viewer.id]});
+ assert.ok(f.writes.slice(1).every(write=>write.a[0]==='project'&&write.a[1]===viewer.id));
  assert.deepEqual(audit,[['project','project',[viewer.id]],['project.members.changed','before']]);
 });
 test('S06 no-op requests preserve concurrent data and do not emit audit/permission events',async()=>{
@@ -175,9 +193,9 @@ test('S06 conflicting original role, source, existence or membership version rol
   [[{...teamGrant,source:'external',membershipVersion:null}],edit(teamGrant,'編輯者')],
   [[{...teamGrant,membershipVersion:2}],edit(teamGrant,'編輯者')],
   [[],edit(teamGrant,'編輯者')],
-  [[externalGrant],addition],
+  [[externalGrant],{...addition,userId:outsider.id,membershipVersion:2}],
  ]){
-  const f=fixture({existing:[...existing,{...teamGrant,userId:'other'}]});
+  const f=fixture({joinVersion:2,existing:[...existing,{...teamGrant,userId:'other'}]});
   await assert.rejects(save(f,edit({...teamGrant,userId:'other'},null),change),{status:409,code:'PROJECT_MEMBER_CONFLICT'});
   assert.deepEqual(f.writes,[]);
   assert.deepEqual(f.events.slice(-2),['rollback','release']);
@@ -189,23 +207,40 @@ test('S06 additions verify stable team identity and join version and preserve al
  for(const stale of [addition,{...teamAdd,userId:'forged'},{...teamAdd,membershipVersion:1}]) {
   await assert.rejects(save(f,stale),{status:409});
  }
- for(const bad of [{role:'admin'},{role:null},{email:'invalid'},{email:'a'.repeat(250)+'@long.test'},{expected:undefined}]){
+ for(const bad of [{role:'admin'},{role:'inherit'},{email:'invalid'},{email:'a'.repeat(250)+'@long.test'},{expected:undefined}]){
   await assert.rejects(save(f,{...teamAdd,...bad}),{status:400});
  }
  assert.deepEqual(f.writes,[]);
  await save(f,teamAdd);
  assert.deepEqual(f.writes[0].a,['project',outsider.id,'檢視者','team']);
- const full=fixture({existing:Array.from({length:200},(_,i)=>({...teamGrant,userId:String(i)}))});
- await assert.rejects(save(full,addition),{status:400,code:'PROJECT_MEMBER_LIMIT'});
+ const full=fixture({joinVersion:2,existing:Array.from({length:200},(_,i)=>({...teamGrant,userId:String(i)}))});
+ await assert.rejects(save(full,teamAdd),{status:400,code:'PROJECT_MEMBER_LIMIT'});
  assert.deepEqual(full.writes,[]);
- await save(full,edit({...teamGrant,userId:'1'},null),addition);
- assert.equal(full.writes.length,2);
+ await save(full,edit({...teamGrant,userId:'1'},null),teamAdd);
+ assert.equal(full.writes.filter(w=>w.sql.includes('project_members')).length,2);
 });
 test('S06 an audit failure rolls back all grant writes', async()=>{
- const f=fixture({existing:[teamGrant],journal:{capture:()=>({}),append:()=>{throw Error('journal error');}}});
- await assert.rejects(save(f,edit(teamGrant,null),addition),/journal error/);
- assert.equal(f.writes.length,2);
+ const f=fixture({joinVersion:2,existing:[teamGrant],journal:{capture:()=>({}),append:()=>{throw Error('journal error');}}});
+ await assert.rejects(save(f,edit(teamGrant,null),{...addition,userId:outsider.id,membershipVersion:2}),/journal error/);
+ assert.equal(f.writes.filter(w=>w.sql.includes('project_members')).length,2);
  assert.deepEqual(f.events.slice(-2),['rollback','release']);
+});
+test('S26 exclusion is persistent, resetting a team override is distinct from removal',async()=>{
+ const inherited=fixture({visibility:'Public',joinVersion:2});
+ await save(inherited,{...addition,userId:outsider.id,membershipVersion:2,role:null});
+ assert.deepEqual(inherited.writes[0].a,['project',outsider.id,'blocked','team']);
+ const removed={...teamGrant,role:'blocked'};
+ const f=fixture({existing:[removed,{...externalGrant,role:'blocked'},{...teamGrant,userId:owner.id}]});
+ const p=await f.repo.get(owner,'project');
+ assert.deepEqual(p.authorizedMemberEmails,[]);
+ assert.deepEqual(p.externalMembers,[]);
+ assert.deepEqual(p.memberGrants.map(g=>g.userId),[viewer.id,outsider.id]);
+ await assert.rejects(save(f,edit({...teamGrant,userId:owner.id},'檢視者')),{status:403});
+ await assert.rejects(save(f,edit({...externalGrant,role:'blocked'},'編輯者')),{code:'PROJECT_INVITATION_REQUIRED'});
+ await assert.rejects(save(f,edit(teamGrant,'編輯者')),{code:'PROJECT_MEMBER_CONFLICT'});
+ assert.deepEqual(f.writes,[]);
+ await save(f,edit(removed,'inherit'));
+ assert.deepEqual(f.writes,[{sql:'DELETE FROM project_members WHERE project_id=? AND user_id=?',a:['project',viewer.id]}]);
 });
 test('project board access follows visibility before applying board permissions',async()=>{
  const db=ctx=>({async execute(s){if(s.startsWith('SELECT project_id'))return [[{projectId:'project'}]];if(s.includes('FROM boards b')&&s.includes('COALESCE'))return [[{...base,creatorId:owner.id,teamRole:'檢視者',accessMode:'團隊成員皆可存取',...ctx}]];if(s.includes('board_member_rules'))return [[]];if(s.includes('board_members'))throw Error('Internal member must not fall back to guest');throw Error(s);}});
@@ -280,6 +315,14 @@ test('private project creator retains access and editors cannot change project o
  assert.equal(external.writes.length,0);
  await external.repo.update(outsider,'project',edit);
  assert.deepEqual(external.writes[0].a,['team','Renamed','Edited','high',null,'Private','project']);
+});
+test('delegating ownership requires restoring an excluded user, while omitting the field preserves the active owner',async()=>{
+ const f=fixture({existing:[{userId:viewer.id,role:'blocked'}]});
+ await assert.rejects(f.repo.update(owner,'project',{...data,ownerEmail:viewer.email}),{status:409,code:'PROJECT_OWNER_EXCLUDED'});
+ assert.equal(f.writes.length,0);
+ const g=fixture({projectOwner:viewer});
+ await g.repo.update(owner,'project',{teamId:'team',name:'Edited'});
+ assert.equal(g.writes[0].a[4],viewer.id);
 });
 test('S06 HTTP routes require valid session, allowed origin and expected account for writes',async()=>{
  const calls=[];const repository=new Proxy({}, {get:(_,name)=>async(...args)=>{calls.push([name,args]);return {ok:true};}});const pool={async execute(s,a){assert.match(s,/FROM account_sessions/);return [a[0].equals(hashSessionToken('s06'))?[owner]:[]];}};

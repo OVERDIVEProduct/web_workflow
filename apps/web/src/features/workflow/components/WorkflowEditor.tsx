@@ -612,7 +612,10 @@ function WorkflowEditorContent({
   >(explicitLocalDraft ? "local" : "loading");
   const targetProjectId = remoteProjectId;
   const serverExportAvailable =
-    mode === "server" && boardAccess === "authorized";
+    mode === "server" && boardAccess === "authorized" &&
+    (authorizedMetadata?.accessRole === "owner" ||
+      authorizedMetadata?.accessRole === "editor" ||
+      authorizedMetadata?.accessRole === "guest-editor");
   const serverImportAvailable =
     serverExportAvailable && authorizedMetadata?.accessRole !== "guest-editor";
   const useBoardSnapshotExecution =
@@ -3029,6 +3032,7 @@ function WorkflowEditorContent({
 
   // Server caches from older versions remain untouched, but are not merged.
   const downloadUnconfirmedBackup = () => {
+    if (viewerProjection || (boardAccess === "authorized" && !serverExportAvailable)) return;
     try {
       const payload = exportBoardJson({
         boardName:
@@ -5809,8 +5813,8 @@ function WorkflowEditorContent({
                         : undefined
                     }
                     onExport={
-                      (boardAccess === "local" && ready) ||
-                      boardAccess === "authorized"
+                      (boardAccess === "local" && ready && !viewerProjection) ||
+                      serverExportAvailable
                         ? () =>
                             changeCommentTool(() => setTransferMode("export"))
                         : undefined
@@ -5818,7 +5822,9 @@ function WorkflowEditorContent({
                   />
                 </div>
                 {transferMode &&
-                  (transferMode === "export" || canEditBoard) &&
+                  (transferMode === "export"
+                    ? (boardAccess === "local" ? !viewerProjection : serverExportAvailable)
+                    : canEditBoard) &&
                   !templateTest &&
                   (boardAccess === "local" || boardAccess === "authorized") && (
                     <BoardTransferDialog
@@ -6132,17 +6138,16 @@ function WorkflowEditorContent({
                           <button type="button" onClick={requestConfirmation}>
                             {t(language, "editorRecheck")}
                           </button>
-                          <button
-                            type="button"
-                            onClick={downloadUnconfirmedBackup}
-                          >
-                            {t(language, "editorBackup")}
-                          </button>
+                          {!viewerProjection && serverExportAvailable && (
+                            <button type="button" onClick={downloadUnconfirmedBackup}>
+                              {t(language, "editorBackup")}
+                            </button>
+                          )}
                         </>
                       )}
                     </div>
                   )}
-                {demoRoom && boardAccess === "denied" && (
+                {demoRoom && boardAccess === "denied" && !viewerProjection && (
                   <button type="button" onClick={downloadUnconfirmedBackup}>
                     {t(language, "editorJsonBackup")}
                   </button>

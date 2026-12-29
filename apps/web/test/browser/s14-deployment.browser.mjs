@@ -47,6 +47,7 @@ try {
   await owner.goto(boardUrl);
   await owner.getByRole('button', { name: '分享', exact: true }).click();
   const sharing = owner.getByRole('dialog', { name: '分享' });
+  await sharing.locator('[data-s26-invite]').click();
   await sharing.getByRole('textbox', { name: '邀請會員' }).fill(accounts[1].email);
   await sharing.getByText('此 Email 已註冊。', { exact: true }).waitFor();
   await sharing.getByRole('button', { name: '發送邀請', exact: true }).click();

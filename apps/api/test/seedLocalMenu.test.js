@@ -62,10 +62,10 @@ test('local seed menu selects one verified operation and cancels safely', { skip
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   assert.match(result.stdout, /menu cases passed/);
-  assert.match(result.stdout, /Development \(5 accounts, 5 boards\)/);
+  assert.match(result.stdout, /Development \(5 accounts, 10 boards, including S26 permissions\)/);
   assert.match(result.stdout, /Demo \(5 accounts, 4 teams, 8 projects, 28 boards\)/);
-  assert.match(result.stdout, /Import both \(10 accounts, 33 boards\)/);
-  assert.match(result.stdout, /Check both \(10 accounts, 33 boards\)/);
+  assert.match(result.stdout, /Import both \(10 accounts, 38 boards\)/);
+  assert.match(result.stdout, /Check both \(10 accounts, 38 boards\)/);
   assert.match(result.stdout, /Upgrades preserve existing boards and permissions/);
   const failure = run("$failSeed = $true; Test-Menu '3,y' 'settings,verify,all'");
   assert.ifError(failure.error);

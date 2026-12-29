@@ -19,9 +19,9 @@ const diff = update=>{
 };
 
 test('verified S14 paths do not replay old scripts or trust table counts',()=>{
-  assert.deepEqual(steps.map(s=>s.revision),['013','014','015','016']);
-  assert.deepEqual(steps.map(s=>s.before.tables.length),[29,30,30,32]);
-  assert.deepEqual(steps.map(s=>s.after.tables.length),[30,30,32,33]);
+  assert.deepEqual(steps.map(s=>s.revision),['013','014','015','016','017']);
+  assert.deepEqual(steps.map(s=>s.before.tables.length),[29,30,30,32,33]);
+  assert.deepEqual(steps.map(s=>s.after.tables.length),[30,30,32,33,34]);
   assert.equal(steps[0].to,steps[1].from);
   assert.equal(steps[1].to,steps[2].from);
   assert.equal(steps.at(-1).to,schemaChecksum);
@@ -34,6 +34,7 @@ test('verified S14 paths do not replay old scripts or trust table counts',()=>{
   assert.deepEqual(routeFor(ledger(steps[0].from),steps),steps);
   assert.deepEqual(routeFor(ledger(steps[1].from),steps),steps.slice(1));
   assert.deepEqual(routeFor(ledger(steps[2].from),steps),steps.slice(2));
+  assert.deepEqual(routeFor(ledger(steps[4].from),steps),steps.slice(4));
   assert.deepEqual(routeFor(ledger(schemaChecksum),steps),[]);
   for (const rows of [[],ledger('bad'),[...ledger(schemaChecksum),...ledger(schemaChecksum)],[{version:'S13',checksum:schemaChecksum}]]) {
     assert.equal(routeFor(rows,steps),null);
@@ -43,7 +44,7 @@ test('verified S14 paths do not replay old scripts or trust table counts',()=>{
 test('the two S14 014 sources converge without replaying onboarding or sharing',()=>{
   const [sharing]=routeFor(ledger('decb5f0f0ea5d993f2e0b4c7678015295a10316cff207e5020055013c5a6d9c5'),steps);
   const legacy=routeFor(ledger('0051e05bbf3020ddd8cb7db71c846f8641eb985015b521c51d1379f19870c4b7'),steps);
-  assert.equal(legacy.length,2);
+  assert.equal(legacy.length,3);
   const [patch]=legacy;
   assert.equal(patch.to,steps[2].to);
   assert.deepEqual(compareSchemas(patch.before,patch.after).map(c=>[c.kind,c.to.name]),[['column','onboarding_stage']]);
@@ -76,7 +77,7 @@ test('future column-only revisions reconstruct the exact old contract and requir
   const renames = [{table:current.name,from:'display_name',to:'nickname'}];
   const m = structuredClone(manifest);
   const id = 'v42.s14.test-rename.v1';
-  m.migrations.push({id,path:'migrations/017_example.sql',dependsOn:[steps.at(-1).id]});
+  m.migrations.push({id,path:'migrations/018_example.sql',dependsOn:[steps.at(-1).id]});
   m.localUpgrades.push({id,from:schemaChecksum,to:checksumFor(next),previousTables:[{position:0,table:current}],renames});
   const step = localSteps(m,next).at(-1);
   assert.equal(checksumFor(step.before),schemaChecksum);

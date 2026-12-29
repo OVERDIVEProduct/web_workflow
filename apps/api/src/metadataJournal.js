@@ -51,15 +51,20 @@ export function createMetadataJournal({accessModeStorage=boardAccessMode,boardAc
       state.members=await collect('SELECT user_id,role FROM team_members WHERE team_id=? ORDER BY user_id',[id]);
       state.invitations=await query(db,"SELECT id,invited_user_id,role,status,expires_at FROM team_invitations WHERE team_id=? AND status='pending' ORDER BY id",[id]);
       audience.push(...state.invitations.map(v=>v.invited_user_id));
-      await collect('SELECT pm.user_id FROM project_members pm JOIN projects p ON p.id=pm.project_id WHERE p.team_id=?',[id]);
+      await collect("SELECT pm.user_id FROM project_members pm JOIN projects p ON p.id=pm.project_id WHERE p.team_id=? AND pm.role<>'blocked'",[id]);
       await collect('SELECT m.user_id FROM board_members m JOIN boards b ON b.id=m.board_id LEFT JOIN projects p ON p.id=b.project_id WHERE COALESCE(b.direct_team_id,p.team_id)=? AND b.deleted_at IS NULL AND m.revoked_at IS NULL',[id]);
       await collect("SELECT i.invited_user_id AS user_id FROM board_invitations i JOIN boards b ON b.id=i.board_id LEFT JOIN projects p ON p.id=b.project_id WHERE COALESCE(b.direct_team_id,p.team_id)=? AND i.status='待接受' AND b.deleted_at IS NULL",[id]);
     } else if (type === 'project') {
       state.resource=(await query(db,'SELECT id,team_id,owner_user_id,visibility,priority FROM projects WHERE id=?',[id]))[0]??null;
       audience.push(state.resource?.owner_user_id);
-      state.members=await collect('SELECT user_id,role,source FROM project_members WHERE project_id=? ORDER BY user_id',[id]);
+      state.members=await query(db,'SELECT user_id,role,source FROM project_members WHERE project_id=? ORDER BY user_id',[id]);
+      audience.push(...state.members.filter(member=>member.role!=='blocked').map(member=>member.user_id));
+      state.invitations=await query(db,"SELECT id,invited_user_id,role,status,expires_at FROM project_invitations WHERE project_id=? AND status='pending' ORDER BY id",[id]);
+      audience.push(...state.invitations.map(invitation=>invitation.invited_user_id));
       if(state.resource) {
-        await collect('SELECT user_id FROM team_members WHERE team_id=?',[state.resource.team_id]);
+        await collect(`SELECT tm.user_id FROM team_members tm
+          LEFT JOIN project_members pm ON pm.project_id=? AND pm.user_id=tm.user_id
+          WHERE tm.team_id=? AND (pm.role IS NULL OR pm.role<>'blocked')`,[id,state.resource.team_id]);
         await collect('SELECT owner_user_id AS user_id FROM teams WHERE id=?',[state.resource.team_id]);
       }
       await collect('SELECT m.user_id FROM board_members m JOIN boards b ON b.id=m.board_id WHERE b.project_id=? AND b.deleted_at IS NULL AND m.revoked_at IS NULL',[id]);
@@ -69,7 +74,7 @@ export function createMetadataJournal({accessModeStorage=boardAccessMode,boardAc
       const b=state.resource;
       audience.push(b?.owner_user_id,b?.created_by_user_id);
       if(b?.team_id){await collect('SELECT user_id FROM team_members WHERE team_id=?',[b.team_id]);await collect('SELECT owner_user_id AS user_id FROM teams WHERE id=?',[b.team_id]);}
-      if(b?.project_id){await collect('SELECT user_id FROM project_members WHERE project_id=?',[b.project_id]);await collect('SELECT owner_user_id AS user_id FROM projects WHERE id=?',[b.project_id]);}
+      if(b?.project_id){await collect("SELECT user_id FROM project_members WHERE project_id=? AND role<>'blocked'",[b.project_id]);await collect('SELECT owner_user_id AS user_id FROM projects WHERE id=?',[b.project_id]);}
       state.access=(await query(db,accessModeStorage.select(false),[id]))[0]??null;
       state.rules=await query(db,'SELECT user_id,is_allowed,role_override FROM board_member_rules WHERE board_id=? ORDER BY user_id',[id]);
       state.grants=await query(db,'SELECT user_id,source_invitation_id,role,revoked_at FROM board_members WHERE board_id=? ORDER BY user_id',[id]);

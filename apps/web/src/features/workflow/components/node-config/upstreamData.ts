@@ -1,7 +1,7 @@
 import { connectableResultPorts } from "../../../../../../../packages/shared/src/filterPorts.js";
 import { validViewerItems } from "../data-viewer/dataViewerUtils.ts";
 import type { SourceRun, StepEntry, ViewerRunGroup } from "./nodeConfigTypes.ts";
-import { t } from "../../../preferences/translations";
+import { t } from "../../../preferences/translations.ts";
 
 export type ViewerEdge = { id: string; source: string; target: string; sourceHandle?: string | null };
 

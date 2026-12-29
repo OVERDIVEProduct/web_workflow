@@ -3,6 +3,7 @@ export const ROUTES = {
   home: "/",
   demo: "/demo",
   teams: "/teams",
+  teamMembers: (id: string) => `/teams/${encodeURIComponent(id)}/members`,
   teamProjects: (id: string) => `/teams/${encodeURIComponent(id)}/projects`,
   projectBoards: (id: string) => `/projects/${encodeURIComponent(id)}/boards`,
   projectMembers: (id: string) => `/projects/${encodeURIComponent(id)}/members`,

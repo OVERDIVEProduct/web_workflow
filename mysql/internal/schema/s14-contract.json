@@ -3970,6 +3970,205 @@
       "foreignKeys": [],
       "checks": [],
       "source": "mysql/migrations/016_password_reset_protection.sql"
+    },
+    {
+      "name": "project_invitations",
+      "collation": "utf8mb4_bin",
+      "ddl": "CREATE TABLE IF NOT EXISTS project_invitations (\n  id CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,\n  project_id CHAR(36) NOT NULL,\n  invited_user_id CHAR(36) NOT NULL,\n  email_snapshot VARCHAR(254) NOT NULL,\n  invited_by_user_id CHAR(36) NOT NULL,\n  role VARCHAR(16) NOT NULL,\n  status VARCHAR(16) NOT NULL,\n  created_at DATETIME(3) NOT NULL,\n  expires_at DATETIME(3) NULL,\n  responded_at DATETIME(3) NULL,\n  verification_deferred_at DATETIME(3) NULL,\n  pending_slot TINYINT UNSIGNED NULL,\n  PRIMARY KEY (id),\n  UNIQUE KEY uq_project_invite_pending (project_id, invited_user_id, pending_slot),\n  KEY ix_project_invite_inbox (invited_user_id, status, expires_at),\n  KEY ix_project_invite_project (project_id, created_at),\n  KEY ix_project_invite_sender (invited_by_user_id),\n  CONSTRAINT fk_project_invitation_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,\n  CONSTRAINT fk_project_invitation_recipient FOREIGN KEY (invited_user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT,\n  CONSTRAINT fk_project_invitation_sender FOREIGN KEY (invited_by_user_id) REFERENCES user_accounts(id) ON DELETE RESTRICT,\n  CONSTRAINT ck_project_invite_pending_slot CHECK (pending_slot IS NULL OR pending_slot = 1)\n) ENGINE=InnoDB DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_bin",
+      "columns": [
+        {
+          "name": "id",
+          "definition": "CHAR(36) CHARACTER SET ascii COLLATE ascii_bin NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "ascii_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "project_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "invited_user_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "email_snapshot",
+          "definition": "VARCHAR(254) NOT NULL",
+          "type": "varchar(254)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "invited_by_user_id",
+          "definition": "CHAR(36) NOT NULL",
+          "type": "char(36)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "role",
+          "definition": "VARCHAR(16) NOT NULL",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "status",
+          "definition": "VARCHAR(16) NOT NULL",
+          "type": "varchar(16)",
+          "nullable": false,
+          "collation": "utf8mb4_bin",
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "created_at",
+          "definition": "DATETIME(3) NOT NULL",
+          "type": "datetime(3)",
+          "nullable": false,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "expires_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "responded_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "verification_deferred_at",
+          "definition": "DATETIME(3) NULL",
+          "type": "datetime(3)",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        },
+        {
+          "name": "pending_slot",
+          "definition": "TINYINT UNSIGNED NULL",
+          "type": "tinyint unsigned",
+          "nullable": true,
+          "collation": null,
+          "default": null,
+          "extra": ""
+        }
+      ],
+      "indexes": [
+        {
+          "name": "PRIMARY",
+          "unique": true,
+          "columns": [
+            "id"
+          ]
+        },
+        {
+          "name": "uq_project_invite_pending",
+          "unique": true,
+          "columns": [
+            "project_id",
+            "invited_user_id",
+            "pending_slot"
+          ]
+        },
+        {
+          "name": "ix_project_invite_inbox",
+          "unique": false,
+          "columns": [
+            "invited_user_id",
+            "status",
+            "expires_at"
+          ]
+        },
+        {
+          "name": "ix_project_invite_project",
+          "unique": false,
+          "columns": [
+            "project_id",
+            "created_at"
+          ]
+        },
+        {
+          "name": "ix_project_invite_sender",
+          "unique": false,
+          "columns": [
+            "invited_by_user_id"
+          ]
+        }
+      ],
+      "foreignKeys": [
+        {
+          "name": "fk_project_invitation_project",
+          "columns": [
+            "project_id"
+          ],
+          "table": "projects",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "CASCADE"
+        },
+        {
+          "name": "fk_project_invitation_recipient",
+          "columns": [
+            "invited_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        },
+        {
+          "name": "fk_project_invitation_sender",
+          "columns": [
+            "invited_by_user_id"
+          ],
+          "table": "user_accounts",
+          "refColumns": [
+            "id"
+          ],
+          "delete": "RESTRICT"
+        }
+      ],
+      "checks": [
+        {
+          "name": "ck_project_invite_pending_slot",
+          "expression": "pending_slot IS NULL OR pending_slot = 1"
+        }
+      ],
+      "source": "mysql/migrations/017_project_invitations.sql"
     }
   ]
 }

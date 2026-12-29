@@ -29,7 +29,7 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     return { userId, role, expected: { role: old, source, membershipVersion } };
   }
   async function verify(expected) {
-    const view = rows => rows.map(({ userId, role, source }) => [userId, role, source]).sort();
+    const view = rows => rows.filter(({ role }) => role !== 'blocked').map(({ userId, role, source }) => [userId, role, source]).sort();
     const wanted = expected.map(([u, role]) => [u.id, role, u === D ? 'external' : 'team']).sort();
     assert.deepEqual(view(await members()), wanted);
     assert.deepEqual(view(await readGrants(projectId)), wanted);
@@ -43,20 +43,43 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
   const errors = [];
   for (const page of [a, b, m]) page.on('pageerror', error => errors.push(error.message));
   const row = (page, user) => page.locator('.project-member-list li').filter({ hasText: user.email });
-  const role = (page, user) => row(page, user).locator('select');
+  const role = (page, user) => ({
+    waitFor: () => row(page, user).waitFor(),
+    selectOption: async value => {
+      await page.getByRole('tab').first().click();
+      await row(page, user).locator('.s26-member-menu').click();
+      await page.locator('.s26-member-menu-items button').first().click();
+      await row(page, user).locator('.s26-member-edit select').selectOption(value);
+      await row(page, user).locator('.s26-member-edit button').first().click();
+    },
+    inputValue: async () => {
+      const label = (await row(page, user).locator('.s26-member-role').textContent())?.trim();
+      return label === 'Viewer' ? viewer : label === 'Editor' ? editor : label;
+    },
+  });
   const open = async page => {
     await page.goto(origin + '/' + path);
     await role(page, C).waitFor();
   };
   async function remove(page, user) {
-    await row(page, user).locator('button').click();
-    await page.locator('.project-member-add dialog .primary-button').click();
+    await page.getByRole('tab').first().click();
+    await row(page, user).locator('.s26-member-menu').click();
+    await page.locator('.s26-member-menu-items button').last().click();
+    await page.locator('dialog[open] .primary-button').click();
     await row(page, user).waitFor({ state: 'hidden' });
   }
   async function invite(page, user) {
+    await page.locator('[data-s26-invite]').click();
     await page.locator('.project-member-add input').fill(user.email);
+    const sent = user === D && page.waitForResponse(r =>
+      r.request().method() === 'POST' && r.url().endsWith('/api/projects/' + projectId + '/invitations'));
     await page.locator('.project-member-add .team-toolbar > button').first().click();
-    await role(page, user).waitFor();
+    if (sent) {
+      assert.equal((await sent).status(), 201);
+      const pending = (await A.call(`projects/${projectId}/invitations`)).invitations.find(item => item.email === D.email && item.status === 'pending');
+      assert.ok(pending, 'Non-team member receives a pending invitation');
+      await D.call(`project-invitations/${pending.id}/accept`, 'POST');
+    } else await role(page, user).waitFor();
   }
   async function save(page, allowed = [200]) {
     const request = page.waitForResponse(response => response.url().endsWith('/api/' + path) &&
@@ -92,17 +115,15 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     await viewport(a, '01-project-members');
     await role(a, B).selectOption(editor);
     await invite(b, D);
-    assert.deepEqual((await save(b)).changes, [
-      { email: D.email, userId: null, membershipVersion: null, expected: null, role: viewer },
-    ]);
     await open(b);
     assert.equal(await role(b, B).inputValue(), viewer);
+    assert.ok(await b.locator('.project-member-page-form > .primary-button').isDisabled(),
+      'Accepting the invitation does not create an unsaved change in the other tab');
     await a.bringToFront();
     assert.equal(await role(a, B).inputValue(), editor);
     const first = await save(a);
     assert.equal(first.changes.length, 1);
     assert.equal(first.changes[0].userId, B.id);
-    assert.deepEqual((await save(b)).changes, []);
     await verify([[B, editor], [C, viewer], [D, viewer], [M, editor]]);
     // Exercise an actual editor operation and deny it to an external viewer.
     await B.call('projects/' + projectId, 'PATCH', { ...metadata, description: 'Saved by Bob' });
@@ -134,16 +155,16 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     await viewport(m, '01-project-conflict');
     const reload = m.locator('.project-member-conflict button');
     await reload.click();
-    await m.locator('.project-member-add dialog .team-secondary').click();
+    await m.locator('dialog[open] .team-secondary').click();
     assert.equal(await role(m, C).inputValue(), viewer);
     await m.route('**/api/projects', route => route.fulfill({ status: 503, json: {} }));
     await reload.click();
-    await m.locator('.project-member-add dialog .primary-button').click();
+    await m.locator('dialog[open] .primary-button').click();
     await m.getByText('無法載入最新成員，已保留您的變更。請稍後重試。').waitFor();
     assert.equal(await role(m, C).inputValue(), viewer);
     await m.unroute('**/api/projects');
     await reload.click();
-    await m.locator('.project-member-add dialog .primary-button').click();
+    await m.locator('dialog[open] .primary-button').click();
     await reload.waitFor({ state: 'hidden' });
     assert.equal(await role(m, B).inputValue(), editor);
     assert.equal(await role(m, C).inputValue(), editor);
@@ -168,6 +189,7 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
       else localStorage.setItem('overdrive:preferences', value);
     }, previous);
     await verify([[C, editor], [D, viewer], [M, editor]]);
+    assert.equal((await readGrants(projectId)).find(item => item.userId === B.id)?.role, 'blocked');
     await B.call('projects/' + projectId, 'GET', {}, [404]);
     console.log('PASS 01 E stale edit cannot recreate revoked grant');
 

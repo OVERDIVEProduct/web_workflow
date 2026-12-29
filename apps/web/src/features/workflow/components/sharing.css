@@ -26,6 +26,13 @@
 .share-feedback[role=alert] { border-color: #c94c4c; }
 .share-accepted-notice { position: fixed; top: 68px; left: 50%; transform: translateX(-50%); z-index: 1100; pointer-events: none; margin: 0; padding: 10px 16px; border: 1px solid var(--accent); border-radius: 8px; background: var(--surface); color: var(--text-primary); }
 .share-content > button.team-secondary { margin-top: 16px; }
+.share-content .s26-toolbar { margin-top: 12px; }
+.share-content .s26-intro { margin-block: 10px; }
+.share-content .share-person small { overflow-wrap: anywhere; }
+.share-content .s26-share-list .s26-member-edit { flex-wrap: wrap; }
+.share-content .share-restricted-role::after { content: none; }
+.share-content .share-restricted-role { padding-inline: 0; border-color: transparent; background: transparent; font-size: 14px; }
+.s26-share-list { max-height: min(42dvh, 400px); overflow-y: auto; }
 @media(max-width: 740px) {
   .share-invite { grid-template-columns: repeat(2,minmax(0,1fr)); }
   .share-invite label:first-child, .share-invite > button { grid-column: 1/-1; }

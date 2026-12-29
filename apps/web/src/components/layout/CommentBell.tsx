@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router';
 import { ROUTES } from '../../app/routes';
+import { noticeDestination, noticeLabels, type NoticeKind } from './noticePresentation';
 import BoardSharingDialog from '../../features/workflow/components/BoardSharingDialog';
 import { usePreferences } from '../../features/preferences/preferences';
 import { t, type TranslationKey } from '../../features/preferences/translations';
@@ -18,35 +19,14 @@ const tabs = {
   "requests": "noticeRequests",
   "comments": "noticeComments"
 } as const;
-const labels = {
-  "board.invited": "noticeBoardInvited",
-  "team.invited": "noticeTeamInvited",
-  "board.accepted": "noticeBoardAccepted",
-  "team.accepted": "noticeTeamAccepted",
-  "board.rejected": "noticeBoardRejected",
-  "team.rejected": "noticeTeamRejected",
-  "board.revoked": "noticeBoardRevoked",
-  "team.revoked": "noticeTeamRevoked",
-  "board.expired": "noticeBoardExpired",
-  "team.expired": "noticeTeamExpired",
-  "permission.editor": "noticePermissionEditor",
-  "permission.viewer": "noticePermissionViewer",
-  "permission.removed": "noticePermissionRemoved",
-  "request.created": "noticeRequestCreated",
-  "request.approved": "noticeRequestApproved",
-  "request.rejected": "noticeRequestRejected",
-  "created": "noticeCommentCreated",
-  "reply": "noticeCommentReply",
-  "resolved": "noticeCommentResolved",
-  "reopened": "noticeCommentReopened"
-} as const;
 type Notice = {
   id: string;
   resourceId?: string;
   requestId?: string;
-  kind: keyof typeof labels;
+  kind: NoticeKind;
   boardId: string;
   boardName: string;
+  projectName?: string;
   threadId: string;
   actor: string;
   avatar?: string;
@@ -112,10 +92,8 @@ export function CommentBell({ account }: { account: string }) {
           return;
         }
         setOpen(false);
-        if (target.kind.startsWith('team.')) navigate(ROUTES.teams);
-        else if (target.resourceId)
-          navigate(target.kind === 'board.invited' ? ROUTES.workflows : ROUTES.workflow(target.resourceId));
-        else navigate(ROUTES.workflow(target.boardId) + '?comment=' + encodeURIComponent(target.threadId));
+        navigate(noticeDestination(target.kind, target.resourceId) ??
+          ROUTES.workflow(target.boardId) + '?comment=' + encodeURIComponent(target.threadId));
       }
     } catch (e) {
       if (ticket !== request.current) return;
@@ -276,10 +254,12 @@ export function CommentBell({ account }: { account: string }) {
                   <span>
                     <strong>
                       {!item.isRead && '● '}
-                      {t(language, (labels[item.kind] ?? 'noticeUnknown') as TranslationKey, { actor: item.actor ?? '' })}
+                      {t(language, (noticeLabels[item.kind] ?? 'noticeUnknown') as TranslationKey, { actor: item.actor ?? '' })}
                     </strong>
                     <span>
-                      {item.boardName}
+                      {item.kind.startsWith('project.')
+                        ? item.projectName ?? t(language, 's26ProjectInvitationInbox')
+                        : item.boardName}
                       {item.threadId && ` · ${t(language, item.resolved ? 'commentResolved' : 'commentUnresolved')}`}
                     </span>
                     <span>{item.summary}</span>

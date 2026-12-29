@@ -41,6 +41,20 @@ test("team editor can be restricted to viewer and restricted boards fail closed"
   assert.equal(await acl.authorizeBoard(fakeConnection({ mode: "僅限指定成員", allowed: true }), { ...input, action: "board:read" }), true);
 });
 
+test("S26 project viewer downgrades the board creator, while a board override can promote them", async () => {
+  const acl = createTeamBoardAclAdapter({});
+  const projectViewer = {creator:true,projectRole:'檢視者',projectMemberSource:'team'};
+  assert.equal(await acl.authorizeBoard(fakeConnection(projectViewer), {...input,action:'board:edit'}), false);
+  assert.equal(await acl.authorizeBoard(fakeConnection(projectViewer), {...input,action:'board:delete'}), false);
+  assert.equal(await acl.authorizeBoard(fakeConnection({...projectViewer,override:'編輯者'}), {...input,action:'board:edit'}), true);
+});
+
+test("S26 project and board exclusions deny access despite inherited team permission", async () => {
+  const acl = createTeamBoardAclAdapter({});
+  assert.equal(await acl.authorizeBoard(fakeConnection({projectRole:'blocked',projectMemberSource:'team'}), {...input,action:'board:read'}), false);
+  assert.equal(await acl.authorizeBoard(fakeConnection({override:'blocked'}), {...input,action:'board:read'}), false);
+});
+
 test("board deletion requires ownership, independently of editing and management", async () => {
   const acl = createTeamBoardAclAdapter({});
   const can = (options, action = "board:delete") => acl.authorizeBoard(fakeConnection(options), { ...input, action });
@@ -53,6 +67,10 @@ test("board deletion requires ownership, independently of editing and management
   assert.equal(await can({ creator: true, role: null, projectRole: "編輯者", projectMemberSource: "external" }), false);
   assert.equal(await can({ role: "管理員" }, "board:manage"), true);
   assert.equal(await can({ role: "管理員" }), false);
+  assert.equal(await can({ role: "管理員", override: "編輯者" }, "board:manage"), true);
+  assert.equal(await can({ role: "管理員", override: "編輯者" }), false);
+  assert.equal(await can({ role: "管理員", override: "檢視者" }, "board:manage"), false);
+  assert.equal(await can({ role: "管理員", override: "blocked" }, "board:read"), false);
   assert.equal(await can({ role: "編輯者" }), false);
   assert.equal(await can(projectOwner), true);
   assert.equal(await can(projectOwner, "board:manage"), false);

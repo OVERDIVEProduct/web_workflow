@@ -150,6 +150,14 @@
         "v42.s14.sharing-notifications.v2"
       ],
       "sha256": "e448fa99164f708ab008d29a504a14e9de8d935cf18a1208469a4d082d7568fc"
+    },
+    {
+      "id": "v42.s14.project-invitations.v1",
+      "path": "migrations/017_project_invitations.sql",
+      "dependsOn": [
+        "v42.s14.password-reset-protection.v1"
+      ],
+      "sha256": "84cfea17dc5cb74627b8d2c0ca36857472f93775ce6b1b696737f04fa27d7c08"
     }
   ],
   "localUpgrades": [
@@ -400,6 +408,14 @@
             "source": "mysql/migrations/012_account_password_resets.sql"
           }
         }
+      ]
+    },
+    {
+      "id": "v42.s14.project-invitations.v1",
+      "from": "e90f5def9c082d21a159206ed236bd65a014c054c32c39b5309bf93a4fb15259",
+      "to": "a605614f4e298dd31e0ef2d95edb85f725859e64b895d4c5ef56fe132825e05a",
+      "addedTables": [
+        "project_invitations"
       ]
     }
   ]

@@ -1,12 +1,15 @@
 import { getAccountSession } from "./accountSessions.js";
 import { readJsonBody } from "./readJsonBody.js";
 import { createProjectRepository } from "./projectRepository.js";
+import { createProjectInvitationRepository } from './projectInvitationRepository.js';
 import { protectMutationOrigin } from "./security/requestOrigin.js";
 const clientCodes = new Set([
   "DUPLICATE_RESOURCE_NAME",
   "PROJECT_MEMBER_CONFLICT",
   "PROJECT_MEMBER_UNREGISTERED",
   "PROJECT_MEMBER_LIMIT",
+  "PROJECT_INVITATION_REQUIRED",
+  "PROJECT_OWNER_EXCLUDED",
 ]);
 const reply = (res, status, body) => {
   res.writeHead(status, {
@@ -24,22 +27,25 @@ export async function handleProjectRequest({
   allowedOrigins,
   journal,
   repository = createProjectRepository(pool, { journal }),
+  invitationRepository = createProjectInvitationRepository(pool, { journal, checkSession: db => getAccountSession(db, req) }),
 }) {
   const match = pathname.match(
-    /^\/api\/projects(?:\/([^/]+)(?:\/(members))?)?$/,
+    /^\/api\/projects(?:\/([^/]+)(?:\/(members|invitations)(?:\/([^/]+))?)?)?$/,
   );
-  if (!match) return false;
+  const inbox = pathname.match(/^\/api\/project-invitations(?:\/([^/]+)\/(accept|reject))?$/);
+  if (!match && !inbox) return false;
   if (protectMutationOrigin(req, res, pathname, allowedOrigins)) return true;
   try {
     const actor = await getAccountSession(pool, req);
     if (!actor) return reply(res, 401, { error: "請先登入。" });
     const method = req.method,
-      id = match[1] && decodeURIComponent(match[1]),
-      kind = match[2];
+      id = match?.[1] && decodeURIComponent(match[1]),
+      kind = match?.[2],
+      sub = match?.[3] && decodeURIComponent(match[3]);
     let body = {};
     if (method !== "GET") {
       // Allow 200 additions (including UTF-8 addresses) plus 200 conditional removals.
-      const memberPatch = kind === "members" && method === "PATCH";
+      const memberPatch = kind === "members" && !sub && method === "PATCH";
       body = await readJsonBody(req, memberPatch ? 262144 : 65536);
       if (!body || typeof body !== "object" || Array.isArray(body))
         return reply(res, 400, { error: "資料格式錯誤。" });
@@ -48,6 +54,11 @@ export async function handleProjectRequest({
           code: memberPatch ? "TEAM_SESSION_CHANGED" : undefined,
           error: "會員工作階段已變更。",
         });
+    }
+    if (inbox) {
+      if (!inbox[1] && method === 'GET') return reply(res, 200, { accountId: actor.id, invitations: await invitationRepository.inbox(actor) });
+      if (inbox[1] && method === 'POST') return reply(res, 200, await invitationRepository.respond(actor, decodeURIComponent(inbox[1]), inbox[2] === 'accept', body.expectedRole));
+      return reply(res, 405, { error: 'Method not allowed' });
     }
     if (!id && method === "GET")
       return reply(res, 200, {
@@ -65,13 +76,21 @@ export async function handleProjectRequest({
       return reply(res, 200, await repository.update(actor, id, body));
     if (id && !kind && method === "DELETE")
       return reply(res, 200, await repository.remove(actor, id));
-    if (kind === "members" && method === "GET")
+    if (kind === "members" && !sub && method === "GET")
       return reply(res, 200, {
         accountId: actor.id,
         members: await repository.members(actor, id),
       });
-    if (kind === "members" && method === "PATCH")
+    if (kind === "members" && !sub && method === "PATCH")
       return reply(res, 200, await repository.patchMembers(actor, id, body));
+    if (kind === 'invitations' && !sub && method === 'GET')
+      return reply(res, 200, { accountId: actor.id, invitations: await invitationRepository.invitations(actor, id) });
+    if (kind === 'invitations' && !sub && method === 'POST')
+      return reply(res, 201, await invitationRepository.sendInvite(actor, id, body));
+    if (kind === 'invitations' && sub && method === 'PATCH')
+      return reply(res, 200, await invitationRepository.editInvitationRole(actor, id, sub, body));
+    if (kind === 'invitations' && sub && method === 'DELETE')
+      return reply(res, 200, await invitationRepository.revoke(actor, id, sub));
     return reply(res, 405, { error: "Method not allowed" });
   } catch (e) {
     const status = Number.isInteger(e.status)

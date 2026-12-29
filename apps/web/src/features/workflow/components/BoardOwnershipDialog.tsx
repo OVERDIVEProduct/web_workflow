@@ -6,11 +6,29 @@ import { boardScope } from '../boardState';
 import { getRegisteredAccountId } from '../../profile/api/registrationApi';
 import './boardOwnershipDialog.css';
 import { usePreferences } from '../../preferences/preferences';
-import { t } from '../../preferences/translations';
+import { t, type TranslationKey } from '../../preferences/translations';
 
 const matches = (name: string, query: string) => name.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
 
 type Review = { preview: OwnershipPreview; account: string | null | undefined } | { error: string };
+
+const conflictKeys: Record<string, TranslationKey> = {
+  MEMBER_UNKNOWN: 'boardMoveMemberUnknown',
+  MEMBER_ACCESS: 'boardMoveMemberAccess',
+  MEMBER_REMOVED: 'boardMoveMemberRemoved',
+  EMAIL_CHANGED: 'boardMoveEmailChanged',
+  OLD_INVITE: 'boardMoveOldInvite',
+  NEW_TEAM_MEMBER: 'boardMoveNewTeamMember',
+  ROLE_MISMATCH: 'boardMoveRoleMismatch',
+  BLOCKED_SHARE: 'boardMoveBlockedShare',
+  BLOCKED_OWNER: 'boardMoveBlockedOwner',
+};
+
+function moveNotice(preview: OwnershipPreview, board: Board): TranslationKey {
+  if (preview.target.kind === 'personal') return 'boardMoveToPersonal';
+  if (preview.restricted) return 'boardMoveRestricted';
+  return (preview.source?.kind ?? boardScope(board)) === 'personal' ? 'boardMoveIntoProject' : 'boardMoveBetweenProjects';
+}
 
 export default function BoardOwnershipDialog({ board, onClose }: { board: Board; onClose: () => void }) {
   const { language } = usePreferences();
@@ -91,7 +109,12 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
 
   const visibleTeams = teams.filter(item => matches(item.name, teamQuery));
   const visibleProjects = projects.filter(item => matches(item.name, projectQuery));
-  function choosePersonal() { clearReview(); setPersonalTarget(true); }
+  function choosePersonal() {
+    if (personalTarget) return;
+    clearReview();
+    setPersonalTarget(true);
+    setProjectId(undefined);
+  }
 
   return <TeamDialog title={t(language, 'moveBoard')} action={t(language, 'confirmMove')} disabled={!checked || moving} onClose={onClose} onSubmit={move}>
     <div className="ownership-summary"><strong>{board.name}</strong><p>{t(language, 'currentOwnership')}{t(language, boardScope(board) === 'personal' ? 'boardScopePersonal' : boardScope(board) === 'team' ? 'boardScopeTeam' : 'boardScopeProject', { team: board.teamName ?? board.directTeamId ?? t(language, 'boardScopeTeamFallback'), project: board.projectName ?? board.projectId ?? '' })}</p></div>
@@ -122,7 +145,7 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
         </div>
       </section>
     </fieldset>
-    <button type="button" className="team-secondary" aria-pressed={personalTarget} onClick={choosePersonal}>{t(language, 'moveToUncategorized')}</button>
+    <button type="button" className="team-secondary" aria-pressed={personalTarget} disabled={moving} onClick={choosePersonal}>{t(language, 'moveToUncategorized')}</button>
     <div className="ownership-summary" aria-live="polite">
       {personalTarget ? <p>{t(language, 'destinationUncategorized')}</p> : team && <p>{t(language, 'destinationLabel')}{team.name}{project ? ` / ${project.name}` : `（${t(language, 'selectProjectPrompt')}）`}</p>}
       {moving ? <p>{t(language, 'movingBoard')}</p>
@@ -132,8 +155,14 @@ export default function BoardOwnershipDialog({ board, onClose }: { board: Board;
         : !shouldCheck ? <p>{t(language, 'selectDestination')}</p>
         : issue ? <><p role="alert">{issue}</p><button type="button" className="team-secondary" onClick={() => { clearReview(); retry(value => value + 1); }}>{t(language, 'recheck')}</button></>
         : !preview ? <p>{t(language, 'checkingMovePermission')}</p>
-        : <><p>{t(language, checked ? 'permissionCheckPassed' : 'cannotMoveResolvePermission')}</p><p>{preview.notice}</p>
-          {preview.conflicts.length > 0 && <ul>{preview.conflicts.map((conflict, index) => <li key={index}>{conflict.email}：{conflict.reason}</li>)}</ul>}
+        : checked ? <>
+          <p>{t(language, moveNotice(preview, board))}</p>
+          {preview.automation && <p><strong>{t(language, preview.automation === 'scheduleTrigger' ? 'boardMoveSchedule' : 'boardMoveWebhook')}</strong></p>}
+        </> : <>
+          <p role="alert">{t(language, preview.conflicts.length ? 'boardMoveConflict' : 'recheckMovePermission')}</p>
+          {preview.conflicts.length > 0 && <ul>{preview.conflicts.map(({ email, code, reason }, index) =>
+            <li key={index}>{email}{email && (language === 'en' ? ': ' : '：')}{code && conflictKeys[code] ? t(language, conflictKeys[code]) : reason}</li>
+          )}</ul>}
         </>}
     </div>
   </TeamDialog>;

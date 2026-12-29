@@ -2,7 +2,7 @@
 
 > 若 Windows PowerShell 因執行原則封鎖 `npm.ps1`，可將下列指令的 `npm` 改為 `npm.cmd`，例如 `npm.cmd --version`。
 
-適用於 MySQL 8.4、S14 修訂 016。只想更新資料庫的人請看[組員操作手冊](../docs/DATABASE_MIGRATION_GUIDE.md)。Seed 用於建立及升級測試資料，不改資料表結構、不寄信、不呼叫金流。
+適用於 MySQL 8.4、S14 修訂 017。只想更新資料庫的人請看[組員操作手冊](../docs/DATABASE_MIGRATION_GUIDE.md)。Seed 用於建立及升級測試資料，不改資料表結構、不寄信、不呼叫金流。
 
 ## 選擇要匯入的測試資料
 
@@ -10,9 +10,9 @@
 
 | 選項 | 用途 | 內容 |
 | --- | --- | --- |
-| 1 | 一般開發測試資料 | [五個帳號與五張白板](#帳號與關聯)，用來測試邀請及權限 |
+| 1 | 一般開發測試資料 | [五個帳號](#帳號與關聯)、3 個團隊、4 個專案、10 張白板，含 [S26 十項權限練習](#s26-十項權限練習) |
 | 2 | Demo 展示資料 | [五個帳號、四個團隊、八個專案與 28 張白板](demo-guide.md)，可展示 YouBike、星選商城、活動企劃、系統開發和跨團隊分享 |
-| 3 | 全部匯入 | 兩組合計 10 個帳號與 33 張白板 |
+| 3 | 全部匯入 | 一般開發 10 張加上 Demo 28 張，合計 10 個帳號與 38 張白板 |
 | 0 或直接按 Enter | 取消 | 不連線到資料庫 |
 
 **只檢查、不匯入**時，執行 `npm run db:seed:local -- -CheckOnly`，依同一份選單選擇要檢查的資料。選 **3** 時，兩組共用一次輸入的測試密碼。若兩組原有密碼不同，請分兩次選 **1** 和 **2**，各自輸入原密碼。
@@ -32,34 +32,74 @@
 
 工具在同一筆交易中匯入並檢查所選資料，全部通過才儲存，無須再執行檢查指令。若選 **3**，任一組驗證失敗都會撤銷本次兩組的變更。一般開發帳號請看 `loginEmails`，展示帳號和操作順序請看 [Demo 彩排手冊](demo-guide.md)。
 
-### 公鑰與重跑
+### 已匯入一般開發資料，如何補上 S26？
+
+1. 先確認個人開發庫已是修訂 017。執行 `npm run db:seed:local`，選 **1**，輸入原本的測試登入密碼。只想補上 S26 時，即使以前選過 **3**，這次也只需選 **1**。這個選項不會修改 Demo。
+2. 原有五張白板會保留。同一批帳號會多出一個「S26 權限練習」團隊、兩個專案及五張白板。四張在專案內，第五張是 Alice 的個人白板。匯入後請先核對[初始權限](#s26-十項權限練習)。
+3. 已有 S26 時，重跑會保留已修改的角色、已處理的邀請及已撤銷的權限。若看到 `warnings`，請核對目前狀態。重跑不會補發邀請或還原練習進度。需要重新演練初始情境時，請另用全新的隔離庫。
+
+選 **1** 查看輸出的 `s26`，選 **3** 則看 `standard.s26`。`added` 表示這次是否新增 S26。`matched: 10` 表示十項練習的起始條件都符合，`changed` 列出與初始狀態不同的項目編號。例如恢復 Bob 的單板權限後，第 04 項會列在 `changed`。唯讀檢查不會真的接受邀請、下載白板或修改權限。
+
+執行 `npm run db:seed:local -- -CheckOnly` 選 **1** 只會檢查，舊五張白板的資料不會自動升級。若固定白板缺少、遭移動或刪除，或資源歸屬與預期不符，工具會停止。請確認使用的資料庫及原本的擁有者，保留現有資料。
+
+### Demo 重跑
 
 - **已匯入三人版**時，執行 `npm run db:seed:local`，選 **2**，輸入原 Demo 登入密碼。程式核對原三個帳號、團隊角色、專案及三張白板的歸屬後，增加兩個帳號、三個團隊、七個專案和 25 張白板。舊版預設姓名會加上角色標示，自訂姓名、原白板、留言和分享設定均保留。新的邀請及權限範例放在新白板上。
 - **舊五人三團隊版**的電商與活動團隊擁有者不同。匯入及檢查都會停止，以免接管他人資料。請另用全新、獨立的個人開發庫展示新版，原庫繼續用原版工具。
 - **已匯入四團隊版**時，重跑只檢查現況，不補發邀請、不還原撤銷的權限。輸出的 `verifiedWorkflows` 為使用固定範例成功試跑的流程數，全新匯入預設為 12。`warnings` 會列出已略過的自訂流程或部分權限差異。若有提示，請在彩排前確認實際畫面。
 - **匯入失敗**時，若原帳號密碼、團隊角色或資源歸屬不符、白板被移動或刪除，或新增的 Email 已有人使用，請核對現況。工具不會接管同名帳號，也不會清空舊資料。
+
+### 公鑰與重跑
+
 - 第一次無法讀取 MySQL 公鑰時，腳本會先詢問是否允許一次 Windows 管理員提示。僅複製公鑰的程序需要提權。確認來自同一實例後才同意，成功後會沿用 `.tmp/s14-seed-public-key.pem`。
 - 自訂安裝路徑或更換實例時，先以 Workbench 核對 `SELECT @@server_uuid, @@datadir, @@caching_sha2_password_public_key_path;`。相對路徑以該實例的資料目錄為準。可用 `npm run db:seed:local -- -PublicKeyPath "已確認的公鑰完整路徑"` 指定可讀的公鑰。不要複製私鑰。
-- 既有測試資料以固定 ID 沿用。重跑請輸入原本的測試登入密碼，不會重設舊密碼或還原已操作的邀請。若曾經接受邀請或修改權限，初始狀態檢查可能失敗。修改過的工作流程會保留並跳過試跑。先核對現況，不要清庫或重設。
+- 既有測試資料以固定 ID 沿用。重跑請輸入原本的測試登入密碼，工具會保留舊密碼及已處理的邀請。修改過的工作流程會保留並跳過試跑。先核對現況，不要清庫或重設。
 - 匯入前請先確認下列 Email 沒有被其他會員使用。一般開發資料若有同一 Email 的顯示名稱與預期的測試帳號不符，匯入會停止。保留該帳號，改到隔離實例測試。
 
 ## 帳號與關聯
 
 下表列出一般開發測試資料首次匯入時的角色。舊庫若已有舊版測試帳號，整組沿用第二欄地址。所有帳號透過一般 Email 和密碼登入，沒有預設密碼或 Google 登入資料。
 
-| 個人開發庫 | 舊版及隔離庫 | 身分與測試用途 |
-| --- | --- | --- |
-| `alice@test.com` | `s14-seed-alice@example.test` | 測試甲組擁有者，建立個人、團隊及私人專案白板 |
-| `bob@test.com` | `s14-seed-bob@example.test` | 甲組編輯者，個人測試白板的邀請尚未接受 |
-| `carol@test.com` | `s14-seed-carol@example.test` | 甲組檢視者，個人測試白板已接受檢視邀請 |
-| `dave@test.com` | `s14-seed-dave@example.test` | 測試乙組擁有者，驗證跨團隊無權存取 |
-| `erin@test.com` | `s14-seed-erin@example.test` | 乙組編輯者，尚未接受甲組邀請 |
+| 個人開發庫 | 舊版及隔離庫 | 原有資料 | S26 初始身分 |
+| --- | --- | --- | --- |
+| `alice@test.com` | `s14-seed-alice@example.test` | 測試甲組擁有者 | 團隊、兩個專案及五張白板的擁有者 |
+| `bob@test.com` | `s14-seed-bob@example.test` | 甲組編輯者，個人測試白板邀請待接受 | 團隊編輯者，網站專案檢視者，部分白板另有設定 |
+| `carol@test.com` | `s14-seed-carol@example.test` | 甲組檢視者，已接受個人測試白板檢視邀請 | 團隊邀請待接受，已能檢視個人分享白板 |
+| `dave@test.com` | `s14-seed-dave@example.test` | 測試乙組擁有者 | 已接受網站專案檢視邀請，個人分享白板邀請待接受 |
+| `erin@test.com` | `s14-seed-erin@example.test` | 乙組編輯者，甲組邀請待接受 | 網站專案編輯邀請待接受 |
 
 測試甲組（Alpha）有「甲組私人專案」，測試乙組（Beta）有「乙組公開專案」。若要測試[白板分享與申請](../docs/board-sharing.md)，請先完成初始狀態檢查，再用不同瀏覽器設定檔登入。
 
+## S26 十項權限練習
+
+開兩個獨立瀏覽器設定檔，第一個用 Alice 管理權限，第二個依表格切換帳號。先做第 1～9 項，暫時不要接受邀請或修改權限。若清單中看不到白板，可由 Alice 複製白板網址，再由另一個帳號開啟確認。五張 S26 白板起初都是空白的。
+
+| 項目 | 操作 | 預期結果 |
+| --- | --- | --- |
+| 1．專案單獨降權 | Alice 比對「S26 權限練習」團隊與「S26 網站專案」的 Bob。Bob 開啟「S26 01｜依專案權限」。 | Bob 在團隊可編輯，在這個專案只能看。01 也只能看。 |
+| 2．單張白板開放編輯 | Bob 開啟網站專案的「S26 02｜首頁設計」，再回到 01。 | 02 可編輯，01 仍只能看。 |
+| 3．移出專案 | Alice 查看「S26 移除練習」成員管理的「已移除」。Bob 嘗試開啟「S26 04｜專案移除」。 | Bob 在已移除名單，無法進入該專案及 04，仍能進網站專案。 |
+| 4．移出單張白板 | Alice 開啟「S26 03｜單板移除」的分享設定，查看「已移除」。Bob 嘗試開啟 03。 | Bob 無法進 03，01 與 02 的權限不變。 |
+| 5．從團隊外加入專案 | Dave 查看「S26 網站專案」及其三張白板。 | Dave 已接受專案邀請，可檢視 01～03，沒有加入 S26 團隊，也無法進入「S26 移除練習」。 |
+| 6．專案邀請尚未接受 | Erin 在團隊頁查看「收到的專案邀請」，再開啟 01 的網址。 | 可看到網站專案的編輯者邀請，接受前無法進入 01。 |
+| 7．個人白板分享 | Alice 從個人白板清單開啟「S26 05｜個人分享」，比對清單和白板內的分享名單。 | 兩個入口的名單一致。Bob 可編輯，Carol 只能看。05 不屬於任何團隊或專案。 |
+| 8．三層待接受邀請 | Alice 分別在團隊、網站專案、05 查看「待接受邀請」。受邀者各自查看站內通知。 | Carol 待加入團隊，Erin 待加入專案，Dave 待加入 05。三筆邀請均永久有效，接受前不會取得對應權限。 |
+| 9．檢視者禁止下載 | Bob 比對 01 與 02 的匯出操作，Carol 檢查 05。 | Bob 不能下載 01，可匯出 02。Carol 不能下載 05。限制涵蓋白板 JSON 與本機備份。 |
+| 10．恢復沿用上層權限 | Alice 在 03 的「已移除」找到 Bob，按「⋯」選「恢復沿用上層權限」。再到「S26 移除練習」成員管理的「已移除」，為 Bob 選「恢復沿用團隊權限」並按「儲存變更」。 | Bob 再開 03 時是專案檢視者，再開 04 時是團隊編輯者。 |
+
+第 10 項會變更資料。做完後也可以讓 Erin 接受網站專案邀請，確認她能編輯專案內的白板，仍無法進入「S26 移除練習」。若要再試一次移除與恢復，由 Alice 在對應名單中選「⋯」→「移除」，專案需另按「儲存變更」。
+
+開發者可在已安裝 MySQL 8.4 測試工具的 PowerShell 執行以下回歸測試。測試會自行建立臨時實例，驗證下載限制、確認邀請、恢復權限及再次匯入，無須提供個人開發庫的密碼。
+
+```powershell
+$env:S26_SEED_MYSQL_TEST = '1'
+node --test apps/api/test/s26Seed.mysql.test.js
+Remove-Item Env:S26_SEED_MYSQL_TEST
+```
+
 ## 自訂埠與隔離驗收
 
-這一節供需要手動指定目標的人使用。請另開乾淨的終端，在已核對的 MySQL 8.4 實例準備好 S14 修訂 016，再按下表在本機工作階段設定變數。不要把密碼貼到指令歷史、文件或 Git。
+這一節供需要手動指定目標的人使用。請另開乾淨的終端，在已核對的 MySQL 8.4 實例準備好 S14 修訂 017，再按下表在本機工作階段設定變數。不要把密碼貼到指令歷史、文件或 Git。
 
 | 設定 | 用途 |
 | --- | --- |
@@ -73,16 +113,17 @@
 
 ## 白板與資料表對照
 
+一般開發資料的白板 ID 都以 `board-1766000000000-s14seed` 開頭。原五張的尾碼依序為 `personal`、`teamopen`、`teamrestricted`、`projectprivate`、`otherteam`。S26 五張的尾碼依序為 `s2601`、`s2602`、`s2603`、`s2604`、`s2605`。例如 05 的完整 ID 是 `board-1766000000000-s14seeds2605`。
 
-固定白板 ID 為 `board-1766000000000-s14seedpersonal`、`board-1766000000000-s14seedteamopen`、`board-1766000000000-s14seedteamrestricted`、`board-1766000000000-s14seedprojectprivate`、`board-1766000000000-s14seedotherteam`。此格式符合正式白板 API 的 ID 驗證，能直接在編輯器開啟。其餘主鍵由腳本的固定命名空間推導，會員 ID 則取自既有註冊函式產生的 UUID。白板 `created_by_user_id`、`owner_user_id`／`direct_team_id`／`project_id` 遵守 S14 的互斥歸屬限制；只有團隊與專案白板有 `access_mode`。
+會員 ID 由註冊函式產生。白板記錄建立者 `created_by_user_id`，歸屬則由 `owner_user_id`、`direct_team_id`、`project_id` 三者擇一。只有團隊與專案白板有 `access_mode`。
 
-## 33 張表配置
+## 34 張表配置
 
 下表只計算**全新空庫選 1 匯入一般開發測試資料時的預期新增筆數**。Demo 資料另計。`schema_migrations` 由正式初始化 SQL 管理。其餘標記 0 的表由實際 API、WebSocket 或付款測試建立，避免直接寫入與商業流程不一致的資料。
 
 | 資料表 | Seed 新增 | 用途／關鍵關聯 |
 |---|---:|---|
-| `notifications` | 0 | 由真實的邀請、權限異動與審核交易產生 |
+| `notifications` | 3 | S26 團隊、專案、個人白板各一筆待接受邀請的站內通知 |
 | `board_access_requests` | 0 | 由登入會員送出申請，不預先授權 |
 | `user_accounts` | 5 | 五位測試會員，Email 唯一，密碼由註冊函式雜湊 |
 | `account_sessions` | 0 | 登入 API 建立有效 Session；登出刪除，逾期由服務邏輯判定 |
@@ -90,15 +131,16 @@
 | `account_password_resets` | 0 | 密碼重設請求流程產生權杖雜湊；Seed 不直接插入 |
 | `account_password_reset_quotas` | 0 | 由密碼重設流程管理，匯入測試資料時不建立配額紀錄 |
 | `members` | 0 | 舊相容會員資料；不為 Seed 建立不必要映射 |
-| `teams` | 2 | Alpha／Beta；`owner_user_id` 指向 Alice／Dave |
-| `team_members` | 5 | 兩團隊各自的擁有者、編輯者、檢視者 |
-| `team_invitations` | 1 | Erin 待加入 Alpha；指向 Alpha、Alice、Erin |
-| `projects` | 2 | 各屬 Alpha／Beta；Alpha 為 Private |
-| `project_members` | 3 | Alpha：Alice、Bob；Beta：Dave；來源為團隊 |
-| `boards` | 5 | 個人、開放團隊、受限團隊、私人專案、另一團隊 |
-| `board_modules` | 5 | 使用現有 React Flow 圖形拆分函式建立每張白板的 canvas 模組，讓正式編輯器可讀取 |
-| `workflows` | 5 | 每張白板的 workflow 模組；Alice 個人白板含 Manual Trigger → Set → Output，多筆輸入 |
-| `board_yjs_snapshots` | 5 | 使用現有白板初始化函式產生有效 Yjs 快照與狀態向量；與五張白板模組資料一致 |
+| `teams` | 3 | Alice 擁有甲組與 S26 團隊，Dave 擁有乙組 |
+| `team_members` | 7 | 原有 5 筆，另有 S26 的 Alice 與 Bob |
+| `team_invitations` | 2 | Erin 待加入甲組，Carol 待加入 S26 團隊 |
+| `projects` | 4 | 甲組私人專案、乙組公開專案及 S26 的兩個沿用團隊權限的專案 |
+| `project_members` | 6 | 原有 3 筆，另有網站專案 Bob 與 Dave 的角色、移除練習中 Bob 的排除紀錄 |
+| `project_invitations` | 2 | Dave 已接受，Erin 待接受，均屬 S26 網站專案 |
+| `boards` | 10 | 原有 5 張，另有 S26 的 4 張專案白板與 1 張個人白板 |
+| `board_modules` | 10 | 每張白板有一個 canvas 模組 |
+| `workflows` | 10 | 每張白板有一個 workflow 模組。Alice 原有的「個人測試白板」含 Manual Trigger → Set → Output 多筆輸入流程 |
+| `board_yjs_snapshots` | 10 | 每張白板各有一份初始 Yjs 快照與狀態向量 |
 | `board_yjs_updates` | 0 | 真實 Yjs 編輯後產生；`update_hash` 必須對應真實更新 |
 | `orders` | 0 | 只透過隔離環境的訂單 API／金流測試建立 |
 | `order_items` | 0 | 跟隨訂單 API；不得單獨插入不一致明細 |
@@ -106,17 +148,19 @@
 | `payment_notifications` | 0 | 由隔離測試的已驗證 callback 建立 |
 | `payment_jobs` | 0 | 跟隨通知處理流程建立；不得讓正式 Worker 處理假事件 |
 | `schema_migrations` | 0 | 初始化 SQL 自行記錄版本；Seed 不碰校驗值 |
-| `board_invitations` | 2 | Bob 待接受；Carol 已接受，皆指向個人白板 |
-| `board_members` | 1 | Carol 個人白板檢視者；外鍵指向已接受邀請 |
-| `board_member_rules` | 2 | 受限團隊白板 Bob 編輯、Carol 檢視 |
+| `board_invitations` | 5 | 原個人白板 2 筆。S26 05 的 Bob、Carol 已接受，Dave 待接受 |
+| `board_members` | 3 | 原個人白板 Carol 可檢視。S26 05 的 Bob 可編輯、Carol 可檢視 |
+| `board_member_rules` | 4 | 甲組指定成員白板 2 筆。S26 02 允許 Bob 編輯，03 排除 Bob |
 | `audit_logs` | 0 | 透過 API 操作時自動產生，Seed 不偽造稽核行為 |
 | `event_outbox` | 0 | 隨 Audit Log 的服務流程產生，Seed 不偽造投遞事件 |
 | `board_favorites` | 2 | Alice 收藏個人白板，Bob 收藏開放團隊白板 |
 | `comments` | 0 | 由編輯器的 Yjs 留言及投影流程建立；Seed 不直接插入不同步的 SQL 留言 |
 | `comment_notifications` | 0 | 由留言操作及權限檢查產生，Seed 不直接派送通知 |
-| `board_comment_projection_state` | 5 | 五張 Seed 白板的初始空留言投影收據；新增留言後由正式 Yjs 流程更新 |
+| `board_comment_projection_state` | 10 | 每張白板的初始空留言投影收據，新增留言後由正式 Yjs 流程更新 |
 
 ## 權限與操作驗證
+
+以下保留原有五張白板的驗證步驟。新增的五張請看 [S26 十項權限練習](#s26-十項權限練習)。
 
 | 白板 | Alice | Bob | Carol | Dave | Erin | 預期結果 |
 |---|---|---|---|---|---|---|
@@ -128,14 +172,14 @@
 
 1. Alice、Bob 在獨立瀏覽器登入，開啟 `team-open`；Alice 新增／移動節點，Bob 應收到即時更新。刷新後節點仍應存在。此項須實際觀察 WebSocket 與 Yjs 保存結果。
 2. Carol 開啟 `team-restricted`：可閱讀，不得修改節點、儲存變更或執行工作流程。Dave／Erin 開啟 Alpha 白板應拒絕；Beta 白板反向驗證。
-3. Bob 在個人白板邀請收件匣接受邀請前後，分別驗證拒絕／允許編輯；Carol 的檢視權限保持不變。撤銷後應立即失去存取權。
-4. Alice 開啟個人白板，執行持久化的 Manual Trigger → Set → Output 流程：輸入 `{value:3}`、`{value:7}`，預期兩筆輸出分別含 `copied:3`、`copied:7`。刷新後重新開啟，檢查節點及資料仍在。
+3. Bob 在白板邀請收件匣接受「個人測試白板」邀請前後，分別驗證拒絕／允許編輯；Carol 的檢視權限保持不變。撤銷後應立即失去存取權。
+4. Alice 開啟「個人測試白板」，執行持久化的 Manual Trigger → Set → Output 流程：輸入 `{value:3}`、`{value:7}`，預期兩筆輸出分別含 `copied:3`、`copied:7`。刷新後重新開啟，檢查節點及資料仍在。
 5. 測試重命名、匯出、匯入與刪除時，先以 UI 建立**額外**測試白板，不要刪除固定 Seed 白板；驗證清單、保存與重新載入。
-6. Alice 取消／重新加入個人白板收藏。在編輯器以 Alice／Carol 新增留言與回覆，重新整理後核對內容及 `comments` 投影。選項 1 的一般白板沒有預設留言。選項 2 的 Demo 白板在首次建立時會同時保存 Yjs 留言及對應的 SQL 投影，不補發歷史通知。
+6. Alice 取消／重新加入「個人測試白板」收藏。在編輯器以 Alice／Carol 新增留言與回覆，重新整理後核對內容及 `comments` 投影。選項 1 的一般白板沒有預設留言。選項 2 的 Demo 白板在首次建立時會同時保存 Yjs 留言及對應的 SQL 投影，不補發歷史通知。
 
 ### 九種節點與邊界情境
 
-選項 1 的一般開發資料在個人白板上預先建立三種節點。以下是用該白板複製為額外測試白板後，在既有編輯器逐一替換／插入節點的**人工操作計畫**；九種節點的自動化契約由 `apps/worker/test/workflow-node-regression.test.js` 覆蓋。HTTP Request 只能呼叫隔離環境允許的測試端點，不能把外部正式 API Key 放進資料。
+選項 1 在「個人測試白板」上預先建立三種節點。以下是用該白板複製為額外測試白板後，在既有編輯器逐一替換／插入節點的**人工操作計畫**。九種節點的自動化契約由 `apps/worker/test/workflow-node-regression.test.js` 覆蓋。HTTP Request 只能呼叫隔離環境允許的測試端點，不能把外部正式 API Key 放進資料。
 
 | 節點 | 操作與預期 |
 |---|---|
@@ -153,7 +197,7 @@
 
 Email 驗證的有效、過期、錯誤次數超限情境屬 Google OAuth＋SMTP 驗證流程。此 Seed 不建立虛構 Google `sub` 或偽造有效驗證碼；須以隔離的 OAuth／SMTP 測試替身或現有 API 自動化測試驗證。密碼登入帳號不應被描述成「已完成 Google Email 驗證」。有效 Session 由上述帳號登入產生；過期／撤銷應在隔離測試中驗證，不能將 Seed SQL 的任意 token 當成有效 Cookie。
 
-一般開發資料的訂單、付款成功／失敗／待付款、通知與工作，以及 Audit Log／Event Outbox，應由既有隔離 API／Worker 整合測試產生及核對。請勿在可對外付款的環境執行這些操作。訪客體驗用的範例白板由 Node.js 記憶體房間及 IndexedDB 處理。選項 **2** 和 **3** 建立的 28 張 Demo 會員白板會保存在 MySQL。Demo 另會建立站內分享通知，電商資料使用流程內的固定範例或[星選商城](demo-guide.md#星選商城)送出的測試訂單，不會寫入真實訂單或付款紀錄。匯入不會啟用排程、Webhook 或連線至 Discord。
+一般開發資料的訂單、付款成功／失敗／待付款、金流通知與工作，以及 Audit Log／Event Outbox，應由既有隔離 API／Worker 整合測試產生及核對。請勿在可對外付款的環境執行這些操作。訪客體驗用的範例白板由 Node.js 記憶體房間及 IndexedDB 處理。選項 **2** 和 **3** 建立的 28 張 Demo 會員白板會保存在 MySQL。Demo 另會建立站內分享通知，電商資料使用流程內的固定範例或[星選商城](demo-guide.md#星選商城)送出的測試訂單，不會寫入真實訂單或付款紀錄。匯入不會啟用排程、Webhook 或連線至 Discord。
 
 ## 故障排除
 
@@ -162,7 +206,7 @@ Email 驗證的有效、過期、錯誤次數超限情境屬 Google OAuth＋SMTP
 若 UUID、Schema Contract 或實際結構不符，立即停止，核對目標及[版本狀態](../docs/DATABASE_MIGRATION_GUIDE.md#檢查與更新個人開發庫)。若隔離庫重設遇到外鍵錯誤，先檢查相依資料，禁止停用外鍵檢查強制刪除。
 
 <details>
-<summary>歷史驗收紀錄（早期 28 表版本，不適用於現行 016）</summary>
+<summary>歷史驗收紀錄（早期 28 表版本，不適用於現行版本）</summary>
 
 | 項目 | 預期 | 本次實際結果 |
 |---|---|---|

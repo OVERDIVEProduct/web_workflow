@@ -102,9 +102,11 @@ export function boardRequests({ transaction, manager, acl, context, storage, val
           const role = validRole(r.role);
           if (!canWrite(current) && (!current || role === '編輯者')) {
             const c = await context(db, boardId, user.id, storage);
-            if (c.projectVisibility === 'Private' && !current && !projectAccess(c, user.id).canView)
+            const access = projectAccess(c, user.id);
+            if (access.excluded) fail(403, '請先恢復這位會員的專案權限。');
+            if (c.projectVisibility === 'Private' && !current && !access.canView)
               fail(403, '請先確認申請人的私人專案存取資格。');
-            if (c.teamRole || c.ownerId === user.id) {
+            if (access.canView) {
               await db.execute(
                 `INSERT INTO board_member_rules(board_id,user_id,is_allowed,role_override)
               VALUES (?,?,1,?) ON DUPLICATE KEY UPDATE is_allowed=1,role_override=VALUES(role_override)`,

@@ -31,8 +31,7 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
     return rows[0] ?? null;
   }
 
-  // Existing board-specific overrides and direct accepted invitations remain independent.
-  // Project membership gates inherited access; explicit board invitations retain their legacy scope.
+  // Use the same precedence for a single board, list, WebSocket and notification audience.
   async function effectiveTeamRole(connection, boardId, userId, email, details = false, loaded) {
     const context = loaded ?? await teamContext(connection, boardId, userId, email);
     if (!context) return null;
@@ -41,35 +40,33 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
     function result(role, source, canMove = false, canDelete = false) {
       return details ? { role, source, canMove, canDelete } : role;
     }
+    if (access.excluded) return null;
     if (access.canView) {
-      const publicProject = context.projectVisibility === "Public";
-      const mayManageAsCreator = context.creatorId === userId && (publicProject || (access.teamMember && access.canManage));
       if (context.ownerId === userId) return result("owner", "inherited", true, true);
-      // Keep legacy management rights separate from deletion. A creator may
-      // have left the team or been downgraded since creating the board.
-      const managesBoard = (publicProject && isTeamManager(context.teamRole)) || mayManageAsCreator;
-      if (managesBoard && !details) return "owner";
-      // Board-level overrides still take precedence. Restricted mode cannot be bypassed by project role.
-      let rule;
-      if (access.teamMember) {
-        rule = loaded ?? (await connection.execute(
-          "SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules WHERE board_id = ? AND user_id = ? LIMIT 1",
-          [boardId, userId],
-        ))[0][0];
-      }
+      const rule = loaded ?? (await connection.execute(
+        "SELECT role_override AS permission, is_allowed AS isAllowed FROM board_member_rules WHERE board_id = ? AND user_id = ? LIMIT 1",
+        [boardId, userId],
+      ))[0][0];
+      if (rule?.permission === 'blocked') return null;
       const override = ["檢視者", "編輯者"].includes(rule?.permission) ? rule.permission : null;
-      const allowed = context.accessMode === TEAM_ACCESS
-        || (access.teamMember && Number(rule?.isAllowed) === 1);
-      if (managesBoard) {
-        const ownsBoard = mayManageAsCreator && access.teamMember && access.canManage && !override;
-        const ownsProject = access.projectOwner && allowed && override !== "檢視者";
-        return result("owner", "inherited", access.teamMember, ownsBoard || ownsProject);
+      if (!access.teamMember && !override && rule?.isAllowed == null) {
+        const legacy = await direct();
+        if (legacy) return result(legacy, "direct");
+      }
+      const allowed = context.accessMode === TEAM_ACCESS || Number(rule?.isAllowed) === 1;
+      const canEdit = override ? override === "編輯者" : access.canManage;
+      // A legacy manager may manage sharing. Only ownership grants deletion.
+      const ownsBoard = context.creatorId === userId && access.teamMember && access.canManage && !override;
+      // A previous editor grant must not strip management on promotion.
+      // An explicit downgrade to viewer or removal still takes precedence.
+      const managesTeam = context.projectVisibility === "Public" && isTeamManager(context.teamRole) && access.canManage && canEdit;
+      const ownsProject = access.projectOwner && allowed && canEdit;
+      if (ownsBoard || managesTeam) {
+        return result("owner", "inherited", true, ownsBoard || ownsProject);
       }
       if (allowed) {
-        const canEdit = override ? override === "編輯者" : access.canManage ||
-          (!access.teamMember && await direct()==="guest-editor");
         return result(access.teamMember ? (canEdit ? "editor" : "viewer") : (canEdit ? "guest-editor" : "guest-viewer"),
-          "inherited", false, access.projectOwner && canEdit);
+          "inherited", false, ownsProject);
       }
       // Preserve existing no-fallback rule for internal members with a restricted board.
       if (access.teamMember) return null;
