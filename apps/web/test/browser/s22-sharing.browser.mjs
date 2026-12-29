@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { expect } from 'playwright/test';
 import { randomUUID } from 'node:crypto';
 import { runBoardTest, LIVE, db } from './board-lock-support.mjs';
 import { checkTeamDraft } from './team-management-checks.mjs';
@@ -23,6 +24,10 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     editor = '編輯者';
   const wait = (ms) => new Promise((res) => setTimeout(res, ms));
   const btn = (p, name) => p.getByRole('button', { name, exact: true });
+  const memberAction = async (row, name) => {
+    await row.locator('.s26-member-menu').click();
+    await row.page().getByRole('menuitem', { name, exact: true }).click();
+  };
   const feedback = (container, message, role = 'status') =>
     container.getByRole(role).filter({ hasText: message }).first().waitFor();
   async function reviewNotice(page, boardName, index = 0) {
@@ -33,7 +38,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     await inbox.locator('.notice-body').filter({ hasText: '收到白板存取申請' })
       .filter({ hasText: boardName }).nth(index).click();
     const review = page.locator('.board-sharing-dialog');
-    await review.getByRole('heading', { name: '分享 · ' + boardName, exact: true }).waitFor();
+    await expect(review).toContainText(boardName);
     await review.getByRole('heading', { name: /待審核申請/ }).waitFor();
     assert.equal(page.url(), startUrl);
     assert.equal(await inbox.count(), 0);
@@ -95,14 +100,24 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     return a.getByRole('dialog', { name: '產品設計團隊 · 成員管理' });
   };
   const members = await manageTeam();
-  await btn(members, '邀請會員').click();
+  await members.locator('[data-s26-invite]').click();
   await members.getByRole('textbox', { name: '邀請會員 Email' }).fill(D.email);
   await btn(members, '發送邀請').click();
   await feedback(a, '已發送邀請');
   const teamInviteRow = members.getByRole('listitem').filter({ hasText: D.email });
   await teamInviteRow.waitFor();
-  await teamInviteRow.locator('summary').click();
-  await teamInviteRow.getByRole('button', { name: '撤銷邀請' }).click();
+  const teamInvite = async () => (await D.call('team-invitations')).invitations[0];
+  const beforeEdit = await teamInvite();
+  const nextRole = beforeEdit.role === viewer ? editor : viewer;
+  await memberAction(teamInviteRow, '修改邀請權限');
+  await teamInviteRow.locator('select').selectOption(nextRole);
+  await btn(teamInviteRow, '儲存').click();
+  await expect(teamInviteRow.locator('.s26-member-role')).toHaveText(nextRole);
+  const edited = await teamInvite();
+  assert.equal(edited.id, beforeEdit.id);
+  assert.equal(edited.expiresAt, beforeEdit.expiresAt);
+  assert.equal(edited.role, nextRole);
+  await memberAction(teamInviteRow, '撤銷邀請');
   await btn(members.getByRole('dialog'), '撤銷').click();
   await feedback(members, '已撤銷邀請');
   assert.equal((await D.call('team-invitations')).invitations.length, 0);
@@ -169,6 +184,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await Promise.all([a.goto(url), b.goto(url), c.goto(origin + '/workflows'), d.goto(origin + '/workflows')]);
   await btn(a, '分享').click();
   const dialog = a.locator('.board-sharing-dialog');
+  const showInvite = () => dialog.locator('[data-s26-invite]').click();
+  await showInvite();
   const address = dialog.getByRole('textbox', { name: '邀請會員' });
   const submit = btn(dialog, '發送邀請');
   const controls = dialog.locator('.share-invite select');
@@ -217,6 +234,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await wait(750);
   assert.equal(checks.length, 0);
   await btn(a, '分享').click();
+  await showInvite();
   assert.equal(await address.inputValue(), '');
   console.log('PASS blank, name, partial email and close before debounce: 0 requests');
   await address.fill(C.name);
@@ -302,17 +320,18 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await dialog.getByText(C.email, { exact: true }).waitFor();
   assert.equal(creates.length, 1);
   assert.deepEqual(creates[0].postDataJSON(), { expectedAccountId: A.id, email: C.email, permission: editor, duration: '3d' });
+  await expect(address).toHaveCount(0);
+  await showInvite();
   assert.equal(await address.inputValue(), '');
   assert.equal(await registered.count(), 0);
   const guestC = dialog.locator('.share-row').filter({ hasText: C.email });
-  await btn(guestC, '撤銷邀請').waitFor();
-  assert.equal(await guestC.locator('select').inputValue(), editor);
+  await expect(guestC.locator('.s26-member-role')).toHaveText(editor);
   await check(C.email, true);
   await controls.first().selectOption(viewer);
   await submit.click();
   await feedback(dialog, '已發送邀請，正在等待對方接受。', 'alert');
   assert.equal(await address.inputValue(), C.email);
-  assert.equal(await guestC.locator('select').inputValue(), editor);
+  await expect(guestC.locator('.s26-member-role')).toHaveText(editor);
   for (const [email, reason] of [[A.email, '不能邀請自己。'], [B.email, '此會員已是團隊成員，請至成員名單設定權限。']]) {
     await address.fill(email);
     await registered.waitFor();
@@ -373,6 +392,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   }
   pass('26');
   await modify(invite.id, viewer);
+  await c.getByText(/檢視者 · 邀請時間/).waitFor();
   await respond(C, invite.id, 'accept', { expectedRole: editor }, [409]);
   await modify(invite.id, editor);
   await c.getByText(/編輯者 · 邀請時間/).waitFor();
@@ -382,9 +402,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await Promise.all([c.waitForURL(url), acceptedNotice]);
   assert.equal(await c.evaluate(() => window.__stillHere), true);
   await role(C, 'guest-editor');
-  await dialog.getByRole('tab', { name: /已授權的成員/ }).click();
-  await btn(guestC, '移除權限').waitFor();
-  assert.equal(await guestC.locator('select').inputValue(), editor);
+  await dialog.getByRole('tab').first().click();
+  await expect(guestC.locator('.s26-member-role')).toHaveText(editor);
   await send(C.email, [409]);
   pass('03', '10');
   await A.call(base + '/guests/' + invite.id, 'DELETE', { expectedStatus: '待接受' }, [409]);
@@ -396,9 +415,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await btn(b, '分享').waitFor();
   const roleB = dialog.locator('.share-row').filter({ hasText: B.email });
   const setRoleB = async value => {
-    await dialog.getByRole('tab', { name: /已授權的成員/ }).click();
-    await roleB.locator('summary').click();
-    await roleB.getByRole('button', { name: '編輯權限' }).click();
+    await dialog.getByRole('tab').first().click();
+    await memberAction(roleB, '修改權限');
     await roleB.locator('select').selectOption(value);
   };
   await setRoleB(viewer);
@@ -636,7 +654,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   const decline = await send(D.email);
   // The recipient declines while a manager still has the original confirmation open.
   await dialog.getByRole('tab', { name: /待接受邀請/ }).click();
-  await btn(dialog, '撤銷邀請').click();
+  const pendingD = dialog.locator('.share-row').filter({ hasText: D.email });
+  await memberAction(pendingD, '撤銷邀請');
   await btn(d, '拒絕').click();
   await btn(d.getByRole('dialog'), '取消').click();
   assert.equal((await D.call('board-guest-invitations')).invitations[0].id, decline.id);
@@ -645,12 +664,17 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await d.getByText('已拒絕邀請').waitFor();
   await confirmRevoke(decline.id, 409);
   await feedback(dialog, '撤銷邀請失敗。授權狀態已變更，請重新確認。', 'alert');
-  await btn(dialog, '撤銷邀請').waitFor({ state: 'hidden' });
+  await expect(pendingD).toHaveCount(0);
   await role(D);
   pass('11');
   const revoked = await send(D.email);
   await dialog.getByRole('tab', { name: /待接受邀請/ }).click();
-  await btn(dialog, '撤銷邀請').click();
+  await memberAction(pendingD, '修改邀請權限');
+  await pendingD.locator('select').selectOption(editor);
+  await btn(pendingD, '儲存').click();
+  await expect(pendingD.locator('.s26-member-role')).toHaveText(editor);
+  assert.equal((await D.call('board-guest-invitations')).invitations[0].permission, editor);
+  await memberAction(pendingD, '撤銷邀請');
   await confirmRevoke(revoked.id, 200);
   await feedback(dialog, '已撤銷邀請');
   assert.equal(await dialog.locator('.share-feedback[role="alert"]').count(), 0);
@@ -688,7 +712,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await A.call(privatePath + '/' + privReq.id, 'POST', { decision: 'approve' }, [403]);
   await D.call('boards/' + restrictedBoard + '/access', 'GET', {}, [403]);
   await btn(a, '分享').click();
-  await dialog.getByRole('heading', { name: '分享 · 產品規劃白板', exact: true }).waitFor();
+  await expect(dialog).toContainText('產品規劃白板');
   const box = dialog.getByRole('checkbox', { name: B.email });
   const member = dialog.locator('.share-row').filter({ hasText: B.email });
   assert.equal(await box.isChecked(), true);
@@ -713,12 +737,11 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   console.log('PASS private review denial and revoked reviewer cannot read the review area');
   await dialog.getByRole('tab', { name: /已移除/ }).click();
   const removedMember = dialog.locator('.share-row').filter({ hasText: B.email });
-  await removedMember.getByText('已從這張白板移除').waitFor();
+  await expect(removedMember.locator('.s26-member-role')).toHaveText('已移除');
   assert.equal(await removedMember.getByRole('combobox').count(), 0);
   await role(B);
-  await removedMember.locator('summary').click();
-  await removedMember.getByRole('button', { name: '恢復沿用上層權限' }).click();
-  await dialog.getByRole('tab', { name: /已授權的成員/ }).click();
+  await memberAction(removedMember, '恢復沿用上層權限');
+  await dialog.getByRole('tab').first().click();
   await member.waitFor();
   assert.equal(await box.isChecked(), true);
   await role(B, 'editor');
@@ -816,13 +839,14 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   console.log('PASS no restored board or run access on re-login after final revocation');
 
   // Existing grants are changed from their rows only, never by entering an email again.
+  await memberAction(guestC, '修改權限');
   await guestC.locator('select').selectOption(viewer);
   await feedback(dialog, '已更新權限');
   await c.getByText('你的權限已變更', { exact: true }).waitFor();
   await btn(c, '我知道了').click();
   await role(C, 'guest-viewer');
-  await btn(guestC, '移除權限').click();
-  await btn(dialog.getByRole('dialog'), '移除權限').click();
+  await memberAction(guestC, '移除成員');
+  await btn(dialog.getByRole('dialog'), '移除成員').click();
   await feedback(dialog, '已移除直接授權');
   await c.getByText('你已無法存取此白板', { exact: true }).waitFor();
   await role(C);
@@ -833,6 +857,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   const personalUrl = origin + '/workflows/' + personal;
   await a.goto(personalUrl);
   await btn(a, '分享').click();
+  await showInvite();
   await address.fill(D.email);
   await registered.waitFor();
   await controls.first().selectOption(viewer);
@@ -840,6 +865,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await feedback(dialog, '已發送邀請');
   await btn(dialog, '關閉').click();
   await btn(a, '分享').click();
+  await showInvite();
   await dialog.getByRole('tab', { name: /待接受邀請/ }).click();
   await dialog.getByText(D.email, { exact: true }).waitFor();
   assert.equal(await address.inputValue(), '');
@@ -850,6 +876,9 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await btn(d, '唯讀 · 申請編輯權限').waitFor();
   assert.equal(await btn(d, '儲存（Ctrl+S）').count(), 0);
   assert.equal((await D.call('boards/' + personal + '/access')).accessRole, 'guest-viewer');
+  await dialog.getByRole('tab').first().click();
+  await expect(dialog.locator('[data-group=personal]')).toContainText(D.email);
+  await expect(dialog).not.toContainText('非團隊成員');
   console.log('PASS uncategorized board invitation survives reopening, accepted with read-only access');
 
   // A real account switch in another tab must still clear the old manager's UI.

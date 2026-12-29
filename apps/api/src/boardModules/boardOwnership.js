@@ -7,6 +7,7 @@ import { projectAccess, readProjectContext } from '../projectAccess.js';
 import { isBoardId } from './mysqlBoardRepository.js';
 import { BoardPersistenceError } from './errors.js';
 import { boardAccessMode } from './boardAccessMode.js';
+import { TRIGGER_MODULE } from './triggerState.js';
 const rows = async (db, sql, args=[]) => (await db.execute(sql,args))[0];
 const one = async (...args) => (await rows(...args))[0];
 const fail=(status,code,message)=>{throw new BoardPersistenceError(code,message,status);};
@@ -61,6 +62,9 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
     if(source.kind===target.kind&&(source.projectId===target.projectId)&&(source.teamId=== (target.kind==='team'?target.teamId:null)))fail(400,'BOARD_SAME_SCOPE','白板已位於此位置。');
     const settings=await one(db,accessModeStorage.select(true),[boardId]);
     const mode=settings?.access_mode??TEAM_ACCESS;
+    // A move clears the trigger. Return only its type, never credentials or delivery history.
+    const trigger=await one(db,"SELECT data_json->>'$.type' AS type FROM board_modules WHERE board_id=? AND module_type=? FOR UPDATE",[boardId,TRIGGER_MODULE]);
+    const automation=['scheduleTrigger','webhookTrigger'].includes(trigger?.type)?trigger.type:null;
     const rules=await rows(db,`SELECT r.user_id AS userId,u.email,r.is_allowed,r.role_override AS permission FROM board_member_rules r JOIN user_accounts u ON u.id=r.user_id WHERE r.board_id=? ORDER BY r.user_id FOR UPDATE`,[boardId]);
     const allowed=rules.filter(r=>Number(r.is_allowed)===1),overrides=rules.filter(r=>r.permission);
     const accepted=await rows(db,`SELECT m.source_invitation_id AS id,m.user_id AS userId,u.email,m.role AS permission,'已接受' AS status,m.updated_at AS changedAt
@@ -68,25 +72,38 @@ export async function changeBoardOwnership({repository,acl,session,boardId,input
     const pending=await rows(db,`SELECT i.id,i.invited_user_id AS userId,u.email,i.email_snapshot AS emailSnapshot,i.role AS permission,i.status,i.expires_at FROM board_invitations i JOIN user_accounts u ON u.id=i.invited_user_id WHERE i.board_id=? AND i.status='待接受' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) ORDER BY i.id FOR UPDATE`,[boardId]);
     const grants=[...accepted,...pending];
     const conflicts=[]; const contextRecords=[];
-    const ids=[...new Set([...rules,...grants].map(g=>g.userId))].sort();
+    const ruleByMember=new Map(rules.map(rule=>[rule.userId,rule]));
+    const grantsByMember=Map.groupBy(grants,grant=>grant.userId);
+    const ids=[...new Set([...ruleByMember.keys(),...grantsByMember.keys()])].sort();
     for(const uid of ids){
-      const record=[...rules,...grants].find(g=>g.userId===uid),email=normalizeEmail(record.email);
-      if(!uid||!email){conflicts.push({email,reason:'無法確認現有授權會員。'});continue;}
+      const rule=ruleByMember.get(uid),shares=grantsByMember.get(uid)??[];
+      const email=normalizeEmail((rule??shares[0]).email);
+      const conflict=(code,reason)=>conflicts.push({email,code,reason});
+      if(!uid||!email){conflict('MEMBER_UNKNOWN','無法確認現有授權會員。');continue;}
       const ctx=await contextFor(db,target,uid), access=projectAccess(ctx,uid);
       contextRecords.push({email,uid,ctx:ctx?{ownerId:ctx.ownerId,teamRole:ctx.teamRole,projectRole:ctx.projectRole,projectOwnerId:ctx.projectOwnerId,projectVisibility:ctx.projectVisibility,projectMemberSource:ctx.projectMemberSource}:null});
-      const internal=rules.some(g=>g.userId===uid);
-      if(internal&&!access.canView)conflicts.push({email,reason:'指定成員或角色覆寫不符合目標位置的團隊／專案權限。'});
-      for(const grant of grants.filter(g=>g.userId===uid)){
-        if(access.excluded)conflicts.push({email,reason:'此成員已從目標專案移除，請先確認分享權限。'});
-        if(grant.status==='待接受'&&normalizeEmail(grant.emailSnapshot)!==email)conflicts.push({email,reason:'待接受邀請的 Email 已變更，請先處理。'});
-        if(sourceTeam && projectAccess(await contextFor(db,{...source,teamId:sourceTeam},uid),uid).teamMember && !access.teamMember)conflicts.push({email,reason:'原內部成員的外部邀請可能在移動後重新生效，請先確認。'});
-        if(access.teamMember)conflicts.push({email,reason:'既有外部分享在目標位置屬內部成員，須先確認授權方式。'});
-        else if(access.canView&&mode===TEAM_ACCESS&&((grant.permission==='編輯者')!==access.canManage))conflicts.push({email,reason:'直接分享權限與目標專案繼承角色不一致。'});
+      // Removal is a denial, not a grant requiring membership at the destination.
+      // Keep the row (and fingerprint it) so a later project rejoin cannot undo it.
+      if(rule?.permission==='blocked'&&Number(rule.is_allowed)===0){
+        if(shares.length)conflict('BLOCKED_SHARE','已移除的成員仍有其他分享或邀請。');
+        if(ctx?.ownerId===uid)
+          conflict('BLOCKED_OWNER','已移除的成員在新位置有管理權限。');
+        continue;
+      }
+      if(rule&&!access.canView)conflict('MEMBER_ACCESS','這位成員的白板權限不適用於新位置。');
+      for(const grant of shares){
+        if(access.excluded)conflict('MEMBER_REMOVED','此成員已從目標專案移除，請先確認分享權限。');
+        if(grant.status==='待接受'&&normalizeEmail(grant.emailSnapshot)!==email)conflict('EMAIL_CHANGED','待接受邀請的 Email 已變更，請先處理。');
+        if(sourceTeam && projectAccess(await contextFor(db,{...source,teamId:sourceTeam},uid),uid).teamMember && !access.teamMember)conflict('OLD_INVITE','移動後之前的邀請可能重新生效。');
+        if(access.teamMember)conflict('NEW_TEAM_MEMBER','這位受邀者已加入新團隊。');
+        else if(access.canView&&mode===TEAM_ACCESS&&((grant.permission==='編輯者')!==access.canManage))conflict('ROLE_MISMATCH','這位成員的白板角色和新專案的角色不同。');
       }
     }
     const targetScope={...target,teamName:destination?.teamName,projectName:target.kind==='project'?destination?.name:null};
-    const review={source:{...source,teamId:sourceTeam},target:targetScope,conflicts,retained:{allowed:allowed.length,overrides:overrides.length,invites:grants.length},notice:'移動後繼承權限將依目標團隊／專案重新計算；原白板內容與合法直接授權保留。'};
-    const token=fingerprint({boardId,actorId:session.id,source,sourceTeam,target,mode,allowed,overrides,grants,contextRecords,destination: destination?{ownerId:destination.ownerId,teamRole:destination.teamRole,projectOwnerId:destination.projectOwnerId,projectVisibility:destination.projectVisibility,projectRole:destination.projectRole}:null,conflicts});
+    const review={source:{...source,teamId:sourceTeam},target:targetScope,conflicts,restricted:mode!==TEAM_ACCESS,automation,
+      retained:{allowed:allowed.length,overrides:overrides.length,invites:grants.length},
+      notice:'白板內容和個別分享設定會保留。移動後，可以開啟白板的成員可能會改變。'};
+    const token=fingerprint({boardId,actorId:session.id,source,sourceTeam,target,mode,automation,allowed,overrides,grants,contextRecords,destination: destination?{ownerId:destination.ownerId,teamRole:destination.teamRole,projectOwnerId:destination.projectOwnerId,projectVisibility:destination.projectVisibility,projectRole:destination.projectRole}:null,conflicts});
     if(!commit)return {...review,token,canMove:conflicts.length===0};
     if(conflicts.length)fail(409,'BOARD_MOVE_CONFLICT','既有分享權限不符合目標位置；請先處理衝突後重新預覽。');
     if(input.token!==token)fail(409,'BOARD_MOVE_PREVIEW_STALE','歸屬或分享設定已變更，請重新預覽。');

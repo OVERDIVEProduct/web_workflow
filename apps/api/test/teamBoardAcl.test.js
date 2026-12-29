@@ -67,6 +67,10 @@ test("board deletion requires ownership, independently of editing and management
   assert.equal(await can({ creator: true, role: null, projectRole: "編輯者", projectMemberSource: "external" }), false);
   assert.equal(await can({ role: "管理員" }, "board:manage"), true);
   assert.equal(await can({ role: "管理員" }), false);
+  assert.equal(await can({ role: "管理員", override: "編輯者" }, "board:manage"), true);
+  assert.equal(await can({ role: "管理員", override: "編輯者" }), false);
+  assert.equal(await can({ role: "管理員", override: "檢視者" }, "board:manage"), false);
+  assert.equal(await can({ role: "管理員", override: "blocked" }, "board:read"), false);
   assert.equal(await can({ role: "編輯者" }), false);
   assert.equal(await can(projectOwner), true);
   assert.equal(await can(projectOwner, "board:manage"), false);

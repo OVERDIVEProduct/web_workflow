@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
-import { schemaContract, schemaChecksum } from '../src/schemaContract.js';
+import mysql from 'mysql2/promise';
+import { schemaContract, schemaChecksum, schemaVersion } from '../src/schemaContract.js';
 import { createProjectInvitationRepository } from '../src/projectInvitationRepository.js';
+import { createTeamRepository } from '../src/teamRepository.js';
+import { createMetadataJournal } from '../src/metadataJournal.js';
 import { notificationInbox } from '../src/sharingNotifications.js';
 import { tools84, withTemporaryMysql } from '../../../scripts/database/local-backup.mjs';
 
@@ -13,7 +16,7 @@ test('project invitation acceptance preserves a direct board share and revocatio
     await withTemporaryMysql(tools84(), async ({ db, options }) => {
       assert.notEqual(options.port, 3306);
       for (const table of schemaContract.tables) await db.query(table.ddl);
-      await db.execute("INSERT INTO schema_migrations(version,checksum,applied_at) VALUES ('V4.2-S14',UNHEX(?),CURRENT_TIMESTAMP(3))", [schemaChecksum]);
+      await db.execute('INSERT INTO schema_migrations(version,checksum,applied_at) VALUES (?,UNHEX(?),CURRENT_TIMESTAMP(3))', [schemaVersion, schemaChecksum]);
       const owner = { id: randomUUID(), email: 'owner@example.test' };
       const guest = { id: randomUUID(), email: 'guest@example.test' };
       const teamId = randomUUID(), projectId = randomUUID();
@@ -41,14 +44,35 @@ test('project invitation acceptance preserves a direct board share and revocatio
           };
         },
       };
-      const repo = createProjectInvitationRepository(pool);
-      const pending = await repo.sendInvite(owner, projectId, { email: guest.email, role: '檢視者', duration: '7d' });
+      const journal = createMetadataJournal();
+      async function editConcurrently(type, createRepository, scopeId, invitationId) {
+        // Two management windows read the same original role. Only one edit should commit.
+        const concurrentPool = mysql.createPool({ ...options, connectionLimit: 2 });
+        try {
+          const editor = createRepository(concurrentPool, { journal });
+          const results = await Promise.allSettled([0, 1].map(() => editor.editInvitationRole(owner, scopeId, invitationId, edit)));
+          assert.deepEqual(results.map(r => r.status === 'fulfilled' ? 200 : r.reason.status).sort(), [200, 409]);
+        } finally { await concurrentPool.end(); }
+        const [events] = await db.execute(`SELECT o.recipient_ids FROM audit_logs a JOIN event_outbox o ON o.audit_id=a.id
+          WHERE a.resource_id=? AND a.action=?`, [scopeId, type + '.invitation.role.changed']);
+        assert.equal(events.length, 1);
+        assert.ok(events[0].recipient_ids.includes(guest.id));
+        const [notices] = await db.execute('SELECT id FROM notifications WHERE recipient_id=? AND event_kind=? AND event_key=?',
+          [guest.id, type + '.invited', invitationId]);
+        assert.equal(notices.length, 1, 'the original invitation remains the only notice');
+      }
+      const repo = createProjectInvitationRepository(pool, { journal });
+      const pending = await repo.sendInvite(owner, projectId, { email: guest.email, role: '編輯者', duration: '7d' });
+      const edit = { expectedRole: '編輯者', role: '檢視者' };
+      const [initial] = await repo.inbox(guest);
+      await editConcurrently('project', createProjectInvitationRepository, projectId, pending.id);
+      assert.deepEqual(await repo.inbox(guest), [{ ...initial, role: '檢視者' }]);
       assert.equal((await db.execute('SELECT COUNT(*) AS count FROM project_members WHERE project_id=? AND user_id=?', [projectId, guest.id]))[0][0].count, 0);
       assert.equal((await repo.inbox(guest)).length, 1);
-      await db.execute("INSERT INTO notifications(recipient_id,event_kind,resource_id,event_key) VALUES (?,'project.invited',?,?)", [guest.id, projectId, pending.id]);
       const pendingPage = await notificationInbox(db, guest, { filter: 'invitations' });
       assert.equal(pendingPage.items.find(item => item.kind === 'project.invited')?.projectName, 'S26 project');
       await repo.respond(guest, pending.id, true);
+      await assert.rejects(repo.editInvitationRole(owner, projectId, pending.id, edit), { status: 404 });
       const [[grant]] = await db.execute('SELECT role,source FROM project_members WHERE project_id=? AND user_id=?', [projectId, guest.id]);
       assert.deepEqual(grant, { role: '檢視者', source: 'external' });
       const [[rule]] = await db.execute('SELECT is_allowed,role_override FROM board_member_rules WHERE board_id=? AND user_id=?', [boardId, guest.id]);
@@ -66,6 +90,7 @@ test('project invitation acceptance preserves a direct board share and revocatio
       assert.equal(blocked.role, 'blocked');
       const expired = await repo.sendInvite(owner, projectId, { email: guest.email, role: '檢視者' });
       await db.execute('UPDATE project_invitations SET expires_at=DATE_SUB(CURRENT_TIMESTAMP(3),INTERVAL 1 SECOND) WHERE id=?', [expired.id]);
+      await assert.rejects(repo.editInvitationRole(owner, projectId, expired.id, { expectedRole: '檢視者', role: '編輯者' }), { status: 404 });
       const inbox = await notificationInbox(db, guest, { filter: 'invitations' });
       const notice = inbox.items.find(item => item.kind === 'project.expired');
       assert.ok(notice);
@@ -74,5 +99,13 @@ test('project invitation acceptance preserves a direct board share and revocatio
       const [[unlimited]] = await db.execute('SELECT expires_at,pending_slot FROM project_invitations WHERE id=?', [noExpiry.id]);
       assert.equal(unlimited.expires_at, null);
       assert.equal(unlimited.pending_slot, 1);
+      const teams = createTeamRepository(pool, { journal });
+      const teamInvite = await teams.sendInvite(owner, teamId, { email: guest.email, role: '編輯者', duration: '3d' });
+      const [originalTeamInvite] = await teams.invitations(owner, teamId);
+      await editConcurrently('team', createTeamRepository, teamId, teamInvite.id);
+      assert.deepEqual(await teams.invitations(owner, teamId), [{ ...originalTeamInvite, role: '檢視者' }]);
+      assert.equal((await teams.inbox(guest))[0].role, '檢視者');
+      await teams.revoke(owner, teamId, teamInvite.id);
+      await assert.rejects(teams.editInvitationRole(owner, teamId, teamInvite.id, edit), { status: 404 });
     });
   });

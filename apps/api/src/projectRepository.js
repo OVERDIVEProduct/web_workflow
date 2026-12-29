@@ -46,7 +46,7 @@ export function createProjectRepository(pool,{journal}={}) {
  async function context(db,id,actor,manage=false,lock=false){const p=await readProjectContext(db,id,actor.id,{lock});const access=projectAccess(p,actor.id);if(!access.canView)fail(404,'找不到專案或沒有權限。');if(manage&&!access.canManage)fail(403,'沒有專案管理權限。');return {...p,...access};}
  async function mutateContext(db,id,actor,extraTeam){const route=await one(db,'SELECT team_id FROM projects WHERE id=?',[id]);if(!route)fail(404,'找不到專案或沒有權限。');await lockTeams(db,[route.team_id,...(extraTeam?[extraTeam]:[])]);const p=await context(db,id,actor,true,true);if(p.teamId!==route.team_id)fail(409,'專案歸屬已變更，請重新整理。');return p;}
  async function grants(db,p,lock=false) {
-  const records=await rows(db,`SELECT u.email,pm.user_id AS userId,pm.role,
+  const records=await rows(db,`SELECT u.email,pm.user_id AS userId,pm.role,u.display_name AS name,
     IF(m.user_id IS NULL,pm.source,'team') AS source,${membershipVersionSql} AS membershipVersion
     FROM project_members pm JOIN user_accounts u ON u.id=pm.user_id
     LEFT JOIN team_members m ON m.team_id=? AND m.user_id=pm.user_id

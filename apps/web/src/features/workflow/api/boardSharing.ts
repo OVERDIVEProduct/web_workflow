@@ -19,7 +19,7 @@ export type BoardSharing = {
   creatorId: string;
   staleRules: Array<{ userId: string; email: string }>;
   requests: AccessRequest[];
-  members: Array<Member & { role: string; source?: 'team' | 'project' }>;
+  members: Array<Member & { role: string; source?: 'team' | 'project' | 'personal'; teamMember?: boolean }>;
   guests: Array<
     Member & {
       id: string;

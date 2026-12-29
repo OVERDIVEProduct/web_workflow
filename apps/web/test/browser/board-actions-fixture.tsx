@@ -33,7 +33,7 @@ for (const team of teams.filter(t => t.id !== 't100' && t.id !== 't101')) {
 }
 const board = normalizeServerBoard({ id: 'test-board', name: '測試白板', ownerName: '測試會員', canMove: true, canDelete: true });
 const projectUpdates: Record<string, unknown>[] = [];
-const previews: Array<{ target: Record<string, string>; respond: (token: string, status?: number) => void }> = [];
+const previews: Array<{ target: Record<string, string>; respond: (token: string, status?: number, details?: object) => void }> = [];
 const moves: Record<string, string>[] = [];
 let invite: Record<string, string> | undefined;
 let inviteWrites = 0;
@@ -56,8 +56,8 @@ window.fetch = async (input, options) => {
   }
   if (pathname.endsWith('/api/team-invitations')) return Response.json({ accountId, invitations: [] });
   if (pathname.endsWith('/ownership/preview')) return new Promise(resolve => {
-    previews.push({ target: body, respond: (token, status = 200) => resolve(Response.json(status === 200
-      ? { token, target: body, canMove: true, conflicts: [], notice: '移動檢查完畢' }
+    previews.push({ target: body, respond: (token, status = 200, details = {}) => resolve(Response.json(status === 200
+      ? { token, target: body, canMove: true, conflicts: [], notice: '移動檢查完畢', ...details }
       : { error: '沒有目標白板建立權限。' }, { status })) });
   });
   if (pathname.endsWith('/ownership')) {
@@ -172,6 +172,8 @@ async function run() {
   assert(moveButton().disabled && previews[1].target.projectId === 'p101', 'Confirmation disabled while checking selected ID');
   previews[1].respond('current');
   await until(() => !moveButton().disabled, 'Latest preview did not unlock move');
+  const summary = () => document.querySelector('.ownership-summary[aria-live]')?.textContent ?? '';
+  assert(summary().includes('新專案的成員') && !/權限檢查通過|移動檢查完畢/.test(summary()), 'Move explains who will have access');
   if (screenshot === 'move') return finish();
   previews[0].respond('stale');
   await click('確認移動');
@@ -217,6 +219,35 @@ async function run() {
   previews[4].respond('previous-team');
   previews[5].respond('cancelled');
   assert(moves.length === 2, 'Cancel does not submit');
+
+  mount(<BoardCards boards={[{ ...projectBoard, projectId: 'existing', canMove: true }]} allowOwnership />, '/existing');
+  await click('「專案白板」的更多選項');
+  await click('移動白板');
+  await until(() => document.querySelector('.ownership-options button'), 'Destinations for existing project board');
+  await click('移至未分類');
+  (await until(() => previews[6], 'Personal preview')).respond('personal', 200, { automation: 'scheduleTrigger' });
+  await until(() => summary().includes('個人空間') && summary().includes('排程會停止'), 'Personal move and schedule consequences');
+  await click('移至未分類');
+  await new Promise(resolve => setTimeout(resolve, 0));
+  assert(!moveButton().disabled && previews.length === 7, 'Selecting the current destination again keeps the preview');
+  await selectTeam('101');
+  await click('專案 0');
+  (await until(() => previews[7], 'Project transfer preview')).respond('next', 200, { automation: 'webhookTrigger' });
+  await until(() => summary().includes('原本的成員') && summary().includes('Webhook'), 'Cross-project and webhook consequences');
+  await click('專案 1');
+  (await until(() => previews[8], 'Conflicting preview')).respond('conflict', 200, {
+    canMove: false, conflicts: [{ email: 'bob@example.test', code: 'MEMBER_REMOVED', reason: 'Legacy text' }],
+  });
+  await until(() => summary().includes('bob@example.test') && summary().includes('已從新專案移除'), 'Explain which member is affected');
+  assert(moveButton().disabled && !summary().includes('Legacy text'), 'Conflict blocks move and uses localized text');
+  updatePreferences({ language: 'en' });
+  await until(() => summary().includes('removed from the destination project'), 'English conflict reason');
+  await click('專案 2');
+  (await until(() => previews[9], 'Restricted preview')).respond('restricted', 200, { restricted: true });
+  await until(() => summary().includes('remain restricted') && !moveButton().disabled, 'Restricted boards keep their access limits');
+  await click('Cancel');
+  updatePreferences({ language: 'zh-TW' });
+  await until(() => !document.querySelector('dialog'), 'Close move dialog');
 
   mount(<Routes><Route path="/:teamId" element={<TeamProjectsPage />} /></Routes>, '/t101');
   const projectMenus = await until(() => {
@@ -271,7 +302,7 @@ async function run() {
   const editPage = <Routes><Route path="/edit/:projectId" element={<ProjectEditPage />} /><Route path="*" element={<div />} /></Routes>;
   mount(editPage, '/edit/p99');
   const fieldFor = (name: string) => document.querySelector<HTMLSelectElement>(`select[name="${name}"]`);
-  assert(fieldFor('teamId')?.disabled && fieldFor('ownerEmail')?.disabled && fieldFor('privacy')?.disabled, 'Editor cannot transfer ownership or change access');
+  assert(fieldFor('teamId')?.disabled && fieldFor('ownerEmail')?.disabled && !fieldFor('privacy'), 'Editor cannot transfer ownership or change legacy access');
   input(document.querySelector<HTMLInputElement>('input[name="name"]')!, '編輯專案名稱');
   document.querySelector<HTMLFormElement>('.project-edit-form')!.requestSubmit();
   await until(() => projectUpdates[0], 'Editor can update project content');
@@ -286,11 +317,11 @@ async function run() {
   await until(() => document.querySelector('dialog'), 'Project scope change requires confirmation');
   projects[99].canDelete = false;
   await refreshTeamData(true);
-  await until(() => !document.querySelector('dialog') && fieldFor('privacy')?.disabled, 'Revocation closes the privacy confirmation');
-  assert(fieldFor('privacy')?.value === 'Private' && projectUpdates.length === 1, 'Revocation discards unconfirmed scope changes');
+  await until(() => !document.querySelector('dialog') && !fieldFor('privacy') && fieldFor('ownerEmail')?.disabled, 'Revocation closes confirmation and hides legacy access');
   projects[99].canDelete = true;
   await refreshTeamData(true);
   await until(() => fieldFor('ownerEmail')?.disabled === false, 'Owner may edit again');
+  assert(fieldFor('privacy')?.value === 'Private' && projectUpdates.length === 1, 'Revocation discards unconfirmed scope changes');
   const ownerField = fieldFor('ownerEmail')!;
   ownerField.value = '';
   ownerField.dispatchEvent(new Event('change', { bubbles: true }));
@@ -306,6 +337,7 @@ async function run() {
   assert(!button('分享'), 'Sharing API refusal hides management entry');
   mount(<EditorHeaderActions {...editorProps} boardId={board.id} canManageSharing />, '/sharing');
   await click('分享');
+  await click('邀請會員');
   const email = await until(() => document.querySelector<HTMLInputElement>('.share-invite input'), 'Personal board invite');
   assert(document.querySelector('dialog')?.textContent?.includes(board.name), 'Sharing displays board name');
   assert(document.querySelectorAll('select option').length === 7, 'Two roles and five invite durations');
@@ -326,6 +358,7 @@ async function run() {
   await click('複製白板連結');
   await until(() => clipboard.endsWith('/workflows/test-board'), 'Copy uses canonical board URL');
   const status = () => document.getElementById('board-invite-status')?.textContent;
+  if (!document.querySelector('.share-invite')) await click('邀請會員');
   updatePreferences({ language: 'en' });
   await until(() => button('Send invitation'), 'English invite form');
   const field = document.querySelector<HTMLInputElement>('.share-invite input')!;

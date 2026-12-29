@@ -38,6 +38,10 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
     if(sql.startsWith('SELECT project_id AS projectId'))return read(a[0]===boardId?[context(owner.id)]:[]);
     if(sql.includes('WHERE id = ? AND owner_user_id = ?'))return read(a[0]===boardId&&a[1]===owner.id?[{id:boardId}]:[]);
     if(sql.includes('FROM boards b LEFT JOIN user_accounts'))return read(a.at(-1)===boardId?[context(a[1])]:[]);
+    if(sql.startsWith('SELECT u.id AS userId,u.email,u.display_name AS name')&&sql.includes('FROM user_accounts u WHERE u.id=?')){
+      assert.deepEqual(a,[owner.id]);
+      return read([{userId:owner.id,email:owner.email,name:'Alice'}]);
+    }
     if(sql.includes('FROM boards b')&&sql.includes('AS creatorId'))return read(a.at(-1)===boardId?[context(a[1])]:[]);
     if(sql.startsWith('SELECT role_override AS permission'))return read(state.rules.filter(r=>r[0]===a[0]&&r[1]===a[1]).map(r=>({isAllowed:r[2],permission:r[3]})));
     if(sql.startsWith('SELECT role AS permission FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)).map(g=>({permission:g.role})));
@@ -164,6 +168,12 @@ test('S08 deny outsider manager, self, unknown/ambiguous account, internal membe
 });
 test('S08 pending duplicate does not replace ID/role/deadline; expired pending can be reissued',async()=>{
   const f=fixture();const {id}=await f.repo.invite(owner,boardId,inviteInput);const original=structuredClone(f.state.invites[0]);await assert.rejects(f.repo.invite(owner,boardId,{...inviteInput,duration:'forever',permission:'編輯者'}),{status:409});assert.deepEqual(f.state.invites,[original]);f.advance(2);await assert.rejects(f.repo.respond(recipient,id,true),{status:404});const {id:newId}=await f.repo.invite(owner,boardId,{...inviteInput,duration:'forever'});assert.notEqual(newId,id);assert.equal(f.state.invites[0].status,'已逾期');assert.equal(f.state.invites[1].deadline,null);
+});
+test('Personal sharing lists the current board owner with a display name, separate from invitees',async()=>{
+  const f=fixture();
+  const {members,guests}=await f.repo.sharing(owner,boardId);
+  assert.deepEqual(members,[{userId:owner.id,email:owner.email,name:'Alice',role:'擁有者',source:'personal',currentRole:'owner'}]);
+  assert.deepEqual(guests,[]);
 });
 test('S08 acceptance checks ID + email + state + ownership, grant survives invitation deadline',async()=>{
   const f=fixture();const {id}=await f.repo.invite(owner,boardId,inviteInput);

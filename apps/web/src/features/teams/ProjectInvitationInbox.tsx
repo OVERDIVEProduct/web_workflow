@@ -45,12 +45,17 @@ export default function ProjectInvitationInbox() {
     setError('');
     setNotice('');
     try {
-      await mutateProject(`/api/project-invitations/${encodeURIComponent(invitation.id)}/${decision}`, 'POST');
+      await mutateProject(`/api/project-invitations/${encodeURIComponent(invitation.id)}/${decision}`, 'POST', { expectedRole: invitation.role });
       await load();
       setNotice(t(language, decision === 'accept' ? 's26ProjectInvitationAccepted' : 's26ProjectInvitationRejected'));
-    } catch {
-      setError(t(language, 'saveFailedRetry'));
-      await load();
+    } catch (issue) {
+      const status = (issue as { status?: number }).status;
+      if (status === 404 || status === 409) {
+        setNotice(t(language, 's26NewerInvitation'));
+        await load();
+      } else {
+        setError(t(language, 'saveFailedRetry'));
+      }
     } finally { setBusy(false); }
   }
 

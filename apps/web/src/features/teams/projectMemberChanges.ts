@@ -8,7 +8,7 @@ export type ProjectMemberChange =
 export function memberSnapshot(project: Project, team: Team) {
   const roster = new Map(team.members.map(member => [member.email.trim().toLowerCase(), member]));
   const initial = (project.memberGrants ?? []).map(grant => ({
-    ...grant, name: roster.get(grant.email.trim().toLowerCase())?.name,
+    ...grant, name: roster.get(grant.email.trim().toLowerCase())?.name ?? grant.name,
   }));
   return { teamId: project.teamId, initial, roster };
 }

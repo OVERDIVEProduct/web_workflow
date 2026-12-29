@@ -52,6 +52,23 @@ try {
       guests.push(guest);
     }
     console.log(JSON.stringify({a,b,guests,id:result.boardId}));
+  } else if (action === "s26-roster") {
+    // Only extend the new, two-member test team. The isolated instance is
+    // discarded by the launcher. No production endpoint bypasses invitations.
+    const [, , , teamId, ownerId] = process.argv;
+    const [team] = await query(
+      "SELECT COUNT(*) AS n FROM teams t JOIN team_members m ON m.team_id=t.id WHERE t.id=? AND t.owner_user_id=?",
+      [teamId, ownerId],
+    );
+    assert.equal(team.n, 2);
+    const users = Array.from({ length: 78 }, (_, i) => {
+      const id = randomUUID();
+      return [id, id + "@example.invalid", "Roster " + String(i + 3).padStart(2, "0")];
+    });
+    await pool.query("INSERT INTO user_accounts (id,email,display_name) VALUES ?", [users]);
+    await pool.query("INSERT INTO team_members (team_id,email,role,user_id) VALUES ?",
+      [users.map(([id, address]) => [teamId, address, "檢視者", id])]);
+    console.log(JSON.stringify({ email: users.at(-1)[1], name: users.at(-1)[2] }));
   } else if (action === "s22-ready") {
     console.log("true");
   } else if (action === "project-grants") {

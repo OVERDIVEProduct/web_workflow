@@ -6,6 +6,7 @@ import { tools84, withTemporaryMysql } from '../../../scripts/database/local-bac
 import { assertSchemaVersion, schemaChecksum, schemaContract, schemaVersion } from '../src/schemaContract.js';
 import { createTeamRepository } from '../src/teamRepository.js';
 import { createProjectRepository } from '../src/projectRepository.js';
+import { createProjectInvitationRepository } from '../src/projectInvitationRepository.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { createBoardPersistenceService } from '../src/boardModules/index.js';
 
@@ -39,9 +40,9 @@ test('resource deletion checks current ownership even after a list has been load
         await teams.respond(person, invite.id, true);
       }
       const { id: projectId } = await projects.create(owner, { teamId, name: 'Project', ownerEmail: bob.email });
-      await projects.patchMembers(owner, projectId, { teamId, changes: [{
-        email: external.email, userId: null, membershipVersion: null, role: '編輯者', expected: null,
-      }] });
+      const invitations = createProjectInvitationRepository(pool);
+      const invite = await invitations.sendInvite(owner, projectId, { email: external.email, role: '編輯者', duration: '7d' });
+      await invitations.respond(external, invite.id, true);
       for (const person of [carol, external]) {
         const info = await projects.get(person, projectId);
         assert.equal(info.canManage, true);

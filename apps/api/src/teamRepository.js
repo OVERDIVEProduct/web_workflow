@@ -205,7 +205,7 @@ export function createTeamRepository(pool, {journal}={}) {
   async function inbox(actor) {return rows(pool,`SELECT i.id,i.team_id AS teamId,t.name AS teamName,i.invitee_email AS email,i.role,i.status,i.created_at AS createdAt,i.expires_at AS expiresAt,(${verifiedEmail}) AS emailVerified, 1 AS canAccept
     FROM team_invitations i JOIN teams t ON t.id=i.team_id JOIN user_accounts u ON u.id=?
     WHERE (i.invited_user_id=u.id OR (i.invited_user_id IS NULL AND i.invitee_email=LOWER(u.email) AND ${verifiedEmail})) AND i.invitee_email=LOWER(u.email) AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) ORDER BY i.created_at DESC`,[actor.id]);}
-  async function respond(actor,inviteId,accept) {
+  async function respond(actor,inviteId,accept,expectedRole) {
     // Resolve routing outside the transaction so its consistent reads start after the team lock.
     const route=await one(pool,'SELECT team_id FROM team_invitations WHERE id=?',[inviteId]);
     if(!route) fail(404,'找不到有效邀請。');
@@ -213,6 +213,7 @@ export function createTeamRepository(pool, {journal}={}) {
     await lockTeam(db,route.team_id);
     const item=await one(db,`SELECT i.*,u.email AS current_email,(${verifiedEmail}) AS email_verified FROM team_invitations i JOIN user_accounts u ON u.id=? WHERE i.id=? AND i.status='pending' AND (i.expires_at IS NULL OR i.expires_at>CURRENT_TIMESTAMP(3)) FOR UPDATE`,[actor.id,inviteId]);
     if(!item||item.team_id!==route.team_id||item.invitee_email!==normalizeTeamEmail(item.current_email)||(item.invited_user_id?item.invited_user_id!==actor.id:!item.email_verified)) fail(404,'找不到有效邀請。');
+    if(expectedRole!==undefined&&expectedRole!==item.role) fail(409,'邀請權限已變更，請重新確認。');
     const before=await capture(db,item.team_id,accept?[actor.id]:undefined);
     if(accept) {
       if(!validRoles.has(item.role)) fail(409,'邀請角色無效。');
@@ -232,5 +233,22 @@ export function createTeamRepository(pool, {journal}={}) {
     return {ok:true};
   });}
   async function revoke(actor,id,inviteId) {return transaction(async db=>{await access(db,id,actor,true);const before=await capture(db,id);const result=await rows(db,"UPDATE team_invitations SET status='revoked',responded_at=CURRENT_TIMESTAMP(3) WHERE team_id=? AND id=? AND status='pending' AND (expires_at IS NULL OR expires_at>CURRENT_TIMESTAMP(3))",[id,inviteId]);if(!result.affectedRows)fail(404,'找不到待接受的邀請。');await record(db,actor,id,'team.invitation.revoked',before,{invitationId:inviteId});return {ok:true};});}
-  return {list,create,update,remove,memberChange,sendInvite,invitations,inbox,respond,revoke};
+  async function editInvitationRole(actor, id, inviteId, {role, expectedRole}) {
+    roleValue(role);
+    roleValue(expectedRole);
+    return transaction(async db => {
+      await access(db, id, actor, true);
+      const item = await one(db, `SELECT role FROM team_invitations WHERE team_id=? AND id=? AND ${liveInvite} FOR UPDATE`, [id, inviteId]);
+      if (!item) fail(404, '找不到待接受的邀請。');
+      if (item.role !== expectedRole) fail(409, '邀請權限已變更，請重新整理。');
+      if (item.role === role) return {ok:true};
+      const before = await capture(db, id);
+      // A pending invitation can expire while the audit snapshot is being read.
+      const result = await rows(db, `UPDATE team_invitations SET role=? WHERE team_id=? AND id=? AND ${liveInvite}`, [role, id, inviteId]);
+      if (!result.affectedRows) fail(404, '找不到待接受的邀請。');
+      await record(db, actor, id, 'team.invitation.role.changed', before, {invitationId:inviteId, oldRole:item.role, newRole:role});
+      return {ok:true};
+    });
+  }
+  return {list,create,update,remove,memberChange,sendInvite,invitations,inbox,respond,revoke,editInvitationRole};
 }

@@ -7,15 +7,15 @@ export async function checkTeamDraft({ page, dialog, team, member, invitee, shot
   const record = request => {
     if (request.url().includes('/api/teams/' + team + '/') && request.method() !== 'GET') writes.push(request.method());
   };
-  await dialog.getByRole('button', { name: '邀請會員', exact: true }).click();
+  await dialog.locator('[data-s26-invite]').click();
   const email = dialog.locator('input[type=email]');
   const role = dialog.locator('.s26-member-invite label select').first();
   const duration = dialog.locator('.s26-member-invite label select').last();
   const memberRow = () => dialog.locator('li').filter({ hasText: member.email });
   const editRole = async value => {
-    await dialog.getByRole('tab', { name: /目前團隊成員/ }).click();
-    await memberRow().locator('summary').click();
-    await memberRow().getByRole('button', { name: '編輯權限' }).click();
+    await dialog.getByRole('tab').first().click();
+    await memberRow().locator('.s26-member-menu').click();
+    await page.getByRole('menuitem', { name: '修改權限', exact: true }).click();
     await memberRow().locator('select').selectOption(value);
     await memberRow().getByRole('button', { name: '儲存' }).click();
   };

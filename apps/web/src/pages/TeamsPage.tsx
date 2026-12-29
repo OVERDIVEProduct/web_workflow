@@ -6,7 +6,7 @@ import FloatingMenu, { type MenuItem } from '../components/ui/FloatingMenu';
 import BoardViewToggle from '../components/ui/BoardViewToggle';
 import PageTitle from '../components/ui/PageTitle';
 import TeamDialog, { MemberQueue } from '../features/teams/TeamDialog';
-import { hasLegacyProjectsForTeam, mutateTeam, mutateProject, refreshTeamData, type Team, type Project } from '../features/teams/teamStore';
+import { hasLegacyProjectsForTeam, mutateTeam, mutateProject, refreshTeamData, type Team, type TeamInvitation, type Project } from '../features/teams/teamStore';
 import { getRegisteredAccountId } from '../features/profile/api/registrationApi';
 import { ROUTES, type TeamRouteState, type TeamOverviewState } from '../app/routes';
 import { usePendingTeamInvitations, useTeamData } from '../features/teams/useTeamData';
@@ -101,16 +101,22 @@ export default function TeamsPage() {
     ];
   }
 
-  async function respond(id:string,action:'accept'|'reject'){
+  async function respond(invitation:TeamInvitation,action:'accept'|'reject'){
     if(inviteBusy)return;
     clearInvitationFeedback();
     setInviteBusy(true);
     const operation = action === 'accept' ? 'accept' : 'decline';
     try {
-      await mutateTeam(`/api/team-invitations/${encodeURIComponent(id)}/${action}`,'POST');
+      await mutateTeam(`/api/team-invitations/${encodeURIComponent(invitation.id)}/${action}`,'POST',{expectedRole:invitation.role});
       setInvitationNotice(sharingSuccess(operation, language));
     } catch (issue) {
-      setInviteError(sharingFailure(operation, issue, language));
+      const { status, code } = issue as { status?: number; code?: string };
+      if (status === 404 || (status === 409 && code !== 'TEAM_SESSION_CHANGED')) {
+        setInvitationNotice(t(language, 's26NewerInvitation'));
+        await refreshTeamData(true);
+      } else {
+        setInviteError(sharingFailure(operation, issue, language));
+      }
     } finally {
       setInviteBusy(false);
     }
@@ -121,7 +127,7 @@ export default function TeamsPage() {
     {loading&&!ready&&<p role="status" className="notice">{t(language, 'loadingTeams')}</p>}
     {error&&!memberTeam&&<p role="alert" className="notice">{t(language, 'teamQueryFailed')} <button type="button" className="team-secondary" disabled={loading} onClick={()=>void refreshTeamData(true)}>{t(language, 'retry')}</button></p>}
     {confirmation}{inviteError&&<p role="alert">{inviteError}</p>}
-    {invitationNotice&&<p role="status">{invitationNotice}</p>}{!!pendingInvitations.length&&<section className="panel"><h3>{t(language, 'teamInvitations')}</h3>{pendingInvitations.map(i=><div className="team-toolbar" key={i.id}><span>{i.teamName} · {t(language, i.role === '編輯者' ? 'roleEditor' : 'roleViewer')} · {i.expiresAt ? new Date(i.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') : t(language, 'neverExpires')}</span><button className="team-secondary" disabled={inviteBusy} onClick={()=>void respond(i.id,'accept')}>{t(language, 'accept')}</button><button className="team-secondary" disabled={inviteBusy} onClick={()=>confirm({title:t(language,'reject'),detail:i.teamName+' · '+i.email,label:t(language,'reject'),execute:()=>void respond(i.id,'reject')})}>{t(language, 'reject')}</button></div>)}</section>}
+    {invitationNotice&&<p role="status">{invitationNotice}</p>}{!!pendingInvitations.length&&<section className="panel"><h3>{t(language, 'teamInvitations')}</h3>{pendingInvitations.map(i=><div className="team-toolbar" key={i.id}><span>{i.teamName} · {t(language, i.role === '編輯者' ? 'roleEditor' : 'roleViewer')} · {i.expiresAt ? new Date(i.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') : t(language, 'neverExpires')}</span><button className="team-secondary" disabled={inviteBusy} onClick={()=>void respond(i,'accept')}>{t(language, 'accept')}</button><button className="team-secondary" disabled={inviteBusy} onClick={()=>confirm({title:t(language,'reject'),detail:i.teamName+' · '+i.email,label:t(language,'reject'),execute:()=>void respond(i,'reject')})}>{t(language, 'reject')}</button></div>)}</section>}
     <ProjectInvitationInbox key={getRegisteredAccountId()} />
     <section aria-label={t(language, 'teamsAndProjects')}>
       <div className="team-toolbar team-filters">

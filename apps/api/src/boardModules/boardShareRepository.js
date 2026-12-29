@@ -44,7 +44,7 @@ async function readSharingState(db,board,boardId) {
     const {userId,email,name,avatar,membershipVersion}=candidate;
     const access=projectAccess({...board,...candidate},userId);
     if(!access.canView)continue;
-    members.push({userId,email,name,avatar,membershipVersion,
+    members.push({userId,email,name,avatar,membershipVersion,teamMember:access.teamMember,
       role:access.accessRole,source:projectId?'project':'team'});
     // Before 017 a project guest could also have an independent board share.
     // Surface it once as an override. Reads never modify existing grants.
@@ -151,6 +151,12 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
     const b=await manager(db,boardId,a);
     const {rules,members}=await readSharingState(db,b,boardId);
     const revision=version(b,rules,members);
+    // A moved personal board may have a different owner from its original creator.
+    if (!b.teamId && b.boardOwnerId) {
+      const owner = await one(db, `SELECT u.id AS userId,u.email,u.display_name AS name,${avatarSql}
+        FROM user_accounts u WHERE u.id=?`, [b.boardOwnerId]);
+      if (owner) members.push({...owner, role:'擁有者', source:'personal'});
+    }
     for(const member of members) delete member.membershipVersion;
     // Display current active grant, not the invitation's former role, and retain history in MySQL.
     const guests=await rows(db,`SELECT i.id,i.invited_user_id AS userId,u.email,COALESCE(m.role,i.role) AS permission,

@@ -21,6 +21,10 @@ function fixture({names=[],memberRole='檢視者',project=false,inviteVerified=t
    if(sql.startsWith('SELECT id FROM user_accounts'))return [params[0]===viewer.email?[{id:viewer.id}]:[]];
    if(sql.startsWith('SELECT 1 FROM team_members'))return [existingMember?[{1:1}]:[]];
    if(sql.startsWith('SELECT 1 FROM team_invitations'))return [duplicate?[{1:1}]:[]];
+   if(sql.startsWith('SELECT role FROM team_invitations')){
+    assert.match(sql,/team_id=\? AND id=\? AND status='pending'.*expires_at>CURRENT_TIMESTAMP.*FOR UPDATE$/);
+    return [inviteStatus==='pending'&&!expired&&params[0]==='team'&&params[1]==='invite'?[{role:'檢視者'}]:[]];
+   }
    if(sql.startsWith('SELECT team_id FROM team_invitations'))return [[{team_id:'team'}]];
    if(sql.startsWith('SELECT i.*,u.email')){assert.match(sql,/FOR UPDATE/);assert.match(sql,/expires_at>CURRENT_TIMESTAMP/);return [inviteStatus==='pending'&&!expired?[{id:'invite',team_id:'team',invitee_email:viewer.email,invited_user_id:invitedUserId,current_email:params[0]===viewer.id?viewer.email:other.email,email_verified:inviteVerified,role:'檢視者'}]:[]];}
    if(sql.startsWith('SELECT m.board_id AS boardId'))return [[]];
@@ -94,6 +98,33 @@ test('S05 acceptance checks recipient, current email, legacy email ownership and
  assert.match(g.writes[1].sql,/pm\.source='external'/);
  assert.match(teamVerifiedEmailSql,/attempts<5/);assert.match(teamVerifiedEmailSql,/LOWER\(v.email\)=LOWER\(u.email\)/);assert.match(teamVerifiedEmailSql,/consumed_at<=v.expires_at/);
 });
+test('a stale team invitation cannot be accepted or rejected before reviewing its new role',async()=>{
+ const f=fixture();
+ for(const accept of [true,false]){
+   await assert.rejects(f.repo.respond(viewer,'invite',accept,'編輯者'),{status:409});
+   assert.equal(f.writes.length,0);
+ }
+ await f.repo.respond(viewer,'invite',true,'檢視者');
+ assert.deepEqual(f.writes.at(-2).params,['team',viewer.email,'檢視者',viewer.id]);
+});
+test('team invitation role edits require the current role, a manager and a live invitation',async()=>{
+ const f=fixture(), edit={role:'編輯者',expectedRole:'檢視者'};
+ await f.repo.editInvitationRole(owner,'team','invite',edit);
+ assert.equal(f.writes.length,1);
+ assert.match(f.writes[0].sql,/^UPDATE team_invitations SET role=\? WHERE team_id=\? AND id=\? AND status='pending'.*expires_at>CURRENT_TIMESTAMP/);
+ assert.deepEqual(f.writes[0].params,['編輯者','team','invite']);
+ assert.deepEqual(f.events,['begin','lock-team','commit','release']);
+ for(const [options,actor,body,status] of [
+   [{},viewer,edit,403],[{},other,edit,404],[{},owner,{...edit,role:'擁有者'},400],
+   [{},owner,{role:'編輯者'},400],[{},owner,{...edit,expectedRole:'編輯者'},409],
+   [{expired:true},owner,edit,404],[{inviteStatus:'accepted'},owner,edit,404],
+   [{inviteStatus:'revoked'},owner,edit,404],[{inviteStatus:'rejected'},owner,edit,404],
+ ]){
+   const g=fixture(options);
+   await assert.rejects(g.repo.editInvitationRole(actor,'team','invite',body),{status});
+   assert.equal(g.writes.length,0);
+ }
+});
 test('S05 rejection and revoke do not create membership',async()=>{
  const f=fixture({inviteVerified:false});await f.repo.respond(viewer,'invite',false);assert.equal(f.writes.length,1);assert.equal(f.writes[0].params[0],'rejected');
  await f.repo.revoke(owner,'team','invite');assert.match(f.writes[1].sql,/status='revoked'/);
@@ -126,6 +157,17 @@ test('S05 HTTP cookie, origin, expected-account binding, CRUD and invitation rou
   const mismatch=await post('/api/teams',{expectedAccountId:other.id});
   assert.equal(mismatch.status,409);assert.equal((await mismatch.json()).code,'TEAM_SESSION_CHANGED');assert.equal(requests.length,0);
   assert.equal((await(await fetch(base+'/api/teams',{headers})).json()).accountId,owner.id);
+  const editPath='/api/teams/team/invitations/invite';
+  const editBody={expectedAccountId:owner.id,role:'編輯者',expectedRole:'檢視者'};
+  assert.equal((await post(editPath,{...editBody,expectedAccountId:other.id},headers,'PATCH')).status,409);
+  assert.equal((await post(editPath,editBody,{...headers,origin:'https://bad.invalid'},'PATCH')).status,403);
+  assert.equal((await post(editPath,editBody,headers,'PATCH')).status,200);
+  const [editAction,[editor,...editArgs]]=requests.at(-1);
+  assert.equal(editor.id,owner.id);
+  assert.equal(editAction,'editInvitationRole');
+  assert.deepEqual(editArgs,['team','invite',editBody]);
+  assert.equal((await post('/api/team-invitations/invite/accept',{expectedAccountId:owner.id,expectedRole:'檢視者'})).status,200);
+  assert.deepEqual(requests.at(-1)[1].slice(1),['invite',true,'檢視者']);
   for(const [path,method,op] of [['/api/teams','POST','create'],['/api/teams/team','PATCH','update'],['/api/teams/team','DELETE','remove'],['/api/teams/team/members/viewer-id','PATCH','memberChange'],['/api/teams/team/invitations','POST','sendInvite'],['/api/teams/team/invitations/invite','DELETE','revoke'],['/api/team-invitations/invite/accept','POST','respond'],['/api/team-invitations/invite/reject','POST','respond']]){
    const r=await post(path,{expectedAccountId:owner.id},headers,method);assert.ok(r.ok,`${method} ${path}`);assert.equal(requests.at(-1)[0],op);assert.equal(requests.at(-1)[1][0].id,owner.id);
   }

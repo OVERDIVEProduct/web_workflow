@@ -20,7 +20,7 @@ export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,jo
     }
     if(inbox) {
       if(!inbox[1]&&method==='GET')return reply(res,200,{accountId:actor.id,invitations:await repository.inbox(actor)});
-      if(inbox[1]&&method==='POST')return reply(res,200,await repository.respond(actor,decodeURIComponent(inbox[1]),inbox[2]==='accept'));
+      if(inbox[1]&&method==='POST')return reply(res,200,await repository.respond(actor,decodeURIComponent(inbox[1]),inbox[2]==='accept',body.expectedRole));
     } else {
       const id=team[1]&&decodeURIComponent(team[1]),kind=team[2],sub=team[3]&&decodeURIComponent(team[3]);
       if(!id&&method==='GET')return reply(res,200,{accountId:actor.id,teams:await repository.list(actor)});
@@ -32,6 +32,7 @@ export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,jo
       if(kind==='members'&&sub&&['PATCH','DELETE'].includes(method))return reply(res,200,await repository.memberChange(actor,id,sub,body.role,method==='DELETE'));
       if(kind==='invitations'&&!sub&&method==='GET')return reply(res,200,{accountId:actor.id,invitations:await repository.invitations(actor,id)});
       if(kind==='invitations'&&!sub&&method==='POST')return reply(res,201,await repository.sendInvite(actor,id,body));
+      if(kind==='invitations'&&sub&&method==='PATCH')return reply(res,200,await repository.editInvitationRole(actor,id,sub,body));
       if(kind==='invitations'&&sub&&method==='DELETE')return reply(res,200,await repository.revoke(actor,id,sub));
     }
     return reply(res,405,{error:'Method not allowed'});

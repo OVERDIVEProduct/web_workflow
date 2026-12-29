@@ -8,7 +8,7 @@ const id='board-00000000-4100-4000-8000-000000000001';
 const actor={id:'owner',email:'owner@invalid.example'};
 const recipient={id:'recipient',email:'recipient@invalid.example'};
 const dest={kind:'project',teamId:'target',projectId:'target-project'};
-function fixture({source={},allowed=[],overrides=[],grants=[],targetRole='擁有者',recipientRole=null,sourceRecipientRole=null,sourceAuthorized=true,privacy='Public',recipientProjectRole=null,unknown=false}={}){
+function fixture({source={},allowed=[],overrides=[],grants=[],targetRole='擁有者',recipientRole=null,sourceRecipientRole=null,sourceAuthorized=true,privacy='Public',recipientProjectRole=null,unknown=false,trigger={}}={}){
  const board={id,name:'Board',project_id:null,direct_team_id:null,owner_user_id:actor.id,created_by_user_id:actor.id,...source};
  const events=[],writes=[]; const ctx=(team,user,project=false)=>({teamId:team,teamName:team,ownerId:user===actor.id&&targetRole==='擁有者'?actor.id:'other',teamRole:user===actor.id?(team==='source'?'擁有者':targetRole):team==='source'?sourceRecipientRole:recipientRole,projectVisibility:project?privacy:'Public',name:'Project',projectRole:project&&user===recipient.id?recipientProjectRole:null,projectMemberSource:recipientProjectRole?'external':null});
  const db={async execute(s,a){
@@ -19,6 +19,7 @@ function fixture({source={},allowed=[],overrides=[],grants=[],targetRole='擁有
   if(s.startsWith('SELECT p.id,p.team_id'))return [[ctx(a[2]==='source-project'?'source':'target',a[0],true)]];
   if(s.startsWith('SELECT t.id AS teamId'))return [[ctx(a[1],a[0])]];
   if(s.startsWith('SELECT access_mode'))return [[]];
+  if(s.startsWith("SELECT data_json->>'$.type'")){assert.deepEqual(a,[id,'workflow-trigger']);return [[trigger]];}
   if(s.includes('FROM board_member_rules r'))return [[...allowed.map(g=>({...g,userId:unknown?null:recipient.id,is_allowed:1})),...overrides.map(g=>({...g,userId:unknown?null:recipient.id,is_allowed:0}))]];
   if(s.includes('FROM board_members m')){assert.match(s,/FOR UPDATE/);return [grants.filter(g=>g.status==='已接受').map(g=>({...g,userId:unknown?null:recipient.id}))];}
   if(s.includes('FROM board_invitations i')){assert.match(s,/FOR UPDATE/);return [grants.filter(g=>g.status==='待接受').map(g=>({...g,userId:unknown?null:recipient.id,emailSnapshot:g.email}))];}
@@ -30,6 +31,56 @@ function fixture({source={},allowed=[],overrides=[],grants=[],targetRole='擁有
  const call=(input=dest,commit=false,checkSession)=>changeBoardOwnership({repository,acl,session:actor,boardId:id,input,commit,checkSession});
  return {call,board,writes,events,allowed,overrides,grants};
 }
+
+test('S26 moving a board after member and project removal preserves the exclusion', async () => {
+  for (const target of [{kind:'personal'},dest]) {
+    const removed = { email:recipient.email, permission:'blocked' };
+    const f = fixture({ source:{project_id:'source-project',owner_user_id:null}, overrides:[removed] });
+    const preview = await f.call(target);
+    assert.equal(preview.canMove,true);
+    assert.deepEqual(preview.conflicts,[]);
+    await f.call({...target,token:preview.token},true);
+    assert.equal(f.writes.length,1);
+    assert.deepEqual(f.overrides,[removed]);
+    assert.equal(f.board.project_id,target.projectId??null);
+  }
+});
+
+test('S26 a removal cannot revive a separate grant or invitation, or bypass validation of an active rule', async () => {
+  const target = {kind:'personal'};
+  for (const [permission,status,code] of [
+    ['blocked','待接受','BLOCKED_SHARE'],
+    ['blocked','已接受','BLOCKED_SHARE'],
+    ['編輯者',null,'MEMBER_ACCESS'],
+    ['檢視者',null,'MEMBER_ACCESS'],
+  ]) {
+    const f = fixture({
+      source:{project_id:'source-project',owner_user_id:null},
+      overrides:[{email:recipient.email,permission}],
+      grants:status?[{id:'invite',email:recipient.email,status,permission:'檢視者'}]:[],
+    });
+    const preview = await f.call(target);
+    assert.equal(preview.canMove,false);
+    assert.equal(preview.conflicts[0].code,code);
+    await assert.rejects(f.call({...target,token:preview.token},true),{code:'BOARD_MOVE_CONFLICT'});
+    assert.equal(f.writes.length,0);
+  }
+});
+
+test('S26 move previews bind removals and automation type without exposing trigger credentials', async () => {
+  const trigger = {type:'webhookTrigger',credentials:['sensitive']};
+  const f = fixture({source:{project_id:'source-project',owner_user_id:null},trigger});
+  const target = {kind:'personal'};
+  const preview = await f.call(target);
+  assert.equal(preview.automation,'webhookTrigger');
+  assert.doesNotMatch(JSON.stringify(preview),/sensitive/);
+  f.overrides.push({email:recipient.email,permission:'blocked'});
+  await assert.rejects(f.call({...target,token:preview.token},true),{code:'BOARD_MOVE_PREVIEW_STALE'});
+  const fresh = await f.call(target);
+  trigger.type = 'scheduleTrigger';
+  await assert.rejects(f.call({...target,token:fresh.token},true),{code:'BOARD_MOVE_PREVIEW_STALE'});
+  assert.equal(f.writes.length,0);
+});
 test('S07 preview is read-only; confirmed move changes only scope/revision of same ID',async()=>{const f=fixture();const p=await f.call();assert.ok(p.canMove);assert.equal(f.writes.length,0);const r=await f.call({...dest,token:p.token},true);assert.equal(r.id,id);assert.equal(f.board.created_by_user_id,actor.id);assert.deepEqual(f.writes,[{s:'UPDATE boards SET owner_user_id=?,direct_team_id=?,project_id=?,revision=revision+1 WHERE id=? AND deleted_at IS NULL',a:[null,null,'target-project',id]}]);assert.ok(f.events.includes('lock-board'));assert.ok(f.events.includes('lock-team'));});
 test('S07 personal to project and organizational moves use correct mutually exclusive columns',async()=>{for(const source of [{},{direct_team_id:'source',owner_user_id:null},{project_id:'source-project',owner_user_id:null}]){const f=fixture({source}),target={kind:'project',teamId:'target',projectId:'project'};const p=await f.call(target);await f.call({...target,token:p.token},true);assert.deepEqual(f.writes[0].a,[null,null,'project',id]);}});
 test('S07 reject source/target access, same scope, wrong project team and team-only target',async()=>{for(const [f,target,status] of [[fixture({sourceAuthorized:false}),dest,403],[fixture({targetRole:'檢視者'}),dest,403],[fixture({source:{project_id:'target-project',owner_user_id:null}}),dest,400],[fixture(),{kind:'project',teamId:'wrong',projectId:'other-project'},400],[fixture(),{kind:'team',teamId:'target'},400]]){await assert.rejects(f.call(target),{status});assert.equal(f.writes.length,0);}});

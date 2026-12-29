@@ -57,7 +57,9 @@ export function createTeamBoardAclAdapter(pool, { accessModeStorage = boardAcces
       const canEdit = override ? override === "編輯者" : access.canManage;
       // A legacy manager may manage sharing. Only ownership grants deletion.
       const ownsBoard = context.creatorId === userId && access.teamMember && access.canManage && !override;
-      const managesTeam = context.projectVisibility === "Public" && isTeamManager(context.teamRole) && access.canManage && !override;
+      // A previous editor grant must not strip management on promotion.
+      // An explicit downgrade to viewer or removal still takes precedence.
+      const managesTeam = context.projectVisibility === "Public" && isTeamManager(context.teamRole) && access.canManage && canEdit;
       const ownsProject = access.projectOwner && allowed && canEdit;
       if (ownsBoard || managesTeam) {
         return result("owner", "inherited", true, ownsBoard || ownsProject);

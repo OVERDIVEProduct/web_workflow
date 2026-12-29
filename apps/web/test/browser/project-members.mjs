@@ -46,9 +46,9 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
   const role = (page, user) => ({
     waitFor: () => row(page, user).waitFor(),
     selectOption: async value => {
-      await page.getByRole('tab', { name: /目前專案成員|Current project members/ }).click();
-      await row(page, user).locator('summary').click();
-      await row(page, user).locator('.s26-member-menu-items button').first().click();
+      await page.getByRole('tab').first().click();
+      await row(page, user).locator('.s26-member-menu').click();
+      await page.locator('.s26-member-menu-items button').first().click();
       await row(page, user).locator('.s26-member-edit select').selectOption(value);
       await row(page, user).locator('.s26-member-edit button').first().click();
     },
@@ -62,13 +62,14 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     await role(page, C).waitFor();
   };
   async function remove(page, user) {
-    await page.getByRole('tab', { name: /目前專案成員|Current project members/ }).click();
-    await row(page, user).locator('summary').click();
-    await row(page, user).locator('.s26-member-menu-items button').last().click();
-    await page.locator('.project-member-add dialog .primary-button').click();
+    await page.getByRole('tab').first().click();
+    await row(page, user).locator('.s26-member-menu').click();
+    await page.locator('.s26-member-menu-items button').last().click();
+    await page.locator('dialog[open] .primary-button').click();
     await row(page, user).waitFor({ state: 'hidden' });
   }
   async function invite(page, user) {
+    await page.locator('[data-s26-invite]').click();
     await page.locator('.project-member-add input').fill(user.email);
     const sent = user === D && page.waitForResponse(r =>
       r.request().method() === 'POST' && r.url().endsWith('/api/projects/' + projectId + '/invitations'));
@@ -154,16 +155,16 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     await viewport(m, '01-project-conflict');
     const reload = m.locator('.project-member-conflict button');
     await reload.click();
-    await m.locator('.project-member-add dialog .team-secondary').click();
+    await m.locator('dialog[open] .team-secondary').click();
     assert.equal(await role(m, C).inputValue(), viewer);
     await m.route('**/api/projects', route => route.fulfill({ status: 503, json: {} }));
     await reload.click();
-    await m.locator('.project-member-add dialog .primary-button').click();
+    await m.locator('dialog[open] .primary-button').click();
     await m.getByText('無法載入最新成員，已保留您的變更。請稍後重試。').waitFor();
     assert.equal(await role(m, C).inputValue(), viewer);
     await m.unroute('**/api/projects');
     await reload.click();
-    await m.locator('.project-member-add dialog .primary-button').click();
+    await m.locator('dialog[open] .primary-button').click();
     await reload.waitFor({ state: 'hidden' });
     assert.equal(await role(m, B).inputValue(), editor);
     assert.equal(await role(m, C).inputValue(), editor);

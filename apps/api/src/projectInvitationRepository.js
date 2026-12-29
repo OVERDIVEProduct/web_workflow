@@ -94,13 +94,14 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
       ORDER BY i.created_at DESC`, [actor.id, normalizeTeamEmail(actor.email)]);
   }
 
-  async function respond(actor, invitationId, accept) {
+  async function respond(actor, invitationId, accept, expectedRole) {
     const route = await one(pool, 'SELECT project_id FROM project_invitations WHERE id=? AND invited_user_id=?', [invitationId, actor.id]);
     if (!route) fail(404, '找不到有效邀請。');
     return transaction(route.project_id, actor, async (db, fresh, context) => {
       const item = await one(db, `SELECT * FROM project_invitations WHERE id=? AND project_id=? AND invited_user_id=? AND email_snapshot=? AND ${live} FOR UPDATE`,
         [invitationId, route.project_id, fresh.id, normalizeTeamEmail(fresh.email)]);
       if (!item) fail(404, '邀請不存在、已處理或已逾期。');
+      if (expectedRole !== undefined && expectedRole !== item.role) fail(409, '邀請權限已變更，請重新確認。');
       const before = await journal?.capture(db, 'project', route.project_id, accept ? [fresh.id] : undefined);
       if (accept) {
         const inviterContext = await readProjectContext(db, route.project_id, item.invited_by_user_id);
@@ -153,5 +154,22 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
     });
   }
 
-  return { sendInvite, invitations, inbox, respond, revoke };
+  async function editInvitationRole(actor, projectId, invitationId, { role, expectedRole }) {
+    if (!roles.has(role) || !roles.has(expectedRole)) fail(400, '角色必須是編輯者或檢視者。');
+    return transaction(projectId, actor, async (db, fresh, context) => {
+      requireManager(context, fresh);
+      const item = await one(db, `SELECT role FROM project_invitations WHERE id=? AND project_id=? AND ${live} FOR UPDATE`, [invitationId, projectId]);
+      if (!item) fail(404, '找不到待接受的邀請。');
+      if (item.role !== expectedRole) fail(409, '邀請權限已變更，請重新整理。');
+      if (item.role === role) return { ok: true };
+      const before = await journal?.capture(db, 'project', projectId);
+      const result = await rows(db, `UPDATE project_invitations SET role=? WHERE id=? AND project_id=? AND ${live}`, [role, invitationId, projectId]);
+      if (!result.affectedRows) fail(404, '找不到待接受的邀請。');
+      await journal?.append(db, { actor: fresh, action: 'project.invitation.role.changed', type: 'project', id: projectId, before,
+        detail: { invitationId, oldRole: item.role, newRole: role } });
+      return { ok: true };
+    });
+  }
+
+  return { sendInvite, invitations, inbox, respond, revoke, editInvitationRole };
 }

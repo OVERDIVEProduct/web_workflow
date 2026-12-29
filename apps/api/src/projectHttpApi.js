@@ -57,7 +57,7 @@ export async function handleProjectRequest({
     }
     if (inbox) {
       if (!inbox[1] && method === 'GET') return reply(res, 200, { accountId: actor.id, invitations: await invitationRepository.inbox(actor) });
-      if (inbox[1] && method === 'POST') return reply(res, 200, await invitationRepository.respond(actor, decodeURIComponent(inbox[1]), inbox[2] === 'accept'));
+      if (inbox[1] && method === 'POST') return reply(res, 200, await invitationRepository.respond(actor, decodeURIComponent(inbox[1]), inbox[2] === 'accept', body.expectedRole));
       return reply(res, 405, { error: 'Method not allowed' });
     }
     if (!id && method === "GET")
@@ -87,6 +87,8 @@ export async function handleProjectRequest({
       return reply(res, 200, { accountId: actor.id, invitations: await invitationRepository.invitations(actor, id) });
     if (kind === 'invitations' && !sub && method === 'POST')
       return reply(res, 201, await invitationRepository.sendInvite(actor, id, body));
+    if (kind === 'invitations' && sub && method === 'PATCH')
+      return reply(res, 200, await invitationRepository.editInvitationRole(actor, id, sub, body));
     if (kind === 'invitations' && sub && method === 'DELETE')
       return reply(res, 200, await invitationRepository.revoke(actor, id, sub));
     return reply(res, 405, { error: "Method not allowed" });

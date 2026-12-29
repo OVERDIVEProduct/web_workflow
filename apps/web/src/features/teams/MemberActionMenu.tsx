@@ -1,4 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
+import FloatingMenu from '../../components/ui/FloatingMenu';
+import { usePreferences } from '../preferences/preferences';
+import { t } from '../preferences/translations';
+import type { ProjectMemberRole } from './teamStore';
 
 type Action = { label: string; onSelect: () => void; danger?: boolean };
 
@@ -7,40 +11,34 @@ export default function MemberActionMenu({ label, actions, disabled = false }: {
   actions: Action[];
   disabled?: boolean;
 }) {
-  const details = useRef<HTMLDetailsElement>(null);
-  const [open, setOpen] = useState(false);
-  useEffect(() => {
-    const element = details.current;
-    if (!open || !element) return;
-    const closeOutside = (event: Event) => {
-      if (!element.contains(event.target as Node)) element.open = false;
-    };
-    element.querySelector('.s26-member-menu-items')?.scrollIntoView({ block: 'nearest' });
-    document.addEventListener('pointerdown', closeOutside);
-    document.addEventListener('focusin', closeOutside);
-    return () => {
-      document.removeEventListener('pointerdown', closeOutside);
-      document.removeEventListener('focusin', closeOutside);
-    };
-  }, [open]);
-  return <details ref={details} className="s26-member-menu"
-    onToggle={event => setOpen(event.currentTarget.open)}
-    onKeyDown={event => {
-      if (event.key !== 'Escape' || !event.currentTarget.open) return;
-      event.preventDefault();
-      event.stopPropagation();
-      event.currentTarget.open = false;
-      event.currentTarget.querySelector('summary')?.focus();
-    }}>
-    <summary aria-label={label} aria-disabled={disabled} tabIndex={disabled ? -1 : undefined}
-      onClick={event => { if (disabled) event.preventDefault(); }}>
-      <span aria-hidden="true">⋯</span>
-    </summary>
-    <div className="s26-member-menu-items">
-      {actions.map(action => <button key={action.label} type="button" className={action.danger ? 'is-danger' : undefined}
-        disabled={disabled} onClick={() => { details.current?.removeAttribute('open'); action.onSelect(); }}>
-        {action.label}
-      </button>)}
-    </div>
-  </details>;
+  return <FloatingMenu label={label} disabled={disabled} className="s26-member-menu" panelClassName="s26-member-menu-items"
+    items={actions.map(({ label, onSelect, danger }) => ({ label, onSelect, icon: danger ? 'trash' : 'edit' }))} />;
+}
+
+export function InvitationActions({ email, role, disabled, onSave, onRevoke }: {
+  email: string;
+  role: ProjectMemberRole;
+  disabled: boolean;
+  onSave: (next: ProjectMemberRole) => Promise<boolean>;
+  onRevoke: () => void;
+}) {
+  const { language } = usePreferences();
+  const [draft, setDraft] = useState<ProjectMemberRole>();
+  if (draft) return <div className="s26-member-edit">
+    <select className="field-control" aria-label={t(language, 's26EditInvitation') + ' · ' + email}
+      disabled={disabled} value={draft} onChange={e => setDraft(e.target.value as ProjectMemberRole)}>
+      <option value="編輯者">{t(language, 'roleEditor')}</option>
+      <option value="檢視者">{t(language, 'roleViewer')}</option>
+    </select>
+    <button type="button" className="team-secondary" disabled={disabled || draft === role}
+      onClick={async () => { if (await onSave(draft)) setDraft(undefined); }}>{t(language, 'save')}</button>
+    <button type="button" className="team-secondary" disabled={disabled} onClick={() => setDraft(undefined)}>{t(language, 'cancel')}</button>
+  </div>;
+  return <>
+    <span className="s26-member-role">{t(language, role === '編輯者' ? 'roleEditor' : 'roleViewer')}</span>
+    <MemberActionMenu disabled={disabled} label={t(language, 'teamMoreOptions', { name: email })} actions={[
+      { label: t(language, 's26EditInvitation'), onSelect: () => setDraft(role) },
+      { label: t(language, 'revokeInvitation'), danger: true, onSelect: onRevoke },
+    ]} />
+  </>;
 }
