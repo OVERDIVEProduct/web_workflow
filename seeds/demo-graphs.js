@@ -1,3 +1,6 @@
+import assert from 'node:assert/strict';
+import { isDeepStrictEqual } from 'node:util';
+import { runWorkflow } from '../apps/worker/src/engine.js';
 import { CONDITION_VERSION } from '../packages/shared/src/conditionConfig.js';
 import { discordHint } from './demo-discord.js';
 
@@ -74,6 +77,99 @@ export const demoStations = [
   { sna: '臺北市立圖書館總館', sarea: '大安區', available_rent_bikes: 15, available_return_bikes: 5 },
 ];
 
+const stationUrl = 'https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json';
+
+// The five-person workspace shares one reading between two independent queues.
+// A station can be in both, so neither an IF nor the inspection-only discarded port applies.
+export function dispatchFlow(key) {
+  if (!['live', 'commute', 'offline'].includes(key)) throw Error('Unknown dispatch board');
+  const offline = key === 'offline';
+  const step = (id, type, label, config, column, y) => ({
+    id, type, position: { x: column * 200, y }, data: { label, config },
+  });
+  const rule = (field, operator, value) => ({
+    type: typeof value, operator, left: { kind: 'path', segments: [field] }, right: { kind: 'literal', value },
+  });
+  const filter = (...conditions) => ({
+    conditionVersion: CONDITION_VERSION, combine: 'and', typeValidation: 'strict', ignoreCase: false, conditions,
+  });
+  const nodes = [key === 'commute'
+    ? step('trigger', 'scheduleTrigger', '每日早上八點', {
+        frequency: 'daily', time: '08:00', timeZone: 'Asia/Taipei',
+      }, 0, 100)
+    : step('trigger', 'manualTrigger', offline ? '載入模擬站點' : '開始巡檢', {
+        initialItems: offline ? structuredClone(demoStations) : [{}],
+      }, 0, 100)];
+  if (!offline) nodes.push(step('http', 'httpRequest', 'YouBike 即時站點', {
+    method: 'GET', url: stationUrl, urlMode: 'fixed', responseFormat: 'json',
+    auth: 'None', query: [], headers: [], bodyEnabled: false, timeout: 10000,
+  }, 1, 100));
+  const district = step('filter', 'filter', '只看大安區', filter(rule('sarea', 'eq', '大安區')), nodes.length, 100);
+  nodes.push(district);
+  const edges = connectSteps(nodes);
+  const column = nodes.length;
+  const fields = [
+    ['站點', 'sna'], ['行政區', 'sarea'], ['可借車輛', 'available_rent_bikes'], ['可還車位', 'available_return_bikes'],
+  ];
+  if (!offline) fields.push(['sno', 'sno']);
+  for (const [id, field, label, target, y] of [
+    ['rent', 'available_rent_bikes', '可借車輛', '待補車站點', 0],
+    ['return', 'available_return_bikes', '可還車位', '待移車站點', 200],
+  ]) {
+    const branch = [
+      step(id + '-filter', 'filter', label + ' ≤ 5', filter(
+        rule(field, 'gte', 0), rule(field, 'lte', 5),
+      ), column, y),
+      step(id + '-sort', 'sort', label + '由少到多', { fields: [{ field, direction: 'asc' }] }, column + 1, y),
+      step(id + '-set', 'set', id === 'rent' ? '整理補車資料' : '整理移車資料', {
+        keepOtherFields: false,
+        fields: fields.map(([name, path]) => ({ name, value: '{{$json.' + path + '}}', valueMode: 'expression' })),
+      }, column + 2, y),
+      step(id + '-output', 'output', target, {}, column + 3, y),
+    ];
+    nodes.push(...branch);
+    edges.push(...connectSteps([district, ...branch]));
+  }
+  return { nodes, edges, groups: [] };
+}
+
+// Check the two queues separately. A board JSON round-trip assigns new node IDs.
+export async function checkDispatch(key, graph) {
+  const expected = dispatchFlow(key);
+  const nodes = graph.nodes.filter(node => node.type !== 'stickyNote');
+  const sources = items => items.filter(node => node.type.endsWith('Trigger') || node.type === 'httpRequest')
+    .map(node => [node.type, node.data.config]).sort(([a], [b]) => a.localeCompare(b));
+  const offline = key === 'offline';
+  assert.ok(nodes.every(node => expected.nodes.some(item => item.type === node.type)) &&
+    isDeepStrictEqual(sources(nodes), sources(expected.nodes)),
+    '站點來源已變更，未執行。 / Station source changed. Skipped execution.');
+  let requests = 0;
+  const run = await runWorkflow({ ...graph, id: 'demo-' + key }, {
+    triggerId: nodes.find(node => node.type.endsWith('Trigger')).id,
+    fetchImpl: async (url, options) => {
+      requests++;
+      assert.ok(!offline && options.method === 'GET' && url.href === stationUrl);
+      return Response.json(demoStations);
+    },
+  });
+  assert.equal(run.status, 'success', '站點調度試跑失敗。 / Dispatch trial failed.');
+  assert.equal(requests, offline ? 0 : 1);
+  const outputs = nodes.filter(node => node.type === 'output');
+  assert.equal(outputs.length, 2);
+  for (const [label, name] of [['待補車站點', '師大公園'], ['待移車站點', '臺北市立圖書館總館']]) {
+    const output = outputs.find(node => node.data.label === label);
+    assert.ok(output, label);
+    const rows = run.nodeRuns.filter(step => step.nodeId === output.id)
+      .flatMap(step => step.inputItems.map(item => item.json));
+    const station = demoStations.find(row => row.sna === name);
+    const expectedRow = {
+      站點: name, 行政區: station.sarea, 可借車輛: station.available_rent_bikes, 可還車位: station.available_return_bikes,
+    };
+    if (!offline) expectedRow.sno = station.sno;
+    assert.ok(isDeepStrictEqual(rows, [expectedRow]), label + ' 結果不符。 / Unexpected station list.');
+  }
+}
+
 export function demoFlow(offline = false, scheduled = false) {
   if (offline && scheduled) throw Error('Offline Demo is manual only');
   const nodes = [];
@@ -93,7 +189,7 @@ export function demoFlow(offline = false, scheduled = false) {
   if (!offline) {
     step('http', 'httpRequest', 'YouBike 即時資料', {
       method: 'GET',
-      url: 'https://tcgbusfs.blob.core.windows.net/dotapp/youbike/v2/youbike_immediate.json',
+      url: stationUrl,
       urlMode: 'fixed', responseFormat: 'json', auth: 'None', query: [], headers: [],
       bodyEnabled: false, timeout: 10000,
     });

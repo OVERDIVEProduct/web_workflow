@@ -7,7 +7,8 @@ import { registerAccount } from '../src/registerAccount.js';
 import { MysqlBoardRepository } from '../src/boardModules/index.js';
 import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { addBoard, prepareDemo } from '../../../seeds/seed-demo.js';
-import { discussionBoard } from '../../../seeds/demo-graphs.js';
+import { demoFlow, discussionBoard } from '../../../seeds/demo-graphs.js';
+import { discussions } from '../../../seeds/demo-comments.js';
 import { demoBoards, demoTeams } from '../../../seeds/demo-workspace.js';
 
 const skip = process.env.OVERDRIVE_DEMO_SEED_TEST !== '1';
@@ -48,6 +49,33 @@ async function verifyCounts(db) {
   return proof;
 }
 
+async function verifyFreshDemo(db, guest, viewer) {
+  const [canvases] = await db.execute("SELECT data_json FROM board_modules WHERE module_type='canvas'");
+  assert.equal(canvases.length, 28);
+  let stickyCount = 0;
+  for (const { data_json } of canvases) {
+    const canvas = typeof data_json === 'string' ? JSON.parse(data_json) : data_json;
+    const notes = canvas.objects.filter(node => node.data.config.kind === 'sticky');
+    assert.equal(notes.length, 3);
+    stickyCount += notes.length;
+  }
+  assert.equal(stickyCount, 84);
+  const [threads] = await db.execute('SELECT board_id,thread_id,COUNT(*) AS n FROM comments GROUP BY board_id,thread_id');
+  assert.equal(threads.length, 30);
+  assert.equal(threads.reduce((n, thread) => n + Number(thread.n), 0), 60);
+  for (const board of demoBoards) {
+    const actual = threads.filter(row => row.board_id === board.id);
+    assert.equal(actual.length, board.threads.length, board.key);
+    assert.ok(actual.every(row => row.n === 2));
+  }
+  const [invites] = await db.execute("SELECT board_id FROM board_invitations WHERE invited_user_id=? AND status='待接受'", [guest.id]);
+  const [requests] = await db.execute("SELECT board_id FROM board_access_requests WHERE user_id=? AND status='pending'", [viewer.id]);
+  assert.deepEqual(invites.map(row => row.board_id), [oldBoards[0]]);
+  assert.deepEqual(requests.map(row => row.board_id), [oldBoards[2]]);
+  const [favorites] = await db.execute('SELECT board_id FROM board_favorites ORDER BY board_id');
+  assert.deepEqual(favorites.map(row => row.board_id.slice(-2)), ['01','02','03','10','20']);
+}
+
 test('Demo creates five accounts, is idempotent and never re-grants revoked access', { skip }, async () => {
   await isolated(async (db, seed) => {
     await assert.rejects(seed(true));
@@ -55,16 +83,20 @@ test('Demo creates five accounts, is idempotent and never re-grants revoked acce
     assert.equal(result.members.length, 5);
     assert.equal(result.boards.length, 28);
     assert.equal(result.verifiedWorkflows, 12);
+    assert.deepEqual(result.teams, ['城市單車營運團隊', '星選電商團隊', '旅行社國內旅遊部', 'OVERDRIVE 開發團隊']);
+    assert.deepEqual(result.projects, ['站點監控與調度', '站點營運規劃', '購物網站開發', '訂單自動化管理',
+      '宜蘭出團管理', '宜蘭兩天一夜行程規劃', 'OVERDRIVE 系統開發', '專題成果發表']);
     assert.deepEqual(result.warnings, []);
     const before = await verifyCounts(db);
     const [accounts] = await db.execute('SELECT id,email FROM user_accounts');
     const [owner, editor, viewer, memberD, guest] = ['demo','edit','view','member','guest']
       .map(name => accounts.find(a => a.email === name + '@od.test'));
     const access = createTeamBoardAclAdapter(db);
+    await verifyFreshDemo(db, guest, viewer);
     for (const board of demoBoards) {
       const subjects = [owner,editor,viewer,memberD,guest].map(account =>
         ({ boardId: board.id, userId: account.id, email: account.email }));
-      const crossTeam = ['星選電商團隊','活動企劃小組'].includes(board.project?.team.name);
+      const crossTeam = ['0153','0154'].includes(board.project?.team.id.slice(-4));
       const expected = board.project
         ? ['owner','editor','viewer',crossTeam ? 'editor' : board.key === 'discussion' ? 'guest-editor' : null,
           board.key === 'architecture' ? 'guest-viewer' : null]
@@ -96,6 +128,24 @@ test('Demo creates five accounts, is idempotent and never re-grants revoked acce
     assert.ok(check.warnings.some(line => line.includes('Guest editor')));
     assert.equal(await role(), null);
     assert.deepEqual(await dataProof(db, schemaContract), revoked);
+
+    // A previous edition or a user's changes must survive both modes. No URL is fetched.
+    await db.execute('UPDATE teams SET name=? WHERE id=?', ['城市移動小組', teamId]);
+    await db.execute('UPDATE projects SET name=? WHERE id=?', ['台北單車情報站', projectId]);
+    await db.execute('UPDATE boards SET name=? WHERE id=?', ['原本的站點板', oldBoards[0]]);
+    const [[{ graph_json }]] = await db.execute('SELECT graph_json FROM workflows WHERE board_id=?', [oldBoards[0]]);
+    const graph = typeof graph_json === 'string' ? JSON.parse(graph_json) : graph_json;
+    graph.nodes.find(node => node.type === 'httpRequest').data.config.url = 'https://example.invalid/user-edited';
+    await db.execute('UPDATE workflows SET graph_json=? WHERE board_id=?', [JSON.stringify(graph), oldBoards[0]]);
+    const edited = await dataProof(db, schemaContract);
+    for (const checkOnly of [true, false]) {
+      const kept = await seed(checkOnly);
+      assert.equal(kept.teams[0], '城市移動小組');
+      assert.equal(kept.projects[0], '台北單車情報站');
+      assert.equal(kept.verifiedWorkflows, 11);
+      assert.ok(kept.warnings.some(line => line.includes('原本的站點板') && line.includes('test skipped')));
+      assert.deepEqual(await dataProof(db, schemaContract), edited);
+    }
   });
 });
 
@@ -121,9 +171,10 @@ async function createLegacy(db, password) {
   try {
     for (const id of oldBoards) {
       const board = demoBoards.find(b => b.id === id);
-      const graph = board.key === 'discussion' ? discussionBoard() : board.graph();
+      const graph = board.key === 'discussion' ? discussionBoard() : demoFlow(board.key === 'offline');
       graph.nodes.find(node => node.type === 'manualTrigger').position.x += 42;
-      await addBoard(db, repo, { ...board, graph: () => graph }, users);
+      const threads = discussions[board.key === 'discussion' ? 'home' : board.key];
+      await addBoard(db, repo, { ...board, threads, graph: () => graph }, users);
     }
     await db.commit();
   } catch (error) {
@@ -159,12 +210,21 @@ test('Demo expands the three-member workspace without replacing edits or access 
     assert.ok(result.warnings.some(line => line.includes('Board roles')));
     assert.ok(result.warnings.some(line => line.includes('test skipped')));
     assert.equal(result.verifiedWorkflows, 10);
+    assert.equal(result.teams[0], '城市移動小組');
+    assert.equal(result.projects[0], '台北單車情報站');
+    const [moved] = await db.execute("SELECT board_id,status FROM board_invitations WHERE board_id LIKE '%oddemo04' OR status='待接受' ORDER BY board_id");
+    assert.deepEqual(moved.map(row => [row.board_id.slice(-2), row.status]), [['04','已接受'],['05','待接受']]);
+    const [requests] = await db.execute("SELECT board_id FROM board_access_requests WHERE status='pending'");
+    assert.deepEqual(requests.map(row => row.board_id.slice(-2)), ['05']);
     await verifyCounts(db);
     assert.deepEqual(await legacyState(db), before);
     const [names] = await db.execute('SELECT display_name FROM user_accounts WHERE id IN (?,?,?) ORDER BY email',
       [owner.id, editor.id, viewer.id]);
     assert.deepEqual(names.map(row => row.display_name), ['自訂名稱', 'B｜林子維（編輯者）', 'C｜許子涵（檢視者）']);
-    await seed(true);
+    const upgraded = await dataProof(db, schemaContract);
+    assert.equal((await seed(true)).verifiedWorkflows, 10);
+    assert.equal((await seed()).verifiedWorkflows, 10);
+    assert.deepEqual(await dataProof(db, schemaContract), upgraded);
   });
 });
 

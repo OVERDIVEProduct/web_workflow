@@ -3,6 +3,8 @@ import { isDeepStrictEqual } from 'node:util';
 import { runWorkflow } from '../apps/worker/src/engine.js';
 import { nodeKinds } from '../apps/worker/src/nodes/registry.js';
 import { CONDITION_VERSION } from '../packages/shared/src/conditionConfig.js';
+import travel from './fixtures/demo/travel-registrations.json' with { type: 'json' };
+import weather from './fixtures/demo/travel-weather.json' with { type: 'json' };
 
 export const automaticAvailable = nodeKinds.includes('webhookTrigger') && nodeKinds.includes('scheduleTrigger');
 
@@ -26,10 +28,8 @@ const samples = {
   delivery: () => rows(200, i => ({
     trackingId: code('PKG', i), status: i < 50 ? '已送達' : '配送中', daysLate: i < 50 ? 0 : 1 + i % 6,
   })),
-  signup: () => rows(300, i => ({ registrationId: code('REG', i), confirmed: i >= 60, age: 16 + i % 8 })),
-  registrationStats: () => [28, 45, 52, 31, 62, 48, 34].map((registrations, i) => ({
-    date: '12/' + (14 + i), registrations,
-  })),
+  signup: () => structuredClone(travel.registrations),
+  registrationStats: () => structuredClone(weather.periods),
   incident: () => [
     { service: '白板同步', severity: 'critical', message: '連續三次無法同步，請檢查協作服務。' },
     { service: '工作流程', severity: 'warning', message: '執行時間超過預期。' },
@@ -48,21 +48,47 @@ const samples = {
 const webhooks = {
   highOrder: ['orders', '兩筆購物訂單', '逐筆拆單'],
   batch: ['orders', '100 筆訂單', '逐筆拆單'],
-  signup: ['registrations', '300 筆報名', '拆分報名名單'],
+  signup: ['registrations', '完整模擬名冊', '逐筆核對旅客'],
   incident: ['incidents', '三筆系統事件', '逐筆檢查事件'],
 };
 const schedules = {
   stock: ['每分鐘檢查', '模擬庫存', 'inventory', { frequency: 'minutes', interval: 1 }],
   sales: ['每日 18:00', '模擬銷量', 'sales', { frequency: 'daily', time: '18:00' }],
-  registrationStats: ['每日 09:00', '七日報名人數', 'days', { frequency: 'daily', time: '09:00' }],
+  registrationStats: ['每日 08:00', '模擬預報', 'periods', { frequency: 'daily', time: '08:00' }],
 };
 const rankings = {
   orders: ['amount', 10, '金額由高到低', '高額訂單排行'],
   sales: ['unitsSold', 10, '銷量由高到低', '熱銷商品排行'],
-  registrationStats: ['registrations', 3, '依報名人數排序', '報名高峰日'],
   testReport: ['durationMs', 5, '耗時由長到短', '優先優化清單'],
   expenses: ['amount', 5, '金額由高到低', '本月大額支出'],
 };
+
+// Isolate the previous edition's inputs and routes, including its opt-in Discord examples.
+const legacySignup = () => rows(300, i => ({ registrationId: code('REG', i), confirmed: i >= 60, age: 16 + i % 8 }));
+const legacyDays = () => [28, 45, 52, 31, 62, 48, 34].map((registrations, i) => ({
+  date: '12/' + (14 + i), registrations,
+}));
+
+function sampleRows(key, legacy) {
+  if (!Object.hasOwn(samples, key)) throw Error('Unknown Demo workflow');
+  if (legacy && key === 'signup') return legacySignup();
+  if (legacy && key === 'registrationStats') return legacyDays();
+  const records = samples[key]();
+  if (!legacy && key === 'highOrder') records[0].sku = 'SKU-066';
+  return records;
+}
+
+function scheduleFor(key, legacy) {
+  return legacy && key === 'registrationStats'
+    ? ['每日 09:00', '七日報名人數', 'days', { frequency: 'daily', time: '09:00' }] : schedules[key];
+}
+
+// The downloadable JSON and the embedded Set / initialItems use the same data.
+export function sampleData(key, { legacy = false } = {}) {
+  const records = sampleRows(key, legacy);
+  const field = webhooks[key]?.[0] ?? scheduleFor(key, legacy)?.[2];
+  return field ? { [field]: records } : records;
+}
 
 const rule = (field, type, operator, value) => ({
   type, operator, left: { kind: 'path', segments: [field] },
@@ -75,9 +101,9 @@ const assign = (name, value, keepOtherFields = false) => ({
   keepOtherFields, fields: [{ name, value, valueMode: 'fixed' }],
 });
 
-export function automationGraph(key, automatic = false) {
-  if (!Object.hasOwn(samples, key)) throw Error('Unknown Demo workflow');
-  const data = samples[key]();
+export function automationGraph(key, automatic = false, { legacy = false } = {}) {
+  const data = sampleData(key, { legacy });
+  const scheduleInfo = scheduleFor(key, legacy);
   const nodes = [], edges = [];
   function add(id, type, label, config = {}, from = nodes.at(-1), sourceHandle = 'main', y = 0) {
     const node = { id, type, position: { x: from ? from.position.x + 180 : 0, y }, data: { label, config } };
@@ -94,41 +120,58 @@ export function automationGraph(key, automatic = false) {
 
   const useEvents = automatic && automaticAvailable;
   if (webhooks[key]) {
-    const [field, label, splitLabel] = webhooks[key];
-    const body = { [field]: data };
+    const [field, label, splitLabel] = legacy && key === 'signup'
+      ? ['registrations', '300 筆報名', '拆分報名名單'] : webhooks[key];
     let preview;
     if (useEvents) {
       // Offset the fork so the real event path passes below the preview's Set node.
       const start = add('trigger', 'webhookTrigger', '接收批次資料', { method: 'POST' }, null, 'main', 88);
       // Manual preview has an empty body and headers. Real POSTs always include Content-Type.
+      // "empty" alone also matches null or missing fields.
       preview = add('preview', 'if', '手動試跑？', condition(
+        ...(legacy ? [] : [rule('headers', 'object', 'exists'), rule('body', 'object', 'exists')]),
         rule('headers', 'object', 'empty'), rule('body', 'object', 'empty')), start, 'main', 88);
-      add('sample', 'set', label, assign('body', body), preview, 'true');
+      add('sample', 'set', label, assign('body', data), preview, 'true');
     } else {
-      add('trigger', 'manualTrigger', label, { initialItems: [{ body }] });
+      add('trigger', 'manualTrigger', label, { initialItems: [{ body: data }] });
     }
     const split = add('split', 'splitOut', splitLabel,
       { fieldPath: 'body.' + field, includeOtherFields: false }, nodes.at(-1), 'main', preview ? 200 : 0);
     if (preview) connect(preview, split, 'false');
-  } else if (useEvents && schedules[key]) {
-    const [label, sampleLabel, fieldPath, schedule] = schedules[key];
+  } else if (useEvents && scheduleInfo) {
+    const [label, sampleLabel, fieldPath, schedule] = scheduleInfo;
     add('trigger', 'scheduleTrigger', label, { ...schedule, timeZone: 'Asia/Taipei' });
-    add('sample', 'set', sampleLabel, assign(fieldPath, data));
-    add('split', 'splitOut', key === 'registrationStats' ? '逐日拆分' : '拆分商品', { fieldPath, includeOtherFields: false });
+    add('sample', 'set', sampleLabel, assign(fieldPath, data[fieldPath]));
+    const splitLabel = key === 'registrationStats' ? (legacy ? '逐日拆分' : '逐時段拆分') : '拆分商品';
+    add('split', 'splitOut', splitLabel, { fieldPath, includeOtherFields: false });
   } else {
     const labels = {
       orders: '500 筆訂單', stock: '100 筆庫存', sales: '100 筆銷售統計', delivery: '200 筆物流紀錄',
-      registrationStats: '七日報名人數', testReport: '40 項測試', expenses: '30 筆消費',
+      registrationStats: scheduleInfo?.[1], testReport: '40 項測試', expenses: '30 筆消費',
     };
-    add('trigger', 'manualTrigger', labels[key], { initialItems: data });
+    add('trigger', 'manualTrigger', labels[key], { initialItems: scheduleInfo ? data[scheduleInfo[2]] : data });
   }
 
-  if (rankings[key]) {
-    const [field, count, order, output] = rankings[key];
+  const ranking = legacy && key === 'registrationStats'
+    ? ['registrations', 3, '依報名人數排序', '報名高峰日'] : rankings[key];
+  if (ranking) {
+    const [field, count, order, output] = ranking;
     if (key === 'orders') add('filter', 'filter', '只留已付款', condition(rule('status', 'string', 'eq', '已付款')));
     add('sort', 'sort', order, { fields: [{ field, direction: 'desc' }] });
     add('limit', 'limit', `取前 ${count} 筆`, { count, position: 'first' });
     add('output', 'output', output);
+  } else if (key === 'registrationStats') {
+    add('filter', 'filter', '降雨機率超過 60%', condition(
+      rule('pop', 'number', 'gt', 60), rule('pop', 'number', 'lte', 100)));
+    add('output', 'output', '需要討論雨備的時段');
+  } else if (key === 'signup' && !legacy) {
+    // In strict mode notEmpty keeps both true and false, but rejects a missing paid field.
+    add('filter', 'filter', '核對團號與名冊', condition(
+      rule('tripId', 'string', 'eq', 'YL-0515'), rule('registrationId', 'string', 'notEmpty'),
+      rule('traveler', 'string', 'notEmpty'), rule('paid', 'boolean', 'notEmpty')));
+    const paid = add('decision', 'if', '已付款？', condition(rule('paid', 'boolean', 'isTrue')));
+    add('true', 'output', '已付款', {}, paid, 'true');
+    add('false', 'output', '待付款', {}, paid, 'false', 200);
   } else if (key === 'incident') {
     add('filter', 'filter', '僅限重大異常', condition(rule('severity', 'string', 'eq', 'critical')));
     add('output', 'output', '待處理事件');
@@ -158,24 +201,35 @@ export function automationGraph(key, automatic = false) {
   return { nodes, edges };
 }
 
-export async function checkAutomation(key, graph) {
+export async function checkAutomation(key, graph, { legacy = false } = {}) {
   assert.ok(graph.nodes.every(node => node.type !== 'httpRequest' && node.type !== 'discord'),
     'Demo 不允許外部請求 / External requests disabled');
+  // Import assigns new IDs. Match each specific Output by its unique label, not execution order.
+  const triggers = graph.nodes.filter(node => node.type.endsWith('Trigger'));
+  assert.equal(triggers.length, 1);
+  const template = automationGraph(key, triggers[0].type !== 'manualTrigger', { legacy });
+  const outputs = graph.nodes.filter(node => node.type === 'output');
+  assert.equal(outputs.length, template.nodes.filter(node => node.type === 'output').length);
   const run = await runWorkflow({ ...graph, id: 'demo-' + key }, {
-    triggerId: 'trigger', fetchImpl: async () => { throw Error('Demo network access disabled'); },
+    triggerId: triggers[0].id, fetchImpl: async () => { throw Error('Demo network access disabled'); },
   });
   assert.equal(run.status, 'success', 'Demo 流程執行失敗 / Workflow failed: ' + key);
   function expect(id, expected) {
-    assert.ok(graph.nodes.some(node => node.id === id && node.type === 'output'));
-    const items = run.nodeRuns.filter(step => step.nodeId === id)
+    const label = template.nodes.find(node => node.id === id && node.type === 'output').data.label;
+    const output = outputs.find(node => node.data.label === label);
+    assert.ok(output, 'Demo 找不到輸出節點 / Missing output: ' + key + '/' + id);
+    const items = run.nodeRuns.filter(step => step.nodeId === output.id)
       .flatMap(step => step.inputItems.map(item => item.json));
     assert.ok(isDeepStrictEqual(items, expected), 'Demo 輸出不符 / Unexpected output: ' + key + '/' + id);
   }
-  const data = samples[key]();
+  const data = sampleRows(key, legacy);
   switch (key) {
     case 'orders': return expect('output', data.filter(row => row.status === '已付款').sort((a, b) => b.amount - a.amount).slice(0, 10));
     case 'sales': return expect('output', data.sort((a, b) => b.unitsSold - a.unitsSold).slice(0, 10));
-    case 'registrationStats': return expect('output', data.sort((a, b) => b.registrations - a.registrations).slice(0, 3));
+    case 'registrationStats':
+      if (legacy) return expect('output', data.sort((a, b) => b.registrations - a.registrations).slice(0, 3));
+      assert.ok(data.every(row => Number.isFinite(row.pop) && row.pop >= 0 && row.pop <= 100));
+      return expect('output', data.filter(row => row.pop > 60));
     case 'testReport': return expect('output', data.sort((a, b) => b.durationMs - a.durationMs).slice(0, 5));
     case 'expenses': return expect('output', data.sort((a, b) => b.amount - a.amount).slice(0, 5));
     case 'incident': return expect('output', data.filter(row => row.severity === 'critical'));
@@ -188,6 +242,12 @@ export async function checkAutomation(key, graph) {
       expect('true', data.filter(row => row.status === '配送中' && row.daysLate > 3));
       return expect('false', data.filter(row => row.status === '配送中' && row.daysLate <= 3));
     case 'signup':
+      if (!legacy) {
+        assert.equal(new Set(data.map(row => row.registrationId)).size, data.length);
+        assert.ok(data.every(row => row.tripId === 'YL-0515' && typeof row.paid === 'boolean'));
+        expect('true', data.filter(row => row.paid));
+        return expect('false', data.filter(row => !row.paid));
+      }
       expect('true', data.filter(row => row.confirmed && row.age >= 18));
       return expect('false', data.filter(row => row.confirmed && row.age < 18));
   }
