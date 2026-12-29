@@ -4581,7 +4581,6 @@ function WorkflowEditorContent({
     stopCapture();
     toggle();
   }
-  const lockPosition = useRef({ left: 15, bottom: 110 });
   const lockLabel = isBoardLocked ? t(language, "editorUnlockBoardEditing") : t(language, "editorLockBoardEditing");
 
   const lockButton = (
@@ -5058,14 +5057,6 @@ function WorkflowEditorContent({
                         !templateTest &&
                         node.type !== "stickyNote"
                       ) {
-                        const rect = editorRef.current
-                          ?.querySelector("[data-board-lock]")
-                          ?.getBoundingClientRect();
-                        if (rect)
-                          lockPosition.current = {
-                            left: rect.left,
-                            bottom: window.innerHeight - rect.bottom,
-                          };
                         openedNode.current = node;
                         setEditingNodeId(node.id);
                       }
@@ -5624,14 +5615,6 @@ function WorkflowEditorContent({
                       readOnly={!canEditBoard || !liveNode || !ready}
                       discordBoardId={canConfigureDiscord && ready && liveNode ? workflowId : undefined}
                       apiBase={API_BASE}
-                      lockControl={
-                        <div
-                          className="react-flow__controls editor-canvas-controls config-open"
-                          style={lockPosition.current}
-                        >
-                          {lockButton}
-                        </div>
-                      }
                       beforeLock={beforeConfigLock}
                       node={editingNode}
                       nodeRuns={

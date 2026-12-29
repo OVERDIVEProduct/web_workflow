@@ -17,15 +17,23 @@ runBoardTest("board-lock-settings", async (browser) => {
   const lock = page.locator("[data-board-lock]");
   const trigger = page.locator('[data-id="trigger-1"].react-flow__node');
   const text = page.locator("#initial-items");
-  await trigger.dblclick();
-  await text.fill("[");
-  await lock.click({ timeout: 4000 });
   await expect(lock).toHaveAttribute("aria-pressed", "false");
+  await trigger.dblclick();
+  await expect(lock).toHaveCount(0);
+  await expect(page.locator(".config-open")).toHaveCount(0);
+  await expect(text).toBeEditable();
+  await text.fill("[");
+  await page.locator(".nce-back").click();
   assert(alerts.length);
   await expect(text).toHaveValue("[");
   await text.fill('[{"check":42}]');
+  await page.locator(".nce-back").click();
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
   await lock.click();
   await expect(lock).toHaveAttribute("aria-pressed", "true");
+  await trigger.dblclick();
+  await expect(lock).toHaveCount(0);
+  await expect(page.locator(".config-open")).toHaveCount(0);
   await expect(text).not.toBeEditable();
   await expect(page.locator(".nce-execute")).toBeDisabled();
   await expect(page.locator(".nce-pin-data")).toBeDisabled();
@@ -67,11 +75,17 @@ runBoardTest("board-lock-settings", async (browser) => {
   await page.getByRole("dialog", { name: "白板預覽" }).waitFor({ state: "hidden" });
   await expect(lock).toHaveAttribute("aria-pressed", "true");
   await trigger.dblclick();
+  await expect(lock).toHaveCount(0);
+  await expect(text).not.toBeEditable();
+  await page.locator(".nce-back").click();
+  await expect(lock).toHaveAttribute("aria-pressed", "true");
   await lock.click();
+  await expect(lock).toHaveAttribute("aria-pressed", "false");
+  await trigger.dblclick();
   await expect(text).toBeEditable();
   assert.deepEqual(await graph(), before);
   console.log(
-    "PASS config invalid/valid lock, read-only HTTP and trigger, step/pin, timers and restoration",
+    "PASS config validation, canvas lock, read-only HTTP and trigger, step/pin, timers and restoration",
   );
   await page.locator(".nce-back").click();
   await page.evaluate(async (graph) => {
@@ -106,6 +120,32 @@ runBoardTest("board-lock-settings", async (browser) => {
     pinned.nodes.find((n) => n.id === "trigger-1").data.pinnedData.sourceRunId,
     "fixture",
   );
+  for (const [language, width, height] of [["zh-TW", 1440, 900], ["en", 740, 700], ["en", 390, 700]]) {
+    await page.setViewportSize({ width, height });
+    await page.evaluate(async (language) => {
+      const { updatePreferences } = await import("/src/features/preferences/preferences.ts");
+      updatePreferences({ language });
+    }, language);
+    const toolsToggle = page.locator('[aria-controls="editor-node-tools"]');
+    if (await toolsToggle.getAttribute("aria-expanded") === "true") await toolsToggle.click();
+    await page.locator(".react-flow__controls-fitview").click();
+    for (const locked of [true, false]) {
+      if ((await lock.getAttribute("aria-pressed")) !== String(locked)) await lock.click();
+      const label = locked
+        ? (language === "en" ? "Unlock board editing" : "解除個人白板鎖定")
+        : (language === "en" ? "Lock board editing" : "鎖定個人白板編輯");
+      await expect(lock).toHaveAttribute("aria-label", label);
+      await expect(lock).toHaveAttribute("title", label);
+      await trigger.dblclick();
+      await expect(lock).toHaveCount(0);
+      await expect(page.locator(".config-open")).toHaveCount(0);
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement?.hasAttribute("data-board-lock")), false);
+      await page.locator(".nce-back").click();
+      await expect(lock).toHaveCount(1);
+      await expect(lock).toHaveAttribute("aria-pressed", String(locked));
+    }
+  }
   console.log("PASS preview and unpin guard");
   assert(!errors.length, JSON.stringify(errors));
 });
