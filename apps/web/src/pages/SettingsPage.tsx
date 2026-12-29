@@ -84,9 +84,9 @@ export default function SettingsPage() {
 
       {/* 訂單查詢 */}
       <section className="panel form-panel orders-settings">
-        <h2>購買與訂單</h2>
-        <h3>我的訂單</h3>
-        <p>查看範本購買紀錄與付款狀態，登入後即可查詢。</p>
+        <h2>{label('orderPurchases')}</h2>
+        <h3>{label('pageOrders')}</h3>
+        <p>{label('orderSettingsHint')}</p>
 
         <Link
           className="payment-primary"
@@ -96,17 +96,17 @@ export default function SettingsPage() {
               : orderLoginUrl(ROUTES.orders)
           }
         >
-          {hasAccount ? '查看訂單' : '登入後查看訂單'}
+          {hasAccount ? label('orderView') : label('orderLogin')}
         </Link>
       </section>
 
       {/* 測試付款 */}
       {paymentTestPageEnabled && (
         <div className="panel form-panel">
-          <h2>測試付款</h2>
-          <p>使用綠界測試環境驗證付款流程。</p>
+          <h2>{label('pagePaymentTest')}</h2>
+          <p>{label('paymentTestHint')}</p>
           <Link to={ROUTES.paymentTest}>
-            開啟測試付款入口
+            {label('paymentOpenTest')}
           </Link>
         </div>
       )}

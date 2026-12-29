@@ -1,15 +1,72 @@
+import { t, type TranslationKey } from '../preferences/translations.ts';
+import type { UserPreferences } from '../preferences/preferences';
 import type { PaymentOrder } from './api/paymentApi';
 
-export const orderStatusLabels: Record<PaymentOrder['status'], string> = {
-  pending_payment: '等待付款', payment_confirming: '付款確認中', paid: '付款成功', payment_failed: '付款失敗',
+type Language = UserPreferences['language'];
+
+export const orderStatusKeys: Record<PaymentOrder['status'], TranslationKey> = {
+  pending_payment: 'orderPending', payment_confirming: 'orderConfirming', paid: 'orderPaid', payment_failed: 'orderFailed',
 };
-export function orderMoney(amount: number, currency: string) {
-  try { return new Intl.NumberFormat('zh-TW', { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount); }
-  catch { return `${amount.toLocaleString('zh-TW')} ${currency}`; }
+
+const productKeys = new Map<string, TranslationKey>([
+  ['template-mind-map', 'boardModeMindMap'],
+  ['template-learning-map', 'editorLearningMap'],
+  ['template-journey-map', 'editorUserJourneyMap'],
+  ['test-product-001', 'paymentProduct'],
+]);
+
+export function productName(language: Language, id: string, original: string) {
+  const key = productKeys.get(id);
+  return key ? t(language, key) : original;
 }
-export function orderDate(value: string | null) {
+
+// The API provides a Chinese message without a stable error code.
+// Match only known messages, keeping the original error intact.
+const errorKeys: TranslationKey[] = [
+  'paymentLogin',
+  'paymentUnavailable',
+  'paymentUrl',
+  'paymentAlreadyPaid',
+  'paymentUnlocked',
+  'paymentOwned',
+  'paymentChecking',
+  'paymentPrevious',
+  'paymentOld',
+  'paymentDuplicate',
+  'paymentKey',
+  'paymentInvalidPage',
+  'paymentInvalidStatus',
+  'paymentSearchLimit',
+  'paymentInvalidItem',
+  'paymentPrice',
+  'paymentService',
+  'paymentNotEnabled',
+  'paymentUnsupported',
+  'paymentSize',
+  'paymentEncoding',
+  'paymentJson',
+  'paymentInvalidJson',
+];
+
+export function paymentErrorKey(reason: unknown, status: number, fallback: TranslationKey): TranslationKey {
+  if (status === 401) return 'paymentLogin';
+  if (status === 404) return 'orderMissing';
+  const key = reason instanceof Error && errorKeys.find(key => t('zh-TW', key) === reason.message);
+  if (key) return key;
+  if (status === 409) return 'paymentConflict';
+  if (reason instanceof TypeError && (fallback === 'ordersLoadError' || fallback === 'orderLoadError')) {
+    return 'ordersNetwork';
+  }
+  return fallback;
+}
+
+export function orderMoney(language: Language, amount: number, currency: string) {
+  try { return new Intl.NumberFormat(language, { style: 'currency', currency, maximumFractionDigits: 0 }).format(amount); }
+  catch { return `${amount.toLocaleString(language)} ${currency}`; }
+}
+export function orderDate(language: Language, value: string | null) {
   if (!value || !Number.isFinite(Date.parse(value))) return '—';
-  return new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
+  return new Intl.DateTimeFormat(language, { timeZone: 'Asia/Taipei', year: 'numeric', month: '2-digit', day: '2-digit',
     hour: '2-digit', minute: '2-digit', hour12: false }).format(new Date(value));
 }
 export function orderLoginUrl(returnTo: string) {
