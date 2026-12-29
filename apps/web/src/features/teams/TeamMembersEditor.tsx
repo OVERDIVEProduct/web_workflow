@@ -1,6 +1,5 @@
 import { useRef, useState } from 'react';
 import { useConfirmAction } from '../../components/ui/ConfirmAction';
-import TeamDialog from './TeamDialog';
 import { mutateTeam, refreshTeamData, type Team, type ProjectMemberRole } from './teamStore';
 import { useTeamManagement } from './useTeamData';
 import { getRegisteredAccountId } from '../profile/api/registrationApi';
@@ -11,15 +10,15 @@ import UserAvatar from '../../components/ui/UserAvatar';
 import MemberActionMenu, { InvitationActions } from './MemberActionMenu';
 import MemberGroup from './MemberGroup';
 
-type Props = { team: Team; onClose: () => void; loading: boolean; refreshFailed: boolean };
+type Props = { team: Team; onAccessLost: () => void; loading: boolean; refreshFailed: boolean };
 type Action = 'save' | 'revoke' | 'invite';
 const emptyDraft = { email: '', role: '檢視者' as ProjectMemberRole, duration: '7d' };
 
-export default function TeamMembersDialog({ team, onClose, loading, refreshFailed }: Props) {
+export default function TeamMembersEditor({ team, onAccessLost, loading, refreshFailed }: Props) {
   const { language } = usePreferences();
   const { confirm, confirmation } = useConfirmAction();
   const [revokingId, setRevokingId] = useState<string>();
-  const { members, invitations, failed, checking, unconfirmed, setUnconfirmed } = useTeamManagement(team, loading, onClose);
+  const { members, invitations, failed, checking, unconfirmed, setUnconfirmed } = useTeamManagement(team, loading, onAccessLost);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState<Action>();
   const [busy, setBusy] = useState(false);
@@ -80,38 +79,35 @@ export default function TeamMembersDialog({ team, onClose, loading, refreshFaile
   const matching = (email: string, name?: string) => `${email} ${name ?? ''}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
   const visibleMembers = members.filter(m => matching(m.email, m.name));
   const visibleInvitations = invitations.filter(i => matching(i.email));
-  return <TeamDialog memberList title={`${team.name} · ${t(language, 'memberManagement')}`}
-    action={t(language, showInvite ? 'sendInvitation' : 'inviteMember')}
-    onClose={onClose} disabled={busy || unconfirmed || (showInvite && !draft.email.trim())}
-    onSubmit={() => showInvite ? invite() : setShowInvite(true)} closeOnSubmit={false}>
+  return <div className="project-member-page-form team-member-page-form">
     <div className="s26-intro">
       <p className="notice">{t(language, 's26TeamInheritanceNotice')}</p>
-      {!showInvite && <button type="button" className="primary-button" data-s26-invite disabled={busy || unconfirmed}
-        onClick={() => setShowInvite(true)}>{t(language, 'inviteMember')}</button>}
+      <button type="button" className="primary-button" data-s26-invite aria-expanded={showInvite} disabled={busy || (!showInvite && unconfirmed)}
+        onClick={() => setShowInvite(!showInvite)}>{t(language, showInvite ? 'cancel' : 'inviteMember')}</button>
     </div>
-    {showInvite && <div className="s26-member-invite">
-      <h3>{t(language, 'inviteMember')}</h3>
-      <label>{t(language, 'inviteMemberEmail')}<input className="field-control" type="email" maxLength={254} value={draft.email}
-        onChange={e => { setDraft({ ...draft, email: e.target.value }); setError(''); setNotice(undefined); }}/></label>
-      <label>{t(language, 'teamRole')}<select className="field-control" value={draft.role} onChange={e => setDraft({ ...draft, role: e.target.value as ProjectMemberRole })}>
-        <option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option>
-      </select></label>
-      <label>{t(language, 'invitationDuration')}<select className="field-control" value={draft.duration} onChange={e => setDraft({ ...draft, duration: e.target.value })}>
-        {[['24h','duration24h'],['3d','duration3d'],['7d','duration7d'],['30d','duration30d'],['forever','neverExpires']].map(([value,key]) => <option key={value} value={value}>{t(language, key as 'duration24h'|'duration3d'|'duration7d'|'duration30d'|'neverExpires')}</option>)}
-      </select></label>
+    {showInvite && <form className="s26-member-invite project-member-add" aria-label={t(language, 'inviteMember')} onSubmit={event => {
+      event.preventDefault();
+      if (!busy && !unconfirmed && draft.email.trim()) void invite();
+    }}>
       <div className="team-toolbar">
-        <button type="submit" className="primary-button" disabled={busy || unconfirmed || !draft.email.trim()}>{t(language, 'sendInvitation')}</button>
-        <button type="button" className="team-secondary" onClick={() => setShowInvite(false)}>{t(language, 'cancel')}</button>
+        <label className="project-member-email">{t(language, 'inviteMemberEmail')}<input className="field-control" type="email" placeholder="name@example.com" maxLength={254} value={draft.email}
+          onChange={e => { setDraft({ ...draft, email: e.target.value }); setError(''); setNotice(undefined); }}/></label>
+        <label>{t(language, 'teamRole')}<select className="field-control" value={draft.role} onChange={e => setDraft({ ...draft, role: e.target.value as ProjectMemberRole })}>
+          <option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option>
+        </select></label>
+        <label>{t(language, 'invitationDuration')}<select className="field-control" value={draft.duration} onChange={e => setDraft({ ...draft, duration: e.target.value })}>
+          {[['24h','duration24h'],['3d','duration3d'],['7d','duration7d'],['30d','duration30d'],['forever','neverExpires']].map(([value,key]) => <option key={value} value={value}>{t(language, key as 'duration24h'|'duration3d'|'duration7d'|'duration30d'|'neverExpires')}</option>)}
+        </select></label>
+        <button type="submit" className="team-secondary" disabled={busy || unconfirmed || !draft.email.trim()}>{t(language, 'sendInvitation')}</button>
       </div>
-    </div>}
+    </form>}
     <div className="s26-toolbar">
-    <div className="s26-member-tabs" role="tablist" aria-label={t(language, 'memberManagement')}>
+    <div className="s26-member-tabs" role="tablist" aria-label={t(language, 'teamMemberManagement')}>
       <button type="button" role="tab" aria-selected={tab === 'members'} onClick={() => {setQuery('');setTab('members');}}>{t(language, 's26MemberTab')} · {members.length}</button>
       <button type="button" role="tab" aria-selected={tab === 'invitations'} onClick={() => {setQuery('');setTab('invitations');}}>{t(language, 'pendingInvitations')} · {invitations.length}</button>
     </div>
     <input className="field-control s26-member-search" type="search" value={query}
       aria-label={t(language, 's26SearchMembers')} placeholder={t(language, 's26SearchMembers')}
-      onKeyDown={event => { if (event.key === 'Enter') event.preventDefault(); }}
       onChange={event => setQuery(event.target.value)} />
     </div>
     {tab === 'members' && !visibleMembers.length && <p className="notice">{t(language, 's26NoMatches')}</p>}
@@ -158,5 +154,5 @@ export default function TeamMembersDialog({ team, onClose, loading, refreshFaile
       <button className="team-secondary" type="button" disabled={checking || busy}
         onClick={() => void refreshTeamData(true)}>{t(language, 'retry')}</button>
     </p>}
-  </TeamDialog>;
+  </div>;
 }

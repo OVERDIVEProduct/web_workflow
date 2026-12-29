@@ -19,6 +19,7 @@ const DemoBoardPage = lazy(() => import('../pages/DemoBoardPage'));
 const TeamsPage = lazy(() => import('../pages/TeamsPage'));
 const TeamProjectsPage = lazy(() => import('../pages/TeamProjectsPage'));
 const ProjectBoardsPage = lazy(() => import('../pages/ProjectBoardsPage'));
+const TeamMembersPage = lazy(() => import('../pages/TeamMembersPage'));
 const ProjectMembersPage = lazy(() => import('../pages/ProjectMembersPage'));
 const ProjectEditPage = lazy(() => import('../pages/ProjectEditPage'));
 import "../styles/workspacePages.css";
@@ -39,6 +40,7 @@ export default function App() {
       <Route element={<AppLayout />}>
         <Route path={ROUTES.teams} element={<TeamsPage />} />
         <Route path="/teams/:teamId/projects" element={<TeamProjectsPage />} />
+        <Route path="/teams/:teamId/members" element={<TeamMembersPage />} />
         <Route path="/projects/:projectId/boards" element={<ProjectBoardsPage />} />
         <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
         <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />

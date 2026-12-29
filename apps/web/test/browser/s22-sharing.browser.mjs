@@ -94,16 +94,16 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await btn(b, '接受').click();
   await feedback(b, '已接受邀請');
   await a.goto(origin + '/teams');
-  const manageTeam = async () => {
-    await btn(a, '產品設計團隊更多選項').click();
-    await a.getByRole('menu').getByText('成員管理', { exact: true }).click();
-    return a.getByRole('dialog', { name: '產品設計團隊 · 成員管理' });
-  };
-  const members = await manageTeam();
+  await btn(a, '產品設計團隊更多選項').click();
+  await a.getByRole('menu').getByText('成員管理', { exact: true }).click();
+  const membersUrl = origin + '/teams/' + team + '/members';
+  await expect(a).toHaveURL(membersUrl);
+  const members = a.locator('.team-member-page-form');
   await members.locator('[data-s26-invite]').click();
   await members.getByRole('textbox', { name: '邀請會員 Email' }).fill(D.email);
   await btn(members, '發送邀請').click();
-  await feedback(a, '已發送邀請');
+  await feedback(members, '已發送邀請');
+  await expect(a).toHaveURL(membersUrl);
   const teamInviteRow = members.getByRole('listitem').filter({ hasText: D.email });
   await teamInviteRow.waitFor();
   const teamInvite = async () => (await D.call('team-invitations')).invitations[0];
@@ -121,8 +121,10 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await btn(members.getByRole('dialog'), '撤銷').click();
   await feedback(members, '已撤銷邀請');
   assert.equal((await D.call('team-invitations')).invitations.length, 0);
-  await checkTeamDraft({ page: a, dialog: members, team, member: B, invitee: D });
-  await btn(members, '關閉').click();
+  await checkTeamDraft({ page: a, form: members, team, member: B, invitee: D });
+  await expect(a).toHaveURL(membersUrl);
+  await a.getByRole('link', { name: '返回團隊管理' }).click();
+  await expect(a).toHaveURL(origin + '/teams');
   console.log('PASS team invite, accept and revoke feedback');
   pass('02');
   const projectId = (await A.call('projects', 'POST', { name: '夏季產品企劃', teamId: team })).id;

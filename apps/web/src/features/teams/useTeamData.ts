@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { getTeamInvitations, invalidateTeamManagement, readTeamData, refreshTeamData, resetTeamData, teamDataChanged, teamStatus, type Team, type TeamInvitation } from './teamStore.ts';
 export function useTeamData() {
-  const [,render]=useState(0);
+  const [revision,render]=useState(0);
   useEffect(()=>{
     const update=()=>render(n=>n+1);
     window.addEventListener(teamDataChanged,update);
@@ -10,7 +10,9 @@ export function useTeamData() {
     window.addEventListener('focus',focus);
     return()=>{window.removeEventListener(teamDataChanged,update);window.removeEventListener('focus',focus);};
   },[]);
-  return {data:readTeamData(),...teamStatus()};
+  // Before the first store notification this render can still contain the
+  // previous page's roster. Wait for the refresh before reading invitations.
+  return {data:readTeamData(),...teamStatus(),initializing:revision === 0};
 }
 
 // Expiration itself does not emit a metadata event. Re-render at the next
@@ -29,7 +31,7 @@ export function usePendingTeamInvitations<T extends Pick<TeamInvitation, 'status
   return pending;
 }
 
-export function useTeamManagement(team: Team, loading: boolean, onClose: () => void) {
+export function useTeamManagement(team: Team, loading: boolean, onAccessLost: () => void) {
   // Publish each roster together with a subsequent manager-only invitation read.
   // Do not combine a new roster with an old set of revoke buttons.
   const [snapshot, setSnapshot] = useState({ members: team.members, invitations: [] as TeamInvitation[] });
@@ -50,17 +52,17 @@ export function useTeamManagement(team: Team, loading: boolean, onClose: () => v
       if (issue.status === 401) {
         resetTeamData(issue.message);
       } else if (issue.status === 403 || issue.status === 404) {
-        onClose();
         invalidateTeamManagement(team, issue.status);
+        onAccessLost();
       } else {
         setFailed(true);
       }
     }).finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
-  }, [team, loading, onClose]);
+  }, [team, loading, onAccessLost]);
 
   // AppLayout already refreshes the store on metadata, focus and visibility
-  // changes. Cover missed events only while the management dialog is visible.
+  // changes. Cover missed events only while the management page is visible.
   useEffect(() => {
     const timer = window.setInterval(() => {
       if (document.visibilityState === 'visible') void refreshTeamData();

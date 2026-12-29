@@ -173,10 +173,35 @@ runBoardTest('S26 成員繼承、專案邀請、兩個分享入口與即時撤�
   await page.getByRole('button', { name: '分享', exact: true }).click();
   await checkRoster(dialog, false);
   await expect(dialog.locator('[data-group=outside]')).toContainText(carol.email);
-  await page.goto(LIVE + '/teams');
+  const teamMembersUrl = LIVE + '/teams/' + teamId + '/members';
+  const overview = LIVE + '/teams?q=' + encodeURIComponent('協作');
+  await page.goto(overview);
+  const teamFilter = page.getByRole('combobox', { name: '選擇團隊' });
+  await teamFilter.selectOption(teamId);
   await page.getByRole('button', { name: '協作設計團隊更多選項' }).click();
   await page.getByRole('menu').getByText('成員管理', { exact: true }).click();
-  await checkRoster(page.getByRole('dialog'), true);
+  await expect(page).toHaveURL(teamMembersUrl);
+  await expect(page.getByRole('heading', { level: 1, name: '團隊成員管理' })).toBeVisible();
+  await expect(page.locator('.page-heading')).toContainText('協作設計團隊');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  const teamForm = page.locator('.team-member-page-form.project-member-page-form');
+  const ownerRow = teamForm.getByRole('listitem').filter({ hasText: owner.email });
+  await expect(ownerRow.locator('.s26-member-role')).toHaveText('擁有者');
+  await expect(ownerRow.locator('.s26-member-menu')).toHaveCount(0);
+  await checkRoster(teamForm, true);
+  await page.reload();
+  await expect(teamForm).toContainText(bob.email);
+  await page.getByRole('link', { name: '返回團隊管理' }).click();
+  await expect(page).toHaveURL(overview);
+  await expect(teamFilter).toHaveValue(teamId);
+  // An editor and a project-only invitee cannot manage a team via a copied URL.
+  for (const [user, reason] of [[bob, '你沒有管理這個團隊成員的權限。'], [carol, '找不到此團隊。']]) {
+    await user.page.goto(teamMembersUrl);
+    await expect(user.page.getByRole('alert')).toHaveText(reason);
+    await expect(user.page.getByRole('link', { name: '返回團隊管理' })).toBeVisible();
+    await expect(user.page.locator('.team-member-page-form, [data-s26-invite]')).toHaveCount(0);
+    await expect(user.page.getByText(last.email, { exact: true })).toHaveCount(0);
+  }
   // A board exclusion remains in the database after the member is also removed
   // from the project. The owner can move that board without granting access.
   const moveTeam = (await owner.call('teams', 'POST', { name: '白板移動驗證團隊' })).id;

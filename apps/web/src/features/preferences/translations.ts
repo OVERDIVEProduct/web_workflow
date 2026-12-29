@@ -1546,6 +1546,8 @@ export const translations = {
     confirmPrivacyChange: "確認隱私設定變更",
     confirmChange: "確認變更",
     confirmProjectPrivacy: "確認將專案隱私設定變更為「{privacy}」？",
+    teamMemberManagement: "團隊成員管理",
+    noTeamMemberManagementPermission: "你沒有管理這個團隊成員的權限。",
     noProjectMemberManagementPermission: "沒有專案成員管理權限。",
     projectMemberManagement: "專案成員管理",
     publicProjectMemberNotice:
@@ -3319,6 +3321,8 @@ export const translations = {
     confirmPrivacyChange: "Confirm privacy change",
     confirmChange: "Confirm change",
     confirmProjectPrivacy: "Change the project privacy setting to “{privacy}”?",
+    teamMemberManagement: "Team member management",
+    noTeamMemberManagementPermission: "You don't have permission to manage members of this team.",
     noProjectMemberManagementPermission:
       "You do not have permission to manage project members.",
     projectMemberManagement: "Project member management",

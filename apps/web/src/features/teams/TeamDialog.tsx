@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'rea
 import { usePreferences } from '../preferences/preferences';
 import { t } from '../preferences/translations';
 
-export default function TeamDialog({ title, action, onClose, onSubmit, children, disabled = false, danger = false, closeOnSubmit = true, memberList = false }: {
+export default function TeamDialog({ title, action, onClose, onSubmit, children, disabled = false, danger = false }: {
   title: string;
   action: string;
   onClose: () => void;
@@ -10,8 +10,6 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
   children: ReactNode;
   disabled?: boolean;
   danger?: boolean;
-  closeOnSubmit?: boolean;
-  memberList?: boolean;
 }) {
   const { language } = usePreferences();
   const ref = useRef<HTMLDialogElement>(null);
@@ -26,7 +24,7 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
     setError('');
     try {
       await onSubmit(new FormData(event.currentTarget));
-      if (closeOnSubmit) onClose();
+      onClose();
     } catch (failure) {
       setError(failure instanceof Error ? failure.message : t(language, 'saveFailedRetry'));
     } finally {
@@ -34,7 +32,7 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
     }
   }
 
-  return <dialog ref={ref} className={memberList ? 'board-dialog s26-team-dialog' : 'board-dialog'} aria-labelledby="team-dialog-title" onCancel={event => { event.preventDefault(); if (!loading) onClose(); }}>
+  return <dialog ref={ref} className="board-dialog" aria-labelledby="team-dialog-title" onCancel={event => { event.preventDefault(); if (!loading) onClose(); }}>
     <div className="section-heading">
       <h2 id="team-dialog-title">{title}</h2>
       <button type="button" className="icon-control" onClick={onClose} aria-label={t(language, 'close')} disabled={loading}>×</button>
@@ -42,10 +40,10 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
     <form className="board-form team-form" onSubmit={submit}>
       {children}
       {error && <p role="alert">{error}</p>}
-      {!memberList && <div className="team-dialog-actions">
+      <div className="team-dialog-actions">
         <button type="button" className="team-secondary" onClick={onClose} disabled={loading}>{t(language, 'cancel')}</button>
         <button type="submit" className={danger ? 'team-danger' : 'primary-button'} disabled={disabled || loading}>{loading ? t(language, 'processing') : action}</button>
-      </div>}
+      </div>
     </form>
   </dialog>;
 }

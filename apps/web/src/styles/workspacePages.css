@@ -180,7 +180,7 @@
 .team-overview-project .team-row-actions { flex: 0 0 auto; }
 .team-project-main:focus-visible { outline: 2px solid var(--accent-hover); outline-offset: 2px; }
 .team-overview-list-rows .team-overview-group { padding: 12px 16px; }
-.project-member-page-form { display: grid; gap: 18px; width: 100%; max-width: 960px; margin-inline: auto; }
+.project-member-page-form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; width: 100%; max-width: 960px; margin-inline: auto; }
 .project-edit-form { display: grid; gap: 16px; width: 100%; max-width: 960px; margin-inline: auto; box-sizing: border-box; }
 .project-edit-form > label { display: grid; gap: 6px; }
 .project-edit-form > .team-toolbar { justify-content: flex-end; }
@@ -197,9 +197,7 @@
 .project-member-identity strong, .project-member-identity small { overflow-wrap: anywhere; }
 .project-member-identity small { color: var(--text-secondary); }
 .project-member-list select { width: auto; min-width: 108px; }
-.board-dialog:is(.s26-team-dialog, .board-sharing-dialog) { width: min(792px, calc(100% - 24px)); border-radius: 14px; padding: clamp(14px, 3vw, 24px); }
-.s26-team-dialog .team-form, .project-member-page-form { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.s26-team-dialog .team-form { max-width: none; }
+.board-dialog.board-sharing-dialog { width: min(792px, calc(100% - 24px)); border-radius: 14px; padding: clamp(14px, 3vw, 24px); }
 .s26-removed-link { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-block: 12px; font-size: 14px; color: var(--text-secondary); }
 .s26-intro, .s26-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .s26-intro .notice { flex: 1 1 200px; margin: 0; font-size: 14px; line-height: 1.6; }
@@ -215,9 +213,6 @@
 .s26-member-role, .s26-role-source { color: var(--text-primary); font-size: 14px; line-height: 1.4; overflow-wrap: anywhere; }
 .s26-role-source { color: var(--text-secondary); font-size: 13px; }
 .s26-member-edit { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
-.s26-member-invite { display: grid; gap: 10px; border-top: 1px solid var(--surface-active); padding-top: 12px; }
-.s26-member-invite h3 { margin: 0; }
-.s26-member-invite label { display: grid; gap: 5px; }
 .s26-member-menu.floating-menu-trigger { border: 1px solid var(--surface-active); border-radius: 8px; width: 40px; height: 36px; }
 .s26-member-menu-items.floating-menu { width: max-content; max-width: calc(100vw - 16px); padding: 6px; border: 1px solid var(--surface-active); box-shadow: 0 6px 20px #0002; }
 .s26-member-menu-items.floating-menu button { width: 100%; min-width: 144px; justify-content: flex-start; padding: 0 12px; }
@@ -433,8 +428,6 @@ html:has(.public-site) { scroll-behavior: smooth; }
   .team-project-search { max-width: none; }
   .team-project-row-meta { text-align: start; }
   .team-projects-results .team-overview-project { flex-wrap: wrap; }
-  .project-member-add .team-toolbar { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
-  .project-member-add .team-toolbar > button { justify-self: start; }
   .team-result.is-project { grid-template-columns: minmax(0, 1fr) auto; grid-template-areas: "identity actions" "description description" "meta meta"; align-items: start; }
   .team-result-meta { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px; }
   .privacy-options { grid-template-columns: 1fr; }
@@ -511,6 +504,8 @@ html:has(.public-site) { scroll-behavior: smooth; }
 }
 
 @media (max-width: 767px) {
+  .project-member-add .team-toolbar { grid-template-columns: minmax(0, 1fr); align-items: stretch; }
+  .project-member-add .team-toolbar > button { justify-self: start; }
   .team-project-rows > .team-overview-project {
     grid-template-columns: minmax(0, 1fr) auto;
     grid-template-areas: "info actions" "description description" "meta meta";
