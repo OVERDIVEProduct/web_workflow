@@ -14,7 +14,7 @@ export type ExternalProjectMember = { email: string; role: ProjectMemberRole };
 export type ProjectGrant = Omit<ExternalProjectMember, 'role'> & { name?: string; role: ProjectMemberRole | 'blocked'; userId: string; source: 'team' | 'external'; membershipVersion: number | null };
 export type Team = { id: string; name: string; owner: string; ownerEmail?: string; ownerUserId?: string; createdAt: number; members: Member[]; privacy?: TeamPrivacy; description?: string; canManage?: boolean; canDelete?: boolean; accessRole?: Role; projects?: Project[] };
 export type Project = { id: string; teamId: string; name: string; description: string; createdAt: number; ownerEmail?: string; privacy?: ProjectPrivacy; priority: ProjectPriority; memberGrants?: ProjectGrant[]; authorizedMemberEmails?: string[]; authorizedMemberRoles?: Record<string, ProjectMemberRole>; externalMembers?: ExternalProjectMember[]; legacyMemberAssignmentsMigrated?: boolean; teamName?: string; ownerUserId?: string | null; canManage?: boolean; canManageMembers?: boolean; canCreateBoard?: boolean; canDelete?: boolean; accessRole?: Role };
-export type TeamInvitation = { id: string; teamId: string; teamName?: string; email: string; role?: ProjectMemberRole; createdAt: number; status: 'pending' | 'accepted' | 'rejected' | 'revoked' | 'expired'; expiresAt?: string | null };
+export type TeamInvitation = { id: string; teamId: string; teamName?: string; email: string; role?: ProjectMemberRole; createdAt: number; status: 'pending' | 'accepted' | 'rejected' | 'revoked' | 'expired'; expiresAt?: string | null; joinImpact?: string };
 export type ProjectInvitation = { id: string; projectId: string; projectName?: string; userId?: string; email: string; role: ProjectMemberRole; createdAt: string; status: 'pending' | 'accepted' | 'rejected' | 'revoked' | 'expired'; expiresAt?: string | null; respondedAt?: string | null };
 export type TeamData = { teams: Team[]; projects: Project[]; invitations?: TeamInvitation[] };
 const key = 'overdrive:team-preview';
@@ -53,12 +53,13 @@ export function invalidateTeamManagement(team: Team, status: 403 | 404) {
   void refreshTeamData(true);
 }
 export function resetTeamData(reason=''){generation++;identityGeneration++;accountId=null;teams=[];projects=[];invitations=[];pending=undefined;pendingAccount=null;loading=false;ready=false;error=reason;publish();}
-async function request(path:string, method='GET', body:Record<string,unknown>={}) {
+async function request(path:string, method='GET', body:Record<string,unknown>={}, signal?: AbortSignal) {
   const id=getRegisteredAccountId();if(!id)throw Error('請先登入。');
   const epoch=identityGeneration;
   const timed = method === 'GET' || /^\/api\/teams\/[^/]+\/(members|invitations)/.test(path);
   const res=await fetch(`${apiBaseUrl}${path}`,{method,credentials:'include',cache:'no-store',
-    signal: timed ? AbortSignal.timeout(metadataRequestTimeoutMs) : undefined,
+    signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(metadataRequestTimeoutMs)]) :
+      timed ? AbortSignal.timeout(metadataRequestTimeoutMs) : undefined,
     ...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,expectedAccountId:id})})});
   const result=await res.json().catch(issue=>{if(res.ok)throw issue;return null;});
   if(epoch!==identityGeneration||getRegisteredAccountId()!==id)throw Error('會員已切換。');
@@ -70,6 +71,14 @@ async function request(path:string, method='GET', body:Record<string,unknown>={}
   if(method==='GET'&&result?.accountId!==id)throw Object.assign(Error('登入會員與伺服器不一致。'),{status:401});
   return result;
 }
+export async function checkInvitationEmail(scope: 'teams' | 'projects', id: string, email: string, signal: AbortSignal) {
+  const result = await request(`/api/${scope}/${encodeURIComponent(id)}/email-registration`, 'POST', { email }, signal);
+  if (result.accountId !== getRegisteredAccountId() || typeof result.registered !== 'boolean') {
+    throw new Error('Invalid invitation check response');
+  }
+  return result.registered;
+}
+
 export function refreshTeamData(force=false): Promise<void> {
   const id=getRegisteredAccountId();if(!id){resetTeamData();return Promise.resolve();}
   if(pending&&pendingAccount===id&&!force)return pending;

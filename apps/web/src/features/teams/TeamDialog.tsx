@@ -48,7 +48,9 @@ export default function TeamDialog({ title, action, onClose, onSubmit, children,
   </dialog>;
 }
 
-export function MemberQueue({ emails, setEmails, addLabel }: {
+export function MemberQueue({ emails, setEmails, address, setAddress, addLabel }: {
+  address: string;
+  setAddress: (address: string) => void;
   emails: string[];
   setEmails: (emails: string[]) => void;
   addLabel?: string;
@@ -70,22 +72,23 @@ export function MemberQueue({ emails, setEmails, addLabel }: {
       return;
     }
     setEmails([...emails, email]);
-    field.value = '';
+    setAddress('');
     setError('');
     field.focus();
   }
 
   return <div className="team-member-queue">
-    <label htmlFor="queue-email">{t(language, 'addMemberEmail')}</label>
+    <label htmlFor="queue-email">{t(language, 's26EmailLabel')}</label>
     <div className="team-toolbar">
-      <input ref={input} className="field-control" id="queue-email" type="email" placeholder="name@example.com"
-        aria-invalid={error ? true : undefined} aria-describedby={error ? 'queue-email-error' : undefined}
-        maxLength={254} onChange={() => setError('')} onKeyDown={event => {
+      <input ref={input} className="field-control" id="queue-email" value={address} type="email" placeholder="name@example.com"
+        aria-invalid={error ? true : undefined} aria-describedby={error ? 'queue-email-error' : address.trim() ? 'queue-email-help' : undefined}
+        maxLength={254} onChange={event => { setAddress(event.target.value); setError(''); }} onKeyDown={event => {
           if (event.key === 'Enter') { event.preventDefault(); enqueue(); }
         }} />
       <button type="button" className="team-secondary" onClick={enqueue}>{addLabel ?? t(language, 'addToList')}</button>
     </div>
-    {error && <p id="queue-email-error" role="alert">{error}</p>}
+    {error ? <p id="queue-email-error" role="alert">{error}</p> : address.trim() &&
+      <p className="notice" id="queue-email-help">{t(language, 'teamUnqueuedEmail')}</p>}
     <h3>{t(language, 'queuedMembers')}</h3>
     {emails.length ? <ul>{emails.map(email => <li key={email}>
       <span>{email}</span>

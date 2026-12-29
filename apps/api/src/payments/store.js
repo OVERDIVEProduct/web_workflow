@@ -1,3 +1,5 @@
+import { matchingProductIds } from './productSearch.js';
+
 function orderRow(row) {
   return row && { id: row.id, userId: row.user_account_id, totalAmount: row.total_amount,
     currency: row.currency, environment: row.environment, status: row.status, paidAt: row.paid_at, createdAt: row.created_at,
@@ -48,8 +50,11 @@ export class MysqlPaymentStore {
     if (search) {
       // Escape LIKE wildcards as literals, in addition to binding SQL parameters.
       const pattern = `%${search.replace(/[=%_]/g, value => `=${value}`)}%`;
-      clauses.push("(o.id LIKE ? ESCAPE '=' OR i.product_name LIKE ? ESCAPE '=')");
+      const productIds = matchingProductIds(search);
+      const productClause = productIds.length ? ` OR i.product_id IN (${productIds.map(() => '?').join(', ')})` : '';
+      clauses.push(`(o.id LIKE ? ESCAPE '=' OR i.product_name LIKE ? ESCAPE '='${productClause})`);
       values.push(pattern, pattern);
+      values.push(...productIds);
     }
     const from = `FROM orders o JOIN order_items i ON i.order_id = o.id WHERE ${clauses.join(' AND ')}`;
     const [counts] = await this.db.execute(`SELECT COUNT(*) AS total ${from}`, values);

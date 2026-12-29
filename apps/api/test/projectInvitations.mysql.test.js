@@ -5,6 +5,7 @@ import mysql from 'mysql2/promise';
 import { schemaContract, schemaChecksum, schemaVersion } from '../src/schemaContract.js';
 import { createProjectInvitationRepository } from '../src/projectInvitationRepository.js';
 import { createTeamRepository } from '../src/teamRepository.js';
+import { createTeamBoardAclAdapter } from '../src/boardModules/teamBoardAcl.js';
 import { createMetadataJournal } from '../src/metadataJournal.js';
 import { notificationInbox } from '../src/sharingNotifications.js';
 import { tools84, withTemporaryMysql } from '../../../scripts/database/local-backup.mjs';
@@ -104,8 +105,43 @@ test('project invitation acceptance preserves a direct board share and revocatio
       const [originalTeamInvite] = await teams.invitations(owner, teamId);
       await editConcurrently('team', createTeamRepository, teamId, teamInvite.id);
       assert.deepEqual(await teams.invitations(owner, teamId), [{ ...originalTeamInvite, role: '檢視者' }]);
-      assert.equal((await teams.inbox(guest))[0].role, '檢視者');
+      const [teamOffer] = await teams.inbox(guest);
+      assert.equal(teamOffer.role, '檢視者');
+      assert.equal(teamOffer.joinImpact, 'project,removed');
       await teams.revoke(owner, teamId, teamInvite.id);
       await assert.rejects(teams.editInvitationRole(owner, teamId, teamInvite.id, edit), { status: 404 });
+
+      // A board-only share is usable before joining, but a prior explicit
+      // removal takes precedence once the user becomes a team member.
+      const acl = createTeamBoardAclAdapter(pool);
+      const sharedId = 'board-s26-guest', pendingId = 'board-s26-pending';
+      const acceptedId = randomUUID(), pendingBoardInvite = randomUUID();
+      for (const id of [sharedId, pendingId]) {
+        await db.execute("INSERT INTO boards(id,direct_team_id,created_by_user_id,name,metadata_json) VALUES (?,?,?,?,'{}')",
+          [id, teamId, owner.id, id]);
+      }
+      await db.execute(`INSERT INTO board_invitations(id,board_id,invited_user_id,email_snapshot,invited_by_user_id,role,status,origin,created_at,pending_slot)
+        VALUES (?,?,?,?,?,'檢視者','已接受','live',CURRENT_TIMESTAMP(3),NULL),(?,?,?,?,?,'檢視者','待接受','live',CURRENT_TIMESTAMP(3),1)`,
+        [acceptedId, sharedId, guest.id, guest.email, owner.id, pendingBoardInvite, pendingId, guest.id, guest.email, owner.id]);
+      await db.execute(`INSERT INTO board_members(board_id,user_id,source_invitation_id,role,granted_at,updated_at)
+        VALUES (?,?,?,'檢視者',CURRENT_TIMESTAMP(3),CURRENT_TIMESTAMP(3))`, [sharedId, guest.id, acceptedId]);
+      const shareRole = () => acl.getBoardRole(db, { userId: guest.id, email: guest.email, boardId: sharedId });
+      const renewed = await teams.sendInvite(owner, teamId, { email: guest.email, role: '檢視者' });
+      const [before] = await teams.inbox(guest);
+      assert.equal(before.joinImpact, 'project,board,removed');
+      await db.execute("INSERT INTO board_member_rules(board_id,user_id,is_allowed,role_override) VALUES (?,?,0,'blocked')", [sharedId, guest.id]);
+      assert.equal(await shareRole(), 'guest-viewer');
+      await assert.rejects(teams.respond(guest, renewed.id, true, before.role, before.joinImpact), { status: 409 });
+      assert.equal(await shareRole(), 'guest-viewer');
+      assert.equal((await repo.inbox(guest)).length, 1);
+      const [reviewed] = await teams.inbox(guest);
+      assert.equal(reviewed.joinImpact, 'project,board,removed,lostShare');
+      await teams.respond(guest, renewed.id, true, reviewed.role, reviewed.joinImpact);
+      assert.equal(await shareRole(), null);
+      assert.equal((await repo.inbox(guest)).length, 0);
+      const [[closed]] = await db.execute('SELECT status,pending_slot FROM board_invitations WHERE id=?', [pendingBoardInvite]);
+      assert.deepEqual(closed, { status: '已撤銷', pending_slot: null });
+      const [[projectState]] = await db.execute('SELECT role FROM project_members WHERE project_id=? AND user_id=?', [projectId, guest.id]);
+      assert.equal(projectState.role, 'blocked');
     });
   });

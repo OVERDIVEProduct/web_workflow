@@ -9,6 +9,14 @@
 
 介面英文優先使用本機 Segoe UI，未安裝時依序使用 Arial 與既有中文字體備援。共用 token 為 `--font-ui`，取代原 `--font-inter`；套用於官網、工作區導覽、表單、選單、節點設定與執行結果等介面，以及獨立示範商城。中文仍使用 Noto Sans TC／Microsoft JhengHei；白板物件、範本與使用者指定字型，以及程式碼等寬字體維持既有規則。不下載或嵌入英文字型檔、不新增外部字體請求；跨裝置可因本機字型不同而顯示備援字體。驗收須確認中英文、桌機／手機排版與實際英文渲染字型。
 
+## 官網聯絡我們（2026-12-29 已確認）
+
+- 新增公開 `/contact`，共用首頁 PublicNavbar／LandingFooter；導覽連回首頁 #features／#templates／#faq，保留會員狀態、重試、頭像及選單。首頁 Logo 捲動動畫不變，聯絡頁使用靜態 Logo 及不透明 sticky 導覽。
+- 頁尾常見問題下新增「聯絡我們」，目前頁以 aria-current 及黃色底線標示。覆寫舊版「不新增聯絡入口」限制，其餘頁尾內容與版權保留。
+- 主要內容依核定示意圖置中：單一「聯絡我們」標題、GitHub 聯絡說明、透明無框內容區（移除白底、外框與圓角，保留間距）；使用提供的原始 GitHub SVG（/images/brand/github.svg），淺色黑色、深色白色，保持原始比例，並包含 OVERDIVEProduct / web_workflow 與多人協作工作流程編輯器簡介。
+- 「前往 GitHub」連 https://github.com/OVERDIVEProduct/web_workflow；「問題回報與功能建議」連同專案 /issues。皆使用新分頁、noopener noreferrer 及外部連結箭頭；不顯示另開分頁提示，不顯示 Contact Us 副標題，無信箱或表單。
+- 所有介面文字透過既有 preferences／translations 提供繁中與英文；英文標題取代中文，不另外並列副標題。桌機按鈕並排，手機直排、專案名稱可換行；短內容頁尾貼底、長內容正常捲動。
+- 驗收：中英文 390／740／1440px、直接進入與重新整理、首頁頁尾進入、返回首頁錨點、外部連結、鍵盤焦點、訪客／會員／登入查詢失敗及重試；`node apps/web/test/browser/contact-page.browser.mjs`，並回歸 homepage-auth、homepage-flicker、homepage-member-return。
 
 ## S21 工作流程執行結果
 

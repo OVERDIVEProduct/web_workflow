@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { projectAccess, readProjectContext } from './projectAccess.js';
+import { revokeInvalidProjectInvitations, visibleInvitations } from './pendingInvitations.js';
 import { invitationDays, normalizeTeamEmail, teamVerifiedEmailSql } from './teamRepository.js';
 
 const rows = async (db, sql, args = []) => (await db.execute(sql, args))[0];
@@ -46,6 +47,10 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
     if (!access.canManage || !access.teamMember) fail(403, '沒有專案成員管理權限。');
   }
 
+  async function requireInvitationManager(actor, projectId) {
+    requireManager(await readProjectContext(pool, projectId, actor.id), actor);
+  }
+
   async function sendInvite(actor, projectId, input) {
     const email = emailValue(input.email);
     const role = input.role;
@@ -65,7 +70,10 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
       const grant = await one(db, 'SELECT role FROM project_members WHERE project_id=? AND user_id=? FOR UPDATE', [projectId, recipient.id]);
       if (grant && grant.role !== 'blocked') fail(409, '此會員已有專案存取權限。');
       await db.execute("UPDATE project_invitations SET status='expired',pending_slot=NULL,responded_at=CURRENT_TIMESTAMP(3) WHERE project_id=? AND invited_user_id=? AND status='pending' AND expires_at<=CURRENT_TIMESTAMP(3)", [projectId, recipient.id]);
-      if (await one(db, `SELECT 1 FROM project_invitations WHERE project_id=? AND invited_user_id=? AND ${live} FOR UPDATE`, [projectId, recipient.id])) fail(409, '已發送邀請，正在等待對方接受。');
+      if (await one(db, `SELECT 1 FROM project_invitations WHERE project_id=? AND invited_user_id=? AND ${live} FOR UPDATE`, [projectId, recipient.id])) {
+        const revoked = await revokeInvalidProjectInvitations(db, { projectId, recipientId: recipient.id });
+        if (!revoked.length) fail(409, '已發送邀請，正在等待對方接受。');
+      }
       const before = await journal?.capture(db, 'project', projectId);
       const id = randomUUID();
       await db.execute(`INSERT INTO project_invitations (id,project_id,invited_user_id,email_snapshot,invited_by_user_id,role,status,created_at,expires_at,pending_slot)
@@ -79,25 +87,27 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
   async function invitations(actor, projectId) {
     return transaction(projectId, actor, async (db, fresh, context) => {
       requireManager(context, fresh);
-      return rows(db, `SELECT i.id,i.invited_user_id AS userId,i.email_snapshot AS email,i.role,
+      const items = await rows(db, `SELECT i.id,i.invited_user_id AS userId,i.email_snapshot AS email,i.role,
         CASE WHEN i.status='pending' AND i.expires_at<=CURRENT_TIMESTAMP(3) THEN 'expired' ELSE i.status END AS status,
         i.created_at AS createdAt,i.expires_at AS expiresAt,i.responded_at AS respondedAt
         FROM project_invitations i WHERE i.project_id=? ORDER BY i.created_at DESC`, [projectId]);
+      return visibleInvitations(db, 'project', items, { projectId });
     });
   }
 
   async function inbox(actor) {
-    return rows(pool, `SELECT i.id,i.project_id AS projectId,p.name AS projectName,i.email_snapshot AS email,i.role,i.status,
+    const items = await rows(pool, `SELECT i.id,i.project_id AS projectId,p.name AS projectName,i.email_snapshot AS email,i.role,i.status,
       i.created_at AS createdAt,i.expires_at AS expiresAt
       FROM project_invitations i JOIN projects p ON p.id=i.project_id
       WHERE i.invited_user_id=? AND i.email_snapshot=? AND ${live}
       ORDER BY i.created_at DESC`, [actor.id, normalizeTeamEmail(actor.email)]);
+    return visibleInvitations(pool, 'project', items, { inboxId: actor.id });
   }
 
   async function respond(actor, invitationId, accept, expectedRole) {
     const route = await one(pool, 'SELECT project_id FROM project_invitations WHERE id=? AND invited_user_id=?', [invitationId, actor.id]);
     if (!route) fail(404, '找不到有效邀請。');
-    return transaction(route.project_id, actor, async (db, fresh, context) => {
+    const result = await transaction(route.project_id, actor, async (db, fresh, context) => {
       const item = await one(db, `SELECT * FROM project_invitations WHERE id=? AND project_id=? AND invited_user_id=? AND email_snapshot=? AND ${live} FOR UPDATE`,
         [invitationId, route.project_id, fresh.id, normalizeTeamEmail(fresh.email)]);
       if (!item) fail(404, '邀請不存在、已處理或已逾期。');
@@ -106,7 +116,11 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
       if (accept) {
         const inviterContext = await readProjectContext(db, route.project_id, item.invited_by_user_id);
         const inviterAccess = projectAccess(inviterContext, item.invited_by_user_id);
-        if (!inviterAccess.canManage || !inviterAccess.teamMember) fail(409, '邀請者已失去專案管理權限，請重新取得邀請。');
+        if (!inviterAccess.canManage || !inviterAccess.teamMember) {
+          await db.execute("UPDATE project_invitations SET status='revoked',pending_slot=NULL,responded_at=CURRENT_TIMESTAMP(3) WHERE id=?", [invitationId]);
+          await journal?.append(db, { actor: fresh, action: 'project.invitation.revoked', type: 'project', id: route.project_id, before, detail: { invitationId, reason: 'inviter_access_lost' } });
+          return { invalidated: true };
+        }
         if (!roles.has(item.role)) fail(409, '邀請角色無效。');
         if (await one(db, 'SELECT 1 FROM team_members WHERE team_id=? AND user_id=?', [context.teamId, fresh.id])) fail(409, '已是團隊成員，請由專案管理者設定權限。');
         const account = await one(db, `SELECT u.id,u.email,(${teamVerifiedEmailSql}) AS verified FROM user_accounts u WHERE u.id=? FOR UPDATE`, [fresh.id]);
@@ -140,6 +154,9 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
       await journal?.append(db, { actor: fresh, action: accept ? 'project.invitation.accepted' : 'project.invitation.rejected', type: 'project', id: route.project_id, before, detail: { invitationId, userId: fresh.id, role: item.role } });
       return { ok: true, projectId: route.project_id };
     });
+    // Commit the revocation before returning a conflict to a stale client.
+    if (result.invalidated) fail(409, '邀請者已失去專案管理權限，請重新取得邀請。');
+    return result;
   }
 
   async function revoke(actor, projectId, invitationId) {
@@ -171,5 +188,5 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
     });
   }
 
-  return { sendInvite, invitations, inbox, respond, revoke, editInvitationRole };
+  return { requireInvitationManager, sendInvite, invitations, inbox, respond, revoke, editInvitationRole };
 }

@@ -21,22 +21,22 @@ import { ROUTES } from '../../../app/routes';
 import { usePreferences } from '../../preferences/preferences';
 import { t } from '../../preferences/translations';
 import { useConfirmAction } from '../../../components/ui/ConfirmAction';
+import UserAvatar from '../../../components/ui/UserAvatar';
 import MemberActionMenu, { InvitationActions } from '../../teams/MemberActionMenu';
 import MemberGroup, { RemovedMembersLink } from '../../teams/MemberGroup';
+import { useUnexpiredInvitations } from '../../teams/useTeamData';
 import './sharing.css';
 
-function Person({ person, detail }: { person: Member; detail?: string }) {
+function Person({ person, detail, warning }: { person: Member; detail?: string; warning?: string }) {
   return (
     <span className="share-person">
-      {person.avatar ? (
-        <img src={person.avatar} alt="" />
-      ) : (
-        <b aria-hidden>{(person.name || person.email).slice(0, 1)}</b>
-      )}
+      <UserAvatar kind="member" identity={person.userId || person.email.toLowerCase()} src={person.avatar}
+        boardViewer={getRegisteredAccountId() ?? undefined} width={36} height={36} alt="" />
       <span>
         <strong>{person.name || person.email}</strong>
         <small>{person.email}</small>
         {detail && <small>{detail}</small>}
+        {warning && <strong>{warning}</strong>}
       </span>
     </span>
   );
@@ -48,6 +48,11 @@ type SharingProps = {
   reviewRequestId?: string;
   onClose: () => void;
 };
+
+type RoleEdit = { id: string; draft: Permission | '' } & (
+  | { kind: 'member'; version: string }
+  | { kind: 'guest'; original: Permission }
+);
 
 export default function BoardSharingDialog(props: SharingProps) {
   return <SharingSettings key={props.boardId} {...props} />;
@@ -62,11 +67,12 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const located = useRef(false);
   const { confirm, confirmation } = useConfirmAction();
+  const [revokeDeadline, setRevokeDeadline] = useState<string | null>();
   const [principal] = useState(() => getRegisteredAccountId() ?? '');
   const [sharing, setSharing] = useState<BoardSharing>();
   const [loadError, setLoadError] = useState('');
   const boardName = sharing?.boardName ?? (loadError ? undefined : initialName);
-  const [duration, setDuration] = useState<BoardInviteDuration>('24h');
+  const [duration, setDuration] = useState<BoardInviteDuration>('7d');
   const [permission, setPermission] = useState<Permission>('檢視者');
   const [address, setAddress] = useState('');
   const email = invitationEmail(address);
@@ -75,7 +81,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
   const registration = check?.email === email ? check.status : undefined;
   const [manual, setManual] = useState(false);
   const [tab, setTab] = useState<'members' | 'invitations' | 'requests' | 'removed'>(reviewRequestId ? 'requests' : 'members');
-  const [editingId, setEditingId] = useState<string>();
+  const [editing, setEditing] = useState<RoleEdit>();
   const [query, setQuery] = useState('');
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -83,6 +89,17 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
   const pending = useRef(false);
   const epoch = useRef(0);
   const boardUrl = new URL(ROUTES.workflow(boardId), window.location.origin).href;
+  // Keep the original role/version until save, including across metadata refreshes.
+  const staleEdit = editing && sharing && (editing.kind === 'member'
+    ? sharing.version !== editing.version
+    : !sharing.guests.some(g => g.id === editing.id && g.status === '已接受' && g.permission === editing.original));
+  useEffect(() => {
+    if (!busy && staleEdit) {
+      setEditing(undefined);
+      setNotice('');
+      setError(t(language, 'boardMemberConflict'));
+    }
+  }, [busy, staleEdit, language]);
   const reload = useCallback(async () => {
     const ticket = ++epoch.current;
     try {
@@ -175,6 +192,8 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
       await task();
       if (action === 'invite') {
         changeAddress('');
+        setPermission('檢視者');
+        setDuration('7d');
         setShowInvite(false);
         setQuery('');
         setTab('invitations');
@@ -186,6 +205,10 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
         if (issue instanceof Error && issue.message === '此 Email 尚未註冊，請對方先完成註冊。')
           setCheck({ email, status: 'unregistered' });
         setError(boardInviteFailure(issue, language));
+      } else if ((issue as { status?: number })?.status === 409 &&
+          (action === 'update' || action === 'remove' || action === 'revoke')) {
+        setEditing(undefined);
+        setError(t(language, action === 'revoke' || tab === 'invitations' ? 's26NewerInvitation' : 'boardMemberConflict'));
       } else setError(sharingFailure(action, issue, language));
       return false;
     } finally {
@@ -194,7 +217,8 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
       setBusy(false);
     }
   }
-  function verify(title: string, who: string, label: string, task: () => Promise<unknown>, action?: SharingAction) {
+  function verify(title: string, who: string, label: string, task: () => Promise<unknown>, action?: SharingAction, expiresAt?: string | null) {
+    setRevokeDeadline(expiresAt);
     confirm({ title, detail: `「${boardName}」 · ${who}`, label, execute: () => void run(task, action) });
   }
   const restricted = sharing?.accessMode === '僅限指定成員';
@@ -246,33 +270,49 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
     </>
   );
   const date = (value: string) => new Date(value).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW');
+  function roleEditor(edit: RoleEdit, label: string, original: Permission | '', save: (value: Permission | '') => Promise<void>, inherited?: string) {
+    return <div className="s26-member-edit">
+      <select aria-label={label} value={edit.draft}
+        onChange={e => setEditing({ ...edit, draft: e.target.value as Permission | '' })}>
+        {inherited && <option value="">{inherited}</option>}
+        {choices}
+      </select>
+      <button type="button" className="team-secondary" disabled={staleEdit || edit.draft === original}
+        onClick={() => void run(async () => {
+          await save(edit.draft);
+          setEditing(undefined);
+        }, 'update')}>{t(language, 'save')}</button>
+      <button type="button" className="team-secondary" onClick={() => setEditing(undefined)}>{t(language, 'cancel')}</button>
+    </div>;
+  }
   function guestRow(g: BoardSharing['guests'][number]) {
     const waiting = g.status === '待接受';
     const label = t(language, waiting ? 'revokeInvitation' : 's26RemoveMember');
     const name = g.name || g.email;
     const remove = () => verify(
       label, name + ' · ' + g.email + (waiting ? '' : ' — ' + t(language, 's26GuestRemoval')), label,
-      () => revokeBoardGuest(boardId, g.id, principal, g.status), waiting ? 'revoke' : 'remove',
+      () => revokeBoardGuest(boardId, g.id, principal, g.status, g.permission), waiting ? 'revoke' : 'remove',
+      waiting ? g.expiresAt : undefined,
     );
-    const update = (next: Permission) => run(() => updateBoardGuest(boardId, g.id, next, principal, g.status), 'update');
+    const update = (next: Permission) => updateBoardGuest(boardId, g.id, next, principal, g.status, g.permission);
     if (waiting) return <div className="share-row" key={g.id}>
       <Person person={g} detail={g.expiresAt ? t(language, 'expiresAt') + ' ' + date(g.expiresAt) : t(language, 'neverExpires')} />
-      <InvitationActions key={g.permission} email={g.email} role={g.permission} disabled={busy} onSave={update} onRevoke={remove} />
+      <InvitationActions key={g.permission} email={g.email} role={g.permission} disabled={busy}
+        onSave={next => run(() => update(next), 'update')} onRevoke={remove} />
     </div>;
+    const editingGuest = editing?.kind === 'guest' && editing.id === g.id;
     return <div className="share-row" key={g.id}>
       <Person person={g} />
-      {editingId === g.id ? <div className="s26-member-edit">
-        <select aria-label={t(language, 'boardPermissionForEmail', { email: g.email })} value={g.permission}
-          onChange={async e => { if (await update(e.target.value as Permission)) setEditingId(undefined); }}>
-          {choices}
-        </select>
-        <button type="button" className="team-secondary" onClick={() => setEditingId(undefined)}>{t(language, 'cancel')}</button>
-      </div> : <span className="s26-member-role">{upperRoleLabel(g.permission)}</span>}
+      {editingGuest
+        ? roleEditor(editing, t(language, 'boardPermissionForEmail', { email: g.email }), g.permission,
+            value => update(value || g.permission))
+        : <span className="s26-member-role">{upperRoleLabel(g.permission)}</span>}
       {sharing?.teamId && <span className="s26-role-source">{t(language, 's26Individual')}</span>}
-      <MemberActionMenu label={t(language, 'teamMoreOptions', { name })} disabled={busy} actions={[
-        { label: t(language, 's26EditPermission'), onSelect: () => setEditingId(g.id) },
+      {!editingGuest && <MemberActionMenu label={t(language, 'teamMoreOptions', { name })} disabled={busy} actions={[
+        { label: t(language, 's26EditPermission'), onSelect: () =>
+          setEditing({ kind: 'guest', id: g.id, original: g.permission, draft: g.permission }) },
         { label, danger: true, onSelect: remove },
-      ]} />
+      ]} />}
     </div>;
   }
   function roleLabel(value?: string | null) {
@@ -292,7 +332,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
     const timer = setTimeout(() => setNotice(''), 2500);
     return () => clearTimeout(timer);
   }, [notice, busy, loadError]);
-  const waiting = sharing?.guests.filter((g) => g.status === '待接受') ?? [];
+  const waiting = useUnexpiredInvitations(sharing?.guests.filter((g) => g.status === '待接受') ?? []);
   const accepted = sharing?.guests.filter((g) => g.status === '已接受') ?? [];
   const removedIds = new Set(sharing?.memberPermissions.filter(rule => rule.permission === 'blocked').map(rule => rule.userId) ?? []);
   const activeMembers = sharing?.members.filter(member => !removedIds.has(member.userId)) ?? [];
@@ -340,7 +380,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
             }}
           >
             <label>
-              {t(language, 'inviteMember')}
+              {t(language, 's26EmailLabel')}
               <input
                 ref={emailInput}
                 className="field-control"
@@ -357,7 +397,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
               />
             </label>
             <label>
-              {t(language, 'boardPermission')}
+              {t(language, 's26Role')}
               <select
                 className="field-control"
                 value={permission}
@@ -373,7 +413,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                 value={duration}
                 onChange={(e) => setDuration(e.target.value as BoardInviteDuration)}
               >
-                <option value="24h">{t(language, 'duration24hDefault')}</option>
+                <option value="24h">{t(language, 'duration24h')}</option>
                 <option value="3d">{t(language, 'duration3d')}</option>
                 <option value="7d">{t(language, 'duration7d')}</option>
                 <option value="30d">{t(language, 'duration30d')}</option>
@@ -438,8 +478,10 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
               : m.userId === principal ? 'boardSelfPermissionLocked' : undefined;
             const checked = allowed.has(m.userId) || !!locked;
             const restriction = locked ?? (restricted && !checked ? 'boardMemberSelectionRequired' : undefined);
+            const editingMember = editing?.kind === 'member' && editing.id === m.userId && !restriction;
             const roleLabelText = t(language, 'boardPermissionForEmail', { email: m.email });
-            const role = ruleByMember.get(m.userId);
+            const rule = ruleByMember.get(m.userId);
+            const role = rule === 'blocked' ? undefined : rule;
             const roleText = roleLabel(m.currentRole);
             const source = m.currentRole === 'owner' ? '—' : t(language, role ? 's26Individual' : inheritedSource);
             const explain = () => {
@@ -474,17 +516,10 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                   />
                 )}
                 <Person person={m} />
-                {editingId === m.userId && !restriction ? (
-                  <div className="s26-member-edit">
-                    <select aria-label={roleLabelText} value={role ?? ''} onChange={(e) => {
-                      const value = e.target.value as Permission | '';
-                      void run(() => saveRule(m.userId, restricted ? checked : false, value || undefined));
-                      setEditingId(undefined);
-                    }}>
-                      <option value="">{t(language, inheritedSource)} ({upperRoleLabel(m.role)})</option>{choices}
-                    </select>
-                    <button type="button" className="team-secondary" onClick={() => setEditingId(undefined)}>{t(language, 'cancel')}</button>
-                  </div>
+                {editingMember ? (
+                  roleEditor(editing, roleLabelText, role ?? '',
+                    value => saveRule(m.userId, restricted && checked, value || undefined),
+                    t(language, inheritedSource) + ' (' + upperRoleLabel(m.role) + ')')
                 ) : restriction ? (
                   <button
                     type="button"
@@ -497,9 +532,10 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
                   </button>
                 ) : <span className="s26-member-role">{roleText}</span>}
                 {sharing.teamId && <span className="s26-role-source">{source}</span>}
-                {!locked && <MemberActionMenu label={t(language, 'teamMoreOptions', { name: m.name || m.email })} disabled={busy}
+                {!locked && !editingMember && <MemberActionMenu label={t(language, 'teamMoreOptions', { name: m.name || m.email })} disabled={busy}
                   actions={[
-                    ...(!restriction ? [{ label: t(language, 's26EditPermission'), onSelect: () => setEditingId(m.userId) }] : []),
+                    ...(!restriction ? [{ label: t(language, 's26EditPermission'), onSelect: () =>
+                      setEditing({ kind: 'member', id: m.userId, version: sharing.version, draft: role ?? '' }) }] : []),
                     { label: t(language, 's26RemoveMember'), danger: true, onSelect: () => verify(
                       t(language, 's26RemoveMember'), `${m.name} · ${m.email} — ${t(language, 's26BoardRemovalWarning')}`,
                       t(language, 's26RemoveMember'), () => saveRule(m.userId, false, 'blocked'), 'remove') },
@@ -585,10 +621,12 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
             >
               <Person
                 person={r}
+                warning={r.projectAccessRequired ? t(language, 'boardReviewRestoreProject') : undefined}
                 detail={`${roleLabel(r.currentRole)} → ${upperRoleLabel(r.permission)} · ${date(r.createdAt)} ${r.reason}`}
               />
               <button
                 className="team-secondary"
+                disabled={r.projectAccessRequired}
                 onClick={() => void run(() => decideAccess(boardId, principal, r.id, 'approve'), 'approve')}
               >
                 {t(language, 's26Approve')}
@@ -648,7 +686,7 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
           {error || (busy ? t(language, 'processing') : notice)}
         </p>
       )}
-      {sharing && confirmation}
+      {sharing && (!revokeDeadline || Date.parse(revokeDeadline) > Date.now()) && confirmation}
     </dialog>
   );
 }

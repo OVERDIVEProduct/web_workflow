@@ -1,3 +1,5 @@
+import { matchingProductIds } from '../../src/payments/productSearch.js';
+
 // 交易序列化及回滾的測試替身；MySQL 的真實索引與鎖另由 payments-mysql.test.js 驗證。
 export class PaymentMemoryStore {
   constructor() {
@@ -27,8 +29,9 @@ export class PaymentMemoryStore {
     this.data.keys.set(index, order.id); this.data.orders.set(order.id, structuredClone({ createdAt: new Date(), ...order }));
   }
   async listOrders(userId, environment, { page, pageSize, search, status }) {
+    const productIds = matchingProductIds(search);
     const rows = [...this.data.orders.values()].filter(order => order.userId === userId && order.environment === environment &&
-      (!status || order.status === status) && (!search || order.id.includes(search) || order.item.name.includes(search)))
+      (!status || order.status === status) && (!search || order.id.includes(search) || order.item.name.includes(search) || productIds.includes(order.item.productId)))
       .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt) || b.id.localeCompare(a.id));
     const totalPages = Math.max(1, Math.ceil(rows.length / pageSize));
     const actualPage = Math.min(page, totalPages);

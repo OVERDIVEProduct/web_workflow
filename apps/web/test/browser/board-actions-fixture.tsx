@@ -9,6 +9,7 @@ import ProjectEditPage from '../../src/pages/ProjectEditPage';
 import { refreshTeamData } from '../../src/features/teams/teamStore';
 import { EditorHeaderActions } from '../../src/features/workflow/components/EditorChrome';
 import BoardSharingDialog from '../../src/features/workflow/components/BoardSharingDialog';
+import { metadataChanged } from '../../src/features/workflow/api/metadataEvents';
 import { normalizeServerBoard } from '../../src/features/workflow/boardState';
 import { updatePreferences } from '../../src/features/preferences/preferences';
 import '../../src/styles/global.css';
@@ -36,11 +37,17 @@ const projectUpdates: Record<string, unknown>[] = [];
 const previews: Array<{ target: Record<string, string>; respond: (token: string, status?: number, details?: object) => void }> = [];
 const moves: Record<string, string>[] = [];
 let invite: Record<string, string> | undefined;
+let inviteExpiry: string | null = null;
 let inviteWrites = 0;
 let pendingCheck: AbortSignal | null | undefined;
 let failReload = false;
 let clipboard = '';
 let checks = 0;
+const teamOffers = [
+  { id: 'review', teamName: '受影響的邀請', role: '檢視者', status: 'pending', joinImpact: 'project,board,removed,lostShare' },
+  { id: 'plain', teamName: '一般邀請', role: '編輯者', status: 'pending', joinImpact: '' },
+];
+const joinReviews: string[] = [];
 
 localStorage.setItem('overdrive:registered-account-id', accountId);
 Object.defineProperty(navigator, 'clipboard', { value: { writeText: async (value: string) => { clipboard = value; } } });
@@ -54,7 +61,16 @@ window.fetch = async (input, options) => {
     projectUpdates.push(body);
     return Response.json({ ok: true });
   }
-  if (pathname.endsWith('/api/team-invitations')) return Response.json({ accountId, invitations: [] });
+  if (pathname.endsWith('/api/team-invitations')) return Response.json({ accountId, invitations: teamOffers });
+  if (pathname.endsWith('/api/project-invitations')) return Response.json({ accountId, invitations: teamOffers.some(i => i.id === 'review')
+    ? [{ id: 'child', projectName: '待接受的子專案', email: 'member@example.test', status: 'pending', role: '檢視者' }] : [] });
+  if (pathname.includes('/api/team-invitations/') && pathname.endsWith('/accept')) {
+    const index = teamOffers.findIndex(i => pathname.endsWith('/' + i.id + '/accept'));
+    if (index < 0) return Response.json({}, { status: 404 });
+    teamOffers.splice(index, 1);
+    joinReviews.push(body.expectedJoinImpact);
+    return Response.json({ ok: true });
+  }
   if (pathname.endsWith('/ownership/preview')) return new Promise(resolve => {
     previews.push({ target: body, respond: (token, status = 200, details = {}) => resolve(Response.json(status === 200
       ? { token, target: body, canMove: true, conflicts: [], notice: '移動檢查完畢', ...details }
@@ -89,7 +105,7 @@ window.fetch = async (input, options) => {
   }
   if (pathname.endsWith('/sharing')) return Response.json({
     accountId, teamId: null, accessMode: '僅限指定成員', allowedMemberIds: [], memberPermissions: [],
-    staleRules: [], members: [], requests: [], guests: invite ? [{ id: 'invitation', ...invite, status: '待接受', expiresAt: null }] : [],
+    staleRules: [], members: [], requests: [], guests: invite ? [{ id: 'invitation', ...invite, status: '待接受', expiresAt: inviteExpiry }] : [],
   });
   if (pathname.endsWith('/guests') && options?.method === 'POST') {
     if (++inviteWrites === 1) return Response.json({ error: 'Internal diagnostic' }, { status: 503 });
@@ -283,6 +299,20 @@ async function run() {
   await until(() => !document.querySelector('dialog'), 'Revocation closes the project delete confirmation');
 
   mount(<TeamsPage />, '/teams');
+  await until(() => document.body.textContent?.includes('待接受的子專案') && document.body.textContent.includes('受影響的邀請'), 'Separate team and project invitations');
+  await click('接受');
+  const review = await until(() => document.querySelector('dialog')?.textContent, 'Review access loss before joining');
+  assert(review.includes('無法開啟') && review.includes('專案和白板邀請會取消') && review.includes('不會自動恢復'), 'Review cancellations, lost shares and retained removals');
+  await click('取消');
+  await until(() => !document.querySelector('dialog'), 'Dismiss team join review');
+  assert(!joinReviews.length, 'Cancelling the review preserves both offers');
+  await click('接受');
+  await click('仍要加入');
+  await until(() => !document.body.textContent?.includes('待接受的子專案') && !document.body.textContent?.includes('受影響的邀請'), 'Refresh project inbox after team acceptance');
+  assert(joinReviews[0] === 'project,board,removed,lostShare', 'Acceptance binds the reviewed consequences');
+  await click('接受');
+  await until(() => !document.body.textContent?.includes('一般邀請'), 'An unaffected team invite still takes one click');
+  assert(joinReviews[1] === '' && !document.querySelector('dialog'), 'No extra prompt for an unaffected invite');
   const teamDisclosure = await until(() => Array.from(document.querySelectorAll<HTMLButtonElement>('.team-disclosure'))
     .find(item => item.querySelector('strong')?.textContent === '團隊 101'), 'Missing overview team');
   teamDisclosure.click();
@@ -354,7 +384,11 @@ async function run() {
   await click('待接受邀請 · 1');
   await until(() => document.querySelector('.share-row')?.textContent?.includes('member@example.test'), 'Pending invite displayed');
   assert(inviteWrites === 2, 'Reload must not resubmit the invitation');
-  assert(invite?.duration === '24h' && invite?.expectedAccountId === accountId, 'Invite uses existing account and deadline');
+  assert(invite?.duration === '7d' && invite?.expectedAccountId === accountId, 'Invite uses existing account and seven-day deadline');
+  assert(document.querySelector('.share-person img.user-avatar'), 'Share rows use the member avatar');
+  inviteExpiry = new Date(Date.now() + 400).toISOString();
+  window.dispatchEvent(new Event(metadataChanged));
+  await until(() => button('待接受邀請 · 0') && !document.querySelector('.share-row'), 'An open invite list drops an expired invitation');
   await click('複製白板連結');
   await until(() => clipboard.endsWith('/workflows/test-board'), 'Copy uses canonical board URL');
   const status = () => document.getElementById('board-invite-status')?.textContent;

@@ -64,7 +64,7 @@ export default function ProjectInvitationInbox() {
     <h3>{t(language, 's26ProjectInvitationInbox')}</h3>
     {pending.map(invitation => <div className="team-toolbar" key={invitation.id}>
       <span>{invitation.projectName || t(language, 'project')} · {invitation.email} · {t(language, invitation.role === '編輯者' ? 'roleEditor' : 'roleViewer')}
-        {invitation.expiresAt ? ` · ${t(language, 'expiresAt')} ${new Date(invitation.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW')}` : ''}</span>
+        {invitation.expiresAt ? ` · ${t(language, 'expiresAt')} ${new Date(invitation.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW')}` : ' · ' + t(language, 'neverExpires')}</span>
       <button type="button" className="team-secondary" disabled={busy} onClick={() => void respond(invitation, 'accept')}>{t(language, 'accept')}</button>
       <button type="button" className="team-secondary" disabled={busy} onClick={() => confirm({
         title: t(language, 'reject'), detail: invitation.projectName || invitation.email,

@@ -2,6 +2,7 @@ import { useRef, useState } from 'react';
 import { useConfirmAction } from '../../components/ui/ConfirmAction';
 import { mutateTeam, refreshTeamData, type Team, type ProjectMemberRole } from './teamStore';
 import { useTeamManagement } from './useTeamData';
+import { useInvitationCheck } from './useInvitationCheck';
 import { getRegisteredAccountId } from '../profile/api/registrationApi';
 import { usePreferences } from '../preferences/preferences';
 import { t } from '../preferences/translations';
@@ -27,6 +28,7 @@ export default function TeamMembersEditor({ team, onAccessLost, loading, refresh
   const [tab, setTab] = useState<'members' | 'invitations'>('members');
   const [query, setQuery] = useState('');
   const [showInvite, setShowInvite] = useState(false);
+  const check = useInvitationCheck('teams', team.id, showInvite ? draft.email : '');
   const [editingId, setEditingId] = useState<string>();
   const [editingRole, setEditingRole] = useState<ProjectMemberRole>('檢視者');
   const path = `/api/teams/${encodeURIComponent(team.id)}`;
@@ -87,19 +89,20 @@ export default function TeamMembersEditor({ team, onAccessLost, loading, refresh
     </div>
     {showInvite && <form className="s26-member-invite project-member-add" aria-label={t(language, 'inviteMember')} onSubmit={event => {
       event.preventDefault();
-      if (!busy && !unconfirmed && draft.email.trim()) void invite();
+      if (!busy && !unconfirmed && check.ready) void invite();
     }}>
       <div className="team-toolbar">
-        <label className="project-member-email">{t(language, 'inviteMemberEmail')}<input className="field-control" type="email" placeholder="name@example.com" maxLength={254} value={draft.email}
+        <label className="project-member-email">{t(language, 's26EmailLabel')}<input className="field-control" type="email" placeholder="name@example.com" maxLength={254} value={draft.email}
           onChange={e => { setDraft({ ...draft, email: e.target.value }); setError(''); setNotice(undefined); }}/></label>
-        <label>{t(language, 'teamRole')}<select className="field-control" value={draft.role} onChange={e => setDraft({ ...draft, role: e.target.value as ProjectMemberRole })}>
+        <label>{t(language, 's26Role')}<select className="field-control" value={draft.role} onChange={e => setDraft({ ...draft, role: e.target.value as ProjectMemberRole })}>
           <option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option>
         </select></label>
         <label>{t(language, 'invitationDuration')}<select className="field-control" value={draft.duration} onChange={e => setDraft({ ...draft, duration: e.target.value })}>
           {[['24h','duration24h'],['3d','duration3d'],['7d','duration7d'],['30d','duration30d'],['forever','neverExpires']].map(([value,key]) => <option key={value} value={value}>{t(language, key as 'duration24h'|'duration3d'|'duration7d'|'duration30d'|'neverExpires')}</option>)}
         </select></label>
-        <button type="submit" className="team-secondary" disabled={busy || unconfirmed || !draft.email.trim()}>{t(language, 'sendInvitation')}</button>
+        <button type="submit" className="team-secondary" disabled={busy || unconfirmed || !check.ready}>{t(language, 'sendInvitation')}</button>
       </div>
+      {check.feedback}
     </form>}
     <div className="s26-toolbar">
     <div className="s26-member-tabs" role="tablist" aria-label={t(language, 'teamMemberManagement')}>
@@ -120,12 +123,12 @@ export default function TeamMembersEditor({ team, onAccessLost, loading, refresh
           disabled={busy} value={editingRole} onChange={event => setEditingRole(event.target.value as ProjectMemberRole)}>
           <option value="編輯者">{t(language, 'roleEditor')}</option><option value="檢視者">{t(language, 'roleViewer')}</option>
         </select>
-        <button type="button" className="team-secondary" disabled={busy} onClick={() => {
+        <button type="button" className="team-secondary" disabled={busy || editingRole === m.role} onClick={() => {
           void change(`${path}/members/${encodeURIComponent(m.userId!)}`, 'PATCH', { role: editingRole }).then(ok => { if (ok) setEditingId(undefined); });
         }}>{t(language, 'save')}</button>
-        <button type="button" className="team-secondary" onClick={() => setEditingId(undefined)}>{t(language, 'cancel')}</button>
+        <button type="button" className="team-secondary" disabled={busy} onClick={() => setEditingId(undefined)}>{t(language, 'cancel')}</button>
       </div> : <span className="s26-member-role">{m.rawRole === 'owner' || m.rawRole === '擁有者' || m.role === '擁有者' ? t(language, 'roleOwner') : m.rawRole === 'admin' || m.rawRole === '管理員' ? t(language, 'roleAdmin') : t(language, m.role === '編輯者' ? 'roleEditor' : 'roleViewer')}</span>}
-      {!locked(m) && <MemberActionMenu label={t(language, 'teamMoreOptions', { name: m.name ?? m.email })} disabled={busy}
+      {!locked(m) && editingId !== m.userId && <MemberActionMenu label={t(language, 'teamMoreOptions', { name: m.name ?? m.email })} disabled={busy}
         actions={[
           { label: t(language, 's26EditPermission'), onSelect: () => { setEditingId(m.userId); setEditingRole(m.role as ProjectMemberRole); } },
           { label: t(language, 's26RemoveMember'), danger: true, onSelect: () => {

@@ -2,7 +2,13 @@ import { getRegisteredAccountId } from '../../profile/api/registrationApi.ts';
 import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf.ts';
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || '/backend').replace(/\/$/, '');
 export type Member = { userId: string; name: string; email: string; avatar?: string; currentRole?: string | null };
-export type AccessRequest = Member & { id: string; permission: Permission; reason: string; createdAt: string };
+export type AccessRequest = Member & {
+  id: string;
+  permission: Permission;
+  reason: string;
+  createdAt: string;
+  projectAccessRequired?: boolean;
+};
 export type Permission = '檢視者' | '編輯者';
 export type BoardInviteDuration = '24h' | '3d' | '7d' | '30d' | 'forever';
 export type BoardSharing = {
@@ -108,12 +114,13 @@ export async function updateBoardGuest(
   invitationId: string,
   permission: Permission,
   expected: string,
-  expectedStatus?: string,
+  expectedStatus: string,
+  expectedRole: Permission,
 ) {
   await request(
     path(id, 'guests') + '/' + encodeURIComponent(invitationId),
     'PUT',
-    { permission, expectedStatus },
+    { permission, expectedStatus, expectedRole },
     expected,
   );
 }
@@ -121,12 +128,13 @@ export async function revokeBoardGuest(
   id: string,
   invitationId: string,
   expected: string,
-  expectedStatus?: string,
+  expectedStatus: string,
+  expectedRole: Permission,
 ) {
   await request(
     path(id, 'guests') + '/' + encodeURIComponent(invitationId),
     'DELETE',
-    { expectedStatus },
+    { expectedStatus, expectedRole },
     expected,
   );
 }
@@ -161,7 +169,7 @@ export async function respondBoardGuestInvitation(
 }
 
 export const myRequest = (id: string, account: string) =>
-  request<{ request: { id: string; permission: Permission } | null; invitationId: string | null }>(
+  request<{ request: { id: string; permission: Permission } | null; invitationId: string | null; projectAccessRequired?: boolean }>(
     path(id, 'access-requests'),
     'GET',
     {},

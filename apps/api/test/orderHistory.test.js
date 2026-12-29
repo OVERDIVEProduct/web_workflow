@@ -6,6 +6,7 @@ import { createPaymentHandler } from '../src/payments/routes.js';
 import { MysqlPaymentStore } from '../src/payments/store.js';
 import { orderListQuery } from '../src/payments/orders.js';
 import { PaymentMemoryStore } from './helpers/paymentMemoryStore.js';
+import { matchingProductIds } from '../src/payments/productSearch.js';
 
 async function fixture(t, enabled = true) {
   const store = new PaymentMemoryStore();
@@ -94,4 +95,53 @@ test('MySQL 清單查詢綁定帳號、環境與搜尋，LIKE 萬用字元不擴
     assert.equal(values[3], "%50=%=_==' OR 1==1%"); assert.equal(values[4], values[3]);
   }
   assert.match(calls[1].sql, /ORDER BY o.created_at DESC, o.id DESC LIMIT 10 OFFSET 20/);
+});
+
+test('商品中英文全名、片段與大小寫可對應，空搜尋不展開全部商品', () => {
+  const cases = [
+    ['template-mind-map', '心智圖', '心智', 'Mind Map', 'mInD'],
+    ['template-learning-map', '學習地圖', '學習', 'Learning Map', 'lEaRn'],
+    ['template-journey-map', '使用者旅程圖', '旅程', 'User Journey Map', 'jOuRnEy'],
+    ['test-product-001', '綠界串接測試商品', '串接測試', 'ECPay test product', 'eCpAy'],
+  ];
+  for (const [id, ...names] of cases) for (const name of names) assert.ok(matchingProductIds(name).includes(id), name);
+  assert.deepEqual(matchingProductIds('MAP'), cases.slice(0, 3).map(item => item[0]));
+  assert.deepEqual(matchingProductIds(''), []);
+  assert.deepEqual(matchingProductIds('不存在'), []);
+});
+
+test('英文搜尋結合付款狀態、帳號、環境、分頁及歷史名稱', async t => {
+  const { get, store } = await fixture(t);
+  const query = value => `?q=${encodeURIComponent(value)}`;
+  const result = await (await get(query('mAp'))).json();
+  assert.equal(result.total, 22); assert.equal(result.totalPages, 3); assert.equal(result.orders.length, 10);
+  const last = await (await get(query('MAP') + '&page=99')).json();
+  assert.equal(last.page, 3); assert.equal(last.orders.length, 2);
+  const paid = await (await get(query('mind') + '&status=paid')).json();
+  assert.equal(paid.total, 11); assert.ok(paid.orders.every(order => order.status === 'paid'));
+  assert.equal((await (await get(query('mind') + '&status=pending_payment')).json()).total, 0);
+  assert.equal((await get(query('mind'), null)).status, 401);
+  assert.equal((await (await get(query('mind'), 'test=other')).json()).total, 0);
+  const historic = { id: randomUUID(), userId: 'buyer', environment: 'stage', status: 'payment_failed', totalAmount: 100, currency: 'TWD',
+    item: { productId: 'old-product', name: '舊商品 50%_=', unitPrice: 100, quantity: 1 } };
+  await store.insertOrder(historic, randomUUID());
+  assert.equal((await (await get(query('舊商品'))).json()).total, 1);
+  assert.equal((await (await get(query('50%_='))).json()).total, 1);
+  assert.equal((await (await get(query(historic.id))).json()).total, 1);
+  assert.equal((await (await get(query('不存在'))).json()).total, 0);
+  assert.equal((await (await get('?q=%20%20')).json()).total, 23);
+});
+
+test('SQL 將多個商品 ID 參數化且與原始名稱及權限條件正確組合', async () => {
+  const calls = [];
+  const store = new MysqlPaymentStore({ execute: async (sql, values) => {
+    calls.push({ sql, values: [...values] }); return [calls.length === 1 ? [{ total: 11 }] : []];
+  } });
+  const result = await store.listOrders('buyer', 'stage', { page: 2, pageSize: 10, status: 'paid', search: 'map' });
+  assert.equal(result.total, 11); assert.equal(result.totalPages, 2);
+  for (const { sql, values } of calls) {
+    assert.match(sql, /o\.user_account_id = \? AND o\.environment = \? AND o\.status = \? AND \(o\.id LIKE \? ESCAPE '=' OR i\.product_name LIKE \? ESCAPE '=' OR i\.product_id IN \(\?, \?, \?\)\)/);
+    assert.deepEqual(values, ['buyer', 'stage', 'paid', '%map%', '%map%', 'template-mind-map', 'template-learning-map', 'template-journey-map']);
+  }
+  assert.match(calls[1].sql, /LIMIT 10 OFFSET 10/);
 });

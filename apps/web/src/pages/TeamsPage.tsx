@@ -19,9 +19,51 @@ import { t } from '../features/preferences/translations';
 type Dialog = { kind: 'team' | 'project' } | { kind: 'editTeam' | 'deleteTeam'; team: Team } | { kind: 'deleteProject'; project: Project };
 const normalizeEmail = (email: string | undefined) => email?.trim().toLocaleLowerCase() ?? '';
 
+function TeamInvitationRow({ invitation, busy, respond }: {
+  invitation: TeamInvitation;
+  busy: boolean;
+  respond: (item: TeamInvitation, action: 'accept' | 'reject') => void;
+}) {
+  const { language } = usePreferences();
+  const { confirm, confirmation } = useConfirmAction();
+  const impact = invitation.joinImpact?.split(',') ?? [];
+  const projects = impact.includes('project');
+  const boards = impact.includes('board');
+  const lostShare = impact.includes('lostShare');
+  const warning = [
+    lostShare && t(language, 's26JoinLostShare'),
+    (projects || boards) && t(language, projects && boards ? 's26JoinBothInvites' : projects ? 's26JoinProjectInvites' : 's26JoinBoardInvites'),
+    impact.includes('removed') && t(language, 's26JoinRemoved'),
+  ].filter(Boolean).join(' ');
+  const description = [
+    invitation.teamName,
+    t(language, invitation.role === '編輯者' ? 'roleEditor' : 'roleViewer'),
+    invitation.expiresAt ? new Date(invitation.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') : t(language, 'neverExpires'),
+  ].join(' · ');
+  function accept() {
+    if (!projects && !boards && !lostShare) return respond(invitation, 'accept');
+    confirm({
+      title: t(language, 's26JoinConfirm'), detail: description + ' · ' + warning,
+      label: t(language, 's26JoinAnyway'), execute: () => respond(invitation, 'accept'),
+    });
+  }
+  return <div>
+    {confirmation}
+    <div className="team-toolbar">
+      <span>{description}</span>
+      <button className="team-secondary" disabled={busy} onClick={accept}>{t(language, 'accept')}</button>
+      <button className="team-secondary" disabled={busy} onClick={() => confirm({
+        title: t(language, 'reject'), detail: invitation.teamName + ' · ' + invitation.email,
+        label: t(language, 'reject'), execute: () => respond(invitation, 'reject'),
+      })}>{t(language, 'reject')}</button>
+    </div>
+    {warning && <p className="notice">{warning}</p>}
+  </div>;
+}
+
 export default function TeamsPage() {
   const { language } = usePreferences();
-  const {confirm,confirmation}=useConfirmAction();
+  const [projectInboxRevision, setProjectInboxRevision] = useState(0);
   const location = useLocation();
   const routeState = (location.state as TeamRouteState | null)?.teamOverview;
   const {data,loading,ready,error}=useTeamData();
@@ -39,6 +81,7 @@ export default function TeamsPage() {
   const [owner, setOwner] = useState(() => routeState?.owner ?? '');
   const [list, setList] = useState(() => routeState?.list ?? true);
   const [inviteEmails, setInviteEmails] = useState<string[]>([]);
+  const [pendingEmail, setPendingEmail] = useState('');
   const [selectedProjectTeam,setSelectedProjectTeam]=useState('');
   const [selectedOwner,setSelectedOwner]=useState('');
   const [params] = useSearchParams();
@@ -100,7 +143,13 @@ export default function TeamsPage() {
     setInviteBusy(true);
     const operation = action === 'accept' ? 'accept' : 'decline';
     try {
-      await mutateTeam(`/api/team-invitations/${encodeURIComponent(invitation.id)}/${action}`,'POST',{expectedRole:invitation.role});
+      await mutateTeam(`/api/team-invitations/${encodeURIComponent(invitation.id)}/${action}`,'POST',{
+        expectedRole: invitation.role,
+        expectedJoinImpact: action === 'accept' ? invitation.joinImpact : undefined,
+      });
+      if (action === 'accept' && invitation.joinImpact?.split(',').includes('project')) {
+        setProjectInboxRevision(value => value + 1);
+      }
       setInvitationNotice(sharingSuccess(operation, language));
     } catch (issue) {
       const { status, code } = issue as { status?: number; code?: string };
@@ -115,13 +164,17 @@ export default function TeamsPage() {
     }
   }
   return <div className="page-container">
-    <PageTitle title={t(language, 'teamManagement')} subtitle={t(language, 'manageTeamsProjects')} actions={<div className="team-toolbar"><button className="team-secondary" onClick={() => {setSelectedProjectTeam('');setSelectedOwner('');setDialog({ kind: 'project' });}}>{t(language, 'addProject')}</button><button className="primary-button" onClick={() => { setInviteEmails([]); setDialog({ kind: 'team' }); }}>{t(language, 'addTeam')}</button></div>} />
+    <PageTitle title={t(language, 'teamManagement')} subtitle={t(language, 'manageTeamsProjects')} actions={<div className="team-toolbar"><button className="team-secondary" onClick={() => {setSelectedProjectTeam('');setSelectedOwner('');setDialog({ kind: 'project' });}}>{t(language, 'addProject')}</button><button className="primary-button" onClick={() => { setInviteEmails([]); setPendingEmail(''); setDialog({ kind: 'team' }); }}>{t(language, 'addTeam')}</button></div>} />
     <p className="notice team-preview-note">{t(language, 'teamProjectServerNotice')}</p>
     {loading&&!ready&&<p role="status" className="notice">{t(language, 'loadingTeams')}</p>}
     {error&&<p role="alert" className="notice">{t(language, 'teamQueryFailed')} <button type="button" className="team-secondary" disabled={loading} onClick={()=>void refreshTeamData(true)}>{t(language, 'retry')}</button></p>}
-    {confirmation}{inviteError&&<p role="alert">{inviteError}</p>}
-    {invitationNotice&&<p role="status">{invitationNotice}</p>}{!!pendingInvitations.length&&<section className="panel"><h3>{t(language, 'teamInvitations')}</h3>{pendingInvitations.map(i=><div className="team-toolbar" key={i.id}><span>{i.teamName} · {t(language, i.role === '編輯者' ? 'roleEditor' : 'roleViewer')} · {i.expiresAt ? new Date(i.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') : t(language, 'neverExpires')}</span><button className="team-secondary" disabled={inviteBusy} onClick={()=>void respond(i,'accept')}>{t(language, 'accept')}</button><button className="team-secondary" disabled={inviteBusy} onClick={()=>confirm({title:t(language,'reject'),detail:i.teamName+' · '+i.email,label:t(language,'reject'),execute:()=>void respond(i,'reject')})}>{t(language, 'reject')}</button></div>)}</section>}
-    <ProjectInvitationInbox key={getRegisteredAccountId()} />
+    {inviteError&&<p role="alert">{inviteError}</p>}
+    {invitationNotice&&<p role="status">{invitationNotice}</p>}
+    {!!pendingInvitations.length && <section className="panel">
+      <h3>{t(language, 'teamInvitations')}</h3>
+      {pendingInvitations.map(i => <TeamInvitationRow key={`${i.id}/${i.role}/${i.joinImpact}`} invitation={i} busy={inviteBusy} respond={respond} />)}
+    </section>}
+    <ProjectInvitationInbox key={`${getRegisteredAccountId()}/${projectInboxRevision}`} />
     <section aria-label={t(language, 'teamsAndProjects')}>
       <div className="team-toolbar team-filters">
         <select className="field-control" aria-label={t(language, 'selectTeam')} value={teamId} onChange={event => setTeamId(event.target.value)}>
@@ -204,16 +257,16 @@ export default function TeamsPage() {
         })()}
       </ul> : <p className="panel">{t(language, 'noTeamsMatch')}</p>}
     </section>
-    {dialog && !deletionDenied && <TeamDialog title={t(language, dialog.kind === 'team' ? 'createTeam' : dialog.kind === 'project' ? 'createProject' : dialog.kind === 'editTeam' ? 'renameTeam' : dialog.kind === 'deleteTeam' ? 'deleteTeam' : 'deleteProject')} action={t(language, dialog.kind.startsWith('delete') ? 'confirmDelete' : dialog.kind === 'team' || dialog.kind === 'project' ? 'create' : 'save')} danger={dialog.kind.startsWith('delete')} disabled={dialog.kind === 'project' && !data.teams.length} onClose={() => setDialog(null)} onSubmit={save}>
+    {dialog && !deletionDenied && <TeamDialog title={t(language, dialog.kind === 'team' ? 'createTeam' : dialog.kind === 'project' ? 'createProject' : dialog.kind === 'editTeam' ? 'renameTeam' : dialog.kind === 'deleteTeam' ? 'deleteTeam' : 'deleteProject')} action={t(language, dialog.kind.startsWith('delete') ? 'confirmDelete' : dialog.kind === 'team' || dialog.kind === 'project' ? 'create' : 'save')} danger={dialog.kind.startsWith('delete')} disabled={(dialog.kind === 'project' && !data.teams.length) || (dialog.kind === 'team' && Boolean(pendingEmail.trim()))} onClose={() => setDialog(null)} onSubmit={save}>
       {dialog.kind === 'deleteTeam' ? <p>{t(language, 'deleteTeamPrompt', { name: dialog.team.name })}</p> : dialog.kind === 'deleteProject' ? <p>{t(language, 'deleteNamedProjectPrompt', { name: dialog.project.name })}</p> : <>
         {dialog.kind === 'project' && <label>{t(language, 'teamName')}<select className="field-control" name="teamId" required value={selectedProjectTeam} onChange={e=>{setSelectedProjectTeam(e.target.value);setSelectedOwner('');}}><option value="" disabled>{t(language, 'selectTeam')}</option>{data.teams.map(team => <option key={team.id} value={team.id}>{team.name}</option>)}</select></label>}
         {dialog.kind === 'project' && <label>{t(language, 'projectOwnerOptional')}<select className="field-control" name="ownerEmail" value={selectedOwner} onChange={e=>setSelectedOwner(e.target.value)}><option value="">{t(language, 'inheritTeamManagementDefault')}</option>{(data.teams.find(t=>t.id===selectedProjectTeam)?.members??[]).map(member => <option key={member.userId??member.email} value={member.email}>{member.name || member.email}</option>)}</select></label>}
         <label>{t(language, dialog.kind === 'team' || dialog.kind === 'editTeam' ? 'teamName' : 'projectName')}<input className="field-control" name="name" required maxLength={80} defaultValue={dialog.kind === 'editTeam' ? dialog.team.name : ''}/></label>
         {dialog.kind === 'team' && <section className="team-create-invites" aria-label={t(language, 'addTeamMembers')}>
           <h3>{t(language, 'addTeamMembers')}</h3><p className="notice">{t(language, 'teamInvitationNotice')}</p>
-          <label>{t(language, 'teamRole')}<select className="field-control" name="inviteRole" defaultValue="檢視者"><option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option></select></label>
+          <label>{t(language, 's26Role')}<select className="field-control" name="inviteRole" defaultValue="檢視者"><option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option></select></label>
           <label>{t(language, 'invitationDuration')}<select className="field-control" name="duration" defaultValue="7d">{[['24h','duration24h'],['3d','duration3d'],['7d','duration7d'],['30d','duration30d'],['forever','neverExpires']].map(([value,key])=><option key={value} value={value}>{t(language, key as 'duration24h'|'duration3d'|'duration7d'|'duration30d'|'neverExpires')}</option>)}</select></label>
-          <MemberQueue emails={inviteEmails} setEmails={setInviteEmails} addLabel={t(language, 'addMember')} />
+          <MemberQueue address={pendingEmail} setAddress={setPendingEmail} emails={inviteEmails} setEmails={setInviteEmails} addLabel={t(language, 'addMember')} />
         </section>}
         {dialog.kind === 'project' && <label>{t(language, 'projectDescriptionOptional')}<textarea className="field-control team-textarea" name="description" maxLength={400}/></label>}
       </>}

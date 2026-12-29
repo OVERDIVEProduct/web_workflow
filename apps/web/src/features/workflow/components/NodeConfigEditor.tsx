@@ -43,7 +43,6 @@ export type ConfigChange = { key: string; expected: unknown; value: unknown };
 export default function NodeConfigEditor({
   node,
   beforeLock,
-  lockControl,
   readOnly = false,
   onChange,
   onNodeLabelChange,
@@ -72,7 +71,6 @@ export default function NodeConfigEditor({
 }: {
   node: WorkflowNode;
   readOnly?: boolean;
-  lockControl?: React.ReactNode;
   beforeLock?: Ref<() => boolean>;
   onChange: (changes: ConfigChange[], defaults: Config) => Config;
   onNodeLabelChange: (label: string) => void;
@@ -395,7 +393,6 @@ const inputViewKey = JSON.stringify([
           language === "zh-TW" ? `${title} 設定` : `${title} settings`
         }
       >
-        {lockControl}
         <div className="nce-shell">
           <header className="nce-top">
             <button

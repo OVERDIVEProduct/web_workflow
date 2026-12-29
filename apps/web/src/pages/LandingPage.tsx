@@ -1,9 +1,8 @@
 import { Link } from 'react-router';
-import { type ReactNode, useEffect, useLayoutEffect, useRef } from 'react';
+import { type ReactNode, useLayoutEffect, useRef } from 'react';
 import { ROUTES } from '../app/routes';
 import BrandLogo from '../components/ui/BrandLogo';
-import AccountMenu from '../components/layout/AccountMenu';
-import { loadCurrentAccount } from '../features/profile/api/registrationApi';
+import PublicNavbar from '../components/landing/PublicNavbar';
 import { useAccountSession } from '../features/profile/accountSessionStore';
 import HeroAnimation from '../components/landing/HeroAnimation';
 import ProductFeatures from '../components/landing/ProductFeatures';
@@ -20,22 +19,10 @@ function ActionSlot({ labels, children }: { labels: string[]; children?: ReactNo
   </div>;
 }
 
-// Revalidation preserves confirmed UI; API responses publish to the shared store.
-const refresh = () => { void loadCurrentAccount().catch(() => { /* The store exposes unavailable and retry. */ }); };
-
 export default function LandingPage() {
   const { language } = usePreferences();
   const auth = useAccountSession();
   const confirmed = auth.status === 'member' || auth.status === 'guest';
-  useEffect(() => {
-    refresh();
-    const onVisible = () => { if (document.visibilityState === 'visible') refresh(); };
-    document.addEventListener('visibilitychange', onVisible);
-    return () => {
-      document.removeEventListener('visibilitychange', onVisible);
-    };
-  }, []);
-
   const navbar = useRef<HTMLElement>(null);
   const brandSlot = useRef<HTMLDivElement>(null);
   const heroBrand = useRef<HTMLDivElement>(null);
@@ -72,6 +59,11 @@ export default function LandingPage() {
     };
     const onScroll = () => { if (!frame) frame = requestAnimationFrame(render); };
     measure();
+    // A direct /#section visit can arrive before React has mounted its target.
+    const sectionId = window.location.hash.slice(1);
+    if (['features', 'templates', 'faq'].includes(sectionId)) {
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'instant', block: 'start' });
+    }
     const observer = new ResizeObserver(measure);
     observer.observe(header);
     observer.observe(source);
@@ -90,24 +82,7 @@ export default function LandingPage() {
     };
   }, []);
   return <div className="public-site" id="top" tabIndex={-1}>
-    <header className="public-navbar" ref={navbar}>
-      <div className="public-brand-slot" ref={brandSlot}>
-      <Link className="brand" to={ROUTES.home} aria-label="OVERDRIVE 官網首頁">
-        <span className="public-brand-full"><BrandLogo /></span>
-        <span className="public-brand-compact"><BrandLogo compact /></span>
-      </Link>
-      </div>
-      <nav aria-label="官網導覽">
-        <a href="#features">產品特色</a><a href="#templates">白板範本</a><a href="#faq">常見問題</a>
-      </nav>
-      <div className="team-toolbar public-auth-actions">
-        {auth.status === 'loading' && <span className="public-auth-loading" role="status" aria-label={t(language, 'landingCheckingAuth')}>{t(language, 'landingLoading')}</span>}
-        {auth.status === 'unavailable' && <AccountMenu unavailable onRetry={() => void refresh()} />}
-        {auth.status === 'guest' && <><Link className="team-secondary public-auth-login" to={ROUTES.login}>{t(language, 'landingLogin')}</Link>
-          <Link className="button-link public-auth-register" to={ROUTES.register}>{t(language, 'landingRegister')}</Link></>}
-        {auth.status === 'member' && <AccountMenu account={auth.profile} onSignedOut={() => { /* Logout already updates the shared session. */ }} />}
-      </div>
-    </header>
+    <PublicNavbar navbarRef={navbar} brandSlotRef={brandSlot} />
     <main>
       <section className="public-hero">
         <div className="public-hero-content">
