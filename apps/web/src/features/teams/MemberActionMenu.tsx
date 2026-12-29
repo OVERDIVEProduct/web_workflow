@@ -25,6 +25,7 @@ export function InvitationActions({ email, role, disabled, onSave, onRevoke }: {
   const { language } = usePreferences();
   const [draft, setDraft] = useState<ProjectMemberRole>();
   if (draft) return <div className="s26-member-edit">
+    <small>{t(language, 's26KeepDeadline')}</small>
     <select className="field-control" aria-label={t(language, 's26EditInvitation') + ' · ' + email}
       disabled={disabled} value={draft} onChange={e => setDraft(e.target.value as ProjectMemberRole)}>
       <option value="編輯者">{t(language, 'roleEditor')}</option>

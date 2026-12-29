@@ -200,6 +200,7 @@
 .board-dialog:is(.s26-team-dialog, .board-sharing-dialog) { width: min(792px, calc(100% - 24px)); border-radius: 14px; padding: clamp(14px, 3vw, 24px); }
 .s26-team-dialog .team-form, .project-member-page-form { min-width: 0; grid-template-columns: minmax(0, 1fr); gap: 14px; }
 .s26-team-dialog .team-form { max-width: none; }
+.s26-removed-link { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding-block: 12px; font-size: 14px; color: var(--text-secondary); }
 .s26-intro, .s26-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; }
 .s26-intro .notice { flex: 1 1 200px; margin: 0; font-size: 14px; line-height: 1.6; }
 .s26-intro [data-s26-invite] { flex: none; margin-left: auto; }

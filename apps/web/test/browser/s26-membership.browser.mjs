@@ -116,8 +116,11 @@ runBoardTest('S26 成員繼承、專案邀請、兩個分享入口與即時撤�
   await change(board + '/sharing', 'PUT', () => dialog.getByRole('dialog').getByRole('button', { name: '移除成員', exact: true }).click());
   await denied(bob);
   await bob.call(project);
-  await dialog.getByRole('tab').last().click();
-  await change(board + '/sharing', 'PUT', () => menu(row, 0));
+  await dialog.getByRole('button', { name: '查看與恢復' }).click();
+  await menu(row, 0);
+  await expect(dialog.getByRole('dialog')).toContainText('檢視者');
+  await denied(bob);
+  await change(board + '/sharing', 'PUT', () => dialog.getByRole('dialog').getByRole('button', { name: '恢復成員' }).click());
   assert.equal(await role(bob), 'viewer');
   const connected = bob.page.waitForEvent('websocket', { predicate: ws => ws.url().includes('/collab/') && ws.url().includes(boardId) });
   await bob.page.goto(boardUrl);
@@ -133,8 +136,10 @@ runBoardTest('S26 成員繼承、專案邀請、兩個分享入口與即時撤�
   assert.equal(await role(carol), 'guest-viewer');
   await owner.call(board + '/guests', 'POST', { email: bob.email, permission: editor }, [409]);
   await page.goto(membersPage);
-  await page.getByRole('tab').last().click();
+  await page.getByRole('button', { name: '查看與恢復' }).click();
   await menu(member, 0);
+  await page.getByRole('dialog').getByRole('button', { name: '恢復成員' }).click();
+  await denied(bob);
   await save();
   assert.equal(await role(bob), 'editor');
 

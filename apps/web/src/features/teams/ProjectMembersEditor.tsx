@@ -6,7 +6,7 @@ import { getRegisteredAccountId } from '../profile/api/registrationApi';
 import { usePreferences } from '../preferences/preferences';
 import { t } from '../preferences/translations';
 import MemberActionMenu, { InvitationActions } from './MemberActionMenu';
-import MemberGroup from './MemberGroup';
+import MemberGroup, { RemovedMembersLink } from './MemberGroup';
 import { memberSnapshot, projectMemberChanges, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
 import { getProjectInvitations, mutateProject, type Project, type ProjectInvitation, type ProjectMemberRole, type Team } from './teamStore';
 
@@ -228,7 +228,6 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
     <div className="s26-member-tabs" role="tablist" aria-label={t(language, 'projectMemberManagement')}>
       <button type="button" role="tab" aria-selected={tab === 'members'} onClick={() => {setQuery('');setTab('members');}}>{t(language, 's26MemberTab')} · {displayedMembers.length}</button>
       <button type="button" role="tab" aria-selected={tab === 'invitations'} onClick={() => {setQuery('');setTab('invitations');}}>{t(language, 'pendingInvitations')} · {pendingInvitations.length}</button>
-      {(removedMembers.length > 0 || tab === 'removed') && <button type="button" role="tab" aria-selected={tab === 'removed'} onClick={() => {setQuery('');setTab('removed');}}>{t(language, 's26RemovedMembers')} · {removedMembers.length}</button>}
     </div>
     <input className="field-control s26-member-search" type="search" value={query}
       aria-label={t(language, 's26SearchMembers')} placeholder={t(language, 's26SearchMembers')}
@@ -259,6 +258,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       </li>)}</ul>
       </MemberGroup>)}
       {!visible.length && <p className="notice">{t(language, query.trim() ? 's26NoMatches' : 'noDedicatedProjectMembers')}</p>}
+      <RemovedMembersLink count={removedMembers.length} scope="project" onOpen={() => {setQuery('');setTab('removed');}} />
     </section>}
     {tab === 'invitations' && <section className="project-member-manager" aria-label={t(language, 'pendingInvitations')}>
       {pendingInvitations.filter(matches).length ? <ul className="project-member-list s26-member-list">{pendingInvitations.filter(matches).map(invitation => <li key={invitation.id}>
@@ -274,6 +274,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       {invitationsFailed && <p role="alert">{t(language, 's26ProjectInvitationsLoadFailed')} <button type="button" className="team-secondary" onClick={() => void refreshInvitations()}>{t(language, 'retry')}</button></p>}
     </section>}
     {tab === 'removed' && <section className="project-member-manager" aria-label={t(language, 's26RemovedMembers')}>
+      <h3>{t(language, 's26RemovedMembers')} · {removedMembers.length}</h3>
       {removedMembers.filter(matches).length ? <ul className="project-member-list s26-member-list">{removedMembers.filter(matches).map(member => <li key={member.userId ?? member.email}>
         <UserAvatar className="team-avatar" kind="member" identity={member.userId || member.email} width={36} height={36} alt="" />
         <span className="project-member-identity"><strong>{member.name || member.email}</strong><small>{member.email}</small><small>{t(language, 's26RemovedFromProject')}</small></span>
@@ -281,7 +282,12 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
         <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={busy} actions={member.source === 'team' && memberByEmail.has(member.email.toLowerCase())
           ? project.privacy === 'Private'
             ? [{ label: t(language, 'addMember'), onSelect: () => { setEmail(member.email); setShowInvite(true); setQuery(''); setTab('members'); } }]
-            : [{ label: t(language, 's26RestoreTeamRole'), onSelect: () => updateMember(member, 'inherit') }]
+            : [{ label: t(language, 's26RestoreTeamRole'), onSelect: () => confirm({
+              title: t(language, 's26RestoreMember'),
+              detail: `${project.name} · ${member.email} — ${t(language, 's26RestoreProjectHint')}`,
+              label: t(language, 's26RestoreMember'),
+              execute: () => { updateMember(member, 'inherit'); setQuery(''); setTab('members'); },
+            }) }]
           : [{ label: t(language, 's26Reinvite'), onSelect: () => { setEmail(member.email); setShowInvite(true); setQuery(''); setTab('members'); } }]} />
       </li>)}</ul> : <p className="notice">{t(language, 's26NoRemovedMembers')}</p>}
     </section>}

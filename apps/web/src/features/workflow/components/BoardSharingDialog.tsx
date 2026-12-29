@@ -22,7 +22,7 @@ import { usePreferences } from '../../preferences/preferences';
 import { t } from '../../preferences/translations';
 import { useConfirmAction } from '../../../components/ui/ConfirmAction';
 import MemberActionMenu, { InvitationActions } from '../../teams/MemberActionMenu';
-import MemberGroup from '../../teams/MemberGroup';
+import MemberGroup, { RemovedMembersLink } from '../../teams/MemberGroup';
 import './sharing.css';
 
 function Person({ person, detail }: { person: Member; detail?: string }) {
@@ -425,7 +425,6 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
             <button type="button" role="tab" aria-selected={tab === 'members'} onClick={() => {setQuery('');setTab('members');}}>{t(language, 's26MemberTab')} · {activeMembers.length + accepted.length}</button>
             <button type="button" role="tab" aria-selected={tab === 'invitations'} onClick={() => {setQuery('');setTab('invitations');}}>{t(language, 'pendingInvitations')} · {waiting.length}</button>
             <button type="button" role="tab" aria-selected={tab === 'requests'} onClick={() => {setQuery('');setTab('requests');}}>{t(language, 's26AccessRequests')} · {sharing.requests.length}</button>
-            {(removedMembers.length > 0 || tab === 'removed') && <button type="button" role="tab" aria-selected={tab === 'removed'} onClick={() => {setQuery('');setTab('removed');}}>{t(language, 's26RemovedMembers')} · {removedMembers.length}</button>}
           </div>
           <input className="field-control s26-member-search" type="search" value={query}
             aria-label={t(language, 's26SearchMembers')} placeholder={t(language, 's26SearchMembers')}
@@ -544,13 +543,20 @@ function SharingSettings({ boardId, boardName: initialName, reviewRequestId, onC
           {!filteredMembers.length && !visibleGuests.length && (
             <p className="notice">{t(language, query.trim() ? 's26NoMatches' : 'noAuthorizedMembers')}</p>
           )}
+          <RemovedMembersLink count={removedMembers.length} scope="board" onOpen={() => {setQuery('');setTab('removed');}} />
           </div>}
           {tab === 'removed' && <div className="s26-share-list">
+            <h3>{t(language, 's26RemovedMembers')} · {removedMembers.length}</h3>
             {removedMembers.filter(matching).length ? removedMembers.filter(matching).map(m => <div className="share-row" key={m.userId}>
               <Person person={m} detail={t(language, 's26RemovedFromBoard')} />
               <span className="s26-member-role">{t(language, 's26RemovedMembers')}</span>
               <MemberActionMenu label={t(language, 'teamMoreOptions', { name: m.name || m.email })} disabled={busy}
-                actions={[{ label: t(language, 's26RestoreParentRole'), onSelect: () => void run(() => saveRule(m.userId, restricted, undefined), 'update') }]} />
+                actions={[{ label: t(language, 's26RestoreParentRole'), onSelect: () => verify(
+                  t(language, 's26RestoreMember'),
+                  m.email + ' — ' + t(language, 's26RestoreBoardHint', { source: t(language, sharing.projectId ? 'project' : 'team'), role: upperRoleLabel(m.role) }),
+                  t(language, 's26RestoreMember'),
+                  async () => { await saveRule(m.userId, restricted, undefined); setQuery(''); setTab('members'); }, 'update',
+                ) }]} />
             </div>) : <p className="notice">{t(language, 's26NoRemovedMembers')}</p>}
           </div>}
           {tab === 'invitations' && <div className="s26-share-list">

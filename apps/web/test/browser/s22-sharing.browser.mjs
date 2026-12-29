@@ -735,12 +735,13 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   assert.equal(await review.count(), 0);
   await reviewer.close();
   console.log('PASS private review denial and revoked reviewer cannot read the review area');
-  await dialog.getByRole('tab', { name: /已移除/ }).click();
+  await btn(dialog, '查看與恢復').click();
   const removedMember = dialog.locator('.share-row').filter({ hasText: B.email });
   await expect(removedMember.locator('.s26-member-role')).toHaveText('已移除');
   assert.equal(await removedMember.getByRole('combobox').count(), 0);
   await role(B);
   await memberAction(removedMember, '恢復沿用上層權限');
+  await btn(dialog.getByRole('dialog'), '恢復成員').click();
   await dialog.getByRole('tab').first().click();
   await member.waitFor();
   assert.equal(await box.isChecked(), true);

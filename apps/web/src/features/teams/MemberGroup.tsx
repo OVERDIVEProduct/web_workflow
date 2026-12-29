@@ -5,6 +5,17 @@ import { t } from '../preferences/translations';
 type GroupKind = 'team' | 'outside' | 'personal';
 const titles = { team: 's26TeamSource', outside: 's26Outside', personal: 's26Personal' } as const;
 
+export function RemovedMembersLink({ count, scope, onOpen }: {
+  count: number; scope: 'board' | 'project'; onOpen: () => void;
+}) {
+  const { language } = usePreferences();
+  if (!count) return null;
+  return <div className="s26-removed-link">
+    <span>{t(language, scope === 'board' ? 's26RemovedBoardCount' : 's26RemovedProjectCount', { count })}</span>
+    <button type="button" className="team-secondary" onClick={onOpen}>{t(language, 's26ViewRemoved')}</button>
+  </div>;
+}
+
 // Filter first, then render only the visible groups. Search never changes the user's fold preference.
 export default function MemberGroup({ kind, count, query, standalone = false, children }: {
   kind: GroupKind;
