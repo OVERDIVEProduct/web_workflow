@@ -49,6 +49,10 @@ function fixture({scope='personal',verified=true,recipientRole=null,unknown=fals
     if(sql==='SELECT 1 FROM user_accounts WHERE email=? LIMIT 1')return read(accounts.some(x=>x.email===a[0])?[{1:1}]:[]);
     if(sql.startsWith('SELECT id,email FROM user_accounts')){assert.match(sql,/WHERE email=\? LIMIT 2 FOR UPDATE/);const m=accounts.filter(x=>x.email===a[0]);return read(unknown?[]:ambiguous?[...m,...m]:m);}
     if(sql.startsWith('SELECT u.id,u.email,')){assert.match(sql,/attempts<5/);assert.match(sql,/LOWER\(v.email\)=LOWER\(u.email\)/);return read(accounts.filter(x=>x.id===a[0]));}
+    if(sql.startsWith('SELECT role FROM board_members')){
+      assert.match(sql,/FOR UPDATE/);
+      return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&g.source_invitation_id===a[2]&&active(g)));
+    }
     if(sql.startsWith('SELECT 1 FROM board_members'))return read(state.grants.filter(g=>g.board_id===a[0]&&g.user_id===a[1]&&active(g)));
     if(sql.startsWith('SELECT 1 FROM board_invitations'))return read(state.invites.filter(i=>i.board_id===a[0]&&i.invited_user_id===a[1]&&live(i)));
     if(sql.startsWith('SELECT board_id FROM board_invitations'))return read(state.invites.filter(i=>i.id===a[0]&&i.invited_user_id===a[1]));
@@ -154,8 +158,25 @@ test('S22 HTTP replaces member search with a rate-limited status response and ne
     assert.deepEqual(f.writes,[]);
   }finally{await new Promise(r=>server.close(r));}
 });
-test('S08 five invite durations; default 24h and forever NULL, no invalid option',async()=>{
-  for(const [value,days] of [[undefined,1],['24h',1],['3d',3],['7d',7],['30d',30],['forever',null]]){
+test('stale role edits and removals cannot overwrite a pending or accepted board invitation', async () => {
+  const f = fixture();
+  const { id } = await f.repo.invite(owner, boardId, inviteInput);
+  const change = (status, expected, next) => f.repo.change(owner, boardId, id, next, !next, status, expected);
+  await change('待接受', '檢視者', '編輯者');
+  await assert.rejects(change('待接受', '檢視者'), { status: 409 });
+  await f.repo.respond(recipient, id, true, '編輯者');
+  await change('已接受', '編輯者', '檢視者');
+  for (const next of [undefined, '編輯者']) {
+    await assert.rejects(change('已接受', '編輯者', next), { status: 409 });
+    assert.equal(f.state.grants[0].role, '檢視者');
+    assert.equal(f.state.grants[0].revoked_at, null);
+  }
+  assert.equal(f.state.invites[0].role, '編輯者');
+  await change('已接受', '檢視者');
+  assert.ok(f.state.grants[0].revoked_at);
+});
+test('S08 five invite durations; default 7d and forever NULL, no invalid option',async()=>{
+ for(const [value,days] of [[undefined,7],['24h',1],['3d',3],['7d',7],['30d',30],['forever',null]]){
     assert.equal(boardInvitationDays(value),days);const f=fixture();await f.repo.invite(owner,boardId,{...inviteInput,duration:value});assert.equal(f.writes.find(([sql])=>sql.startsWith('INSERT INTO board_invitations'))[1].at(-1),days);assert.equal(f.state.grants.length,0);
   }
   for(const value of ['0d','2h',0,null,'__proto__'])assert.throws(()=>boardInvitationDays(value),{status:400});
@@ -167,7 +188,7 @@ test('S08 deny outsider manager, self, unknown/ambiguous account, internal membe
   for(const [opts,actor,input,status] of [[{},other,inviteInput,403],[{},owner,{...inviteInput,email:owner.email},400],[{unknown:true},owner,inviteInput,400],[{ambiguous:true},owner,inviteInput,400],[{scope:'project',recipientRole:'檢視者'},owner,inviteInput,409],[{},owner,{...inviteInput,permission:'擁有者'},400],[{sessionChanged:true},owner,inviteInput,401]]){const f=fixture(opts);await assert.rejects(f.repo.invite(actor,boardId,input),{status});assert.equal(f.state.invites.length,0);assert.equal(f.state.grants.length,0);}
 });
 test('S08 pending duplicate does not replace ID/role/deadline; expired pending can be reissued',async()=>{
-  const f=fixture();const {id}=await f.repo.invite(owner,boardId,inviteInput);const original=structuredClone(f.state.invites[0]);await assert.rejects(f.repo.invite(owner,boardId,{...inviteInput,duration:'forever',permission:'編輯者'}),{status:409});assert.deepEqual(f.state.invites,[original]);f.advance(2);await assert.rejects(f.repo.respond(recipient,id,true),{status:404});const {id:newId}=await f.repo.invite(owner,boardId,{...inviteInput,duration:'forever'});assert.notEqual(newId,id);assert.equal(f.state.invites[0].status,'已逾期');assert.equal(f.state.invites[1].deadline,null);
+  const f=fixture();const {id}=await f.repo.invite(owner,boardId,inviteInput);const original=structuredClone(f.state.invites[0]);await assert.rejects(f.repo.invite(owner,boardId,{...inviteInput,duration:'forever',permission:'編輯者'}),{status:409});assert.deepEqual(f.state.invites,[original]);f.advance(8);await assert.rejects(f.repo.respond(recipient,id,true),{status:404});const {id:newId}=await f.repo.invite(owner,boardId,{...inviteInput,duration:'forever'});assert.notEqual(newId,id);assert.equal(f.state.invites[0].status,'已逾期');assert.equal(f.state.invites[1].deadline,null);
 });
 test('Personal sharing lists the current board owner with a display name, separate from invitees',async()=>{
   const f=fixture();

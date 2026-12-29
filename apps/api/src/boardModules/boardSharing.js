@@ -54,7 +54,7 @@ export async function handleBoardSharingRequest({req,res,pathname,pool,allowedOr
       if(kind==='sharing'&&!id&&method==='PUT')result=await repository.updateRules(actor,boardId,body);
       if(kind==='guests'&&!id&&method==='POST'){result=await repository.invite(actor,boardId,body);status=201;}
       // Mutation uses an immutable invitation ID, never an email address that can be reassigned.
-      if(kind==='guests'&&['PUT','DELETE'].includes(method))result=await repository.change(actor,boardId,id??body.invitationId,body.permission,method==='DELETE',body.expectedStatus);
+      if(kind==='guests'&&['PUT','DELETE'].includes(method))result=await repository.change(actor,boardId,id??body.invitationId,body.permission,method==='DELETE',body.expectedStatus,body.expectedRole);
     }
     if(!result)return reply(res,405,{error:'Method not allowed'});
     // After commit only. Existing local recheck; cross-process invalidation is S09.

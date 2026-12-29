@@ -1,10 +1,11 @@
 import { getAccountSession } from './accountSessions.js';
 import { readJsonBody } from './readJsonBody.js';
 import { createTeamRepository } from './teamRepository.js';
+import { checkInvitationRegistration } from './invitationEmailRegistration.js';
 import { protectMutationOrigin } from './security/requestOrigin.js';
 const reply=(res,status,body)=>{res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return true;};
 export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,journal,repository=createTeamRepository(pool,{journal})}) {
-  const team=pathname.match(/^\/api\/teams(?:\/([^/]+)(?:\/(members|invitations)(?:\/([^/]+))?)?)?$/);
+  const team=pathname.match(/^\/api\/teams(?:\/([^/]+)(?:\/(members|invitations|email-registration)(?:\/([^/]+))?)?)?$/);
   const inbox=pathname.match(/^\/api\/team-invitations(?:\/([^/]+)\/(accept|reject))?$/);
   if(!team&&!inbox)return false;
   if(protectMutationOrigin(req,res,pathname,allowedOrigins))return true;
@@ -23,6 +24,9 @@ export async function handleTeamRequest({req,res,pool,pathname,allowedOrigins,jo
       if(inbox[1]&&method==='POST')return reply(res,200,await repository.respond(actor,decodeURIComponent(inbox[1]),inbox[2]==='accept',body.expectedRole));
     } else {
       const id=team[1]&&decodeURIComponent(team[1]),kind=team[2],sub=team[3]&&decodeURIComponent(team[3]);
+      if(kind==='email-registration'&&!sub&&method==='POST'){
+        return reply(res,200,await checkInvitationRegistration({pool,req,actor,body,repository,id}));
+      }
       if(!id&&method==='GET')return reply(res,200,{accountId:actor.id,teams:await repository.list(actor)});
       if(!id&&method==='POST')return reply(res,201,await repository.create(actor,body));
       if(id&&!kind&&method==='GET'){const t=(await repository.list(actor)).find(t=>t.id===id);return t?reply(res,200,{accountId:actor.id,team:t}):reply(res,404,{error:'找不到團隊或沒有權限。'});}

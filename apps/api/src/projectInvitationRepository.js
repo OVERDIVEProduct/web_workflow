@@ -46,6 +46,10 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
     if (!access.canManage || !access.teamMember) fail(403, '沒有專案成員管理權限。');
   }
 
+  async function requireInvitationManager(actor, projectId) {
+    requireManager(await readProjectContext(pool, projectId, actor.id), actor);
+  }
+
   async function sendInvite(actor, projectId, input) {
     const email = emailValue(input.email);
     const role = input.role;
@@ -171,5 +175,5 @@ export function createProjectInvitationRepository(pool, { journal, checkSession 
     });
   }
 
-  return { sendInvite, invitations, inbox, respond, revoke, editInvitationRole };
+  return { requireInvitationManager, sendInvite, invitations, inbox, respond, revoke, editInvitationRole };
 }

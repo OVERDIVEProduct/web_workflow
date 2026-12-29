@@ -21,7 +21,7 @@ function invitationEmail(value) {
   if (!isValidEmail(email)) fail(400,'請輸入有效的 Email。');
   return email;
 }
-export function boardInvitationDays(value = '24h') { return invitationDays(value); }
+export function boardInvitationDays(value = '7d') { return invitationDays(value); }
 
 const readRules=async(db,boardId)=>await rows(db,`SELECT r.user_id AS userId,LOWER(u.email) AS email,r.is_allowed,r.role_override AS permission FROM board_member_rules r JOIN user_accounts u ON u.id=r.user_id WHERE r.board_id=? ORDER BY u.email`,[boardId]);
 async function readSharingState(db,board,boardId) {
@@ -290,7 +290,7 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       return {ok:true,boardId,auditDetail:{invitationId:id,userId:a.id,role:invite.role,verificationDeferred:deferred}};
     },accept?'board.invitation.accepted':'board.invitation.rejected');
   }
-  async function change(actor,boardId,id,role,remove,expectedStatus){
+  async function change(actor,boardId,id,role,remove,expectedStatus,expectedRole){
     if(typeof id!=='string'||!id)fail(400,'請指定邀請 ID。');
     if(!remove)validRole(role);
     return transaction(boardId,actor,async(db,a)=>{
@@ -298,6 +298,17 @@ export function createBoardShareRepository(pool,{checkSession,journal,accessMode
       const i=await one(db,`SELECT * FROM board_invitations WHERE id=? AND board_id=? FOR UPDATE`,[id,boardId]);
       if(!i)fail(404,'找不到邀請。');
       if(expectedStatus!==undefined&&expectedStatus!==i.status)fail(409,'授權狀態已變更，請重新確認。');
+      // Older clients only send expectedStatus. After acceptance, lock the
+      // active grant because its role can differ from the original invitation.
+      if (expectedRole !== undefined) {
+        validRole(expectedRole);
+        const current = i.status === '已接受'
+          ? await one(db, `SELECT role FROM board_members
+              WHERE board_id=? AND user_id=? AND source_invitation_id=? AND revoked_at IS NULL FOR UPDATE`,
+            [boardId,i.invited_user_id,id])
+          : i;
+        if (current?.role !== expectedRole) fail(409,'授權狀態已變更，請重新確認。');
+      }
       if(i.status==='待接受'){
         const result=await db.execute(remove?`UPDATE board_invitations SET status='已撤銷',pending_slot=NULL,responded_at=CURRENT_TIMESTAMP(3) WHERE id=? AND ${live}`:`UPDATE board_invitations SET role=? WHERE id=? AND ${live}`,remove?[id]:[role,id]);
         if(!result[0].affectedRows)fail(404,'找不到有效邀請。');

@@ -127,10 +127,20 @@ export function createTeamRepository(pool, {journal}={}) {
   async function access(db,id,actor,manage=false,ownerOnly=false) {
     const team=await lockTeam(db,id);
     const member=await one(db,'SELECT role FROM team_members WHERE team_id=? AND user_id=?',[id,actor.id]);
+    return checkAccess(team,member?.role,actor,manage,ownerOnly);
+  }
+  function checkAccess(team,role,actor,manage,ownerOnly=false) {
     const owner=team.owner_user_id===actor.id;
-    if(!owner&&!member) fail(404,'找不到團隊或沒有權限。');
-    if((ownerOnly&&!owner)||(manage&&!owner&&!managers.has(member?.role))) fail(403,'沒有團隊管理權限。');
-    return {...team,owner,role:member?.role};
+    if(!owner&&!role) fail(404,'找不到團隊或沒有權限。');
+    if((ownerOnly&&!owner)||(manage&&!owner&&!managers.has(role))) fail(403,'沒有團隊管理權限。');
+    return {...team,owner,role};
+  }
+  async function requireInvitationManager(actor,id) {
+    // A registration check only reads the current role. Sending still locks the team.
+    const team=await one(pool,`SELECT t.owner_user_id, m.role FROM teams t
+      LEFT JOIN team_members m ON m.team_id=t.id AND m.user_id=? WHERE t.id=?`,[actor.id,id]);
+    if(!team) fail(404,'找不到團隊或沒有權限。');
+    checkAccess(team,team.role,actor,true);
   }
   async function list(actor) {
     // Scope every roster/project query again; a cached list never authorizes operations.
@@ -250,5 +260,5 @@ export function createTeamRepository(pool, {journal}={}) {
       return {ok:true};
     });
   }
-  return {list,create,update,remove,memberChange,sendInvite,invitations,inbox,respond,revoke,editInvitationRole};
+  return {list,create,update,remove,memberChange,requireInvitationManager,sendInvite,invitations,inbox,respond,revoke,editInvitationRole};
 }
