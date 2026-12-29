@@ -2820,6 +2820,18 @@ function WorkflowEditorContent({
     },
     [mayWrite, ready, templateTest, doAction, templateEditRequest],
   );
+  const updateNodeLabel = useCallback((id: string, label: string) => {
+    if (!mayWrite() || !ready) return;
+    const current = nodesRef.current;
+    const target = current.find((node) => node.id === id);
+    if (!target || target.data.label === label) return;
+    doAction({
+      nodes: current.map((node) =>
+        node.id === id ? { ...node, data: { ...node.data, label } } : node,
+      ),
+      edges: edgesRef.current,
+    });
+  }, [mayWrite, ready, doAction]);
   const resizeShape = useCallback(
     (
       id: string,
@@ -5648,6 +5660,9 @@ function WorkflowEditorContent({
                       workflowId={workflowId}
                       onChange={(changes, defaults) =>
                         updateNodeConfig(editingNode.id, changes, defaults)
+                      }
+                      onNodeLabelChange={(label) =>
+                        updateNodeLabel(editingNode.id, label)
                       }
                       onPinnedDataChange={
                         canEditBoard && liveNode

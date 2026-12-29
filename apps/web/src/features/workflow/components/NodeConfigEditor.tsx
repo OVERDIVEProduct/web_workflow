@@ -46,6 +46,7 @@ export default function NodeConfigEditor({
   lockControl,
   readOnly = false,
   onChange,
+  onNodeLabelChange,
   onClose,
   nodeRuns = [],
   allNodeRuns = [],
@@ -74,6 +75,7 @@ export default function NodeConfigEditor({
   lockControl?: React.ReactNode;
   beforeLock?: Ref<() => boolean>;
   onChange: (changes: ConfigChange[], defaults: Config) => Config;
+  onNodeLabelChange: (label: string) => void;
   onClose: () => void;
   nodeRuns?: StepEntry[];
   allNodeRuns?: SourceRun[];
@@ -589,6 +591,7 @@ const inputViewKey = JSON.stringify([
               readOnly={readOnly}
               kind={kind}
               node={node}
+              onNodeLabelChange={onNodeLabelChange}
               workflowId={workflowId}
               config={config}
               onConfigChange={(next, replace = false) => {

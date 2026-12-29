@@ -50,7 +50,8 @@ export function getNodeDisplayLabel(kind: string | undefined, label: unknown, la
   if (!definition || typeof label !== "string") return typeof label === "string" ? label : definition?.displayName ?? "Node";
   const isDefault = !label.trim() || [definition.creationLabel, definition.initialLabel, definition.displayName].includes(label);
   const key = kind ? localizedNodeKeys[kind as ExecutableNodeKind] : undefined;
-  return isDefault && key ? t(language, key) : label;
+  if (!isDefault) return label;
+  return key ? t(language, key) : definition.initialLabel ?? definition.displayName;
 }
 
 export function isTriggerNode(kind: string | undefined): boolean {

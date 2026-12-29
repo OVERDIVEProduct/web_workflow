@@ -18,6 +18,7 @@ type Props = {
   readOnly: boolean;
   kind: string;
   node: WorkflowNode;
+  onNodeLabelChange: (label: string) => void;
   workflowId: string;
   config: Config;
   onConfigChange: (config: Config, replace?: boolean) => void;
@@ -97,6 +98,16 @@ export default function NodeConfigParametersPanel(props: Props) {
         </div>
       )}
       <div ref={form} key={String(props.readOnly)} className="nce-scroll">
+        <div className="nce-control">
+          <label htmlFor="workflow-node-label">{t(language, "workflowNodeName")}</label>
+          <input
+            id="workflow-node-label"
+            className="nce-field-control"
+            value={node.data.label}
+            readOnly={props.readOnly}
+            onChange={(event) => props.onNodeLabelChange(event.target.value)}
+          />
+        </div>
         {kind === "httpRequest" ? (
           <HttpRequestEditor
             workflowId={workflowId}
