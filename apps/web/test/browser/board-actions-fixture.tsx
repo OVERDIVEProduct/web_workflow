@@ -9,6 +9,7 @@ import ProjectEditPage from '../../src/pages/ProjectEditPage';
 import { refreshTeamData } from '../../src/features/teams/teamStore';
 import { EditorHeaderActions } from '../../src/features/workflow/components/EditorChrome';
 import BoardSharingDialog from '../../src/features/workflow/components/BoardSharingDialog';
+import { metadataChanged } from '../../src/features/workflow/api/metadataEvents';
 import { normalizeServerBoard } from '../../src/features/workflow/boardState';
 import { updatePreferences } from '../../src/features/preferences/preferences';
 import '../../src/styles/global.css';
@@ -36,6 +37,7 @@ const projectUpdates: Record<string, unknown>[] = [];
 const previews: Array<{ target: Record<string, string>; respond: (token: string, status?: number, details?: object) => void }> = [];
 const moves: Record<string, string>[] = [];
 let invite: Record<string, string> | undefined;
+let inviteExpiry: string | null = null;
 let inviteWrites = 0;
 let pendingCheck: AbortSignal | null | undefined;
 let failReload = false;
@@ -89,7 +91,7 @@ window.fetch = async (input, options) => {
   }
   if (pathname.endsWith('/sharing')) return Response.json({
     accountId, teamId: null, accessMode: '僅限指定成員', allowedMemberIds: [], memberPermissions: [],
-    staleRules: [], members: [], requests: [], guests: invite ? [{ id: 'invitation', ...invite, status: '待接受', expiresAt: null }] : [],
+    staleRules: [], members: [], requests: [], guests: invite ? [{ id: 'invitation', ...invite, status: '待接受', expiresAt: inviteExpiry }] : [],
   });
   if (pathname.endsWith('/guests') && options?.method === 'POST') {
     if (++inviteWrites === 1) return Response.json({ error: 'Internal diagnostic' }, { status: 503 });
@@ -354,7 +356,11 @@ async function run() {
   await click('待接受邀請 · 1');
   await until(() => document.querySelector('.share-row')?.textContent?.includes('member@example.test'), 'Pending invite displayed');
   assert(inviteWrites === 2, 'Reload must not resubmit the invitation');
-  assert(invite?.duration === '24h' && invite?.expectedAccountId === accountId, 'Invite uses existing account and deadline');
+  assert(invite?.duration === '7d' && invite?.expectedAccountId === accountId, 'Invite uses existing account and seven-day deadline');
+  assert(document.querySelector('.share-person img.user-avatar'), 'Share rows use the member avatar');
+  inviteExpiry = new Date(Date.now() + 400).toISOString();
+  window.dispatchEvent(new Event(metadataChanged));
+  await until(() => button('待接受邀請 · 0') && !document.querySelector('.share-row'), 'An open invite list drops an expired invitation');
   await click('複製白板連結');
   await until(() => clipboard.endsWith('/workflows/test-board'), 'Copy uses canonical board URL');
   const status = () => document.getElementById('board-invite-status')?.textContent;

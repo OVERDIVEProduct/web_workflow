@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { memberSnapshot, projectMemberChanges, projectRecipientIssue } from '../src/features/teams/projectMemberChanges.ts';
+import { memberSnapshot, projectMemberChanges, projectMemberEdit, projectRecipientIssue } from '../src/features/teams/projectMemberChanges.ts';
 import { t } from '../src/features/preferences/translations.ts';
 
 const viewer = '檢視者', editor = '編輯者';
@@ -33,6 +33,23 @@ test('S26 an excluded member must use the right restore action before an invitat
   assert.equal(check(david.email), 's26ProjectRemovedDuplicate');
   assert.equal(check(david.email, 'david'), undefined);
   assert.equal(projectRecipientIssue(bob.email, { ...project, privacy: 'Private' }, team, roster, 'alice', 'bob'), undefined);
+});
+
+test('S26 row save never sends another member, including when restoring and removing', () => {
+  const grants = [bob, carol, david];
+  const expected = { role: viewer, source: 'team', membershipVersion: 1 };
+  assert.deepEqual(projectMemberEdit(grants, bob, viewer), []);
+  assert.deepEqual(projectMemberEdit(grants, bob, editor), [{ userId: bob.userId, role: editor, expected }]);
+  assert.deepEqual(projectMemberEdit(grants, bob, 'blocked'), [{ userId: bob.userId, role: null, expected }]);
+  assert.deepEqual(projectMemberEdit(grants, bob, 'inherit'), [{ userId: bob.userId, role: 'inherit', expected }]);
+  assert.deepEqual(projectMemberEdit(grants, eve, 'inherit'), []);
+  assert.deepEqual(projectMemberEdit(grants, eve, 'blocked'), [
+    { userId: eve.userId, email: eve.email, role: null, membershipVersion: 3, expected: null },
+  ]);
+  const removed = { ...bob, role: 'blocked' };
+  assert.deepEqual(projectMemberEdit([removed, carol], removed, 'inherit'), [
+    { userId: bob.userId, role: 'inherit', expected: { ...expected, role: 'blocked' } },
+  ]);
 });
 
 test('S06 snapshot excludes inherited members, preserving independent external grants even for team accounts', () => {

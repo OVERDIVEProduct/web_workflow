@@ -18,10 +18,13 @@ export function useTeamData() {
 // Expiration itself does not emit a metadata event. Re-render at the next
 // deadline, including for an inbox or confirmation left open in another tab.
 export function usePendingTeamInvitations<T extends Pick<TeamInvitation, 'status' | 'expiresAt'>>(invitations: T[] = []) {
+  return useUnexpiredInvitations(invitations.filter(item => item.status === 'pending'));
+}
+
+export function useUnexpiredInvitations<T extends {expiresAt?: string | null}>(invitations: T[]) {
   const [tick, render] = useState(0);
   const now = Date.now();
-  const pending = invitations.filter(item => item.status === 'pending' &&
-    (!item.expiresAt || Date.parse(item.expiresAt) > now));
+  const pending = invitations.filter(item => !item.expiresAt || Date.parse(item.expiresAt) > now);
   const next = pending.reduce((time, item) => item.expiresAt ? Math.min(time, Date.parse(item.expiresAt)) : time, Infinity);
   useEffect(() => {
     if (!Number.isFinite(next)) return;

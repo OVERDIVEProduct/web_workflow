@@ -35,7 +35,13 @@ export function projectRecipientIssue(
   if (member && project.privacy !== 'Private') return 's26ProjectInheritedDuplicate';
 }
 
-// Inherited rows are display-only. They never enter either of these lists.
+// The diff interprets omitted rows as a request to restore inheritance. Scope
+// both sides to one person so a save can never clear someone else's grant.
+export function projectMemberEdit(initial: ProjectGrant[], member: ManagedMember, role: ManagedMember['role']) {
+  return projectMemberChanges(initial.filter(item => item.userId === member.userId), [{ ...member, role }]);
+}
+
+// Inherited rows are display-only until a role or exclusion is explicitly saved.
 export function projectMemberChanges(initial: ProjectGrant[], draft: ManagedMember[]): ProjectMemberChange[] {
   const changes: ProjectMemberChange[] = [];
   const original = new Set(initial.map(member => member.userId));

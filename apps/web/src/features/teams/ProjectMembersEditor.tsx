@@ -1,29 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { usePendingTeamInvitations } from './useTeamData';
+import { useInvitationCheck } from './useInvitationCheck';
 import { useConfirmAction } from '../../components/ui/ConfirmAction';
 import UserAvatar from '../../components/ui/UserAvatar';
 import { getRegisteredAccountId } from '../profile/api/registrationApi';
 import { usePreferences } from '../preferences/preferences';
 import { t } from '../preferences/translations';
+import { sharingSuccess } from '../workflow/sharingFeedback';
 import MemberActionMenu, { InvitationActions } from './MemberActionMenu';
 import MemberGroup, { RemovedMembersLink } from './MemberGroup';
-import { memberSnapshot, projectMemberChanges, projectRecipientIssue, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
+import { memberSnapshot, projectMemberEdit, projectRecipientIssue, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
 import { getProjectInvitations, mutateProject, type Project, type ProjectInvitation, type ProjectMemberRole, type Team } from './teamStore';
 
 type DisplayMember = ManagedMember & { inherited?: boolean; rawRole?: string };
 type Tab = 'members' | 'invitations' | 'removed';
 
-export default function ProjectMembersEditor({ project, team, onSubmit, onReload }: {
+export default function ProjectMembersEditor({ project, team, onSubmit, onReload, refreshFailed }: {
   project: Project;
   team: Team;
+  refreshFailed: boolean;
   onSubmit: (teamId: string, changes: ProjectMemberChange[]) => Promise<void>;
   onReload: () => Promise<{ project: Project; team: Team }>;
 }) {
   const { language } = usePreferences();
   const { confirm, confirmation } = useConfirmAction();
   const [snapshot, setSnapshot] = useState(() => memberSnapshot(project, team));
-  const { teamId, initial, roster: memberByEmail } = snapshot;
-  const [members, setMembers] = useState<ManagedMember[]>(initial);
+  const { teamId, initial: members, roster: memberByEmail } = snapshot;
   const [invitations, setInvitations] = useState<ProjectInvitation[]>([]);
   const [invitationsFailed, setInvitationsFailed] = useState(false);
   const [tab, setTab] = useState<Tab>('members');
@@ -39,6 +41,8 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
   const [notice, setNotice] = useState('');
   const [conflict, setConflict] = useState(false);
   const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
+  const disabled = busy || conflict || refreshFailed;
 
   const invitationRequest = useRef(0);
   const refreshInvitations = useCallback(async () => {
@@ -57,12 +61,20 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
     return () => { ++invitationRequest.current; };
   }, [project, refreshInvitations]);
 
-  async function save() {
-    if (busy) return;
+  async function saveMember(member: DisplayMember, nextRole: ManagedMember['role']) {
+    if (disabled || writing.current) return false;
+    const changes = projectMemberEdit(members, member, nextRole);
+    if (!changes.length) return false;
+    writing.current = true;
     setBusy(true);
     setError('');
+    setNotice('');
     try {
-      await onSubmit(teamId, projectMemberChanges(initial, members));
+      await onSubmit(teamId, changes);
+      setEditingId(undefined);
+      setRejoiningId(undefined);
+      setNotice(sharingSuccess('save', language));
+      return true;
     } catch (cause) {
       const { status, code } = cause as { status?: number; code?: string };
       if (status === 409) setConflict(true);
@@ -70,7 +82,8 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       else if (status === 403 || status === 404) setError(t(language, 'noProjectMemberManagementPermission'));
       else if (code === 'PROJECT_MEMBER_LIMIT') setError(t(language, 'projectMemberLimit'));
       else if (status !== 409) setError(t(language, 'saveFailedRetry'));
-    } finally { setBusy(false); }
+      return false;
+    } finally { writing.current = false; setBusy(false); }
   }
 
   async function reload() {
@@ -78,11 +91,11 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
     setError('');
     try {
       const latest = await onReload();
-      const next = memberSnapshot(latest.project, latest.team);
-      setSnapshot(next);
-      setMembers(next.initial);
+      setSnapshot(memberSnapshot(latest.project, latest.team));
+      setEditingId(undefined);
+      setRejoiningId(undefined);
+      setNotice('');
       setConflict(false);
-      await refreshInvitations();
     } catch {
       setError(t(language, 'projectMemberReloadFailed'));
     } finally { setBusy(false); }
@@ -94,7 +107,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
   const isOwner = (member: DisplayMember) => ownerIds.has(member.userId ?? undefined) || ownerEmails.has(member.email.toLowerCase());
   const locked = (member: DisplayMember) => !member.userId || isOwner(member) || member.userId === currentId ||
     ['擁有者', '管理員', 'owner', 'admin'].includes(member.rawRole ?? '');
-  const assignedEmails = new Set(members.filter(member => member.role !== 'inherit').map(member => member.email.trim().toLowerCase()));
+  const assignedEmails = new Set(members.map(member => member.email.trim().toLowerCase()));
   const inheritedMembers: DisplayMember[] = [...memberByEmail.entries()]
     .filter(([key, member]) => (!assignedEmails.has(key) || ownerIds.has(member.userId)) &&
       (project.privacy === 'Public' || ownerIds.has(member.userId)))
@@ -105,34 +118,32 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       inherited: true, rawRole: member.rawRole,
     }));
   const displayedMembers: DisplayMember[] = [
-    ...members.filter(member => member.role !== 'blocked' && member.role !== 'inherit' && !isOwner(member)).map(member => ({ ...member, inherited: false })),
+    ...members.filter(member => member.role !== 'blocked' && !isOwner(member)).map(member => ({ ...member, inherited: false })),
     ...inheritedMembers,
   ].sort((a, b) => a.email.localeCompare(b.email));
   const removedMembers = members.filter(member => member.role === 'blocked' && !isOwner(member));
   const pendingInvitations = usePendingTeamInvitations(invitations);
   const knownTeamMember = memberByEmail.has(email.trim().toLowerCase());
   const recipientIssue = projectRecipientIssue(email, project, team, snapshot, currentId, rejoiningId);
+  const needsCheck = showInvite && !knownTeamMember && !recipientIssue;
+  const check = useInvitationCheck('projects', project.id, needsCheck ? email : '');
   const matches = (member: { email: string; name?: string }) => `${member.name ?? ''} ${member.email}`.toLocaleLowerCase().includes(query.trim().toLocaleLowerCase());
-  const changes = projectMemberChanges(initial, members);
-  // Metadata refreshes must not overwrite an open editor or unsaved changes.
-  const keepDraft = Boolean(changes.length || busy || editingId || conflict || confirmation);
+  // Keep the original role and membership version while a decision is open.
+  // A later write must conflict with a concurrent change, not overwrite it.
+  const keepDraft = Boolean(busy || editingId || conflict || confirmation || rejoiningId);
   useEffect(() => {
     if (keepDraft) return;
-    const next = memberSnapshot(project, team);
-    setSnapshot(next);
-    setMembers(next.initial);
+    setSnapshot(memberSnapshot(project, team));
   }, [project, team, keepDraft]);
 
-  function updateMember(member: DisplayMember, nextRole: ManagedMember['role']) {
-    setMembers(current => {
-      const index = current.findIndex(item => item.userId && item.userId === member.userId);
-      if (index >= 0) return current.map((item, at) => at === index ? { ...item, role: nextRole } : item);
-      if (nextRole === 'inherit') return current;
-      return [...current, { email: member.email, role: nextRole, name: member.name,
-        userId: member.userId, membershipVersion: member.membershipVersion, source: member.source }];
-    });
-    setError('');
-    setNotice('');
+  function finishInvite(next: Tab) {
+    setEmail('');
+    setRole('檢視者');
+    setDuration('7d');
+    setRejoiningId(undefined);
+    setQuery('');
+    setShowInvite(false);
+    setTab(next);
   }
 
   function startRejoin(member: ManagedMember) {
@@ -148,32 +159,28 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
   }
 
   async function addOrInvite() {
-    if (busy) return;
+    if (disabled || writing.current) return;
     setNotice('');
     const address = email.trim().toLowerCase();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address)) { setError(t(language, 'validEmailRequired')); return; }
     if (recipientIssue) { setError(t(language, recipientIssue)); return; }
+    if (needsCheck && !check.ready) return;
     const teamMember = memberByEmail.get(address);
     if (teamMember) {
       if (!teamMember.userId) { setError(t(language, 'projectMemberReloadFailed')); return; }
-      updateMember({ email: address, name: teamMember.name, userId: teamMember.userId,
+      const saved = await saveMember({ email: address, name: teamMember.name, userId: teamMember.userId,
         membershipVersion: teamMember.membershipVersion ?? null, role, source: 'team' }, role);
-      setEmail('');
-      setQuery('');
-      setShowInvite(false);
-      setTab('members');
+      if (saved) finishInvite('members');
       return;
     }
     if (pendingInvitations.some(item => item.email.toLowerCase() === address)) { setError(t(language, 's26ProjectInvitationPending')); return; }
+    writing.current = true;
     setBusy(true);
     setError('');
     try {
       await mutateProject(`/api/projects/${encodeURIComponent(project.id)}/invitations`, 'POST', { email: address, role, duration });
       await refreshInvitations();
-      setEmail('');
-      setQuery('');
-      setShowInvite(false);
-      setTab('invitations');
+      finishInvite('invitations');
       setNotice(t(language, 's26ProjectInvitationSent'));
     } catch (cause) {
       const { status, code } = cause as { status?: number; code?: string };
@@ -181,7 +188,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       else if (status === 409) setError(t(language, 's26ProjectInvitationPending'));
       else if (status === 403) setError(t(language, 'noProjectMemberManagementPermission'));
       else setError(t(language, 'saveFailedRetry'));
-    } finally { setBusy(false); }
+    } finally { writing.current = false; setBusy(false); }
   }
 
   async function changeInvitation(invitation: ProjectInvitation, next?: ProjectMemberRole) {
@@ -222,20 +229,21 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
   return <div className="project-member-page-form">
     <div className="s26-intro">
       <p className="notice">{t(language, project.privacy === 'Private' ? 'privateProjectMemberNotice' : 's26ProjectInheritanceNotice')}</p>
-      <button type="button" data-s26-invite className="primary-button" disabled={busy} aria-expanded={showInvite}
-        onClick={() => setShowInvite(!showInvite)}>{t(language, showInvite ? 'cancel' : 'inviteMember')}</button>
+      <button type="button" data-s26-invite className="primary-button" disabled={busy || (disabled && !showInvite)} aria-expanded={showInvite}
+        onClick={() => { setShowInvite(!showInvite); setRejoiningId(undefined); setError(''); setNotice(''); }}>{t(language, showInvite ? 'cancel' : 'inviteMember')}</button>
     </div>
     {showInvite && <section className="project-member-add" aria-label={t(language, 'addProjectMember')}>
       <p className="notice">{t(language, 's26ProjectInviteNotice')}</p>
       <div className="team-toolbar">
-        <label className="project-member-email">{t(language, 'memberEmail')}<input className="field-control" disabled={busy} type="email" value={email} maxLength={254} placeholder="name@example.com"
+        <label className="project-member-email">{t(language, 's26EmailLabel')}<input className="field-control" disabled={disabled} type="email" value={email} maxLength={254} placeholder="name@example.com"
           onChange={event => { setEmail(event.target.value); setRejoiningId(undefined); setError(''); }} onKeyDown={event => { if (event.key === 'Enter') { event.preventDefault(); void addOrInvite(); } }} /></label>
-        <label>{t(language, 'projectPermission')}<select className="field-control" disabled={busy} value={role} onChange={event => setRole(event.target.value as ProjectMemberRole)}><option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option></select></label>
-        <label>{t(language, 'invitationDuration')}<select className="field-control" disabled={busy || knownTeamMember} value={duration} onChange={event => setDuration(event.target.value)}>
+        <label>{t(language, 's26Role')}<select className="field-control" disabled={disabled} value={role} onChange={event => setRole(event.target.value as ProjectMemberRole)}><option value="檢視者">{t(language, 'roleViewer')}</option><option value="編輯者">{t(language, 'roleEditor')}</option></select></label>
+        <label>{t(language, 'invitationDuration')}<select className="field-control" disabled={disabled || knownTeamMember} value={duration} onChange={event => setDuration(event.target.value)}>
           {[['24h','duration24h'],['3d','duration3d'],['7d','duration7d'],['30d','duration30d'],['forever','neverExpires']].map(([value,key]) => <option key={value} value={value}>{t(language, key as 'duration24h'|'duration3d'|'duration7d'|'duration30d'|'neverExpires')}</option>)}
         </select></label>
-        <button type="button" className="team-secondary" disabled={busy || !email.trim()} onClick={() => void addOrInvite()}>{t(language, knownTeamMember ? 'addMember' : 'sendInvitation')}</button>
+        <button type="button" className="team-secondary" disabled={disabled || !email.trim() || (needsCheck && !check.ready)} onClick={() => void addOrInvite()}>{t(language, knownTeamMember ? 'addMember' : 'sendInvitation')}</button>
       </div>
+      {check.feedback}
     </section>}
     <div className="s26-toolbar">
     <div className="s26-member-tabs" role="tablist" aria-label={t(language, 'projectMemberManagement')}>
@@ -252,20 +260,21 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
         <UserAvatar className="team-avatar" kind="member" identity={member.userId || member.email} width={36} height={36} alt="" />
         <span className="project-member-identity"><strong>{member.name || member.email}</strong><small>{member.email}</small></span>
         {editingId === member.userId && !locked(member) ? <div className="s26-member-edit">
-          <select className="field-control" disabled={busy} value={editingRole} aria-label={t(language, 'projectPermissionForEmail', { email: member.email })}
+          <select className="field-control" disabled={disabled} value={editingRole} aria-label={t(language, 'projectPermissionForEmail', { email: member.email })}
             onChange={event => setEditingRole(event.target.value as ProjectMemberRole | 'inherit')}>
             {member.source === 'team' && project.privacy !== 'Private' && <option value="inherit">{t(language, 's26RestoreTeamRole')}</option>}
             <option value="編輯者">{t(language, 'roleEditor')}</option><option value="檢視者">{t(language, 'roleViewer')}</option>
           </select>
-          <button type="button" className="team-secondary" disabled={busy} onClick={() => { updateMember(member, editingRole); setEditingId(undefined); }}>{t(language, 'save')}</button>
-          <button type="button" className="team-secondary" onClick={() => setEditingId(undefined)}>{t(language, 'cancel')}</button>
+          <button type="button" className="team-secondary" disabled={disabled || editingRole === (member.inherited ? 'inherit' : member.role)}
+            onClick={() => void saveMember(member, editingRole)}>{t(language, 'save')}</button>
+          <button type="button" className="team-secondary" disabled={busy} onClick={() => setEditingId(undefined)}>{t(language, 'cancel')}</button>
         </div> : <span className="s26-member-role">{roleText(member)}</span>}
         <span className="s26-role-source">{sourceText(member)}</span>
-        {!locked(member) && <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={busy} actions={[
+        {!locked(member) && editingId !== member.userId && <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={disabled} actions={[
           { label: t(language, 's26EditPermission'), onSelect: () => { setEditingId(member.userId!); setEditingRole(member.inherited ? 'inherit' : member.role === '檢視者' ? '檢視者' : '編輯者'); } },
           { label: t(language, 's26RemoveMember'), danger: true, onSelect: () => confirm({
             title: t(language, 's26RemoveMember'), detail: `${project.name} · ${member.email} — ${t(language, 's26ProjectRemovalWarning')}`,
-            label: t(language, 's26RemoveMember'), execute: () => updateMember(member, 'blocked'),
+            label: t(language, 's26RemoveMember'), execute: () => void saveMember(member, 'blocked'),
           }) },
         ]} />}
       </li>)}</ul>
@@ -277,7 +286,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       {pendingInvitations.filter(matches).length ? <ul className="project-member-list s26-member-list">{pendingInvitations.filter(matches).map(invitation => <li key={invitation.id}>
         <UserAvatar className="team-avatar" kind="member" identity={invitation.email} width={36} height={36} alt="" />
         <span className="project-member-identity"><strong>{invitation.email}</strong><small>{invitation.expiresAt ? `${t(language, 'expiresAt')} ${new Date(invitation.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW')}` : t(language, 'neverExpires')}</small></span>
-        <InvitationActions key={invitation.role} email={invitation.email} role={invitation.role} disabled={busy || invitationsFailed}
+        <InvitationActions key={invitation.role} email={invitation.email} role={invitation.role} disabled={disabled || invitationsFailed}
           onSave={next => changeInvitation(invitation, next)}
           onRevoke={() => confirm({
             title: t(language, 'revokeInvitation'), detail: `${project.name} · ${invitation.email}`,
@@ -292,19 +301,23 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
         <UserAvatar className="team-avatar" kind="member" identity={member.userId || member.email} width={36} height={36} alt="" />
         <span className="project-member-identity"><strong>{member.name || member.email}</strong><small>{member.email}</small><small>{t(language, 's26RemovedFromProject')}</small></span>
         <span className="s26-member-role">{t(language, 's26RemovedMembers')}</span>
-        <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={busy} actions={member.source === 'team' && memberByEmail.has(member.email.toLowerCase())
+        <MemberActionMenu label={t(language, 'teamMoreOptions', { name: member.name || member.email })} disabled={disabled} actions={member.source === 'team' && memberByEmail.has(member.email.toLowerCase())
           ? project.privacy === 'Private'
             ? [{ label: t(language, 'addMember'), onSelect: () => startRejoin(member) }]
             : [{ label: t(language, 's26RestoreTeamRole'), onSelect: () => confirm({
               title: t(language, 's26RestoreMember'),
               detail: `${project.name} · ${member.email} — ${t(language, 's26RestoreProjectHint')}`,
               label: t(language, 's26RestoreMember'),
-              execute: () => { updateMember(member, 'inherit'); setQuery(''); setTab('members'); },
+              execute: async () => { if (await saveMember(member, 'inherit')) { setQuery(''); setTab('members'); } },
             }) }]
           : [{ label: t(language, 's26Reinvite'), onSelect: () => startRejoin(member) }]} />
       </li>)}</ul> : <p className="notice">{t(language, 's26NoRemovedMembers')}</p>}
     </section>}
-      {confirmation}{error && <p role="alert">{error}</p>}{notice && <p role="status">{notice}</p>}
+      {confirmation}{error && <p role="alert">{error}</p>}{notice && !refreshFailed && <p role="status">{notice}</p>}
+      {refreshFailed && !conflict && <p role="alert">
+        {t(language, notice ? 'teamChangesSavedRefreshFailed' : 'teamDataRefreshFailed')}{' '}
+        <button type="button" className="team-secondary" disabled={busy} onClick={() => void reload()}>{t(language, 'retry')}</button>
+      </p>}
       {conflict && <div className="team-toolbar project-member-conflict">
         <span role="alert">{t(language, 'projectMemberConflict')}</span>
         <button type="button" className="team-secondary" disabled={busy} onClick={() => confirm({
@@ -312,6 +325,5 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
           label: t(language, 'reloadProjectMembers'), execute: () => void reload(),
         })}>{t(language, 'reloadProjectMembers')}</button>
       </div>}
-    <button type="button" className="primary-button" disabled={busy || !changes.length} onClick={() => void save()}>{busy ? t(language, 'saving') : t(language, 'saveChanges')}</button>
   </div>;
 }

@@ -108,12 +108,13 @@ export async function updateBoardGuest(
   invitationId: string,
   permission: Permission,
   expected: string,
-  expectedStatus?: string,
+  expectedStatus: string,
+  expectedRole: Permission,
 ) {
   await request(
     path(id, 'guests') + '/' + encodeURIComponent(invitationId),
     'PUT',
-    { permission, expectedStatus },
+    { permission, expectedStatus, expectedRole },
     expected,
   );
 }
@@ -121,12 +122,13 @@ export async function revokeBoardGuest(
   id: string,
   invitationId: string,
   expected: string,
-  expectedStatus?: string,
+  expectedStatus: string,
+  expectedRole: Permission,
 ) {
   await request(
     path(id, 'guests') + '/' + encodeURIComponent(invitationId),
     'DELETE',
-    { expectedStatus },
+    { expectedStatus, expectedRole },
     expected,
   );
 }

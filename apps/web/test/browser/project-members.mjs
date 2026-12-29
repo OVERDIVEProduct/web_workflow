@@ -50,7 +50,6 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
       await row(page, user).locator('.s26-member-menu').click();
       await page.locator('.s26-member-menu-items button').first().click();
       await row(page, user).locator('.s26-member-edit select').selectOption(value);
-      await row(page, user).locator('.s26-member-edit button').first().click();
     },
     inputValue: async () => {
       const label = (await row(page, user).locator('.s26-member-role').textContent())?.trim();
@@ -61,34 +60,44 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     await page.goto(origin + '/' + path);
     await role(page, C).waitFor();
   };
-  async function remove(page, user) {
+  async function prepareRemoval(page, user) {
     await page.getByRole('tab').first().click();
     await row(page, user).locator('.s26-member-menu').click();
     await page.locator('.s26-member-menu-items button').last().click();
-    await page.locator('dialog[open] .primary-button').click();
-    await row(page, user).waitFor({ state: 'hidden' });
+    await page.locator('dialog[open] .primary-button').waitFor();
   }
-  async function invite(page, user) {
+  const confirmRemoval = (page, statuses) => save(page, statuses, page.locator('dialog[open] .primary-button'));
+  const addButton = page => page.locator('.project-member-add .team-toolbar > button').first();
+  async function inviteExternal(page) {
     await page.locator('[data-s26-invite]').click();
-    await page.locator('.project-member-add input').fill(user.email);
-    const sent = user === D && page.waitForResponse(r =>
+    await page.locator('.project-member-add input').fill(D.email);
+    await page.getByText(/此 Email 已註冊。|This email is registered\./).waitFor();
+    const sent = page.waitForResponse(r =>
       r.request().method() === 'POST' && r.url().endsWith('/api/projects/' + projectId + '/invitations'));
-    await page.locator('.project-member-add .team-toolbar > button').first().click();
-    if (sent) {
-      assert.equal((await sent).status(), 201);
-      const pending = (await A.call(`projects/${projectId}/invitations`)).invitations.find(item => item.email === D.email && item.status === 'pending');
-      assert.ok(pending, 'Non-team member receives a pending invitation');
-      await D.call(`project-invitations/${pending.id}/accept`, 'POST');
-    } else await role(page, user).waitFor();
+    await addButton(page).click();
+    assert.equal((await sent).status(), 201);
+    const pending = (await A.call(`projects/${projectId}/invitations`)).invitations.find(item => item.email === D.email && item.status === 'pending');
+    assert.ok(pending, 'Non-team member receives a pending invitation');
+    await D.call(`project-invitations/${pending.id}/accept`, 'POST');
   }
-  async function save(page, allowed = [200]) {
+  async function prepareRejoin(page, user) {
+    await page.locator('.s26-removed-link button').click();
+    await row(page, user).locator('.s26-member-menu').click();
+    await page.locator('.s26-member-menu-items button').first().click();
+    assert.equal(await page.locator('.project-member-add input').inputValue(), user.email);
+  }
+  async function save(page, allowed = [200], trigger = page.locator('.s26-member-edit button').first()) {
     const request = page.waitForResponse(response => response.url().endsWith('/api/' + path) &&
       response.request().method() === 'PATCH');
-    await page.locator('.project-member-page-form > .primary-button').click();
+    await trigger.click();
     const response = await request;
     assert.ok(allowed.includes(response.status()), 'Unexpected PATCH status ' + response.status());
-    if (response.status() === 200) await page.waitForURL(origin + '/teams');
+    if (response.status() === 200) {
+      await page.locator('.project-member-page-form > [role=status]').waitFor();
+      assert.equal(page.url(), origin + '/' + path);
+    }
     if (response.status() === 409) await page.locator('.project-member-conflict [role=alert]').waitFor();
+    assert.equal(response.request().postDataJSON().changes.length, 1);
     return { status: response.status(), changes: response.request().postDataJSON().changes };
   }
   async function viewport(page, prefix) {
@@ -111,16 +120,31 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     if (original) await page.setViewportSize(original);
   }
   try {
+    const inheritedProject = (await A.call('projects', 'POST', { teamId, name: 'Inherited roles', ownerEmail: C.email })).id;
+    await a.goto(origin + '/projects/' + inheritedProject + '/members');
+    await role(a, C).waitFor();
+    assert.equal(await row(a, C).locator('.s26-member-menu').count(), 0);
+    await a.locator('[data-s26-invite]').click();
+    for (const [user, message] of [[C, /專案擁有者|owns the project/], [B, /透過團隊|through the team/]]) {
+      await a.locator('.project-member-add input').fill(user.email);
+      await addButton(a).click();
+      await a.locator('.project-member-page-form [role=alert]').filter({ hasText: message }).waitFor();
+    }
+    assert.deepEqual((await A.call('projects/' + inheritedProject + '/members')).members, []);
+    console.log('PASS #207 owner and inherited editor cannot be added as viewers');
+
     await Promise.all([open(a), open(b)]);
     await viewport(a, '01-project-members');
     await role(a, B).selectOption(editor);
-    await invite(b, D);
+    await row(a, B).locator('.s26-member-edit button').last().click();
+    assert.equal(await role(a, B).inputValue(), viewer);
+    await role(a, B).selectOption(editor);
+    await inviteExternal(b);
     await open(b);
     assert.equal(await role(b, B).inputValue(), viewer);
-    assert.ok(await b.locator('.project-member-page-form > .primary-button').isDisabled(),
-      'Accepting the invitation does not create an unsaved change in the other tab');
+    assert.equal(await b.locator('.project-member-page-form > .primary-button').count(), 0);
     await a.bringToFront();
-    assert.equal(await role(a, B).inputValue(), editor);
+    assert.equal(await row(a, B).locator('.s26-member-edit select').inputValue(), editor);
     const first = await save(a);
     assert.equal(first.changes.length, 1);
     assert.equal(first.changes[0].userId, B.id);
@@ -140,35 +164,33 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     console.log('PASS 01 C/H/J two managers commit disjoint changes concurrently');
 
     await Promise.all([open(a), open(m)]);
-    await remove(m, B);
-    await role(m, C).selectOption(viewer);
+    await prepareRemoval(m, B);
     await role(a, B).selectOption(editor);
     await save(a);
     // Refetch while the draft is dirty. Neither it nor the expected state may change.
     const focus = m.waitForResponse(r => r.url().endsWith('/api/projects') && r.request().method() === 'GET');
     await m.evaluate(() => window.dispatchEvent(new Event('focus')));
     await focus;
-    await save(m, [409]);
-    assert.equal(await role(m, C).inputValue(), viewer);
-    assert.equal(await row(m, B).count(), 0);
+    await confirmRemoval(m, [409]);
+    assert.equal(await role(m, B).inputValue(), viewer);
     await verify([[B, editor], [C, editor], [D, viewer], [M, editor]]);
     await viewport(m, '01-project-conflict');
     const reload = m.locator('.project-member-conflict button');
     await reload.click();
     await m.locator('dialog[open] .team-secondary').click();
-    assert.equal(await role(m, C).inputValue(), viewer);
+    assert.equal(await role(m, B).inputValue(), viewer);
     await m.route('**/api/projects', route => route.fulfill({ status: 503, json: {} }));
     await reload.click();
     await m.locator('dialog[open] .primary-button').click();
     await m.getByText('無法載入最新成員，已保留您的變更。請稍後重試。').waitFor();
-    assert.equal(await role(m, C).inputValue(), viewer);
+    assert.equal(await role(m, B).inputValue(), viewer);
     await m.unroute('**/api/projects');
     await reload.click();
     await m.locator('dialog[open] .primary-button').click();
     await reload.waitFor({ state: 'hidden' });
     assert.equal(await role(m, B).inputValue(), editor);
     assert.equal(await role(m, C).inputValue(), editor);
-    console.log('PASS 01 D stale delete, atomic batch rollback, preserved draft and confirmed reload');
+    console.log('PASS 01 D stale removal denied, preserved snapshot and confirmed reload');
 
     const previous = await m.evaluate(() => {
       const value = localStorage.getItem('overdrive:preferences');
@@ -176,11 +198,12 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
       return value;
     });
     await Promise.all([open(a), open(m)]);
-    await remove(a, B);
+    await prepareRemoval(a, B);
     await role(m, B).selectOption(viewer);
-    await save(a);
+    await confirmRemoval(a);
+    await row(a, B).waitFor({ state: 'hidden' });
     await save(m, [409]);
-    assert.equal(await role(m, B).inputValue(), viewer);
+    assert.equal(await row(m, B).locator('.s26-member-edit select').inputValue(), viewer);
     await m.getByText('Member permissions have changed. Review the latest list before saving.').waitFor();
     await m.getByRole('button', { name: 'Reload members' }).waitFor();
     await shot(m, '01-project-conflict-en');
@@ -194,8 +217,8 @@ export async function checkProjectMembers({ origin, users, readGrants, shot = as
     console.log('PASS 01 E stale edit cannot recreate revoked grant');
 
     await Promise.all([open(a), open(m)]);
-    await Promise.all([invite(a, B), invite(m, B)]);
-    const results = await Promise.all([save(a, [200, 409]), save(m, [200, 409])]);
+    await Promise.all([prepareRejoin(a, B), prepareRejoin(m, B)]);
+    const results = await Promise.all([a, m].map(page => save(page, [200, 409], addButton(page))));
     assert.deepEqual(results.map(r => r.status).sort(), [200, 409]);
     await verify([[B, viewer], [C, editor], [D, viewer], [M, editor]]);
     console.log('PASS 01 F simultaneous additions yield one row and one conflict');

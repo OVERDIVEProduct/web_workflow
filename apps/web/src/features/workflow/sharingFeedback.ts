@@ -14,7 +14,8 @@ const messages = {
   request: ['已送出申請', '送出申請失敗', 'Request sent', 'Could not send the request'],
   cancel: ['已取消申請', '取消申請失敗', 'Request cancelled', 'Could not cancel the request'],
   update: ['已更新權限', '更新權限失敗', 'Permissions updated', 'Could not update permissions'],
-  remove: ['已移除直接授權', '移除直接授權失敗', 'Direct access removed', 'Could not remove direct access'],
+  remove: [t('zh-TW', 'boardMemberRemoved'), t('zh-TW', 'boardMemberRemoveFailed'),
+    t('en', 'boardMemberRemoved'), t('en', 'boardMemberRemoveFailed')],
   save: ['已儲存變更', '儲存變更失敗', 'Changes saved', 'Could not save changes'],
 } as const;
 
@@ -24,14 +25,19 @@ export function sharingSuccess(action: SharingAction, language: Language) {
   return messages[action][language === 'en' ? 2 : 0];
 }
 
-// Only block recipients already known to be ineligible. Project access alone
-// does not preclude a separate board invitation. The server checks again.
+// Only block recipients already known to be ineligible. The server checks again.
 export function boardRecipientIssue(
-  email: string, ownEmail: string | undefined, sharing: Pick<BoardSharing, 'members' | 'guests' | 'accountId'>,
+  email: string, ownEmail: string | undefined, sharing: Pick<BoardSharing, 'members' | 'guests' | 'accountId' | 'memberPermissions'>,
 ): TranslationKey | undefined {
   if (email === ownEmail?.trim().toLowerCase()) return 'boardInviteSelf';
   const member = sharing.members.find(m => m.email.toLowerCase() === email);
-  if (member) return member.userId === sharing.accountId ? 'boardInviteSelf' : 'boardInviteTeamMember';
+  if (member) {
+    if (member.userId === sharing.accountId) return 'boardInviteSelf';
+    if (sharing.memberPermissions.some(rule => rule.userId === member.userId && rule.permission === 'blocked'))
+      return 'boardInviteRestoreMember';
+    if (member.source === 'personal') return 'boardInviteHasAccess';
+    return member.teamMember === false ? 'boardInviteProjectMember' : 'boardInviteTeamMember';
+  }
   for (const guest of sharing.guests) {
     if (guest.email.toLowerCase() !== email) continue;
     if (guest.status === '已接受') return 'boardInviteHasAccess';
@@ -43,6 +49,8 @@ export function boardRecipientIssue(
 const boardInviteErrors = new Map<string, TranslationKey>([
   ['不能邀請自己。', 'boardInviteSelf'],
   ['此會員已是團隊成員，請至成員名單設定權限。', 'boardInviteTeamMember'],
+  ['此會員已有專案權限，請在白板成員清單設定。', 'boardInviteProjectMember'],
+  ['請先恢復此會員的專案權限。', 'boardInviteRestoreProject'],
   ['此會員已有白板存取權限。', 'boardInviteHasAccess'],
   ['已發送邀請，正在等待對方接受。', 'boardInvitePending'],
   ['此 Email 尚未註冊，請對方先完成註冊。', 'memberEmailUnregistered'],

@@ -1,4 +1,5 @@
 import { useConfirmAction } from '../components/ui/ConfirmAction';
+import { useUnexpiredInvitations } from '../features/teams/useTeamData';
 import { metadataChanged } from '../features/workflow/api/metadataEvents';
 import { sharingFailure, sharingSuccess } from '../features/workflow/sharingFeedback';
 import { useEffect, useState } from 'react';
@@ -29,18 +30,52 @@ export default function WorkflowsPage() {
   const [list, setList] = useState(false);
   const [page, setPage] = useState(1);
   const [invitations, setInvitations] = useState<BoardGuestInvitation[]>([]);
+  const pending = useUnexpiredInvitations(invitations);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [reload, retry] = useState(0);
+  const [rejectingId, setRejectingId] = useState<string>();
+  const date = (value: string) => new Date(value).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW');
   const [invitationError, setInvitationError] = useState('');
   const [invitationBusy, setInvitationBusy] = useState(false);
   const [principal,setPrincipal]=useState(getRegisteredAccountId);
   useEffect(()=>{const changed=()=>{setPrincipal(getRegisteredAccountId());};window.addEventListener(accountChanged,changed);window.addEventListener('storage',changed);return()=>{window.removeEventListener(accountChanged,changed);window.removeEventListener('storage',changed);};},[]);
-  useEffect(()=>{let live=true,epoch=0;setInvitations([]);const refresh=()=>{const number=++epoch;if(principal)void fetchBoardGuestInvitations(principal).then(v=>{if(live&&number===epoch&&getRegisteredAccountId()===principal)setInvitations(v);}).catch(()=>{if(live&&number===epoch)setInvitations([]);});};refresh();window.addEventListener('focus',refresh);window.addEventListener(metadataChanged,refresh);return()=>{live=false;window.removeEventListener('focus',refresh);window.removeEventListener(metadataChanged,refresh);};},[principal]);
+  useEffect(() => {
+    let epoch = 0;
+    setInvitations([]);
+    setLoadFailed(false);
+    const refresh = async () => {
+      if (!principal) return;
+      const current = ++epoch;
+      try {
+        const items = await fetchBoardGuestInvitations(principal);
+        if (current !== epoch || getRegisteredAccountId() !== principal) return;
+        setInvitations(items);
+        setLoadFailed(false);
+      } catch {
+        if (current !== epoch || getRegisteredAccountId() !== principal) return;
+        setInvitations([]);
+        setLoadFailed(true);
+      }
+    };
+    void refresh();
+    window.addEventListener('focus', refresh);
+    window.addEventListener(metadataChanged, refresh);
+    return () => {
+      ++epoch;
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener(metadataChanged, refresh);
+    };
+  }, [principal, reload]);
   async function respond(id: string, action: 'accept' | 'reject') {
     if(invitationBusy)return;
     setInvitationBusy(true); setInvitationError('');
-    const invitation=invitations.find(item=>item.id===id);
+    const invitation=pending.find(item=>item.id===id);
     setMessage('');
     try {
-      if(!invitation||!principal)throw new Error('邀請已失效，請重新確認。');
+      if(!invitation||!principal||(invitation.expiresAt && Date.parse(invitation.expiresAt)<=Date.now())){
+        setInvitationError(t(language, 's26NewerInvitation'));
+        return;
+      }
       const result=await respondBoardGuestInvitation(id,action,principal,invitation.permission);
       if(getRegisteredAccountId()!==principal)return;
       setInvitations(current=>current.filter(i=>i.id!==id));
@@ -71,18 +106,24 @@ export default function WorkflowsPage() {
     <PageTitle title={t(language, 'navBoards')} actions={<button type="button" className="primary-button" onClick={openCreate}>{t(language, 'createNewBoard')}</button>} />
     {boardListLoading && <p className="notice" role="status">{t(language, 'loadingBoardList')}</p>}
     {boardListError && <p className="notice" role="status">{boardListError}{t(language, 'boardListUnconfirmedDetailed')}</p>}
-    {confirmation}
+    {pending.some(item => item.id === rejectingId) && confirmation}
+    {loadFailed && <p role="alert">{t(language, 'boardInboxLoadFailed')}{' '}
+      <button type="button" className="team-secondary" onClick={() => retry(n => n + 1)}>{t(language, 'retry')}</button>
+    </p>}
     {invitationError&&<p role="alert">{invitationError}</p>}
     {message&&<p role="status">{message}</p>}
-    {principal===getRegisteredAccountId() && invitations.length>0&&<section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title">
+    {principal===getRegisteredAccountId() && pending.length>0&&<section className="board-guest-invitations" aria-labelledby="board-guest-invitations-title">
       <h2 id="board-guest-invitations-title">{t(language,'boardInvitations')}</h2>
-      {invitations.map(i=><article key={i.id}>
+      {pending.map(i=><article key={i.id}>
         {i.avatar&&<img alt="" src={i.avatar}/>}
-        <div><strong>{i.inviterName} {language==='en'?'invited you to':'邀請你加入'}「{i.boardName}」</strong>
-          <p>{i.projectName&&i.projectName+" · "}{i.permission} · {language==='en'?'Sent':'邀請時間'} {new Date(i.createdAt).toLocaleString()} · {i.expiresAt?t(language,'expiresAt')+' '+new Date(i.expiresAt).toLocaleString():t(language,'neverExpires')}</p>
+        <div><strong>{t(language, 'boardInboxFrom', {name:i.inviterName ?? '', board:i.boardName})}</strong>
+          <p>{i.projectName&&i.projectName+" · "}{t(language, i.permission==='編輯者'?'roleEditor':'roleViewer')} · {t(language,'boardInboxSent')} {date(i.createdAt)} · {i.expiresAt?t(language,'expiresAt')+' '+date(i.expiresAt):t(language,'neverExpires')}</p>
         </div>
-        <div><button className="primary-button" disabled={invitationBusy} onClick={()=>void respond(i.id,'accept')}>{language==='en'?'Accept and open board':'接受並開啟白板'}</button>
-          <button className="team-secondary" disabled={invitationBusy} onClick={()=>confirm({title:t(language,'reject')+'？',detail:i.inviterName+' · '+i.boardName+' · '+i.email,label:t(language,'reject'),execute:()=>void respond(i.id,'reject')})}>{t(language,'reject')}</button>
+        <div><button className="primary-button" disabled={invitationBusy} onClick={()=>void respond(i.id,'accept')}>{t(language,'boardInboxOpen')}</button>
+          <button className="team-secondary" disabled={invitationBusy} onClick={()=>{
+            setRejectingId(i.id);
+            confirm({title:t(language,'reject')+(language==='en'?'?':'？'),detail:[i.inviterName,i.boardName,i.email].filter(Boolean).join(' · '),label:t(language,'reject'),execute:()=>void respond(i.id,'reject')});
+          }}>{t(language,'reject')}</button>
         </div>
       </article>)}
     </section>}

@@ -100,7 +100,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await expect(a).toHaveURL(membersUrl);
   const members = a.locator('.team-member-page-form');
   await members.locator('[data-s26-invite]').click();
-  await members.getByRole('textbox', { name: '邀請會員 Email' }).fill(D.email);
+  await members.getByRole('textbox', { name: '會員 Email' }).fill(D.email);
+  await members.getByText('此 Email 已註冊。', { exact: true }).waitFor();
   await btn(members, '發送邀請').click();
   await feedback(members, '已發送邀請');
   await expect(a).toHaveURL(membersUrl);
@@ -188,7 +189,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   const dialog = a.locator('.board-sharing-dialog');
   const showInvite = () => dialog.locator('[data-s26-invite]').click();
   await showInvite();
-  const address = dialog.getByRole('textbox', { name: '邀請會員' });
+  const address = dialog.getByRole('textbox', { name: '會員 Email' });
   const submit = btn(dialog, '發送邀請');
   const controls = dialog.locator('.share-invite select');
   const registered = dialog.getByText('此 Email 已註冊。', { exact: true });
@@ -206,11 +207,11 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await address.waitFor();
   assert.equal(await address.getAttribute('placeholder'), '請輸入完整 Email');
   assert.equal(await controls.first().inputValue(), viewer);
-  assert.equal(await controls.last().inputValue(), '24h');
+  assert.equal(await controls.last().inputValue(), '7d');
   assert.deepEqual(await controls.last().locator('option').evaluateAll(opts => opts.map(o => o.value)),
     ['24h','3d','7d','30d','forever']);
   await controls.first().selectOption(editor);
-  await controls.last().selectOption('7d');
+  await controls.last().selectOption('24h');
   const blocked = async (message) => {
     assert.ok(await submit.isEnabled());
     await submit.click();
@@ -230,7 +231,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   assert.equal(checks.length, 0);
   await address.clear();
   assert.equal(await controls.first().inputValue(), editor);
-  assert.equal(await controls.last().inputValue(), '7d');
+  assert.equal(await controls.last().inputValue(), '24h');
   await address.fill(C.email);
   await btn(dialog, '關閉').click();
   await wait(750);
@@ -326,6 +327,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await showInvite();
   assert.equal(await address.inputValue(), '');
   assert.equal(await registered.count(), 0);
+  assert.equal(await controls.first().inputValue(), viewer);
+  assert.equal(await controls.last().inputValue(), '7d');
   const guestC = dialog.locator('.share-row').filter({ hasText: C.email });
   await expect(guestC.locator('.s26-member-role')).toHaveText(editor);
   await check(C.email, true);
@@ -361,7 +364,11 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await send(B.email, [409]);
   assert.deepEqual((await share()).guests.map(g => g.id), [invite.id]);
   pass('16');
-  const modify = (id, permission) => A.call(base + '/guests/' + id, permission ? 'PUT' : 'DELETE', { permission });
+  const modify = async (id, permission) => {
+    const original = (await share()).guests.find(g => g.id === id);
+    await A.call(base + '/guests/' + id, permission ? 'PUT' : 'DELETE',
+      { permission, expectedStatus: original.status, expectedRole: original.permission });
+  };
   const respond = (x, id, action = 'accept', body = {}, expected) =>
     x.call('board-guest-invitations/' + id + '/' + action, 'POST', body, expected);
   await respond(D, invite.id, 'accept', { expectedAccountId: C.id }, [409]);
@@ -395,6 +402,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   pass('26');
   await modify(invite.id, viewer);
   await c.getByText(/檢視者 · 邀請時間/).waitFor();
+  await A.call(base + '/guests/' + invite.id, 'DELETE', { expectedStatus: '待接受', expectedRole: editor }, [409]);
   await respond(C, invite.id, 'accept', { expectedRole: editor }, [409]);
   await modify(invite.id, editor);
   await c.getByText(/編輯者 · 邀請時間/).waitFor();
@@ -408,7 +416,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await expect(guestC.locator('.s26-member-role')).toHaveText(editor);
   await send(C.email, [409]);
   pass('03', '10');
-  await A.call(base + '/guests/' + invite.id, 'DELETE', { expectedStatus: '待接受' }, [409]);
+  await A.call(base + '/guests/' + invite.id, 'DELETE', { expectedStatus: '待接受', expectedRole: editor }, [409]);
   await role(C, 'guest-editor');
   await C.call(base + '/sharing', 'GET', {}, [403]);
   await C.call(registration, 'POST', { email: D.email }, [403]);
@@ -422,7 +430,12 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     await roleB.locator('select').selectOption(value);
   };
   await setRoleB(viewer);
-  await feedback(dialog, '已儲存變更');
+  await role(B, 'editor');
+  await btn(roleB, '取消').click();
+  await expect(roleB.locator('.s26-member-role')).toHaveText(editor);
+  await setRoleB(viewer);
+  await btn(roleB, '儲存').click();
+  await feedback(dialog, '已更新權限');
   await b.getByText('你的權限已變更', { exact: true }).waitFor();
   await pic(b, 'downgrade');
   await btn(b, '我知道了').click();
@@ -432,7 +445,8 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   assert.equal(await btn(b, '分享').count(), 0);
   pass('17');
   await setRoleB(editor);
-  await feedback(dialog, '已儲存變更');
+  await btn(roleB, '儲存').click();
+  await feedback(dialog, '已更新權限');
   await b.getByText('你已取得編輯權限').waitFor();
   await btn(b, '我知道了').click();
   await btn(b, '分享').waitFor();
@@ -665,7 +679,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   await btn(d.getByRole('dialog'), '拒絕').click();
   await d.getByText('已拒絕邀請').waitFor();
   await confirmRevoke(decline.id, 409);
-  await feedback(dialog, '撤銷邀請失敗。授權狀態已變更，請重新確認。', 'alert');
+  await feedback(dialog, '邀請已變更或到期，請確認最新狀態。', 'alert');
   await expect(pendingD).toHaveCount(0);
   await role(D);
   pass('11');
@@ -844,13 +858,39 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
   // Existing grants are changed from their rows only, never by entering an email again.
   await memberAction(guestC, '修改權限');
   await guestC.locator('select').selectOption(viewer);
-  await feedback(dialog, '已更新權限');
+  await role(C, 'guest-editor');
+  await btn(guestC, '取消').click();
+  await expect(guestC.locator('.s26-member-role')).toHaveText(editor);
+  // A second tab confirms a removal based on the old grant after the role changes.
+  const staleManager = await A.context.newPage();
+  try {
+    await staleManager.goto(url);
+    await btn(staleManager, '分享').click();
+    const staleDialog = staleManager.locator('.board-sharing-dialog');
+    const staleGuest = staleDialog.locator('.share-row').filter({ hasText: C.email });
+    await memberAction(staleGuest, '移除成員');
+    await staleDialog.getByRole('dialog').waitFor();
+    await memberAction(guestC, '修改權限');
+    await guestC.locator('select').selectOption(viewer);
+    await btn(guestC, '儲存').click();
+    await feedback(dialog, '已更新權限');
+    const [response] = await Promise.all([
+      staleManager.waitForResponse(res => res.request().method() === 'DELETE' && res.url().includes('/guests/')),
+      btn(staleDialog.getByRole('dialog'), '移除成員').click(),
+    ]);
+    assert.equal(response.request().postDataJSON().expectedRole, editor);
+    assert.equal(response.status(), 409);
+    await feedback(staleDialog, '此成員的權限已變更，請確認最新資料後再操作。', 'alert');
+    await expect(staleGuest.locator('.s26-member-role')).toHaveText(viewer);
+  } finally {
+    await staleManager.close();
+  }
   await c.getByText('你的權限已變更', { exact: true }).waitFor();
   await btn(c, '我知道了').click();
   await role(C, 'guest-viewer');
   await memberAction(guestC, '移除成員');
   await btn(dialog.getByRole('dialog'), '移除成員').click();
-  await feedback(dialog, '已移除直接授權');
+  await feedback(dialog, '已從白板移除成員');
   await c.getByText('你已無法存取此白板', { exact: true }).waitFor();
   await role(C);
   assert.ok((await status(C)).includes('permission.viewer'));
