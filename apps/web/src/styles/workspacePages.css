@@ -295,7 +295,7 @@
 .profile-avatar-edit {
   display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 37px; margin-top: -2px;
   padding: 5px 16px; border: 0; border-radius: 8px; background: var(--accent); color: #444445;
-  font: 400 18px var(--font-inter); letter-spacing: .12em;
+  font: 400 18px var(--font-ui); letter-spacing: .12em;
 }
 .profile-avatar-edit:hover { background: var(--accent-hover); }
 .profile-avatar-edit:active { background: var(--primary-pressed); }
@@ -370,7 +370,7 @@ html:has(.public-site) { scroll-behavior: smooth; }
   min-height: 32px;
   box-sizing: border-box;
   padding: 5px 12px;
-  font: 400 13px var(--font-inter);
+  font: 400 13px var(--font-ui);
   letter-spacing: normal;
   white-space: nowrap;
 }
@@ -530,14 +530,14 @@ html:has(.public-site) { scroll-behavior: smooth; }
 .demo-board-page { height: 100dvh; min-height: 0; display: flex; flex-direction: column; overflow: hidden; }
 .demo-board-page .demo-board-navigation { min-height: 60px; height: auto; gap: 12px; }
 .demo-home-link { color: var(--text-primary); text-decoration: none; }
-.demo-board-badge { padding: 3px 8px; border-radius: 6px; background: var(--accent); color: var(--text-primary); font: 700 11px/1.4 var(--font-inter); letter-spacing: .04em; }
+.demo-board-badge { padding: 3px 8px; border-radius: 6px; background: var(--accent); color: var(--text-primary); font: 700 11px/1.4 var(--font-ui); letter-spacing: .04em; }
 .demo-board-header { margin-left: auto; min-width: 0; gap: clamp(6px, 1.5vw, 24px); }
 .demo-board-header .editor-avatar { width: 20px; height: 20px; background: transparent; }
 .demo-board-header .editor-avatar .editor-user-avatar { width: 20px; height: 20px; }
 .demo-board-header .editor-session-menu summary { display: flex; align-items: center; gap: 8px; }
-.demo-connection-status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); font: 500 12px/1.4 var(--font-chinese); white-space: nowrap; }
+.demo-connection-status { display: inline-flex; align-items: center; gap: 6px; color: var(--text-primary); font: 500 12px/1.4 var(--font-ui); white-space: nowrap; }
 .demo-connection-dot { width: 8px; height: 8px; flex: none; border-radius: 50%; background: #16a34a; }
-.demo-board-header .editor-run-button { min-width: 187px; height: 37px; padding: 0 16px; font: 500 18px/22px var(--font-inter); letter-spacing: 0; white-space: nowrap; }
+.demo-board-header .editor-run-button { min-width: 187px; height: 37px; padding: 0 16px; font: 500 18px/22px var(--font-ui); letter-spacing: 0; white-space: nowrap; }
 .demo-board-page .workflow-page { flex: 1; height: auto; min-height: 0; }
 @media (max-width: 1100px) {
   .demo-board-navigation { flex-wrap: wrap; padding-block: 8px; }

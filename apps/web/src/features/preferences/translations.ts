@@ -2252,7 +2252,7 @@ export const translations = {
     export: "Export board JSON",
     navDashboard: "Dashboard",
     navBoards: "Boards",
-    navTeams: "Team management",
+    navTeams: "Team",
     navProfile: "Account",
     navCreateBoard: "Create board",
     navBrandHomeAria: "Open the OVERDRIVE homepage in a new tab",

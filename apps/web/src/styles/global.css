@@ -20,13 +20,16 @@
   --note-text: #625629;
   --version-text: #325fe6;
   --font-chinese: 'Noto Sans TC', 'Microsoft JhengHei', sans-serif;
-  --font-inter: Inter, var(--font-chinese);
-  font-family: var(--font-inter);
+  --font-ui: 'Segoe UI', Arial, var(--font-chinese);
+  --primary-button-letter-spacing: .12em;
+  font-family: var(--font-ui);
   color: var(--text-primary);
   background: var(--surface);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
 }
+
+:root[data-language="en"] { --primary-button-letter-spacing: .04em; }
 
 :root[data-theme="dark"] {
   color-scheme: dark;
@@ -172,7 +175,7 @@ button:disabled { cursor: not-allowed; }
 }
 .brand {
   color: var(--text-primary);
-  font: 800 17px var(--font-inter);
+  font: 800 17px var(--font-ui);
   display: flex;
   align-items: center;
   gap: 10px;
@@ -202,13 +205,12 @@ button:disabled { cursor: not-allowed; }
   padding: 12px;
   text-decoration: none;
   border-radius: 8px;
-  font: 400 16px/1.4 var(--font-chinese);
+  font: 400 16px/1.4 var(--font-ui);
   letter-spacing: .12em;
   white-space: nowrap;
   background: transparent;
   border: 0;
 }
-.nav-item.nav-team-en { gap: 5px; letter-spacing: 0; font-size: 13px; }
 .nav-item:hover { background: var(--surface-subtle); }
 .nav-item.active { background: var(--surface-active); }
 .nav-create { margin-top: 12px; }
@@ -222,7 +224,7 @@ button:disabled { cursor: not-allowed; }
   display: flex;
   align-items: center;
   gap: 16px;
-  font: 700 13px/1.4 var(--font-chinese);
+  font: 700 13px/1.4 var(--font-ui);
 }
 .topbar-title { font-size: 16px; min-width: 0; }
 .topbar-search { margin-left: auto; display: flex; gap: 4px; align-items: center; min-width: 0; width: 320px; }
@@ -280,8 +282,8 @@ p { margin: 0 0 18px; line-height: 1.6; }
   padding: 4px 16px;
   background: var(--accent);
   color: var(--text-primary);
-  font: 400 18px var(--font-inter);
-  letter-spacing: .12em;
+  font: 400 18px var(--font-ui);
+  letter-spacing: var(--primary-button-letter-spacing);
   text-decoration: none;
   border: 0;
   border-radius: 8px;
@@ -305,7 +307,7 @@ p { margin: 0 0 18px; line-height: 1.6; }
   color: var(--text-primary);
   border: 1px solid var(--surface-subtle);
   border-radius: 4px;
-  font: 400 12px var(--font-chinese);
+  font: 400 12px var(--font-ui);
 }
 .field-control::placeholder { color: var(--text-placeholder); }
 .field-control:hover { border-color: var(--input-border-hover); }
@@ -376,7 +378,7 @@ input.field-control[readonly] { border-color: var(--text-primary); }
 .board-section-tools .board-filter-row { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: 8px; width: 100%; margin: 0; }
 .board-section-tools .board-filter-row select { min-width: 0; max-width: 100%; }
 .board-section-tools .board-filter-row .board-view-toggle { margin-inline-start: 0; }
-.board-scope-button { display: inline-flex; flex: 0 0 112px; box-sizing: border-box; height: 37px; min-height: 37px; align-items: center; justify-content: center; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: var(--surface); color: var(--text-primary); font: 400 13px var(--font-inter); letter-spacing: normal; white-space: nowrap; cursor: pointer; }
+.board-scope-button { display: inline-flex; flex: 0 0 112px; box-sizing: border-box; height: 37px; min-height: 37px; align-items: center; justify-content: center; padding: 0 8px; border: 1px solid transparent; border-radius: 8px; background: var(--surface); color: var(--text-primary); font: 400 13px var(--font-ui); letter-spacing: normal; white-space: nowrap; cursor: pointer; }
 .board-scope-button:hover { background: var(--surface-subtle); }
 .board-scope-button.is-active { background: var(--accent); color: var(--text-primary); }
 .board-scope-button.is-active:hover { background: var(--accent-hover); }
@@ -467,7 +469,7 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
 .workflow-node { position: relative; display: grid; align-content: center; justify-items: center; gap: 8px; background: var(--surface); color: var(--text-primary); width: 132px; min-height: 112px; border: 2px solid var(--surface-active); border-radius: 8px; }
 .workflow-node { --node-ink: #368f63; color: var(--node-ink); height: 112px; }
 .workflow-node[data-kind$=Trigger] { --node-ink: #c9c941; border-radius: 38px 8px 8px 38px; }
-.workflow-node[data-kind$=Trigger] .workflow-node-label { font-family: var(--font-inter); }
+.workflow-node[data-kind$=Trigger] .workflow-node-label { font-family: var(--font-ui); }
 .workflow-node:is([data-kind=httpRequest], [data-kind=set]) { --node-ink: #6f83be; }
 .workflow-node[data-kind=output] { --node-ink: #33b9b2; }
 .workflow-node[data-state=enable] { color: #bcbcc9; }
@@ -616,7 +618,7 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
 }
 .execution-panel {
   color: var(--text-primary);
-  font: 400 12px/1.5 var(--font-chinese);
+  font: 400 12px/1.5 var(--font-ui);
 }
 .execution-panel > header {
   display: flex;
@@ -801,7 +803,7 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
 .verification-code-input {
   min-height: 52px;
   text-align: center;
-  font: 700 24px/1 var(--font-inter);
+  font: 700 24px/1 var(--font-ui);
   letter-spacing: .28em;
   padding-inline: 14px 8px;
 }
@@ -824,11 +826,12 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
   border-radius: 8px;
   color: var(--text-primary);
   text-decoration: none;
-  font: 400 18px var(--font-inter);
+  font: 400 18px var(--font-ui);
   letter-spacing: .12em;
 }
 .registration-switch:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .registration-action-login {
+  --primary-button-letter-spacing: .12em;
   background: #fff;
   color: var(--text-primary);
   border: 1px solid var(--accent);
@@ -838,7 +841,7 @@ section[aria-labelledby="boards-heading"] > .section-heading { display: grid; gr
   border-color: var(--accent-hover);
 }
 .registration-action-login:active, .registration-action-login:active:not(:disabled) { background: var(--secondary-hover-bg); }
-.registration-action-register { background: var(--accent); color: var(--text-primary); border: 1px solid var(--accent); }
+.registration-action-register { background: var(--accent); color: var(--text-primary); border: 1px solid var(--accent); letter-spacing: var(--primary-button-letter-spacing); }
 .registration-action-register:hover, .registration-action-register:hover:not(:disabled) {
   background: var(--accent-hover);
   border-color: var(--accent-hover);

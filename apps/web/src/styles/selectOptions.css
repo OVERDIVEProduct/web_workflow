@@ -31,7 +31,7 @@
     background: var(--surface, #fff);
     color: var(--text-primary, #444445);
     box-shadow: 0 4px 4px rgb(81 71 34 / 10%);
-    font: 400 16px/1.5 var(--font-chinese, 'Noto Sans TC', sans-serif);
+    font: 400 16px/1.5 var(--font-ui, 'Noto Sans TC', sans-serif);
     letter-spacing: 0;
   }
 
@@ -46,7 +46,7 @@
     border-radius: 4px;
     background: transparent;
     color: var(--text-primary, #444445);
-    font: 400 16px/1.5 var(--font-chinese, 'Noto Sans TC', sans-serif);
+    font: 400 16px/1.5 var(--font-ui, 'Noto Sans TC', sans-serif);
     letter-spacing: 0;
     white-space: normal;
     overflow-wrap: anywhere;
