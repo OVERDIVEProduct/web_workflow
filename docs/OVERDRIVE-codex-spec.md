@@ -2,7 +2,7 @@
 
 ## 官網聯絡頁（2026-12-29 最新覆寫）
 
-公開 `/contact` 使用 lazy route、共用 PublicNavbar 與 LandingFooter。首頁原 Logo 動畫 refs 保留，共用導覽沿用 accountSessionStore 驗證／重試／會員選單；聯絡頁白底 sticky 導覽，回首頁區段使用原生 /#features、/#templates、/#faq。頁尾新增聯絡入口並以 aria-current 標示，覆寫舊版不新增聯絡入口規則。內容僅單一標題、說明及 GitHub 專案卡，兩個外連分別連專案與 Issues，新分頁及安全 rel；不含 Contact Us 副標、另開分頁文字、信箱及表單。使用既有 i18n，無新增依賴或資料庫異動。完整版面與驗收見切版規格「官網聯絡我們」。
+公開 `/contact` 使用 lazy route、共用 PublicNavbar 與 LandingFooter。首頁原 Logo 動畫 refs 保留，共用導覽沿用 accountSessionStore 驗證／重試／會員選單；聯絡頁白底 sticky 導覽，回首頁區段使用原生 /#features、/#templates、/#faq。頁尾新增聯絡入口並以 aria-current 標示，覆寫舊版不新增聯絡入口規則。內容僅單一標題、說明及透明無框 GitHub 專案區；保留間距、移除白底／外框／圓角，圖示改為提供的本機 /images/brand/github.svg，深色主題以 CSS filter 顯示白色、淺色保留原黑色及原始比例，兩個外連分別連專案與 Issues，新分頁及安全 rel；不含 Contact Us 副標、另開分頁文字、信箱及表單。使用既有 i18n，無新增依賴或資料庫異動。完整版面與驗收見切版規格「官網聯絡我們」。
 
 ## S21 工作流程執行結果
 

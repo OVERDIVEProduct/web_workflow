@@ -1,5 +1,5 @@
 import { useLayoutEffect } from 'react';
-import { ArrowUpRight, Github } from 'lucide-react';
+import { ArrowUpRight } from 'lucide-react';
 import PublicNavbar from '../components/landing/PublicNavbar';
 import LandingFooter from '../components/landing/LandingFooter';
 import { usePreferences } from '../features/preferences/preferences';
@@ -19,7 +19,7 @@ export default function ContactPage() {
         <h1 id="contact-title">{t(language, 'contactTitle')}</h1>
         <p className="contact-intro">{t(language, 'contactIntro')}</p>
         <section className="contact-repository" aria-labelledby="contact-repository-title">
-          <Github className="contact-github-icon" size={56} aria-hidden="true" />
+          <img className="contact-github-icon" src="/images/brand/github.svg" width={56} height={56 * 96 / 98} alt="" aria-hidden="true" />
           <h2 id="contact-repository-title">OVERDIVEProduct / web_workflow</h2>
           <p>{t(language, 'contactRepositoryDescription')}</p>
           <div className="contact-actions">

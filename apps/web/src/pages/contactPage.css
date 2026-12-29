@@ -4,8 +4,9 @@
 .contact-content { width: min(100%, 820px); text-align: center; }
 .contact-content h1 { margin: 0; font-size: clamp(32px, 4vw, 52px); line-height: 1.4; }
 .contact-intro { margin: 32px 0 36px; font-size: 18px; line-height: 1.8; }
-.contact-repository { padding: 32px clamp(20px, 4vw, 48px); border: 1px solid var(--input-border-hover); border-radius: 8px; background: var(--surface); }
-.contact-github-icon { display: block; margin: 0 auto 16px; }
+.contact-repository { padding: 32px clamp(20px, 4vw, 48px); }
+.contact-github-icon { display: block; width: 56px; height: auto; margin: 0 auto 16px; }
+:root[data-theme="dark"] .contact-github-icon { filter: brightness(0) invert(1); }
 .contact-repository h2 { margin: 0; font-size: clamp(20px, 2.5vw, 28px); line-height: 1.5; overflow-wrap: anywhere; }
 .contact-repository p { margin: 12px 0 28px; font-size: 18px; line-height: 1.8; }
 .contact-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
