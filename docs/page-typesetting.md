@@ -1,5 +1,14 @@
 # SyncBoard 專案開發規格（更新版）
 
+## 官網聯絡我們（2026-12-29 已確認）
+
+- 新增公開 `/contact`，共用首頁 PublicNavbar／LandingFooter；導覽連回首頁 #features／#templates／#faq，保留會員狀態、重試、頭像及選單。首頁 Logo 捲動動畫不變，聯絡頁使用靜態 Logo 及不透明 sticky 導覽。
+- 頁尾常見問題下新增「聯絡我們」，目前頁以 aria-current 及黃色底線標示。覆寫舊版「不新增聯絡入口」限制，其餘頁尾內容與版權保留。
+- 主要內容依核定示意圖置中：單一「聯絡我們」標題、GitHub 聯絡說明、白底細框 8px 圓角卡片；卡片包含 GitHub 圖示、OVERDIVEProduct / web_workflow 與多人協作工作流程編輯器簡介。
+- 「前往 GitHub」連 https://github.com/OVERDIVEProduct/web_workflow；「問題回報與功能建議」連同專案 /issues。皆使用新分頁、noopener noreferrer 及外部連結箭頭；不顯示另開分頁提示，不顯示 Contact Us 副標題，無信箱或表單。
+- 所有介面文字透過既有 preferences／translations 提供繁中與英文；英文標題取代中文，不另外並列副標題。桌機按鈕並排，手機直排、專案名稱可換行；短內容頁尾貼底、長內容正常捲動。
+- 驗收：中英文 390／740／1440px、直接進入與重新整理、首頁頁尾進入、返回首頁錨點、外部連結、鍵盤焦點、訪客／會員／登入查詢失敗及重試；`node apps/web/test/browser/contact-page.browser.mjs`，並回歸 homepage-auth、homepage-flicker、homepage-member-return。
+
 ## S21 工作流程執行結果
 
 自己啟動執行時開啟面板。其他協作者只更新頁首進度，不自動開啟面板。主動查看進行中或最新完成的批次時，完成後自動展開結果一次。較舊的歷史紀錄仍預設收合。查看歷史期間收到新的執行結果時，保留目前批次及選取，個人面板提供「查看新結果」。延續既有緊湊雙欄、鍵盤操作與取消權限。

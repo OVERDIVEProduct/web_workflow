@@ -2,6 +2,8 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { paymentTestPageEnabled } from '../features/payments/paymentFeatures';
 import { ROUTES } from "./routes";
+import { usePreferences } from '../features/preferences/preferences';
+import { t } from '../features/preferences/translations';
 const AppLayout = lazy(() => import('../components/layout/AppLayout'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const WorkflowsPage = lazy(() => import('../pages/WorkflowsPage'));
@@ -15,6 +17,7 @@ const RegisterPage = lazy(() => import('../pages/RegisterPage'));
 const ForgotPasswordPage = lazy(() => import('../pages/ForgotPasswordPage'));
 const ResetPasswordPage = lazy(() => import('../pages/ResetPasswordPage'));
 import LandingPage from "../pages/LandingPage";
+const ContactPage = lazy(() => import('../pages/ContactPage'));
 const DemoBoardPage = lazy(() => import('../pages/DemoBoardPage'));
 const TeamsPage = lazy(() => import('../pages/TeamsPage'));
 const TeamProjectsPage = lazy(() => import('../pages/TeamProjectsPage'));
@@ -26,10 +29,12 @@ import "../styles/workspacePages.css";
 const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 
 export default function App() {
+  const { language } = usePreferences();
   return (
-    <Suspense fallback={<div role="status" style={{ padding: 24 }}>載入中…</div>}>
+    <Suspense fallback={<div role="status" style={{ padding: 24 }}>{t(language, 'landingLoading')}</div>}>
     <Routes>
       <Route path={ROUTES.home} element={<LandingPage />} />
+      <Route path={ROUTES.contact} element={<ContactPage />} />
       <Route path={ROUTES.demo} element={<DemoBoardPage />} />
       <Route path="/demo/drafts/:draftId" element={<DemoBoardPage />} />
       <Route path="/demo/:roomId" element={<DemoBoardPage />} />

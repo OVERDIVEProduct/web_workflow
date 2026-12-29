@@ -1,25 +1,31 @@
-import { Link } from 'react-router';
+import { Link, NavLink, useLocation } from 'react-router';
 import { ROUTES } from '../../app/routes';
 import BrandLogo from '../ui/BrandLogo';
+import { usePreferences } from '../../features/preferences/preferences';
+import { t } from '../../features/preferences/translations';
 import './landingFooter.css';
 
 export default function LandingFooter() {
+  const { language } = usePreferences();
+  const { pathname } = useLocation();
+  const home = pathname === ROUTES.home;
   return <footer className="landing-footer">
     <div className="landing-footer-inner">
       <div className="landing-footer-main">
         <div className="landing-footer-brand">
-          <a href="#top" aria-label="OVERDRIVE 官網首頁"><BrandLogo /></a>
-          <p>讓想法有地方整理，讓團隊有方向前進。</p>
+          <a href={home ? '#top' : ROUTES.home} aria-label={t(language, 'publicBrandHome')}><BrandLogo /></a>
+          <p>{t(language, 'publicTagline')}</p>
         </div>
-        <nav aria-label="頁尾導覽"><h3>頁面導覽</h3>
-          <a href="#features">產品特色</a>
-          <a href="#templates">白板範本</a>
-          <a href="#faq">常見問題</a>
+        <nav aria-label={t(language, 'publicFooterNavigation')}><h3>{t(language, 'publicPageNavigation')}</h3>
+          <a href={`${home ? '' : ROUTES.home}#features`}>{t(language, 'publicFeatures')}</a>
+          <a href={`${home ? '' : ROUTES.home}#templates`}>{t(language, 'publicTemplates')}</a>
+          <a href={`${home ? '' : ROUTES.home}#faq`}>{t(language, 'publicFaq')}</a>
+          <NavLink to={ROUTES.contact}>{t(language, 'contactTitle')}</NavLink>
         </nav>
-        <nav aria-label="開始使用"><h3>開始使用</h3>
-          <Link to={ROUTES.demo}>體驗範例白板</Link>
-          <Link to={ROUTES.login}>登入</Link>
-          <Link to={ROUTES.register}>註冊開始使用</Link>
+        <nav aria-label={t(language, 'publicGetStarted')}><h3>{t(language, 'publicGetStarted')}</h3>
+          <Link to={ROUTES.demo}>{t(language, 'landingDemo')}</Link>
+          <Link to={ROUTES.login}>{t(language, 'landingLogin')}</Link>
+          <Link to={ROUTES.register}>{t(language, 'landingGetStarted')}</Link>
         </nav>
       </div>
       <div className="landing-footer-bottom">

@@ -1,0 +1,20 @@
+.contact-page { display: flex; flex-direction: column; }
+.public-navbar.public-navbar-static { --brand-progress: 1; }
+.contact-main { flex: 1; display: grid; place-items: center; padding: clamp(48px, 7vw, 88px) 20px; background-color: var(--surface-subtle); background-image: radial-gradient(var(--input-border-hover) 1px, transparent 1px); background-size: 18px 18px; }
+.contact-content { width: min(100%, 820px); text-align: center; }
+.contact-content h1 { margin: 0; font-size: clamp(32px, 4vw, 52px); line-height: 1.4; }
+.contact-intro { margin: 32px 0 36px; font-size: 18px; line-height: 1.8; }
+.contact-repository { padding: 32px clamp(20px, 4vw, 48px); border: 1px solid var(--input-border-hover); border-radius: 8px; background: var(--surface); }
+.contact-github-icon { display: block; margin: 0 auto 16px; }
+.contact-repository h2 { margin: 0; font-size: clamp(20px, 2.5vw, 28px); line-height: 1.5; overflow-wrap: anywhere; }
+.contact-repository p { margin: 12px 0 28px; font-size: 18px; line-height: 1.8; }
+.contact-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 16px; }
+.contact-actions a { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; max-width: 100%; font-size: 16px; letter-spacing: normal; text-decoration: none; white-space: normal; }
+.contact-actions svg { flex-shrink: 0; }
+.contact-actions a:focus-visible, .public-navbar a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; }
+.contact-page .landing-footer { margin-top: 0; }
+@media (max-width: 680px) {
+  .contact-intro, .contact-repository p { font-size: 16px; }
+  .contact-actions { flex-direction: column; }
+  .contact-actions a { width: 100%; }
+}
