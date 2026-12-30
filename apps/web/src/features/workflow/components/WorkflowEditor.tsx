@@ -1,3 +1,4 @@
+import { usePageTitle } from '../../../app/PageTitles';
 import { AccessApplication, AccessDialog, AccessWarning, BoardAccessPanel, accessFailure, type AccessFailure } from "./BoardAccessPanel";
 import { Onboarding } from "../../onboarding/Onboarding";
 import { watchRunEvents } from "../api/runEventWatch";
@@ -512,6 +513,13 @@ function WorkflowEditorContent({
           }
         : undefined
       : catalogueMetadata;
+  usePageTitle(
+    demoRoom ? 'pageTitleSharedRoom' : demoMode
+      ? workflowId.startsWith('demo-draft-') ? 'pageTitleLocalDraft' : 'pageTitleDemo'
+      : 'pageTitleBoards',
+    !demoRoom && (!demoMode || workflowId.startsWith('demo-draft-')) ? boardMetadata?.name : undefined,
+    { enabled: !templateTest, nameOnly: !demoMode },
+  );
   const [localImportNotice, setLocalImportNotice] = useState(
     () =>
       localStorage.getItem("overdrive:board-import-notice:" + workflowId) ?? "",

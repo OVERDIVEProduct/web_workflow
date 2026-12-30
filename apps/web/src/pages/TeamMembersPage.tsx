@@ -1,3 +1,4 @@
+import { usePageTitle } from '../app/PageTitles';
 import { useCallback } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import { ROUTES, type TeamRouteState } from '../app/routes';
@@ -20,6 +21,7 @@ export default function TeamMembersPage() {
   }, [navigate, returnState, search]);
   const { data, initializing, loading, ready, error } = useTeamData();
   const team = data.teams.find(item => item.id === teamId);
+  usePageTitle('pageTitleMembers', team?.name);
   const accountId = getRegisteredAccountId();
 
   if (initializing || (!team && !ready && loading)) {

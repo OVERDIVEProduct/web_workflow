@@ -1,3 +1,4 @@
+import { usePageTitle } from '../app/PageTitles';
 import { useParams, useOutletContext, Link, useNavigate } from 'react-router';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
@@ -18,6 +19,7 @@ export default function ProjectBoardsPage() {
   const [page, setPage] = useState(1);
   const {data,loading,error}=useTeamData();
   const project = data.projects.find(item => item.id === projectId);
+  usePageTitle('pageTitleBoards', project?.name);
   const team = data.teams.find(item => item.id === project?.teamId);
   const projectBoards = useMemo(() => boards.filter(board => board.projectId === projectId)
     .sort((a, b) => Number(b.isFavorite === true) - Number(a.isFavorite === true)), [boards, projectId]);

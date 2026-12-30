@@ -1,3 +1,4 @@
+import { usePageTitle } from '../app/PageTitles';
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../app/routes";
@@ -33,6 +34,7 @@ function constrain(note: Note, x: number, y: number): Note {
 }
 
 export default function NotFoundPage() {
+  usePageTitle('pageTitleNotFound');
   const { language } = usePreferences();
   const [notes, setNotes] = useState(initialNotes);
   const [holding, setHolding] = useState<number>();

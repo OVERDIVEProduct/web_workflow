@@ -2,6 +2,7 @@ import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { paymentTestPageEnabled } from '../features/payments/paymentFeatures';
 import { DYNAMIC_PAGE_ROUTES, ROUTES } from "./routes";
+import { PageTitles } from './PageTitles';
 import { usePreferences } from '../features/preferences/preferences';
 import { t } from '../features/preferences/translations';
 const AppLayout = lazy(() => import('../components/layout/AppLayout'));
@@ -32,6 +33,7 @@ const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
 export default function App() {
   const { language } = usePreferences();
   return (
+    <PageTitles>
     <Suspense fallback={<div role="status" style={{ padding: 24 }}>{t(language, 'landingLoading')}</div>}>
     <Routes>
       <Route path={ROUTES.home} element={<LandingPage />} />
@@ -62,5 +64,6 @@ export default function App() {
       <Route path="*" element={<NotFoundPage />} />
     </Routes>
     </Suspense>
+    </PageTitles>
   );
 }
