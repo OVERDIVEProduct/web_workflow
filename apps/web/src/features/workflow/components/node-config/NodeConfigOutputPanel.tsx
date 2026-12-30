@@ -1,3 +1,4 @@
+import { conditionValidationMessage } from "../../nodes/shared/conditionInput";
 import { useState, type ReactNode } from "react";
 import { Pin, PinOff } from "lucide-react";
 import { createPinnedData } from "../../../../../../../packages/shared/src/pinnedData.js";
@@ -47,7 +48,7 @@ export default function NodeConfigOutputPanel(props: Props) {
   const viewKey = JSON.stringify([datasetKey, stale, error, executionError, running, executionBusy]);
   const showPreview = !!props.preview && (view?.key === viewKey ? view.preview
     : (!currentRun || stale) && !error && !executionError && !running && !executionBusy);
-  const stepError = runMessage(language, currentRun?.errorCode, currentRun?.error);
+  const stepError = currentRun?.error && (!currentRun.errorCode || currentRun.errorCode === "RUN_FAILED") && (kind === "if" || kind === "filter") ? conditionValidationMessage(currentRun.error, language) : runMessage(language, currentRun?.errorCode, currentRun?.error);
   const pinnable = currentRun?.status === "success" && !stale && Object.keys(outputPort).length > 0 &&
     Object.values(outputPort).every(validViewerItems);
   const pinCurrentRun = () => {
@@ -101,7 +102,7 @@ export default function NodeConfigOutputPanel(props: Props) {
           </div>
         ) : (
           <>
-            OUTPUT{" "}
+            {t(language, "executionOutput")}{" "}
             {kind === "output" ? t(language, "workflowOutputFinalInput") : ""}
           </>
         )}
@@ -138,10 +139,10 @@ export default function NodeConfigOutputPanel(props: Props) {
       {canPin && <p className="nce-pin-disclosure">{t(language, "pinDisclosure")}</p>}
       {pinnedData && <p className="nce-pin-status" role="status">{t(language, "pinnedNotice")}</p>}
       {pinError && <p className="nce-pin-error" role="alert">{pinError}</p>}
-      {runs.length > 0 && <select className="nce-run-select nce-field-control" aria-label="OUTPUT Run" value={currentRun?.id || ""} onChange={(event) => onSelectRun(event.target.value)}>
+      {runs.length > 0 && <select className="nce-run-select nce-field-control" aria-label={t(language, "runOutputAria")} value={currentRun?.id || ""} onChange={(event) => onSelectRun(event.target.value)}>
         {!currentRun && <option value="">{t(language, "workflowNoRunSelected")}</option>}
         {currentRun && <option value="">{t(language, "workflowAutoSelectRun")}</option>}
-        {runs.map((run, index) => <option key={run.id} value={run.id}>{index + 1} of {runs.length} ({run.inputItems.length} input items) · {workflowStatus(language, run.status)} · {run.id.slice(0, 8)}{run.reused ? ` · ${t(language, "workflowCached")}` : ""}</option>)}
+        {runs.map((run, index) => <option key={run.id} value={run.id}>{t(language, run.inputItems.length === 1 ? "executionRunChoiceSingle" : "executionRunChoice", { number: index + 1, total: runs.length, count: run.inputItems.length })} · {workflowStatus(language, run.status)} · {run.id.slice(0, 8)}{run.reused ? ` · ${t(language, "workflowCached")}` : ""}</option>)}
       </select>}
       {currentRun && <p className="nce-viewer-context">
         {[resultSummary(language, kind, currentRun), currentRun.reused && t(language, "reusedResult"),
@@ -152,12 +153,12 @@ export default function NodeConfigOutputPanel(props: Props) {
         {(error || executionError) && <p role="alert" className="nce-error-banner">{runMessage(language, undefined, error || executionError)}</p>}
         {stepError && stepError !== (error || executionError) && <p role="alert" className="nce-error-banner">{stepError}</p>}
         {currentRun?.httpResponses?.map((response, index) => <p className="ns-http-response" key={index}>
-          HTTP {response.statusCode} {response.statusText} · {response.durationMs} ms · {(response.responseBytes / 1024).toFixed(1)} KB {currentRun.httpResponses && currentRun.httpResponses.length > 1 ? `（第 ${index + 1} 次請求）` : ""}
+          HTTP {response.statusCode} {response.statusText} · {response.durationMs} ms · {(response.responseBytes / 1024).toFixed(1)} KB {currentRun.httpResponses && currentRun.httpResponses.length > 1 ? ` (${t(language, "runRequestNumber", { number: index + 1 })})` : ""}
         </p>)}
       </div>
       {currentRun?.status === "success" && ports.length > 0 && <div className="ns-port">
         {ports.map(port => {
-          const label = port === "main" ? "Kept" : port[0].toUpperCase() + port.slice(1);
+          const label = port === "main" ? t(language, "branchKept") : port === "true" ? t(language, "branchTrue") : port === "false" ? t(language, "branchFalse") : port === "discarded" ? t(language, "branchDiscarded") : port;
           const valid = validViewerItems(outputPort[port]);
           return <button key={port} type="button" disabled={!valid} aria-pressed={outputHandle === port}
             className={outputHandle === port ? "active" : ""} onClick={() => onSelectOutputHandle(port)}>

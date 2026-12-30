@@ -12,21 +12,10 @@ import { chooseConditionOperator, defaultLiteral, emptyOperandHistory, formatFie
 
 import { literalMatches, operandFromMapping, parsePastedOperand, valueType } from "./smartOperandInput";
 import { usePreferences } from "../../../preferences/preferences";
-import { t } from "../../../preferences/translations";
+import { t, type TranslationKey } from "../../../preferences/translations";
 
-const labels: Record<ConditionType, string> = {
-  string: "文字", number: "數字", dateTime: "日期與時間",
-  boolean: "布林", array: "陣列", object: "物件",
-};
-const operatorLabels: Record<string, string> = {
-  exists: "存在", notExists: "不存在", empty: "為空", notEmpty: "不為空",
-  eq: "等於", ne: "不等於", gt: "大於", gte: "大於或等於", lt: "小於", lte: "小於或等於",
-  contains: "包含", notContains: "不包含", startsWith: "開頭為", notStartsWith: "開頭不是",
-  endsWith: "結尾為", notEndsWith: "結尾不是", isTrue: "為真", isFalse: "為假",
-  before: "早於", beforeOrEqual: "早於或等於", after: "晚於", afterOrEqual: "晚於或等於",
-  lengthEq: "長度等於", lengthNe: "長度不等於", lengthGt: "長度大於",
-  lengthGte: "長度大於或等於", lengthLt: "長度小於", lengthLte: "長度小於或等於",
-};
+const labels = {"string":"workflowConditionString","number":"condType_number","dateTime":"condType_dateTime","boolean":"condType_boolean","array":"condType_array","object":"condType_object"} as const;
+const operatorLabels: Record<string, TranslationKey> = {"exists":"condOp_exists","notExists":"condOp_notExists","empty":"condOp_empty","notEmpty":"condOp_notEmpty","eq":"workflowConditionEquals","ne":"condOp_ne","gt":"condOp_gt","gte":"condOp_gte","lt":"condOp_lt","lte":"condOp_lte","contains":"condOp_contains","notContains":"condOp_notContains","startsWith":"condOp_startsWith","notStartsWith":"condOp_notStartsWith","endsWith":"condOp_endsWith","notEndsWith":"condOp_notEndsWith","isTrue":"condOp_isTrue","isFalse":"condOp_isFalse","before":"condOp_before","beforeOrEqual":"condOp_beforeOrEqual","after":"condOp_after","afterOrEqual":"condOp_afterOrEqual","lengthEq":"condOp_lengthEq","lengthNe":"condOp_lengthNe","lengthGt":"condOp_lengthGt","lengthGte":"condOp_lengthGte","lengthLt":"condOp_lengthLt","lengthLte":"condOp_lengthLte"};
 
 function OperandInput({ label, operand, expected, onChange, onReference }: {
   label: string;
@@ -107,7 +96,7 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
     inputRef.current?.focus();
   };
   const sample = sampleOperand(operand, mapping?.sourceItems, mapping?.previewContext);
-  const sampleText = sample.value === undefined ? "欄位不存在" : JSON.stringify(sample.value);
+  const sampleText = sample.value === undefined ? t(language, "conditionMissingField") : JSON.stringify(sample.value);
   const sampleType = sample.value === null ? "null" : Array.isArray(sample.value) ? "array" : typeof sample.value;
   const literalMismatch = operand.kind === "literal" && !literalMatches(operand.value, expected);
   const mismatch = sample.available && !fixed && expected !== "any" && sample.value != null &&
@@ -121,14 +110,14 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
       onKeyDown={handleHistory} onPasteCapture={handlePaste} onDragEnterCapture={mapping?.over} onDragOverCapture={mapping?.over}
       onDropCapture={mapping ? (event) => { const reference = mapping.drop(event); if (reference) applyReference(reference); } : undefined}>
       <div className="nce-value-head"><label>{label}</label>
-        <div className="nce-condition-modes" role="group" aria-label={`${label}模式`}>
+        <div className="nce-condition-modes" role="group" aria-label={t(language, "conditionMode", { label })}>
           <button type="button" aria-pressed={fixed} onClick={() => changeMode("fixed")}>Fixed</button>
           <button type="button" aria-pressed={!fixed} onClick={() => changeMode("expression")}>Expression</button>
         </div>
       </div>
-      {fixed && (expected === "scalar" || expected === "any") && <select className="nce-field-control" aria-label={`${label}固定值型別`} value={literalType}
+      {fixed && (expected === "scalar" || expected === "any") && <select className="nce-field-control" aria-label={t(language, "conditionFixedType", { label })} value={literalType}
         onChange={e => edit(defaultLiteral(e.target.value))}>
-        <option value="string">文字</option><option value="number">數字</option><option value="boolean">布林</option><option value="json">JSON（進階）</option>
+        <option value="string">{t(language, "workflowConditionString")}</option><option value="number">{t(language, "condType_number")}</option><option value="boolean">{t(language, "condType_boolean")}</option><option value="json">{t(language, "conditionAdvancedJson")}</option>
       </select>}
       <div className="nce-condition-value-row">
         {/* Native text controls may consume a drop; use a dedicated hit surface
@@ -144,18 +133,18 @@ function OperandInput({ label, operand, expected, onChange, onReference }: {
             const raw = e.target.value;
             edit(fixed ? fixedValue(raw) : parseConditionExpression(raw), raw);
           }} onBlur={() => setEditingText(null)}
-          spellCheck={false} placeholder={fixed ? (literalType === "dateTime" ? "2026-12-02T00:00:00Z" : literalType === "boolean" ? "true / false" : "輸入或貼上比較值") : "拖入 Key，或貼上 {{$json.price}}"} />
+          spellCheck={false} placeholder={fixed ? (literalType === "dateTime" ? "2026-12-02T00:00:00Z" : literalType === "boolean" ? "true / false" : t(language, "conditionValuePlaceholder")) : t(language, "conditionPathPlaceholder")} />
         {fixed && literalType === "boolean" && <datalist id={booleanOptionsId}><option value="true"/><option value="false"/></datalist>}
         <button type="button" className="nce-icon-button nce-condition-clear" aria-label={`${t(language, "workflowClear")}${label}`} title={`${t(language, "workflowClear")}${label}`}
           disabled={displayed === ""} onClick={clear}><X size={16} aria-hidden="true" /></button>
       </div>
-      {literalMismatch && operand.kind === "literal" && <small role="status" className="nce-error">固定值型別為 {valueType(operand.value)}，比較型別為 {expected}。原值已保留；請確認比較方式或自動轉換型別。</small>}
-      {!fixed && <small className="nce-condition-preview" aria-live="polite">{blank ? "尚未設定，請拖入欄位或輸入 Expression。" : invalid ? "Expression 尚未完成或不受支援。" : sample.available ? `第一筆 INPUT：${sampleText?.slice(0, 240)}` : "目前無法預覽此 Expression（預覽支援簡單路徑）。"}</small>}
-      {mismatch && <small role="status">樣本型別為 {sampleType}，比較型別為 {expected}。請確認型別或啟用自動轉換。</small>}
-      {mapping?.selected && <button type="button" className="nce-add" aria-label={`套用選取欄位至${label}`}
-        onClick={() => { if (mapping.selected) applyReference(mapping.selected); }}>套用 {mapping.selectionHint}</button>}
-      {fixed && literalType === "dateTime" && <small>ISO 8601 日期時間，須包含時區（例如 +08:00 或 Z）。</small>}
-      {invalid && <small className="nce-error" role="status">{!fixed ? "請設定有效的 Expression；未完成的變更不會套用或執行。" : `請輸入有效的${literalType === "number" ? "數字" : "值"}。`}</small>}
+      {literalMismatch && operand.kind === "literal" && <small role="status" className="nce-error">{t(language, "conditionLiteralMismatch", { actual: valueType(operand.value), expected })}</small>}
+      {!fixed && <small className="nce-condition-preview" aria-live="polite">{blank ? t(language, "conditionBlank") : invalid ? t(language, "conditionIncomplete") : sample.available ? t(language, "conditionFirstInput", { sample: sampleText?.slice(0, 240) ?? "" }) : t(language, "conditionPreviewUnavailable")}</small>}
+      {mismatch && <small role="status">{t(language, "conditionMismatch", { actual: sampleType, expected })}</small>}
+      {mapping?.selected && <button type="button" className="nce-add" aria-label={t(language, "conditionApplyTo", { label })}
+        onClick={() => { if (mapping.selected) applyReference(mapping.selected); }}>{t(language, "conditionApply", { hint: mapping.selectionHint ?? "" })}</button>}
+      {fixed && literalType === "dateTime" && <small>{t(language, "conditionIso")}</small>}
+      {invalid && <small className="nce-error" role="status">{!fixed ? t(language, "conditionInvalidExpression") : t(language, literalType === "number" ? "conditionInvalidNumber" : "conditionInvalidValue")}</small>}
     </div>
   );
 }
@@ -181,9 +170,9 @@ export function TypedConditionEditor({ config, onChange }: {
         const expected = operators?.[rule.operator];
         return (
           <div className="nce-rule" key={ruleKeys[index] ?? `rule-${index}`}>
-            {index > 0 && <div className="nce-control nce-condition-join"><select className="nce-field-control" aria-label={`條件 ${index + 1} 組合`} value={config.combine}
+            {index > 0 && <div className="nce-control nce-condition-join"><select className="nce-field-control" aria-label={t(language, "conditionJoinAria", { number: index + 1 })} value={config.combine}
               onChange={e => onChange({ combine: e.target.value as TypedConditionConfig["combine"] })}>
-              <option value="and">AND — 全部符合</option><option value="or">OR — 任一符合</option>
+              <option value="and">{t(language, "conditionAnd")}</option><option value="or">{t(language, "conditionOr")}</option>
             </select></div>}
             <div className="nce-condition-stack">
               <OperandInput label={t(language, "workflowConditionLeft", { number: index + 1 })} operand={rule.left}
@@ -193,15 +182,15 @@ export function TypedConditionEditor({ config, onChange }: {
               <div className="nce-row">
                 <div className="nce-control nce-grow">
               <label>{t(language, "workflowConditionTypeAndComparison")}</label>
-                  <select className="nce-field-control" aria-label={`條件 ${index + 1} 比較方式`} value={rule.type && rule.operator && operators && Object.hasOwn(operators, rule.operator) ? `${rule.type}:${rule.operator}` : ""}
+                  <select className="nce-field-control" aria-label={t(language, "conditionCompareAria", { number: index + 1 })} value={rule.type && rule.operator && operators && Object.hasOwn(operators, rule.operator) ? `${rule.type}:${rule.operator}` : ""}
                     onChange={e => { const [type, operator] = e.target.value.split(":"); changeRule(index, chooseConditionOperator(rule, type as ConditionType, operator)); }}>
-                    <option value="" disabled>選擇比較方式</option>
-                    {Object.entries(labels).map(([type]) => <optgroup key={type} label={type === "string" ? t(language, "workflowConditionString") : labels[type as ConditionType]}>
-                      {Object.keys(conditionOperators[type as ConditionType]).map(op => <option key={op} value={`${type}:${op}`}>{type === "string" ? t(language, "workflowConditionString") : labels[type as ConditionType]} · {type === "string" && op === "eq" ? t(language, "workflowConditionEquals") : operatorLabels[op]}</option>)}
+                    <option value="" disabled>{t(language, "conditionChooseComparison")}</option>
+                    {Object.entries(labels).map(([type]) => <optgroup key={type} label={type === "string" ? t(language, "workflowConditionString") : t(language, labels[type as ConditionType])}>
+                      {Object.keys(conditionOperators[type as ConditionType]).map(op => <option key={op} value={`${type}:${op}`}>{type === "string" ? t(language, "workflowConditionString") : t(language, labels[type as ConditionType])} · {type === "string" && op === "eq" ? t(language, "workflowConditionEquals") : t(language, operatorLabels[op])}</option>)}
                     </optgroup>)}
                   </select>
                 </div>
-                <button type="button" className="nce-icon-button" aria-label={`刪除條件 ${index + 1}`}
+                <button type="button" className="nce-icon-button" aria-label={t(language, "conditionDeleteAria", { number: index + 1 })}
                   disabled={conditions.length <= 1} onClick={() => { setRuleKeys(keys => keys.filter((_, i) => i !== index)); onChange({ conditions: conditions.filter((_, i) => i !== index) }); }}><Trash2 size={16} /></button>
               </div>
               {expected && rule.right && <OperandInput label={t(language, "workflowConditionRight", { number: index + 1 })} operand={rule.right}

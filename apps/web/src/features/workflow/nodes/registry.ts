@@ -44,13 +44,36 @@ const localizedNodeKeys: Partial<Record<ExecutableNodeKind, TranslationKey>> = {
   output: "workflowNodeOutput",
 };
 
+const nodeTypeKeys: Record<ExecutableNodeKind, TranslationKey> = {
+  manualTrigger: "nodeTypeManual", webhookTrigger: "nodeTypeWebhook", scheduleTrigger: "nodeTypeSchedule",
+  httpRequest: "nodeHttpRequest", discord: "nodeTypeDiscord", filter: "nodeFilter", if: "workflowNodeIf",
+  set: "nodeSet", sort: "workflowNodeSort", limit: "workflowNodeLimit", splitOut: "workflowNodeSplitOut", output: "workflowNodeOutput",
+};
+export function getNodeTypeLabel(kind: string | undefined, language: "zh-TW" | "en"): string {
+  const key = kind && nodeTypeKeys[kind as ExecutableNodeKind];
+  return key ? t(language, key) : getNodeDefinition(kind)?.name ?? kind ?? "Node";
+}
+
+export function getNodeNamePlaceholder(kind: string | undefined, language: "zh-TW" | "en"): string {
+  if (kind === "httpRequest") return t(language, "nodeDefaultHttp");
+  if (kind === "webhookTrigger") return t(language, "nodeWebhookTrigger");
+  if (kind === "scheduleTrigger") return t(language, "nodeScheduleTrigger");
+  if (kind === "discord") return t(language, "nodeTypeDiscord");
+  return t(language, "nodeDefaultName");
+}
+
+export function isDefaultNodeLabel(kind: string | undefined, label: unknown): boolean {
+  const definition = getNodeDefinition(kind);
+  return !!definition && typeof label === "string" && (!label.trim() ||
+    [definition.creationLabel, definition.initialLabel, definition.displayName].includes(label));
+}
+
 /** Translate only registry-generated labels; preserve every user-edited node name. */
 export function getNodeDisplayLabel(kind: string | undefined, label: unknown, language: "zh-TW" | "en"): string {
   const definition = getNodeDefinition(kind);
   if (!definition || typeof label !== "string") return typeof label === "string" ? label : definition?.displayName ?? "Node";
-  const isDefault = !label.trim() || [definition.creationLabel, definition.initialLabel, definition.displayName].includes(label);
   const key = kind ? localizedNodeKeys[kind as ExecutableNodeKind] : undefined;
-  if (!isDefault) return label;
+  if (!isDefaultNodeLabel(kind, label)) return label;
   return key ? t(language, key) : definition.initialLabel ?? definition.displayName;
 }
 

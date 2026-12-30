@@ -12,7 +12,7 @@ export function createWorkflowNode(kind: WorkflowNodeKind, id: string, position:
     position,
     selected: true,
     data: {
-      label: definition.creationLabel || "新節點",
+      label: "",
       config: createConfig(),
     },
   };

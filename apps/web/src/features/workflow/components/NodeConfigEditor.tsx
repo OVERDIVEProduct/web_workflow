@@ -13,7 +13,7 @@ import {
 } from "./node-config/upstreamData";
 import { defaultPort, nodeResult } from "./executionResults";
 import { usePreferences } from "../../preferences/preferences";
-import { t } from "../../preferences/translations";
+import { t, workflowStatus } from "../../preferences/translations";
 import { useImperativeHandle, useRef, useState, type Ref } from "react";
 import { Square } from "lucide-react";
 import { validViewerItems } from "./data-viewer/dataViewerUtils";
@@ -23,7 +23,7 @@ import {
 } from "../nodes/shared/conditionFieldMapping";
 import { isAutomaticTrigger, type WorkflowNode } from "../types/workflow";
 import type { PinnedData } from "../../../../../../packages/shared/src/pinnedData.js";
-import { getNodeDefinition, getNodeDisplayLabel } from "../nodes/registry";
+import { getNodeDefinition, getNodeDisplayLabel, getNodeTypeLabel } from "../nodes/registry";
 import "./nodeConfigEditor.css";
 import "./nodeInputStates.css";
 import { useResizablePanels } from "./data-viewer/useResizablePanels";
@@ -115,11 +115,7 @@ export default function NodeConfigEditor({
   const [discordConnection, setDiscordConnection] = useState<DiscordSelection>();
   const kind = node.type || "output";
   const definition = getNodeDefinition(kind);
-  const title = getNodeDisplayLabel(
-    kind,
-    definition?.displayName ?? definition?.name ?? "Node",
-    language,
-  );
+  const title = getNodeTypeLabel(kind, language);
   const upstream = edges.filter((e) => e.target === node.id);
   const execution = useNodeConfigExecution({
     node,
@@ -373,7 +369,7 @@ const inputViewKey = JSON.stringify([
     if (
       !draftChanged ||
       (!readOnly && autoSave.flush()) ||
-      window.confirm("設定尚未套用。要捨棄未套用的變更並返回畫布嗎？")
+      window.confirm(t(language, "workflowDiscardUnapplied"))
     )
       onClose();
   };
@@ -411,10 +407,10 @@ const inputViewKey = JSON.stringify([
             <div className="nce-title">
               <strong>
                 {title}
-                {readOnly && "（唯讀）"}
+                {readOnly && t(language, "readOnlyLabel")}
               </strong>
               <span>
-                {getNodeDisplayLabel(kind, node.data.label, language)} ·{" "}
+                {typeof node.data.label === "string" && !node.data.label.trim() ? getNodeTypeLabel(kind, language) : getNodeDisplayLabel(kind, node.data.label, language)} ·{" "}
                 {node.id.slice(0, 10)}
               </span>
               {currentRun?.snapshotVersion && (
@@ -448,11 +444,11 @@ const inputViewKey = JSON.stringify([
                 )}
                 {viewerRunGroups.map((group) => (
                   <option key={group.id} value={group.id}>
-                    {group.id.slice(0, 8)} · {group.status}
+                    {group.id.slice(0, 8)} · {workflowStatus(language, group.status)}
                     {group.finishedAt
                       ? ` · ${new Date(group.finishedAt).toLocaleTimeString()}`
                       : ""}
-                    {group.targetNodeId ? " · 部分執行" : " · Workflow"}
+                    {group.targetNodeId ? ` · ${t(language, "executionPartial")}` : " · Workflow"}
                     {group.snapshotVersion
                       ? ` · R${group.snapshotVersion.workflowRevision}`
                       : ""}
@@ -563,7 +559,7 @@ const inputViewKey = JSON.stringify([
                 <div
                   className="nce-panel-divider"
                   role="separator"
-                  aria-label="調整 INPUT 面板"
+                  aria-label={t(language, "workflowResizeInputPanel")}
                   aria-orientation="vertical"
                   tabIndex={0}
                   onPointerDown={(event) => panels.drag(0, event)}
@@ -618,7 +614,7 @@ const inputViewKey = JSON.stringify([
               <div
                 className="nce-panel-divider"
                 role="separator"
-                aria-label="調整 OUTPUT 面板"
+                aria-label={t(language, "workflowResizeOutputPanel")}
                 aria-orientation="vertical"
                 tabIndex={0}
                 onPointerDown={(event) => panels.drag(1, event)}

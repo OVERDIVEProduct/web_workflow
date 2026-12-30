@@ -151,6 +151,18 @@ try {
     assert.equal(row.left.value, ref(copyA.id));
     assert.equal(row.right.value, ref("A"));
   }
+  const unnamed = node("unnamed", "set", 350);
+  unnamed.data.label = "";
+  await open("local-paste-empty-label", [unnamed], []);
+  await select("unnamed");
+  await key("Control+c");
+  await key("Control+v");
+  const copiedEmpty = await saved(2);
+  assert.deepEqual(copiedEmpty.nodes.map(n => n.data.label), ["", ""]);
+  await page.reload();
+  await expect(nodes).toHaveCount(2);
+  const reloadedEmpty = await saved(2);
+  assert.deepEqual(reloadedEmpty.nodes.map(n => n.data.label), ["", ""]);
   assert.deepEqual(errors, []);
   console.log("PASS workflow paste: batch references, fixed/external values, history, reconnect, execute, HTTP, IF and Filter");
 } finally {

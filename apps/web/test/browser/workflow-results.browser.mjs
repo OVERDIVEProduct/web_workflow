@@ -78,10 +78,10 @@ try {
   await expect(output.locator(".nce-pin-data")).toBeDisabled();
   await back();
   await start();
-  await expect(page.locator(".execution-run-status")).toHaveText("success");
+  await expect(page.locator(".execution-run-status")).toHaveText("執行成功");
   const first = [...results.values()][0];
   assert.equal(first.nodeRuns.filter(n => n.nodeId === "out").length, 2);
-  await expect(selected).toContainText("Output");
+  await expect(selected).toContainText("輸出");
   await expect(detail).toContainText("終點收到的資料");
   await expect(detail.locator(".dv-viewer")).toHaveCount(1);
   await detail.getByRole("button", { name: "JSON", exact: true }).click();
@@ -109,8 +109,8 @@ try {
 
   empty = true;
   await start();
-  await expect(page.locator(".execution-run-status")).toHaveText("success");
-  await expect(selected).toContainText("Filter");
+  await expect(page.locator(".execution-run-status")).toHaveText("執行成功");
+  await expect(selected).toContainText("篩選");
   await expect(page.locator('[data-id="out"] .workflow-node')).toHaveAttribute("data-state", "enable");
   await close();
   await open("out");
@@ -125,7 +125,7 @@ try {
   await expect(output.locator(".ns-port button")).toHaveCount(0);
   await back();
   await open("f");
-  await expect(output.locator(".ns-port button").first()).toContainText("Kept (0)");
+  await expect(output.locator(".ns-port button").first()).toContainText("保留 (0)");
   await expect(output.locator(".ns-port button").last()).toHaveAttribute("aria-pressed", "true");
   await output.locator(".ns-port button").first().click();
   await expect(output.locator(".ns-empty")).toContainText("0");
@@ -141,10 +141,10 @@ try {
   await expect(detail.locator(".dv-json")).toBeVisible();
   await start();
   await expect(page.getByRole("button", {name:"查看新結果"})).toBeVisible();
-  await expect(selected).toContainText("Output");
+  await expect(selected).toContainText("輸出");
   await expect(page.locator(".execution-history-select select")).toHaveValue(first.id);
   await page.getByRole("button", {name:"查看新結果"}).click();
-  await expect(selected).toContainText("Filter");
+  await expect(selected).toContainText("篩選");
   await close();
   rejectRun = true;
   await start();
@@ -153,7 +153,7 @@ try {
   await page.locator(".execution-history-select select").selectOption(first.id);
   await page.locator(".execution-columns aside button").last().click();
   await expect(detail.locator(".dv-json")).toBeVisible();
-  await expect(page.locator(".execution-run-status")).toHaveText("success");
+  await expect(page.locator(".execution-run-status")).toHaveText("執行成功");
   await expect(page.locator(".execution-error")).toContainText("最新執行");
 
   // An imported HTTP node can contain hidden flags that are not editable in the form.
@@ -178,15 +178,15 @@ try {
     edges: [["t","h"], ["h","f"], ["f","out"]].map(([source, target]) => ({ id: source + target, source, target, sourceHandle: "main" })),
   });
   await open("h");
-  const urlMode = page.getByRole("group", { name: "URL模式" });
-  await expect(urlMode.getByText("Expression", { exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.locator(".nce-tabs").getByText("Settings").click();
+  const urlMode = page.getByRole("group", { name: "URL 模式" });
+  await expect(urlMode.getByText("運算式", { exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".nce-tabs").getByText("設定").click();
   await page.getByRole("button", { name: "重設為 YouBike 預設" }).click();
   await expect(page.locator(".nce-save-notice")).toHaveText("設定已套用");
   await back();
   await open("h");
-  await expect(urlMode.getByText("Fixed", { exact: true })).toHaveAttribute("aria-pressed", "true");
-  await page.locator(".nce-tabs").getByText("Settings").click();
+  await expect(urlMode.getByText("固定值", { exact: true })).toHaveAttribute("aria-pressed", "true");
+  await page.locator(".nce-tabs").getByText("設定").click();
   await page.evaluate(async () => (await import("/src/features/preferences/preferences.ts")).updatePreferences({ language: "en" }));
   await expect(page.getByRole("button", { name: "Reset to YouBike defaults" })).toBeVisible();
   await expect(page.getByRole("spinbutton", { name: "Timeout (ms)" })).toHaveValue("30000");

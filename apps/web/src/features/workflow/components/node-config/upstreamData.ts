@@ -1,7 +1,7 @@
 import { connectableResultPorts } from "../../../../../../../packages/shared/src/filterPorts.js";
 import { validViewerItems } from "../data-viewer/dataViewerUtils.ts";
 import type { SourceRun, StepEntry, ViewerRunGroup } from "./nodeConfigTypes.ts";
-import { t } from "../../../preferences/translations.ts";
+import { t, workflowStatus } from "../../../preferences/translations.ts";
 
 export type ViewerEdge = { id: string; source: string; target: string; sourceHandle?: string | null };
 
@@ -64,17 +64,17 @@ export function inputEmptyText(sourceId: string, data: ReturnType<typeof resolve
   if (!sourceId) return t(language, "workflowInputEmpty");
   if (!data.sourceRuns.length) return t(language, "workflowNoUpstreamRun");
   if (!data.sourceRun) return t(language, "workflowChooseUpstreamRun");
-  if (data.sourceRun.status !== "success") return t(language, "workflowUpstreamRunStatus", { status: data.sourceRun.status });
+  if (data.sourceRun.status !== "success") return t(language, "workflowUpstreamRunStatus", { status: workflowStatus(language, data.sourceRun.status) });
   if (!data.ports.length) return t(language, "workflowNoAvailablePorts");
   return t(language, "workflowChooseUpstreamPort");
 }
 
-export function portLabel(port: string) {
+export function portLabel(port: string, language: "zh-TW" | "en" = "zh-TW") {
   switch (port) {
-    case "main": return "Main";
-    case "true": return "True";
-    case "false": return "False";
-    case "discarded": return "Discarded";
+    case "main": return t(language, "branchMain");
+    case "true": return t(language, "branchTrue");
+    case "false": return t(language, "branchFalse");
+    case "discarded": return t(language, "branchDiscarded");
     default: return port;
   }
 }
