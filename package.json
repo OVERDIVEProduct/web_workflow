@@ -9,6 +9,9 @@
     "packages/*"
   ],
   "scripts": {
+    "routes:generate": "node scripts/generate-page-routes.mjs",
+    "routes:check": "node scripts/generate-page-routes.mjs --check",
+    "test:page-status": "node --test apps/web/test/page-status.test.mjs",
     "security:headers:generate": "node scripts/security/generate-browser-headers.mjs",
     "security:headers:check": "node scripts/security/generate-browser-headers.mjs --check",
     "security:headers:public": "node scripts/security/check-public-headers.mjs",

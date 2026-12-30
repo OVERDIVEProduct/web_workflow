@@ -6,7 +6,7 @@ import { nginxAvailable, startSecurityNginx, httpProbe } from './nginx-fixture.m
 
 test('Nginx 1.28 serves the production policy on static, proxied, redirect and error responses', { skip: !nginxAvailable }, async t => {
   const fixture = await startSecurityNginx(); t.after(fixture.close);
-  const cases = [['/', 200], ['/assets/app.js', 200], ['/assets/missing.js', 404], ['/images/missing.svg', 404], ['/fonts/missing.woff2', 404], ['/workspace/deep-link', 200],
+  const cases = [['/', 200], ['/assets/app.js', 200], ['/assets/missing.js', 404], ['/images/missing.svg', 404], ['/fonts/missing.woff2', 404], ['/workflows/deep-link', 200], ['/workspace/deep-link', 404],
     ['/backend/status/302', 302], ['/backend/status/403', 403], ['/backend/status/404', 404], ['/backend/status/413', 413], ['/backend/status/502', 502], ['/api/unknown', 404], ['/api/run-events/local', 403]];
   for (const [path, status] of cases) {
     const response = await httpProbe(fixture.origin, path);

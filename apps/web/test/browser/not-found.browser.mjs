@@ -19,7 +19,7 @@ try {
     headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': 'http://127.0.0.1:5198', 'Access-Control-Allow-Credentials': 'true' },
     body: JSON.stringify(signedIn ? { id: '404-test-user', displayName: 'Test', email: 'test@example.com', hasPassword: true, hasAvatar: false } : {}),
   }));
-  await page.goto('http://127.0.0.1:5198/missing-page');
+  assert.equal((await page.goto('http://127.0.0.1:5198/missing-page')).status(), 404);
   const notes = page.locator('.not-found-note');
   await page.getByRole('link', { name: '回去吧' }).waitFor();
   assert.equal(await notes.count(), 47);
@@ -109,7 +109,7 @@ try {
   await page.getByRole('button', { name: '重新排列' }).click();
   const mobileImage = join(tmpdir(), 'overdrive-404-mobile.png');
   await page.screenshot({ path: mobileImage });
-  await page.reload();
+  assert.equal((await page.reload()).status(), 404);
   await page.getByRole('link', { name: '回去吧' }).waitFor();
   assert.deepEqual(await snapshot(), initial);
   signedIn = true;

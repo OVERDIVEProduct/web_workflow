@@ -44,6 +44,26 @@ docker compose -f infra/compose.yaml exec gateway nginx -t
 docker compose -f infra/compose.yaml exec gateway nginx -s reload
 ```
 
+## 不存在頁面的 HTTP 404 / HTTP 404 for unknown pages
+
+有效頁面維持 HTTP 200；未知頁面以 HTTP 404 回傳同一份應用程式入口，顯示原有 404 畫面並保留網址。Vite 開發／預覽及 Nginx 都適用。靜態資源缺失與 API 回應維持各自的狀態及內容，不套用頁面的 HTML。站內 React Router 導覽沒有新的文件請求，因此不會產生新的文件 HTTP 狀態；直接開啟或重新整理時才會收到文件的 404。
+
+Valid pages return HTTP 200. Unknown pages return the application shell with HTTP 404, preserving the URL and the existing error page. This applies to Vite development, preview and Nginx. Missing assets and API responses retain their own status and body. React Router navigation does not make a new document request; the document's 404 is returned on direct navigation or reload.
+
+新增路由時，在 `apps/web/src/app/routes.ts` 定義路徑，並在 `App.tsx` 引用。接著產生 Nginx 清單並執行驗證：
+
+When adding a route, define its path in `apps/web/src/app/routes.ts` and reference it in `App.tsx`. Then regenerate and verify the Nginx route list:
+
+```powershell
+npm run routes:generate
+npm run routes:check
+npm run test:page-status
+```
+
+開發服務須重新啟動以載入 Vite 設定；既有 Docker 部署須重建 gateway 映像並重新建立 gateway 容器，再檢查 Nginx 設定。部署後請以實際網址驗證未知頁面為 404、有效頁面為 200。隔離測試不等同線上驗收。
+
+Restart the development server to load the Vite configuration. For an existing Docker deployment, rebuild the gateway image, recreate the gateway container and check the Nginx configuration. Verify 404 for an unknown page and 200 for a valid page at the deployed URL. Isolated tests do not verify the live deployment.
+
 ## 從外網連入
 
 首次註冊 ngrok、取得開發網域、儲存 Authtoken 及填寫 Google 登入名單，請依 `infra/ngrok-endpoint.example.yaml` 與 `infra/set-ngrok-token.ps1`；模式區分見 [根目錄 README](../README.md#4-本機服務對外連線)。
