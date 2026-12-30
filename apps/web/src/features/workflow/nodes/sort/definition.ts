@@ -1,3 +1,5 @@
+import { t } from "../../../preferences/translations";
+import { getPreferences } from "../../../preferences/preferences";
 import SortSettings from "./SortSettings";
 import type { NodeDefinition } from "../nodeDefinition";
 import { validMappedPath } from "../shared/parameterMapping";
@@ -25,7 +27,7 @@ export const sortDefinition: NodeDefinition = {
   prepareConfig: (config) => {
     const fields = config.fields as Array<{ field?: unknown }> | undefined;
     return config.fields !== undefined && (!Array.isArray(fields) || fields.some((field) => typeof field?.field !== "string" || !validMappedPath(field.field)))
-      ? { config, error: "排序欄位路徑無效" }
+      ? { config, error: t(getPreferences().language, "validationSort") }
       : { config };
   },
   Settings: SortSettings,

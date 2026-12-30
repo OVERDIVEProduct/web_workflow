@@ -43,7 +43,6 @@ import {
 import { useLocalBoardPersistence } from "../useLocalBoardPersistence";
 import {
   legacyFilterEdges,
-  legacyFilterEdgeMessage,
   removeLegacyFilterEdges,
 } from "../../../../../../packages/shared/src/filterPorts.js";
 import { useBoardLock, selectionOnly } from "../useBoardLock";
@@ -114,6 +113,7 @@ import {
 } from "../nodes/WorkflowNodeCard";
 import {
   getNodeDefinition,
+  getNodeTypeLabel,
   isTriggerNode,
 } from "../nodes/registry";
 import {
@@ -1659,7 +1659,7 @@ function WorkflowEditorContent({
         });
         const incompatible = legacyFilterEdges(graph.nodes, graph.edges);
         if (incompatible.length)
-          throw Error(incompatible.map(legacyFilterEdgeMessage).join("; "));
+          throw Error(incompatible.map(edge => t(language, "legacyEdge", { id: edge.id, source: edge.source, target: edge.target, handle: edge.sourceHandle ?? "" })).join("; ") + " " + t(language, "legacyHelp"));
         if (demoMode) {
           const result = await runDemoWorkflow(
             graph,
@@ -4886,7 +4886,7 @@ function WorkflowEditorContent({
                             ] ?? 0;
                           return {
                             ...edge,
-                            label: `${count} ${count === 1 ? "item" : "items"}`,
+                            label: t(language, count === 1 ? "dataItemSingular" : "dataItemCount", { count }),
                             labelShowBg: true,
                             labelStyle: { fill: "#64748b", fontSize: 11 },
                             style: {
@@ -4917,7 +4917,7 @@ function WorkflowEditorContent({
                         );
                         return {
                           ...edge,
-                          label: `${count} ${count === 1 ? "item" : "items"}${entries.length > 1 ? " total" : ""}`,
+                          label: t(language, entries.length > 1 ? count === 1 ? "dataItemTotalSingular" : "dataItemTotal" : count === 1 ? "dataItemSingular" : "dataItemCount", { count }),
                           labelShowBg: true,
                           labelStyle: { fill: "#64748b", fontSize: 11 },
                           style: {
@@ -5644,7 +5644,7 @@ function WorkflowEditorContent({
                             .findIndex((other) => other.id === n.id);
                           return [
                             n.id,
-                            `${getNodeDefinition(n.type)?.runLabel || n.data.label}${index > 0 ? ` ${index + 1}` : ""}`,
+                            `${getNodeDefinition(n.type) ? getNodeTypeLabel(n.type, language) : n.data.label}${index > 0 ? ` ${index + 1}` : ""}`,
                           ];
                         }),
                       )}
@@ -5982,15 +5982,14 @@ function WorkflowEditorContent({
                     role="alert"
                   >
                     <strong>
-                      Filter 舊版連線需要修復（{legacyEdges.length} 條）
+                      {t(language, "legacyWarning", { count: legacyEdges.length })}
                     </strong>
                     <div>
-                      不相容連線已暫停顯示及執行，原始資料仍保留。若需分流，請改用
-                      IF False。
+                      {t(language, "legacyHelp")}
                     </div>
                     <ul>
                       {legacyEdges.map((edge) => (
-                        <li key={edge.id}>{legacyFilterEdgeMessage(edge)}</li>
+                        <li key={edge.id}>{t(language, "legacyEdge", { id: edge.id, source: edge.source, target: edge.target, handle: edge.sourceHandle ?? "" })}</li>
                       ))}
                     </ul>
                     <button
@@ -6005,7 +6004,7 @@ function WorkflowEditorContent({
                       }
                       onClick={removeLegacyFilterConnections}
                     >
-                      移除不相容連線
+                      {t(language, "legacyRemove")}
                     </button>
                   </div>
                 )}

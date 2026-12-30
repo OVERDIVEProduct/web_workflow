@@ -84,7 +84,7 @@ export function CommentsDemo() {
 
 export function ExecutionDemo() {
   return <div className="feature-execution-demo">
-    <ExecutionPanel run={demoRun} previousRuns={[]} error="" onClose={() => {}} onCancel={() => {}} active={false} staleNodeIds={new Set()} />
+    <ExecutionPanel demo run={demoRun} previousRuns={[]} error="" onClose={() => {}} onCancel={() => {}} active={false} staleNodeIds={new Set()} />
   </div>;
 }
 

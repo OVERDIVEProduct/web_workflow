@@ -24,7 +24,7 @@ function Fixture() {
   const kind = (['filter','if','set','sort','limit','splitOut','httpRequest'].includes(requested ?? '') ? requested : 'filter') as WorkflowNodeKind;
   const s8 = params.get('scenario') === 's8';
   const inputItems = params.get('scenario') === 's9' ? mappingItems : items;
-  const currentRun = { id: 'target-run', nodeId: 'node', sourceNodeRunId: branchRun2.id, sourceEdgeId: 'branch-node', status: 'success', inputItems, outputItemsByPort: kind === 'if' ? { true: items, false: [] } : { main: items } };
+  const currentRun = { id: 'target-run', nodeId: 'node', sourceNodeRunId: branchRun2.id, sourceEdgeId: 'branch-node', status: 'success', inputItems, outputItemsByPort: kind === 'if' ? { true: items, false: [] } : { main: items }, ...(params.get('scenario') === 'condition-error' ? { status: 'failed', errorCode: 'RUN_FAILED', error: 'Condition 1: invalid left operand' } : {}) };
   const edges = [{ id: 'trigger-branch', source: 'trigger', target: 'branch' }, { id: 'branch-node', source: 'branch', target: 'node', sourceHandle: 'true' }];
   const olderBranch = { ...branchRun1, id: 'old-branch', outputItemsByPort: { true: [{json:{price:999}}], false: [] } };
   const olderTarget = { ...currentRun, id: 'old-target', sourceNodeRunId: olderBranch.id, inputItems: olderBranch.outputItemsByPort.true, outputItemsByPort: {main:olderBranch.outputItemsByPort.true} };

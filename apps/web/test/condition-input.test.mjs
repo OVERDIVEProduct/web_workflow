@@ -64,7 +64,7 @@ test("operator selection preserves legacy right values and resets incompatible t
   assert.deepEqual(chooseConditionOperator(typed, "number", "lte").right, literal(100));
   assert.deepEqual(chooseConditionOperator(typed, "string", "contains").right, literal(""));
   assert.equal(Object.hasOwn(chooseConditionOperator(typed, "number", "exists"), "right"), false);
-  assert.match(conditionValidationMessage("Condition 2: invalid left operand"), /條件 2.*左值/);
+  assert.match(conditionValidationMessage("Condition 2: invalid left operand"), /條件 2.*左運算元/);
 });
 
 test("mapped and typed UI configuration executes real Filter and IF worker paths", async () => {
@@ -182,4 +182,16 @@ test("S5.7 edited left and right special-key paths work in real Filter and IF", 
     assert.equal(rejected.status, "failed");
     assert.match(rejected.error, /invalid right operand/);
   }
+});
+
+
+test('condition validation messages translate known forms without changing unknown errors', () => {
+  const cases = ['invalid type', 'invalid operator', 'invalid left operand', 'invalid right operand', 'unexpected right operand'];
+  for (const reason of cases) {
+    const raw = `Condition 3: ${reason}`;
+    assert.match(conditionValidationMessage(raw, 'zh-TW'), /^條件 3：/);
+    assert.equal(conditionValidationMessage(raw, 'en'), raw);
+  }
+  const unknown = 'Condition 3: API replied with user data';
+  assert.equal(conditionValidationMessage(unknown, 'zh-TW'), unknown);
 });

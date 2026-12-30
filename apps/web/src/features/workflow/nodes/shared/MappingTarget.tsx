@@ -3,7 +3,8 @@ import { ConditionFieldMapping } from './conditionFieldMapping';
 import type { InputFieldReference } from './inputFieldDrag';
 import { mapParameter, type MappingTargetKind, type MappedValue } from './parameterMapping';
 import { usePreferences } from '../../../preferences/preferences';
-import { t } from '../../../preferences/translations';
+import { t, type TranslationKey } from '../../../preferences/translations';
+const mappingErrorKeys: Record<string, TranslationKey> = {"請從實際 INPUT 或直接連入的上游端口拖曳 Key；此參數不是 Expression。":"mappingErrKey","Split Out 需要陣列欄位。":"mappingErrArray","欄位路徑無效。":"mappingErrPath","名稱須為有效的文字。":"mappingErrName","請拖曳非負整數 Value；Limit 的筆數是整批固定值。":"mappingErrCount","無效或不支援的 Expression 路徑。":"mappingErrExpression","資料不是有效 JSON 值。":"mappingErrJson","URL 需要文字值。":"mappingErrUrl"};
 const signature = (value: unknown) => JSON.stringify(value, (_key, item: unknown) => typeof item === 'symbol' ? String(item) : item);
 
 /** Common drop/click target. History is field-local and stores the mode with the value. */
@@ -43,9 +44,9 @@ export default function MappingTarget<T>({ label, kind, value, onChange, fromMap
     {(mapping?.selected || past.length > 0 || future.length > 0 || clearValue) && <div className="nce-parameter-actions">
       {mapping?.selected && <button type="button" onClick={() => mapping.selected && apply(mapping.selected)} aria-label={`${language === 'zh-TW' ? '套用選取欄位至' : 'Apply selected field to '}${label}`}>{language === 'zh-TW' ? '套用選取欄位' : 'Apply selected field'}</button>}
       {clearValue && <button type="button" onClick={()=>commit(clearValue())} aria-label={`${t(language, 'workflowClear')}${label}`}>{t(language, 'workflowClear')}</button>}
-      {past.length > 0 && <button type="button" onClick={undo} aria-label={`${language === 'zh-TW' ? '復原' : 'Undo '}${label}${language === 'zh-TW' ? '映射' : ' mapping'}`}>Undo</button>}
-      {future.length > 0 && <button type="button" onClick={redo} aria-label={`${language === 'zh-TW' ? '重做' : 'Redo '}${label}${language === 'zh-TW' ? '映射' : ' mapping'}`}>Redo</button>}
+      {past.length > 0 && <button type="button" onClick={undo} aria-label={`${language === 'zh-TW' ? '復原' : 'Undo '}${label}${language === 'zh-TW' ? '映射' : ' mapping'}`}>{t(language, "editorUndo")}</button>}
+      {future.length > 0 && <button type="button" onClick={redo} aria-label={`${language === 'zh-TW' ? '重做' : 'Redo '}${label}${language === 'zh-TW' ? '映射' : ' mapping'}`}>{t(language, "editorRedo")}</button>}
     </div>}
-    {error && <small className="nce-error" role="alert">{error}</small>}
+    {error && <small className="nce-error" role="alert">{mappingErrorKeys[error] ? t(language, mappingErrorKeys[error]) : error}</small>}
   </div>;
 }

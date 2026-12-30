@@ -17,14 +17,14 @@ export default function HttpRequestInputPanel({ input, setInput, inputTab, setIn
 }) {
   const { language } = usePreferences();
   return <aside className="input-panel">
-    <div className="panel-heading"><b>INPUT</b><div className="tabs">
-      {(["JSON", "Schema"] as InputTab[]).map((tab) => <button key={tab} className={inputTab === tab ? "chosen" : ""} onClick={() => setInputTab(tab)}>{tab}</button>)}
+    <div className="panel-heading"><b>{t(language, "executionInput")}</b><div className="tabs">
+      {(["JSON", "Schema"] as InputTab[]).map((tab) => <button key={tab} className={inputTab === tab ? "chosen" : ""} onClick={() => setInputTab(tab)}>{tab === "Schema" ? t(language, "dataSchema") : tab}</button>)}
     </div></div>
     <div className="input-content">
       {inputTab === "JSON" ? <>
         <div className="hint">{t(language, "workflowHttpTestDataHint")}</div>
         <textarea className="json-editor" value={input} onChange={(event) => { setInput(event.target.value); resetPage(); }} spellCheck={false} />
-        <div className={"json-valid " + (parsed.error ? "invalid" : "")}><span>{parsed.error ? "⚠ Invalid JSON" : "✓ Valid JSON"}</span><span>{new Blob([input]).size} bytes</span></div>
+        <div className={"json-valid " + (parsed.error ? "invalid" : "")}><span>{parsed.error ? `⚠ ${t(language, "jsonInvalid")}` : `✓ ${t(language, "jsonValid")}`}</span><span>{new Blob([input]).size} bytes</span></div>
         {parsed.error && <p className="error-text">{parsed.error}</p>}
       </> : <div className="schema-list">{Object.entries(context).map(([key, value]) => <div className="schema-row" key={key}><b>{key}</b><span>{typeof value}</span><small>{valueText(value)}</small></div>)}</div>}
       <div className="mapping"><div className="section-title">{t(language, "workflowExpressionFieldReference")}</div>

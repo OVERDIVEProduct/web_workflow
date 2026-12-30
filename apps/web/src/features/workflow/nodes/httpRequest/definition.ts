@@ -1,3 +1,5 @@
+import { t } from "../../../preferences/translations";
+import { getPreferences } from "../../../preferences/preferences";
 import { validateExpression } from "../../../../../../../packages/shared/src/expression.js";
 import HttpRequestEditor, { defaults } from "./HttpRequestEditor";
 import type { NodeDefinition } from "../nodeDefinition";
@@ -22,10 +24,10 @@ export const httpRequestDefinition: NodeDefinition = {
   initializeConfig: (config) => ({ ...httpRequestDefinition.defaultConfig(), ...config, auth: "None" }),
   prepareConfig: (config) => {
     if (typeof config.url !== "string" || !config.url.trim())
-      return { config, error: "請輸入 HTTP URL。" };
-    if (config.urlMode === "expression" && !validateExpression(config.url)) return { config, error: "HTTP URL Expression 無效。" };
-    for (const rows of [config.query, config.headers]) if (Array.isArray(rows) && rows.some(r=>r?.enabled!==false && r?.name && r.valueMode==="expression" && !validateExpression(r.value))) return {config,error:"HTTP 參數 Expression 無效。"};
-    if (config.bodyEnabled && config.bodyMode === "expression" && !validateExpression(config.body)) return {config,error:"HTTP Body Expression 無效。"};
+      return { config, error: t(getPreferences().language, "validationHttpUrl") };
+    if (config.urlMode === "expression" && !validateExpression(config.url)) return { config, error: t(getPreferences().language, "validationHttpUrlExpression") };
+    for (const rows of [config.query, config.headers]) if (Array.isArray(rows) && rows.some(r=>r?.enabled!==false && r?.name && r.valueMode==="expression" && !validateExpression(r.value))) return {config,error:t(getPreferences().language, "validationHttpParameterExpression")};
+    if (config.bodyEnabled && config.bodyMode === "expression" && !validateExpression(config.body)) return {config,error:t(getPreferences().language, "validationHttpBodyExpression")};
     if (
       config.bodyEnabled &&
       typeof config.body === "string" &&
@@ -35,7 +37,7 @@ export const httpRequestDefinition: NodeDefinition = {
       try {
         JSON.parse(config.body);
       } catch (error) {
-        return { config, error: error instanceof Error ? error.message : "JSON 格式錯誤" };
+        return { config, error: error instanceof Error ? error.message : t(getPreferences().language, "validationJson") };
       }
     }
     return { config };

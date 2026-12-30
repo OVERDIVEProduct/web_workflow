@@ -28,26 +28,26 @@ export default function HttpRequestResultPanel({ result, status, error, context,
   const pageCount = Math.max(1, Math.ceil(filteredRows.length / pageSize));
   const visible = filteredRows.slice((page - 1) * pageSize, page * pageSize);
   return <section className="output-panel">
-    <div className="panel-heading"><div className="output-title"><b>OUTPUT</b>{result && <CheckCircle2 size={17} color="#16a34a" />}</div><div className="tabs">{(["Schema", "Table", "JSON"] as OutputTab[]).map((tab) => <button key={tab} className={outputTab === tab ? "chosen" : ""} onClick={() => setOutputTab(tab)}>{tab}</button>)}</div></div>
+    <div className="panel-heading"><div className="output-title"><b>{t(language, "executionOutput")}</b>{result && <CheckCircle2 size={17} color="#16a34a" />}</div><div className="tabs">{(["Schema", "Table", "JSON"] as OutputTab[]).map((tab) => <button key={tab} className={outputTab === tab ? "chosen" : ""} onClick={() => setOutputTab(tab)}>{tab === "Schema" ? t(language, "dataSchema") : tab === "Table" ? t(language, "dataTable") : tab}</button>)}</div></div>
     <div className="output-content">
       {error && <div className="error-banner"><AlertTriangle size={16} />{error}</div>}
-      {status === "running" && <div className="empty"><b>Fetching API…</b><span>正在等待瀏覽器 fetch() 回應</span></div>}
-      {!result && status === "idle" && <div className="empty"><Code2 size={38} color="#b1b6c3" /><b>No output data</b><span>按 Execute step 取得公開資料</span></div>}
+      {status === "running" && <div className="empty"><b>{t(language, "httpFetching")}</b><span>{t(language, "httpWaiting")}</span></div>}
+      {!result && status === "idle" && <div className="empty"><Code2 size={38} color="#b1b6c3" /><b>{t(language, "httpNoOutput")}</b><span>{t(language, "httpExecuteHint")}</span></div>}
       {result && <>
-        <div className="stats"><strong className={result.statusCode < 300 ? "ok" : "notok"}>{result.statusCode} {result.statusText}</strong><span>{result.durationMs} ms</span><span>{result.itemCount ?? "—"} items</span><span>{(result.responseBytes / 1024).toFixed(1)} KB</span></div>
+        <div className="stats"><strong className={result.statusCode < 300 ? "ok" : "notok"}>{result.statusCode} {result.statusText}</strong><span>{result.durationMs} ms</span><span>{typeof result.itemCount === "number" ? t(language, result.itemCount === 1 ? "dataItemSingular" : "dataItemCount", { count: result.itemCount }) : "—"}</span><span>{(result.responseBytes / 1024).toFixed(1)} KB</span></div>
         {result.type === "json" ? <>
-          <div className="mapping" style={{ padding: "10px 12px" }}><div className="section-title">本機資料篩選（不重新呼叫 API）</div>
-            <label><Checkbox checked={districtOnly} onChange={(event) => { setDistrictOnly(event.target.checked); setPage(1); }} /> 行政區：{valueText(context.district ?? "大安區")}</label>
-            <label><Checkbox checked={bikesOnly} onChange={(event) => { setBikesOnly(event.target.checked); setPage(1); }} /> 可借至少 {valueText(context.minBikes ?? 1)} 台</label>
-            <label><Checkbox checked={keywordOnly} onChange={(event) => { setKeywordOnly(event.target.checked); setPage(1); }} /> 站名包含：{valueText(context.keyword ?? "捷運")}</label>
-            <small>篩選後 {filteredRows.length} / {dataRows.length} 筆</small>
+          <div className="mapping" style={{ padding: "10px 12px" }}><div className="section-title">{t(language, "httpLocalFilter")}</div>
+            <label><Checkbox checked={districtOnly} onChange={(event) => { setDistrictOnly(event.target.checked); setPage(1); }} /> {t(language, "httpDistrict", { value: valueText(context.district ?? "大安區") })}</label>
+            <label><Checkbox checked={bikesOnly} onChange={(event) => { setBikesOnly(event.target.checked); setPage(1); }} /> {t(language, "httpBikes", { value: valueText(context.minBikes ?? 1) })}</label>
+            <label><Checkbox checked={keywordOnly} onChange={(event) => { setKeywordOnly(event.target.checked); setPage(1); }} /> {t(language, "httpStation", { value: valueText(context.keyword ?? "捷運") })}</label>
+            <small>{t(language, "httpFiltered", { count: filteredRows.length, total: dataRows.length })}</small>
           </div>
           {outputTab === "Table" ? <>
-            <div className="filter"><Search size={15} /><input placeholder="搜尋所有已取得的欄位..." value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></div>
+            <div className="filter"><Search size={15} /><input placeholder={t(language, "searchDataHint")} value={search} onChange={(event) => { setSearch(event.target.value); setPage(1); }} /></div>
             <div className="table-scroll"><table><thead><tr>{columns.map((column) => <th key={column}>{column}</th>)}</tr></thead><tbody>{visible.map((row, index) => <tr key={index}>{columns.map((column) => <td key={column}>{valueText(row[column])}</td>)}</tr>)}</tbody></table></div>
             <div className="pagination"><button disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>‹</button><span>{page} / {pageCount}</span><button disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>›</button><select value={pageSize} onChange={(event) => { setPageSize(Number(event.target.value)); setPage(1); }}>{[25, 50, 100].map((size) => <option key={size}>{size}</option>)}</select></div>
-          </> : outputTab === "Schema" ? <div className="schema-list">{columns.map((column) => <div className="schema-row" key={column}><b>{column}</b><span>{Array.isArray(filteredRows[0]?.[column]) ? "array" : typeof filteredRows[0]?.[column]}</span><small>{valueText(filteredRows[0]?.[column])}</small></div>)}</div> : <div className="json-output"><button className="copy" onClick={() => void navigator.clipboard.writeText(JSON.stringify(filteredRows, null, 2))}><Copy size={14} /> Copy</button><pre>{JSON.stringify(filteredRows, null, 2)}</pre></div>}
-        </> : <pre className="raw-output">{result.type === "text" ? String(result.data) : "（空回應）"}</pre>}
+          </> : outputTab === "Schema" ? <div className="schema-list">{columns.map((column) => <div className="schema-row" key={column}><b>{column}</b><span>{Array.isArray(filteredRows[0]?.[column]) ? "array" : typeof filteredRows[0]?.[column]}</span><small>{valueText(filteredRows[0]?.[column])}</small></div>)}</div> : <div className="json-output"><button className="copy" onClick={() => void navigator.clipboard.writeText(JSON.stringify(filteredRows, null, 2))}><Copy size={14} /> {t(language, "uiCopy")}</button><pre>{JSON.stringify(filteredRows, null, 2)}</pre></div>}
+        </> : <pre className="raw-output">{result.type === "text" ? String(result.data) : t(language, "httpEmptyResponse")}</pre>}
         <details className="details"><summary>{t(language, "workflowResponseHeaders")}</summary><pre>{JSON.stringify(result.headers, null, 2)}</pre></details>
       </>}
     </div>
