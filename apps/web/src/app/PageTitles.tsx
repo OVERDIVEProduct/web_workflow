@@ -3,6 +3,7 @@ import { matchPath, useLocation } from 'react-router';
 import { usePreferences } from '../features/preferences/preferences';
 import { t, type TranslationKey } from '../features/preferences/translations';
 import { DYNAMIC_PAGE_ROUTES, ROUTES } from './routes';
+import { openGraphMetadata, openGraphProperties } from './openGraph';
 
 const routeTitles: [string, TranslationKey][] = [
   [ROUTES.home, 'pageTitleHome'],
@@ -46,6 +47,23 @@ export function PageTitles({ children }: { children: ReactNode }) {
   const page = name ? current?.nameOnly ? name : t(language, 'pageTitleNamed', { name, page: label }) : label;
   const title = key === 'pageTitleHome' ? label : t(language, 'pageTitleWithBrand', { page });
   useLayoutEffect(() => { document.title = title; }, [title]);
+  const shareUrl = location.pathname + location.search;
+  const notFound = current?.key === 'pageTitleNotFound';
+  useLayoutEffect(() => {
+    const metadata = openGraphMetadata(shareUrl, notFound ? 'notFound' : undefined);
+    const properties = openGraphProperties(metadata);
+    for (const [property, content] of Object.entries(properties)) {
+      const existing = document.head.querySelectorAll<HTMLMetaElement>(`meta[property="${property}"]`);
+      const element = existing[0] ?? document.head.appendChild(document.createElement('meta'));
+      element.setAttribute('property', property);
+      element.content = content;
+      existing.forEach((duplicate, index) => { if (index) duplicate.remove(); });
+    }
+    const description = document.head.querySelector<HTMLMetaElement>('meta[name="description"]')
+      ?? document.head.appendChild(document.createElement('meta'));
+    description.name = 'description';
+    description.content = metadata.description;
+  }, [shareUrl, notFound]);
   return <TitleContext.Provider value={setOverride}>{children}</TitleContext.Provider>;
 }
 

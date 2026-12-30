@@ -1,12 +1,13 @@
 import { createServer, get } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
 import { spawn, spawnSync } from 'node:child_process';
-import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
+import { cp, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import WebSocket from 'ws';
 import { nginxBrowserHeaders } from './generate-browser-headers.mjs';
+import { renderOpenGraphHtml } from '../../apps/web/src/app/openGraph.ts';
 
 export const securityRoot = fileURLToPath(new URL('../../', import.meta.url));
 export const nginxExe = process.env.NGINX_PATH ?? (process.platform === 'win32' ? resolve(securityRoot, '.tmp/browser-security-tools/nginx-1.28.0/nginx.exe') : '/usr/sbin/nginx');
@@ -41,7 +42,8 @@ export async function startSecurityNginx({ mode = 'report-only', hstsMaxAge = 30
   if (!builtSite) {
   await mkdir(resolve(staticRoot, 'assets'), { recursive: true });
   await mkdir(resolve(staticRoot, 'images')); await mkdir(resolve(staticRoot, 'fonts'));
-  await writeFile(resolve(staticRoot, 'index.html'), '<!doctype html><html><head><link rel="stylesheet" href="/assets/app.css"></head><body><div id="app"></div><script src="/assets/app.js"></script></body></html>');
+  await cp(resolve(securityRoot, 'apps/web/public/images/og'), resolve(staticRoot, 'images/og'), { recursive: true });
+  await writeFile(resolve(staticRoot, 'index.html'), renderOpenGraphHtml('<!doctype html><html><head><link rel="stylesheet" href="/assets/app.css"></head><body><div id="app"></div><script src="/assets/app.js"></script></body></html>', '/'));
   await writeFile(resolve(staticRoot, 'assets/app.js'), 'window.fixtureLoaded=true; document.getElementById("app").style.transform="translate(5px, 5px)";');
   await writeFile(resolve(staticRoot, 'assets/app.css'), '#app { color: rgb(68, 68, 69); }');
   await writeFile(resolve(staticRoot, 'assets/wrong.js'), 'window.wrongMimeRan=true;');
@@ -65,6 +67,7 @@ export async function startSecurityNginx({ mode = 'report-only', hstsMaxAge = 30
   const settings = { mode, publicOrigins: ['https://overdrive.dpdns.org'], hstsMaxAge };
   const security = nginxBrowserHeaders(settings).replaceAll('8081:', `${tunnelPort}:`);
   await writeFile(resolve(directory, 'security.conf'), security);
+  await writeFile(resolve(directory, 'open-graph.conf'), await readFile(resolve(securityRoot, 'infra/nginx/01-open-graph.conf'), 'utf8'));
   const source = await readFile(resolve(securityRoot, 'infra/nginx/default.conf'), 'utf8');
   const config = source.replaceAll('server api:8787 resolve;', `server 127.0.0.1:${backendPort} resolve;`)
     .replaceAll('server execution:3001 resolve;', `server 127.0.0.1:${backendPort} resolve;`)
@@ -75,7 +78,7 @@ export async function startSecurityNginx({ mode = 'report-only', hstsMaxAge = 30
     .replaceAll('/var/log/nginx/access.log', 'logs/access.log');
   await writeFile(resolve(directory, 'default.conf'), config);
   const mime = pathForNginx(process.env.NGINX_MIME_TYPES ?? (process.platform === 'win32' ? resolve(nginxExe, '../conf/mime.types') : '/etc/nginx/mime.types'));
-  await writeFile(resolve(directory, 'nginx.conf'), `daemon off; master_process off; worker_processes 1;\nevents { worker_connections 128; }\nhttp { include "${mime}"; default_type application/octet-stream; include security.conf; include default.conf; }\n`);
+  await writeFile(resolve(directory, 'nginx.conf'), `daemon off; master_process off; worker_processes 1;\nevents { worker_connections 128; }\nhttp { include "${mime}"; default_type application/octet-stream; include security.conf; include open-graph.conf; include default.conf; }\n`);
   const args = ['-p', pathForNginx(directory) + '/', '-c', 'nginx.conf'];
   const check = spawnSync(nginxExe, [...args, '-t'], { cwd: directory, windowsHide: true, encoding: 'utf8' });
   if (check.status !== 0) { wss.close(); await new Promise(resolve => backend.close(resolve)); throw new Error(`Nginx syntax check failed: ${check.stderr}`); }
