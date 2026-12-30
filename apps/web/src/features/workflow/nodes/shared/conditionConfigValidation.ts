@@ -1,3 +1,5 @@
+import { t } from "../../../preferences/translations";
+import { getPreferences } from "../../../preferences/preferences";
 import { validateConditionConfig } from "../../../../../../../packages/shared/src/conditionConfig.js";
 import { invalidFieldValue } from "./FieldValue";
 import { fieldPath } from "./fieldPath";
@@ -9,7 +11,7 @@ export function prepareConditionConfig(config: NodeConfig) {
   if (Object.hasOwn(config, "conditionVersion")) {
     const issue = validateConditionConfig(config);
     return issue
-      ? { config, error: conditionValidationMessage(issue) }
+      ? { config, error: conditionValidationMessage(issue, getPreferences().language) }
       : { config };
   }
   const rules = config.conditions as Rule[] | undefined;
@@ -18,13 +20,13 @@ export function prepareConditionConfig(config: NodeConfig) {
     !rules.length ||
     rules.some((rule) => typeof rule?.field !== "string" || !fieldPath(rule.field))
   )
-    return { config, error: "請至少設定一條有效的條件欄位" };
+    return { config, error: t(getPreferences().language, "validationConditionFields") };
   if (
     rules.some(
       (rule) => rule.value === invalidFieldValue && needsValue(rule.operator),
     )
   )
-    return { config, error: "請修正無效的比較值。" };
+    return { config, error: t(getPreferences().language, "validationComparisonValue") };
   if (rules.some((rule) => rule.value === invalidFieldValue)) {
     return {
       config: {

@@ -93,13 +93,13 @@ try {
     await buttons.first().waitFor();
     assert.equal(await page.locator('.execution-node-id').count(),0);
     const titles=await buttons.locator('.execution-node-name').allTextContents();
-    assert.match(titles[0],/HTTP Request · 站點資料/);
-    for(let i=1;i<=7;i++) assert.equal(titles[i],`${i+1}. HTTP Request`);
-    assert.match(titles[8],/HTTP Request · 新節點的站點資料/);
-    assert.equal(titles[9],'10. Manual Trigger');
-    assert.equal(titles[10],'11. IF');
-    assert.equal(titles[11],'12. Output');
-    assert.equal(await buttons.first().locator('.execution-node-status').textContent(),' · success');
+    assert.match(titles[0],/HTTP 請求 · 站點資料/);
+    for(let i=1;i<=7;i++) assert.equal(titles[i],`${i+1}. HTTP 請求`);
+    assert.match(titles[8],/HTTP 請求 · 新節點的站點資料/);
+    assert.equal(titles[9],'10. 手動觸發');
+    assert.equal(titles[10],'11. 條件判斷');
+    assert.equal(titles[11],'12. 輸出');
+    assert.equal(await buttons.first().locator('.execution-node-status').textContent(),' · 執行成功');
     if (viewport.width === 1440) {
       assert.ok(await page.locator('.execution-summary').evaluate(el=>el.clientHeight<=32),'metadata occupies one compact row');
       assert.ok(await buttons.nth(1).evaluate(el=>el.getBoundingClientRect().height<=40),'collapsed nodes are compact list rows');
@@ -113,9 +113,9 @@ try {
     assert.equal(await buttons.first().evaluate(el=>getComputedStyle(el).backgroundColor),'rgb(255, 249, 217)');
     assert.match(await buttons.first().textContent(),/▲/);
     assert.equal(await page.locator('.execution-node-id').textContent(),await page.evaluate(()=>window.fixtureNodes[0].id));
-    assert.equal(await page.locator('.execution-data > div > b').first().textContent(),'HTTP Request · 站點資料');
+    assert.equal(await page.locator('.execution-data > div > b').first().textContent(),'HTTP 請求 · 站點資料');
     await page.locator('.execution-data').getByText('沿用上游結果',{exact:true}).waitFor();
-    await page.locator('.execution-data').getByText('Stale／待重新測試',{exact:true}).waitFor();
+    await page.locator('.execution-data').getByText('待重新測試',{exact:true}).waitFor();
     assert.match(await page.locator('.execution-data').textContent(),/HTTP 200 OK/);
     await buttons.nth(1).click();
     await buttons.first().locator('.execution-node-arrow').click();
@@ -141,9 +141,9 @@ try {
     await viewer.getByRole('button',{name:'JSON',exact:true}).click();
     await viewer.locator('pre').waitFor();
     assert.ok(await viewer.locator('pre').evaluate(el=>el.clientHeight>=30),'JSON body has visible height');
-    await viewer.getByRole('button',{name:'Schema',exact:true}).click();
+    await viewer.getByRole('button',{name:'結構',exact:true}).click();
     await viewer.locator('.dv-schema').waitFor();
-    await viewer.getByRole('button',{name:'Table',exact:true}).click();
+    await viewer.getByRole('button',{name:'表格',exact:true}).click();
     await viewer.getByRole('button',{name:'欄位設定',exact:true}).click();
     await viewer.locator('.dv-settings').waitFor();
     await viewer.getByRole('button',{name:'欄位設定',exact:true}).click();
@@ -151,7 +151,7 @@ try {
     assert.equal(await viewer.locator('tbody tr').count(),1);
     assert.equal(await viewer.getByRole('button',{name:'複製 JSON',exact:true}).isEnabled(),true);
     await viewer.getByRole('searchbox').fill('');
-    assert.equal(await page.getByRole('button',{name:'Stop',exact:true}).isDisabled(),true);
+    assert.equal(await page.getByRole('button',{name:'停止執行',exact:true}).isDisabled(),true);
     await page.getByRole('button',{name:'重新查詢',exact:true}).click();
     await page.getByRole('button',{name:'關閉',exact:true}).click();
     assert.equal(await page.evaluate(()=>window.calls.retry),1);
@@ -159,10 +159,10 @@ try {
     await page.locator('.execution-history-select select').selectOption('old');
     assert.equal(await page.locator('.execution-node-id').count(),0);
     await buttons.first().click();
-    assert.equal(await page.locator('.execution-data > div > b').first().textContent(),'HTTP Request · 歷史名稱');
+    assert.equal(await page.locator('.execution-data > div > b').first().textContent(),'HTTP 請求 · 歷史名稱');
     await page.evaluate(()=>window.renderPanel({error:'啟動失敗'}));
     await page.getByRole('alert').filter({hasText:'最新執行：啟動失敗'}).waitFor();
-    assert.equal(await page.locator('header span').first().textContent(),'success');
+    assert.equal(await page.locator('header span').first().textContent(),'執行成功');
     await page.locator('.execution-history-select select').selectOption('');
     assert.equal(await page.locator('.execution-node-id').count(),0);
     await buttons.first().click();
@@ -206,7 +206,7 @@ try {
   }
   // Missing snapshots must use the ID kind, never a current board label.
   await page.evaluate(()=>window.renderPanel({run:{...window.latestRun,id:'no-snapshot',snapshot:undefined,nodeRuns:[{...window.latestRun.nodeRuns[0],nodeId:'trigger-1'}]}}));
-  await page.locator('.execution-columns aside button').filter({hasText:'Manual Trigger'}).waitFor();
+  await page.locator('.execution-columns aside button').filter({hasText:'手動觸發'}).waitFor();
   assert.equal(await page.locator('.execution-node-id').count(),0);
   await page.locator('.execution-history-select select').selectOption('old');
   await page.evaluate(()=>window.renderPanel({previousRuns:[]}));

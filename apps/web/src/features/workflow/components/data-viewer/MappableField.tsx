@@ -1,3 +1,5 @@
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 import { mappingReference } from "../../nodes/shared/inputFieldDrag";
 import { GripVertical } from "lucide-react";
 import { useContext, type ReactNode } from 'react';
@@ -10,15 +12,16 @@ export default function MappableField({ name, reference, children }: {
   reference?: () => InputFieldReference;
   children: ReactNode;
 }) {
+  const { language } = usePreferences();
   const mapping = useContext(ConditionFieldMapping);
   if (!mapping || !reference) return <>{children}</>;
   const getField = () => mappingReference(reference(), mapping.source);
   const field = getField();
   const isIndex = !field.valueSource && typeof field.segments.at(-1) === "number";
-  return <button type="button" className="dv-field-key" aria-label={`${field.valueSource ? "選取值" : "選取欄位"} ${name}`}
+  return <button type="button" className="dv-field-key" aria-label={t(language, field.valueSource ? "mappingSelectValue" : "mappingSelectField", { name })}
     data-mapping-source={field.valueSource ? "value" : "key"}
     data-mapping-index={isIndex ? "true" : undefined}
-    title={field.valueSource ? "Value → Fixed：拖曳固定資料值，或選取後套用" : `${isIndex ? "Index" : "Key"} → Expression／欄位路徑：${formatFieldExpression(field.segments, field.source)}，拖曳或選取後套用`}
+    title={field.valueSource ? t(language, "mappingValueHint") : t(language, "mappingFieldHint", { kind: isIndex ? "Index" : "Key", path: formatFieldExpression(field.segments, field.source) })}
     draggable onClick={() => mapping.select(getField())}
     onDragStart={event => mapping.start(event, getField())}
     onDragEnd={mapping.end}><GripVertical className="dv-mapping-grip" size={11} aria-hidden="true" focusable="false"/>{children}</button>;

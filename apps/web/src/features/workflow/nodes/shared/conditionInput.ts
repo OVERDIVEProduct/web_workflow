@@ -1,3 +1,4 @@
+import { t, type TranslationKey } from "../../../preferences/translations.ts";
 import { previewExpression, validateExpression } from "../../../../../../../packages/shared/src/expression.js";
 import { conditionOperators, type ConditionType } from "../../../../../../../packages/shared/src/conditionConfig.js";
 import type { JsonValue } from "../../../../../../../packages/shared/src/workflowData.js";
@@ -140,13 +141,20 @@ export function mapConditionLeft(rule: ConditionDraft, reference: InputFieldRefe
   return chooseConditionOperator({ ...rule, left }, inferred, operator);
 }
 
-export function conditionValidationMessage(error: string): string {
-  const condition = /^Condition (\d+): (.+)$/.exec(error);
-  if (!condition) return error;
-  const messages: Record<string, string> = {
-    "invalid type": "請選擇資料型別。", "invalid operator": "請選擇比較方式。",
-    "invalid left operand": "請設定有效的左值（可從 INPUT 拖入欄位）。",
-    "invalid right operand": "請設定有效的右值。", "unexpected right operand": "此比較方式不需要右值。",
+export function conditionValidationMessage(error: string, language: "zh-TW" | "en" = "zh-TW"): string {
+  const condition = /^Condition (\d+): (invalid type|invalid operator|invalid left operand|invalid right operand|unexpected right operand)$/.exec(error);
+  if (condition) {
+    const keys: Record<string, TranslationKey> = {
+      "invalid type": "conditionInvalidType", "invalid operator": "conditionInvalidOperator",
+      "invalid left operand": "conditionInvalidLeft", "invalid right operand": "conditionInvalidRight",
+      "unexpected right operand": "conditionUnexpectedRight",
+    };
+    return t(language, keys[condition[2]], { number: condition[1] });
+  }
+  const keys: Record<string, TranslationKey> = {
+    "Condition config must be an object": "conditionConfigObject", "Unsupported condition version": "conditionVersionUnsupported",
+    "Invalid condition combinator": "conditionInvalidCombine", "Invalid condition type validation mode": "conditionInvalidValidation",
+    "Invalid condition case option": "conditionInvalidCase", "At least one condition is required": "conditionRequired",
   };
-  return `條件 ${condition[1]}：${messages[condition[2]] ?? condition[2]}`;
+  return keys[error] ? t(language, keys[error]) : error;
 }

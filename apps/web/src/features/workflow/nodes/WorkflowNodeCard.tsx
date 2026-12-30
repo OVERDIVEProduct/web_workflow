@@ -1,7 +1,8 @@
 import { Handle, Position, type NodeProps } from "@xyflow/react";
 import { createContext, useContext, type ReactNode } from "react";
 import type { WorkflowNode } from "../types/workflow";
-import { getNodeDefinition, getNodeDisplayLabel } from "./registry";
+import { getNodeDefinition, getNodeDisplayLabel, getNodeTypeLabel, isDefaultNodeLabel } from "./registry";
+import { t } from "../../preferences/translations";
 import { usePreferences } from "../../preferences/preferences";
 
 const stickyNoteName = "便條紙";
@@ -15,11 +16,9 @@ export function WorkflowNodeVisual({ kind, state, title, children }: {
 }) {
   const definition = getNodeDefinition(kind);
   const { language } = usePreferences();
-  const displayName = getNodeDisplayLabel(
-    kind,
-    title ?? definition?.displayName,
-    language,
-  );
+  const isDefault = isDefaultNodeLabel(kind, title);
+  const displayName = isDefault ? getNodeTypeLabel(kind, language)
+    : getNodeDisplayLabel(kind, title ?? definition?.displayName, language);
 
   return (
     <div
@@ -54,6 +53,7 @@ export default function WorkflowNodeCard({
   selected,
   isConnectable,
 }: NodeProps<WorkflowNode>) {
+  const { language } = usePreferences();
   const result = useContext(NodeExecutionStates).get(id);
   const definition = getNodeDefinition(type);
   const port = { isConnectable, isConnectableStart: isConnectable, isConnectableEnd: isConnectable };
@@ -67,8 +67,8 @@ export default function WorkflowNodeCard({
       {(definition?.inputHandles.length ?? 0) > 0 && (
         <Handle {...port} type="target" position={Position.Left} />
       )}
-      {!result?.stale && (result?.count ?? 0) > 1 && <div className="workflow-node-caption">{result?.count} runs</div>}
-      {result?.stale && <div className="workflow-node-caption">待重新測試</div>}
+      {!result?.stale && (result?.count ?? 0) > 1 && <div className="workflow-node-caption">{t(language, "executionRuns", { count: result?.count ?? 0 })}</div>}
+      {result?.stale && <div className="workflow-node-caption">{t(language, "executionStale")}</div>}
       {definition?.outputHandles.length === 2 ? (
         <>
           {definition.outputHandles.map((handle, index) => (
@@ -81,7 +81,7 @@ export default function WorkflowNodeCard({
               style={{ top: index === 0 ? 37 : 82 }}
             />
           ))}
-          <div className="if-port-label">{definition.outputHandles.map((handle) => handle[0].toUpperCase() + handle.slice(1)).join(" / ")}</div>
+          <div className="if-port-label">{definition.outputHandles.map((handle) => handle === "true" ? t(language, "branchTrue") : handle === "false" ? t(language, "branchFalse") : handle).join(" / ")}</div>
         </>
       ) : (
         definition?.outputHandles.map((handle) => <Handle {...port} key={handle} type="source" id={handle} position={Position.Right} />)

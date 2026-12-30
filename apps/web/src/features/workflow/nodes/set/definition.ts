@@ -1,3 +1,5 @@
+import { t } from "../../../preferences/translations";
+import { getPreferences } from "../../../preferences/preferences";
 import { validateExpression } from "../../../../../../../packages/shared/src/expression.js";
 import SetSettings from "./SetSettings";
 import type { NodeDefinition } from "../nodeDefinition";
@@ -26,7 +28,7 @@ export const setDefinition: NodeDefinition = {
       (!Array.isArray(fields) ||
         fields.some((field) => typeof field?.name !== "string" || !field.name.trim() || (!field.remove && (field.value === invalidFieldValue || (field.valueMode === "expression" && !validateExpression(field.value))))))
     )
-      return { config, error: "請修正 Set 的欄位名稱或欄位值。" };
+      return { config, error: t(getPreferences().language, "validationSet") };
     return Array.isArray(fields) && fields.some((field) => field.value === invalidFieldValue)
       ? { config: { ...config, fields: fields.map((field) => field.value === invalidFieldValue ? { ...field, value: "" } : field) } }
       : { config };

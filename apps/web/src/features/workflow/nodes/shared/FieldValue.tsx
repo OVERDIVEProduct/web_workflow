@@ -1,3 +1,5 @@
+import { usePreferences } from "../../../preferences/preferences";
+import { t } from "../../../preferences/translations";
 import { useEffect, useRef, useState } from "react";
 
 const jsonText = (v: unknown) =>
@@ -32,6 +34,7 @@ export function FieldValue({
   onChange: (v: unknown) => void;
   label?: string;
 }) {
+  const { language } = usePreferences();
   const initialType =
     typeof value === "number"
       ? "number"
@@ -84,21 +87,21 @@ export function FieldValue({
   return (
     <div className="nce-value">
       <div className="nce-value-head">
-        <span>{label || "Value"}</span>
+        <span>{label || t(language, "fieldValue")}</span>
         <select
-          aria-label="欄位資料型別"
+          aria-label={t(language, "fieldType")}
           value={mode}
           onChange={(e) => setType(e.target.value as typeof mode)}
         >
-          <option value="string">String / Expression</option>
-          <option value="number">Number</option>
-          <option value="boolean">Boolean</option>
+          <option value="string">{t(language, "workflowConditionString")} / Expression</option>
+          <option value="number">{t(language, "condType_number")}</option>
+          <option value="boolean">{t(language, "condType_boolean")}</option>
           <option value="json">JSON</option>
         </select>
       </div>
       {mode === "boolean" ? (
         <select
-          aria-label={label || "Value"}
+          aria-label={label || t(language, "fieldValue")}
           value={draft === "true" ? "true" : "false"}
           onChange={(e) => update(e.target.value)}
         >
@@ -107,7 +110,7 @@ export function FieldValue({
         </select>
       ) : mode === "json" ? (
         <textarea
-          aria-label={label || "Value"}
+          aria-label={label || t(language, "fieldValue")}
           rows={3}
           spellCheck={false}
           value={draft}
@@ -115,15 +118,15 @@ export function FieldValue({
         />
       ) : (
         <input
-          aria-label={label || "Value"}
+          aria-label={label || t(language, "fieldValue")}
           type={mode === "number" ? "number" : "text"}
           value={draft}
-          placeholder={mode === "string" ? "固定值或 {{$json.name}}" : "0"}
+          placeholder={mode === "string" ? t(language, "fieldPlaceholder") : "0"}
           onChange={(e) => update(e.target.value)}
         />
       )}
       {message && (
-        <small className="nce-error">{message}（儲存前請修正）</small>
+        <small className="nce-error">{message === "數字欄位不可空白" ? t(language, "fieldBlankNumber") : message === "請輸入有效數字" ? t(language, "fieldInvalidNumber") : message === "JSON 格式不正確" ? t(language, "fieldInvalidJson") : message === "輸入錯誤" ? t(language, "fieldInputError") : message} ({t(language, "fieldFixBeforeSave")})</small>
       )}
     </div>
   );

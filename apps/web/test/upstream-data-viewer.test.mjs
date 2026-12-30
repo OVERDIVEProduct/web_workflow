@@ -40,7 +40,7 @@ test('S8 Filter discarded cannot enter the upstream selector; failed Run is not 
  const filter={id:'f1',nodeId:'f',status:'success',outputItemsByPort:{main:[],discarded:items(9)}};
  const args={...base,sourceId:'f',runs:[filter],currentRun:undefined};const v=resolveUpstreamData(args);
  assert.deepEqual(v.ports,['main']);assert.deepEqual(v.items,[]);assert.equal(resolveUpstreamData({...args,sourcePort:'discarded'}).items,null);
- const failed=resolveUpstreamData({...args,runs:[{...filter,status:'failed'}]});assert.equal(failed.items,null);assert.match(inputEmptyText('f',failed),/failed/);
+ const failed=resolveUpstreamData({...args,runs:[{...filter,status:'failed'}]});assert.equal(failed.items,null);assert.match(inputEmptyText('f',failed),/執行失敗/);
 });
 test('S8 target config edit does not make its recorded INPUT stale, but upstream changes or rewiring do',()=>{
  assert.equal(actualInputIsStale(actual,[r1,r2],new Set(['target']),edges,edges),false);

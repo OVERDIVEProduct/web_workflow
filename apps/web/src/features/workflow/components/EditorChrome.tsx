@@ -57,7 +57,7 @@ export function EditorToolPanel({
   const matches = tools.filter((tool) =>
     (showAutomaticTriggers || !isAutomaticTrigger(tool.type)) &&
     (showDiscord || tool.type !== "discord") &&
-    `${t(language, tool.nameKey)} ${tool.type} ${nodeRegistry[tool.type].name} ${t(language, tool.summaryKey)} ${tool.tag}`
+    `${t(language, tool.nameKey)} ${t("zh-TW", tool.nameKey)} ${t("en", tool.nameKey)} ${tool.type} ${nodeRegistry[tool.type].name} ${t(language, tool.summaryKey)} ${tool.tag}`
       .toLowerCase()
       .includes(query.trim().toLowerCase()),
   );

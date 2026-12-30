@@ -53,7 +53,7 @@
       check(container.querySelector(".execution-node-id")?.textContent === "old-output", "歷史 Run 未選取");
       render("啟動請求遭拒");
       check(container.querySelector('[role="alert"]')?.textContent === "最新執行：啟動請求遭拒", "歷史預覽隱藏了啟動錯誤");
-      check(container.querySelector("header span")?.textContent === "success", "舊 Run 的狀態被新錯誤覆蓋");
+      check(container.querySelector("header span")?.textContent === "執行成功", "舊 Run 的狀態被新錯誤覆蓋");
       check(container.querySelector(".execution-node-id")?.textContent === "old-output", "舊 Run 的資料被替換");
       selectRun("");
       expandFirst();

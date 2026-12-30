@@ -1,3 +1,5 @@
+import { t } from "../../../preferences/translations";
+import { getPreferences } from "../../../preferences/preferences";
 import LimitSettings from "./LimitSettings";
 import type { NodeDefinition } from "../nodeDefinition";
 
@@ -18,7 +20,7 @@ export const limitDefinition: NodeDefinition = {
   defaultConfig: () => ({ count: 10, position: "first" }),
   initializeConfig: (config) => ({ ...limitDefinition.defaultConfig(), ...config }),
   prepareConfig: (config) => config.count !== undefined && (config.count === "" || !Number.isInteger(Number(config.count)) || Number(config.count) < 0)
-    ? { config, error: "Limit 數量須為非負整數" }
+    ? { config, error: t(getPreferences().language, "validationLimit") }
     : { config },
   Settings: LimitSettings,
 };

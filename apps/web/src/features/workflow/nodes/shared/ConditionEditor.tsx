@@ -1,3 +1,5 @@
+import { usePreferences } from "../../../preferences/preferences";
+import { t, type TranslationKey } from "../../../preferences/translations";
 import { Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { validateConditionConfig } from "../../../../../../../packages/shared/src/conditionConfig.js";
@@ -10,16 +12,16 @@ import { newConditionConfig, operandFromLegacyField, type ConditionForm, type Op
 type Config = Record<string, unknown>;
 export type Rule = { field: string; operator: string; value: unknown };
 
-const operatorOptions = [
-  ["eq", "等於"],
-  ["ne", "不等於"],
-  ["gt", "大於"],
-  ["gte", "大於或等於"],
-  ["lt", "小於"],
-  ["lte", "小於或等於"],
-  ["contains", "包含"],
-  ["empty", "為空"],
-  ["notEmpty", "不為空"],
+const operatorOptions: [string, TranslationKey][] = [
+  ["eq", "workflowConditionEquals"],
+  ["ne", "condOp_ne"],
+  ["gt", "condOp_gt"],
+  ["gte", "condOp_gte"],
+  ["lt", "condOp_lt"],
+  ["lte", "condOp_lte"],
+  ["contains", "condOp_contains"],
+  ["empty", "condOp_empty"],
+  ["notEmpty", "condOp_notEmpty"],
 ];
 export const needsValue = (op: string) => op !== "empty" && op !== "notEmpty";
 const emptyRule = (): Rule => ({ field: "", operator: "eq", value: "" });
@@ -28,13 +30,14 @@ export function ConditionEditor({ config, onChange }: {
   config: Config;
   onChange: (patch: Config) => void;
 }) {
+  const { language } = usePreferences();
   const [upgrade, setUpgrade] = useState<ConditionForm | null>(null);
   if (Object.hasOwn(config, "conditionVersion")) {
     if (config.conditionVersion !== 2 || !Array.isArray(config.conditions) ||
         (config.combine !== "and" && config.combine !== "or") ||
         config.conditions.some((rule) => !rule || typeof rule !== "object" ||
           !rule.left || typeof rule.left !== "object"))
-      return <p role="alert" className="nce-error-banner">條件設定格式不受支援，請在進階 JSON 中修正。</p>;
+      return <p role="alert" className="nce-error-banner">{t(language, "conditionUnsupported")}</p>;
     return <TypedConditionEditor config={config as ConditionForm} onChange={onChange} />;
   }
 
@@ -42,15 +45,15 @@ export function ConditionEditor({ config, onChange }: {
     const error = validateConditionConfig(upgrade);
     return (
       <>
-        <p className="nce-description">請逐列選擇型別並核對轉換後的條件。新版的空值與型別規則可能改變分流結果。確認前，流程會繼續使用舊設定。</p>
+        <p className="nce-description">{t(language, "conditionUpgradeHelp")}</p>
         <TypedConditionEditor config={upgrade} onChange={(patch) => setUpgrade({ ...upgrade, ...patch })} />
-        {error && <p className="nce-description" role="status">{conditionValidationMessage(error)}</p>}
+        {error && <p className="nce-description" role="status">{conditionValidationMessage(error, language)}</p>}
         <div className="nce-row">
           <button type="button" className="nce-add" disabled={!!error} onClick={() => {
             onChange(upgrade);
             setUpgrade(null);
-          }}>確認升級</button>
-          <button type="button" className="nce-add" onClick={() => setUpgrade(null)}>取消升級</button>
+          }}>{t(language, "conditionUpgradeConfirm")}</button>
+          <button type="button" className="nce-add" onClick={() => setUpgrade(null)}>{t(language, "conditionUpgradeCancel")}</button>
         </div>
       </>
     );
@@ -59,7 +62,7 @@ export function ConditionEditor({ config, onChange }: {
   return (
     <>
       <LegacyConditionEditor config={config} onChange={onChange} />
-      <p className="nce-description">目前使用舊版條件。若要使用欄位拖曳、型別選單及預覽，請先升級條件設定。</p>
+      <p className="nce-description">{t(language, "conditionUpgradeNotice")}</p>
       <button type="button" className="nce-add" onClick={() => setUpgrade({
         ...newConditionConfig(),
         combine: config.combine === "or" ? "or" : "and",
@@ -76,7 +79,7 @@ export function ConditionEditor({ config, onChange }: {
             ...(needsValue(operator) ? { right } : {}),
           };
         }),
-      })}>升級條件設定</button>
+      })}>{t(language, "conditionUpgrade")}</button>
     </>
   );
 }
@@ -98,6 +101,7 @@ function LegacyConditionEditor({
   config: Config;
   onChange: (p: Config) => void;
 }) {
+  const { language } = usePreferences();
   const rules: Rule[] = Array.isArray(config.conditions)
     ? (config.conditions as Rule[])
     : legacyRules(config);
@@ -107,8 +111,8 @@ function LegacyConditionEditor({
   return (
     <>
       <div className="nce-section-head">
-        <h3>Conditions</h3>
-        <span>逐筆判斷輸入資料</span>
+        <h3>{t(language, "workflowConditions")}</h3>
+        <span>{t(language, "workflowEvaluateEachInputItem")}</span>
       </div>
       {rules.map((r, i) => (
         <div className="nce-rule" key={i}>
@@ -119,30 +123,30 @@ function LegacyConditionEditor({
           )}
           <div className="nce-row">
             <div className="nce-control nce-grow">
-              <label>欄位路徑</label>
+              <label>{t(language, "conditionFieldPath")}</label>
               <input
                 value={r.field}
-                placeholder="例如 stock 或 user.age"
+                placeholder={t(language, "conditionExamplePath")}
                 onChange={(e) => modify(i, { field: e.target.value })}
               />
             </div>
             <div className="nce-control nce-grow">
-              <label>比較方式</label>
+              <label>{t(language, "conditionComparison")}</label>
               <select
                 value={r.operator}
                 onChange={(e) => modify(i, { operator: e.target.value })}
               >
                 {operatorOptions.map(([id, label]) => (
                   <option value={id} key={id}>
-                    {label}
+                    {t(language, label)}
                   </option>
                 ))}
               </select>
             </div>
             <button
               className="nce-icon-button"
-              aria-label="刪除此條件"
-              title="刪除此條件"
+              aria-label={t(language, "conditionDelete")}
+              title={t(language, "conditionDelete")}
               disabled={rules.length <= 1}
               onClick={() => setRules(rules.filter((_, j) => i !== j))}
             >
@@ -152,7 +156,7 @@ function LegacyConditionEditor({
           {needsValue(r.operator) && (
             <FieldValue
               key={`${i}-${r.operator}`}
-              label="比較值"
+              label={t(language, "conditionValue")}
               value={r.value}
               onChange={(v) => modify(i, { value: v })}
             />
@@ -163,17 +167,17 @@ function LegacyConditionEditor({
         className="nce-add"
         onClick={() => setRules([...rules, emptyRule()])}
       >
-        <Plus size={15} /> 新增條件
+        <Plus size={15} /> {t(language, "workflowConditionAdd")}
       </button>
       {rules.length > 1 && (
         <div className="nce-control">
-          <label>多條條件如何組合</label>
+          <label>{t(language, "conditionCombine")}</label>
           <select
             value={String(config.combine || "and")}
             onChange={(e) => onChange({ combine: e.target.value })}
           >
-            <option value="and">AND — 全部條件都符合</option>
-            <option value="or">OR — 符合任一條件</option>
+            <option value="and">{t(language, "conditionAnd")}</option>
+            <option value="or">{t(language, "conditionOr")}</option>
           </select>
         </div>
       )}

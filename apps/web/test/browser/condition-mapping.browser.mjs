@@ -12,8 +12,8 @@ const page = await context.newPage();
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
 page.setDefaultTimeout(6000);
-const left = page.getByLabel('條件 1 左值', { exact: true });
-const right = page.getByLabel('條件 1 右值', { exact: true });
+const left = page.getByLabel('條件 1：要檢查的值', { exact: true });
+const right = page.getByLabel('條件 1：比對目標', { exact: true });
 const input = page.locator('.nce-input');
 const src = name => input.getByRole('button', { name: `選取欄位 ${name}`, exact: true }).first();
 const val = name => input.getByRole('button', { name: `選取值 ${name}`, exact: true }).first();
@@ -50,7 +50,7 @@ try {
   for (const kind of ['filter', 'if']) {
     await page.goto(`${base}?kind=${kind}`);
     await page.getByRole('dialog').waitFor();
-    await view('Table');
+    await view('表格');
     await drag(src('price'), left); await expectValue(left, expression('price'), 'Expression');
     await page.getByLabel('條件 1 比較方式').selectOption('number:gt');
     await right.fill('100');
@@ -69,7 +69,7 @@ try {
       const c = JSON.parse(document.querySelector('#saved-config').textContent);
       return c.conditions?.[0]?.right?.kind === 'literal' && c.conditions[0].right.value === 3.14;
     });
-    await view('Schema');
+    await view('結構');
     await drag(src('stock'), left); await expectValue(left, expression('stock'), 'Expression');
     await drag(val('50'), left); await expectValue(left, '50', 'Fixed');
     await drag(src('price'), right); await expectValue(right, expression('price'), 'Expression');
@@ -95,7 +95,7 @@ try {
     await page.getByLabel('條件 1 比較方式').selectOption('number:gt');
     await drag(src('"price"'), right); await expectValue(right, expression('price'), 'Expression');
     await drag(src('"stock"'), left); await expectValue(left, expression('stock'), 'Expression');
-    await page.getByRole('button', { name: '清除條件 1 左值', exact: true }).click();
+    await page.getByRole('button', { name: '清除條件 1：要檢查的值', exact: true }).click();
     await expectValue(left, '', 'Expression');
     await drag(src('"stock"'), left); await expectValue(left, expression('stock'), 'Expression');
     await left.press('Control+z'); await expectValue(left, '', 'Expression');
@@ -107,7 +107,7 @@ try {
     await page.getByLabel('上游節點').selectOption('branch');
     await page.getByLabel('上游 Run').selectOption('branch-run-2');
     await page.getByLabel('上游輸出端口').selectOption('true');
-    await view('Table');
+    await view('表格');
     await drag(src('price'), left);
     const upstreamExpression = '{{ $node["branch"].item("true").json.price }}';
     await expectValue(left, upstreamExpression, 'Expression');

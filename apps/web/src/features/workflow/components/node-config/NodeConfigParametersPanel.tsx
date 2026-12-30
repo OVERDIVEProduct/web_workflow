@@ -6,7 +6,7 @@ import DiscordSettings from "../../nodes/discord/DiscordSettings";
 import type { DiscordSelection } from "../../nodes/discord/DiscordConnection";
 import type { DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import type { WorkflowNode } from "../../types/workflow";
-import { getNodeDefinition } from "../../nodes/registry";
+import { getNodeDefinition, getNodeNamePlaceholder } from "../../nodes/registry";
 import { usePreferences } from "../../../preferences/preferences";
 import { t, type TranslationKey } from "../../../preferences/translations";
 
@@ -104,6 +104,7 @@ export default function NodeConfigParametersPanel(props: Props) {
             id="workflow-node-label"
             className="nce-field-control"
             value={node.data.label}
+            placeholder={getNodeNamePlaceholder(kind, language)}
             readOnly={props.readOnly}
             onChange={(event) => props.onNodeLabelChange(event.target.value)}
           />
