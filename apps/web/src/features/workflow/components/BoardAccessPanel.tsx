@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link } from 'react-router';
+import { Link, useLocation } from 'react-router';
 import { ROUTES } from '../../../app/routes';
 import { accountChanged, getRegisteredAccountId } from '../../profile/api/registrationApi';
 import { askAccess, decideAccess, myRequest, type Permission } from '../api/boardSharing';
@@ -7,6 +7,8 @@ import { metadataChanged } from '../api/metadataEvents';
 import { t } from '../../preferences/translations';
 import { usePreferences } from '../../preferences/preferences';
 import { sharingFailure, sharingSuccess } from '../sharingFeedback';
+import { ResourcePageFailure } from '../../errors/ResourceRouteGuard';
+import { pageLoginUrl } from '../../errors/loginReturn';
 
 const messages = {
   network: 'boardCheckOffline',
@@ -17,10 +19,11 @@ const messages = {
   unknown: 'boardCheckUnknown',
 } as const;
 export type AccessFailure = keyof typeof messages;
-export function accessFailure(error: unknown, previouslyOpen = false): AccessFailure {
+export function accessFailure(error: unknown, _previouslyOpen = false): AccessFailure {
   const status = (error as { status?: number })?.status;
   if (status === 401) return 'expired';
-  if (status === 403 || status === 404) return previouslyOpen ? 'revoked' : 'unknown';
+  if (status === 404) return 'deleted';
+  if (status === 403) return 'revoked';
   if (!navigator.onLine || (error instanceof TypeError && !status)) return 'network';
   return 'server';
 }
@@ -165,6 +168,7 @@ export function BoardAccessPanel({
   retry: () => void;
 }) {
   const { language } = usePreferences();
+  const location = useLocation();
   const [apply, setApply] = useState(false);
   useEffect(() => {
     if (issue === 'revoked' || issue === 'deleted') window.dispatchEvent(new Event(metadataChanged));
@@ -177,10 +181,11 @@ export function BoardAccessPanel({
       window.removeEventListener(accountChanged, retry);
     };
   }, [issue, retry]);
+  if (issue === 'deleted') return <ResourcePageFailure status={404} />;
   return (
     <section className="panel" style={{ maxWidth: 550, margin: '8vh auto', padding: 24 }}>
       <h2 role="alert">{t(language, messages[issue])}</h2>
-      {issue === 'expired' && <Link to={ROUTES.login}>{t(language, 'boardCheckLogin')}</Link>}
+      {issue === 'expired' && <Link to={pageLoginUrl(location.pathname + location.search)}>{t(language, 'boardCheckLogin')}</Link>}
       {(issue === 'unknown' || apply) && <AccessApplication boardId={boardId} />}
       <div className="team-toolbar">
         <Link className="team-secondary" to={ROUTES.workflows}>
@@ -191,11 +196,9 @@ export function BoardAccessPanel({
             {t(language, 'boardCheckApply')}
           </button>
         )}
-        {issue !== 'deleted' && (
-          <button className="team-secondary" onClick={retry}>
-            {t(language, 'boardCheckRetry')}
-          </button>
-        )}
+        <button className="team-secondary" onClick={retry}>
+          {t(language, 'boardCheckRetry')}
+        </button>
       </div>
     </section>
   );

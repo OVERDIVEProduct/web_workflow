@@ -1,5 +1,6 @@
 import { getRegisteredAccountId } from '../../profile/api/registrationApi.ts';
-import { csrfAwareFetch as fetch, CsrfOriginError } from '../../security/csrf.ts';
+import { csrfAwareFetch as fetch } from '../../security/csrf.ts';
+import { retryAt } from '../../errors/requestFailure.ts';
 const apiBaseUrl = (import.meta.env?.VITE_API_BASE_URL || '/backend').replace(/\/$/, '');
 export type Member = { userId: string; name: string; email: string; avatar?: string; currentRole?: string | null };
 export type AccessRequest = Member & {
@@ -53,9 +54,6 @@ async function request<T>(path: string, method = 'GET', body: object = {}, expec
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ ...body, expectedAccountId: id }),
         }),
-  }).catch(error => {
-    if (error instanceof CsrfOriginError) throw error;
-    throw new Error('目前無法連線，請稍後重新確認分享設定。');
   });
   const payload = (await response.json().catch(() => null)) as (T & { error?: string; accountId?: string }) | null;
   if (getRegisteredAccountId() !== id) throw new Error('會員已切換。');
@@ -66,6 +64,7 @@ async function request<T>(path: string, method = 'GET', body: object = {}, expec
       ),
       {
         status: response.status,
+        retryAt: retryAt(response.headers.get('Retry-After')),
       },
     );
   if (payload.accountId !== id) throw new Error('會員工作階段已變更，請重新整理。');

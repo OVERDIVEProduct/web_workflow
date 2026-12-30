@@ -3,6 +3,9 @@ import { metadataRequestTimeoutMs } from '../workflow/api/metadataEvents.ts';
 import { csrfAwareFetch as fetch } from '../security/csrf.ts';
 import { getRegisteredAccountId } from '../profile/api/registrationApi.ts';
 import { apiBaseUrl } from '../profile/api/apiBase.ts';
+import { getPreferences } from '../preferences/preferences.ts';
+import { t } from '../preferences/translations.ts';
+import { requestFailureKey, retryAt } from '../errors/requestFailure.ts';
 
 export type Role = '擁有者' | '編輯者' | '檢視者';
 export type Member = { email: string; name?: string; role: Role; userId?: string; membershipVersion?: number; rawRole?: string; projectId?: string; teamNote?: string };
@@ -60,13 +63,19 @@ async function request(path:string, method='GET', body:Record<string,unknown>={}
   const res=await fetch(`${apiBaseUrl}${path}`,{method,credentials:'include',cache:'no-store',
     signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(metadataRequestTimeoutMs)]) :
       timed ? AbortSignal.timeout(metadataRequestTimeoutMs) : undefined,
-    ...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,expectedAccountId:id})})});
+    ...(method==='GET'?{}:{headers:{'Content-Type':'application/json'},body:JSON.stringify({...body,expectedAccountId:id})})}).catch(issue => {
+      if (signal?.aborted) throw issue;
+      throw Object.assign(Error(t(getPreferences().language, requestFailureKey(issue))), { cause: issue, name: issue instanceof Error ? issue.name : 'Error' });
+    });
   const result=await res.json().catch(issue=>{if(res.ok)throw issue;return null;});
   if(epoch!==identityGeneration||getRegisteredAccountId()!==id)throw Error('會員已切換。');
   if(!res.ok){
     checkNameResponse(result);
     if(method!=='GET' && (res.status===401 || result?.code==='TEAM_SESSION_CHANGED'))resetTeamData();
-    throw Object.assign(Error(result?.error??`團隊服務錯誤（HTTP ${res.status}）`),{status:res.status,code:result?.code});
+    const invitation = /^\/api\/(?:team|project)-invitations\//.test(path);
+    const generic = [401,403,404,410,429].includes(res.status) || res.status >= 500;
+    const message = generic ? t(getPreferences().language, requestFailureKey({status:res.status}, invitation)) : result?.error ?? t(getPreferences().language, requestFailureKey({status:res.status}));
+    throw Object.assign(Error(message),{status:res.status,code:result?.code,retryAt:retryAt(res.headers.get('Retry-After'))});
   }
   if(method==='GET'&&result?.accountId!==id)throw Object.assign(Error('登入會員與伺服器不一致。'),{status:401});
   return result;

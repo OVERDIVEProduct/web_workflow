@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from "react";
 import { Link } from "react-router";
 import { ROUTES } from "../app/routes";
+import { usePreferences } from '../features/preferences/preferences';
+import { t } from '../features/preferences/translations';
 import { accountChanged, getRegisteredAccountId, loadCurrentAccount } from "../features/profile/api/registrationApi";
 import StickyNotePaper from "../features/workflow/components/StickyNotePaper";
 import "./notFoundPage.css";
@@ -31,6 +33,7 @@ function constrain(note: Note, x: number, y: number): Note {
 }
 
 export default function NotFoundPage() {
+  const { language } = usePreferences();
   const [notes, setNotes] = useState(initialNotes);
   const [holding, setHolding] = useState<number>();
   const [scale, setScale] = useState(0);
@@ -148,17 +151,17 @@ export default function NotFoundPage() {
     keyboardOrigin.current = undefined;
     top.current = initialNotes.length;
     setNotes(initialNotes);
-    setAnnouncement("便利貼已重新排成 404。");
+    setAnnouncement("reset");
   }
 
   return <main className="not-found-page" aria-labelledby="not-found-title">
-    <h1 id="not-found-title" className="not-found-sr-only">404，找不到這個頁面</h1>
-    <div ref={stage} className="not-found-stage" role="group" aria-label="便利貼拼成的 404" aria-describedby="not-found-help">
+    <h1 id="not-found-title" className="not-found-sr-only">{t(language, 'notFoundTitle')}</h1>
+    <div ref={stage} className="not-found-stage" role="group" aria-label={t(language, 'notFoundStage')} aria-describedby="not-found-help">
       <div className="not-found-canvas" style={{ width, height, transform: `translate(-50%, -50%) scale(${scale})` }}>
         {notes.map((note, index) => <button key={index} type="button"
           className="sticky-note annotation-sticky not-found-note" data-hold={holding === index}
           style={{ left: note.x, top: note.y, width: note.size, height: note.size, zIndex: note.z }}
-          aria-label={`便利貼 ${index + 1}，共 ${notes.length} 張`} aria-describedby="not-found-help"
+          aria-label={t(language, 'notFoundNote', { index: index + 1, count: notes.length })} aria-describedby="not-found-help"
           onPointerDown={event => start(event, index)} onPointerMove={move} onPointerUp={release}
           onPointerCancel={cancel} onLostPointerCapture={() => { if (gesture.current?.index === index) cancel(); }}
           onKeyDown={event => key(event, index)} onBlur={() => { keyboardOrigin.current = undefined; }}>
@@ -167,14 +170,14 @@ export default function NotFoundPage() {
       </div>
     </div>
     <div className="not-found-content">
-      <p className="not-found-message">找不到這個頁面</p>
-      <p id="not-found-help" className="not-found-help">拖拖便利貼，或按 Tab 選取後用方向鍵移動，Esc 取消移動。</p>
+      <p className="not-found-message">{t(language, 'notFoundMessage')}</p>
+      <p id="not-found-help" className="not-found-help">{t(language, 'notFoundHelp')}</p>
       <div className="not-found-actions">
-        {authReady ? <Link className="button-link" to={signedIn ? ROUTES.dashboard : ROUTES.home}>回去吧</Link>
-          : <button className="primary-button" disabled>回去吧</button>}
+        {authReady ? <Link className="button-link" to={signedIn ? ROUTES.dashboard : ROUTES.home}>{t(language, 'notFoundBack')}</Link>
+          : <button className="primary-button" disabled>{t(language, 'notFoundBack')}</button>}
       </div>
-      <span className="not-found-sr-only" role="status">{announcement}</span>
+      <span className="not-found-sr-only" role="status">{announcement ? t(language, 'notFoundResetDone') : ''}</span>
     </div>
-    <button type="button" className="not-found-reset" onClick={reset}>重新排列</button>
+    <button type="button" className="not-found-reset" onClick={reset}>{t(language, 'notFoundReset')}</button>
   </main>;
 }

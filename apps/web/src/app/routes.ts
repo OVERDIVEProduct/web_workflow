@@ -23,6 +23,24 @@ export const ROUTES = {
   resetPassword: "/reset-password",
 } as const;
 
+/** Dynamic page patterns shared by React Router and the HTTP fallback. */
+export const DYNAMIC_PAGE_ROUTES = {
+  demoDraft: "/demo/drafts/:draftId",
+  demoRoom: "/demo/:roomId",
+  teamProjects: "/teams/:teamId/projects",
+  teamMembers: "/teams/:teamId/members",
+  projectBoards: "/projects/:projectId/boards",
+  projectMembers: "/projects/:projectId/members",
+  projectEdit: "/projects/:projectId/edit",
+  workflow: "/workflows/:id",
+  order: "/orders/:id",
+} as const;
+
+export const PAGE_ROUTE_PATTERNS = [
+  ...Object.values(ROUTES).filter(path => typeof path === "string"),
+  ...Object.values(DYNAMIC_PAGE_ROUTES),
+];
+
 export type TeamOverviewState = {
   search: string;
   teamId: string;

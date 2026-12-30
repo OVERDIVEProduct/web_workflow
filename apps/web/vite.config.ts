@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import { normalizeIp } from "../../packages/shared/src/clientIp.js";
 import { browserSecurityPlugin } from "./browserSecurityPlugin.ts";
+import { pageStatusPlugin } from "./pageStatusPlugin.ts";
 
 const mainApiTarget =
   process.env.OVERDRIVE_MAIN_API_PROXY_TARGET ?? "http://127.0.0.1:8787";
@@ -10,7 +11,7 @@ const collaborationApiTarget = mainApiTarget;
 const executionApiTarget =
   process.env.OVERDRIVE_EXECUTION_API_PROXY_TARGET ?? "http://127.0.0.1:3001";
 export default defineConfig({
-  plugins: [browserSecurityPlugin(), react()],
+  plugins: [browserSecurityPlugin(), pageStatusPlugin(), react()],
   server: {
     allowedHosts: [".trycloudflare.com"],
     proxy: {

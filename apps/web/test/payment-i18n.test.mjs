@@ -46,6 +46,6 @@ test('409 保留個別原因，未知錯誤依操作顯示', () => {
   }
   assert.equal(paymentErrorKey(new Error('unknown'), 409, 'paymentOpenError'), 'paymentConflict');
   for (const key of ['paymentCatalogError', 'paymentCreateError', 'paymentOpenError', 'ordersLoadError']) {
-    assert.equal(paymentErrorKey(new Error('unknown'), 502, key), key);
+    assert.equal(paymentErrorKey(new Error('unknown'), 502, key), 'requestGatewayError');
   }
 });

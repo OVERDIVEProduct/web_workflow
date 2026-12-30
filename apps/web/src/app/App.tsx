@@ -1,10 +1,11 @@
 import { lazy, Suspense } from "react";
 import { Navigate, Route, Routes } from "react-router";
 import { paymentTestPageEnabled } from '../features/payments/paymentFeatures';
-import { ROUTES } from "./routes";
+import { DYNAMIC_PAGE_ROUTES, ROUTES } from "./routes";
 import { usePreferences } from '../features/preferences/preferences';
 import { t } from '../features/preferences/translations';
 const AppLayout = lazy(() => import('../components/layout/AppLayout'));
+const ResourceRouteGuard = lazy(() => import('../features/errors/ResourceRouteGuard'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const WorkflowsPage = lazy(() => import('../pages/WorkflowsPage'));
 const WorkflowPage = lazy(() => import('../pages/WorkflowPage'));
@@ -36,25 +37,25 @@ export default function App() {
       <Route path={ROUTES.home} element={<LandingPage />} />
       <Route path={ROUTES.contact} element={<ContactPage />} />
       <Route path={ROUTES.demo} element={<DemoBoardPage />} />
-      <Route path="/demo/drafts/:draftId" element={<DemoBoardPage />} />
-      <Route path="/demo/:roomId" element={<DemoBoardPage />} />
+      <Route path={DYNAMIC_PAGE_ROUTES.demoDraft} element={<DemoBoardPage />} />
+      <Route path={DYNAMIC_PAGE_ROUTES.demoRoom} element={<DemoBoardPage />} />
       <Route path={ROUTES.register} element={<RegisterPage key="register" />} />
       <Route path={ROUTES.login} element={<RegisterPage key="login" signIn />} />
       <Route path={ROUTES.forgotPassword} element={<ForgotPasswordPage />} />
       <Route path={ROUTES.resetPassword} element={<ResetPasswordPage />} />
-      <Route element={<AppLayout />}>
+      <Route element={<ResourceRouteGuard><AppLayout /></ResourceRouteGuard>}>
         <Route path={ROUTES.teams} element={<TeamsPage />} />
-        <Route path="/teams/:teamId/projects" element={<TeamProjectsPage />} />
-        <Route path="/teams/:teamId/members" element={<TeamMembersPage />} />
-        <Route path="/projects/:projectId/boards" element={<ProjectBoardsPage />} />
-        <Route path="/projects/:projectId/members" element={<ProjectMembersPage />} />
-        <Route path="/projects/:projectId/edit" element={<ProjectEditPage />} />
+        <Route path={DYNAMIC_PAGE_ROUTES.teamProjects} element={<TeamProjectsPage />} />
+        <Route path={DYNAMIC_PAGE_ROUTES.teamMembers} element={<TeamMembersPage />} />
+        <Route path={DYNAMIC_PAGE_ROUTES.projectBoards} element={<ProjectBoardsPage />} />
+        <Route path={DYNAMIC_PAGE_ROUTES.projectMembers} element={<ProjectMembersPage />} />
+        <Route path={DYNAMIC_PAGE_ROUTES.projectEdit} element={<ProjectEditPage />} />
         <Route path={ROUTES.dashboard} element={<DashboardPage />} />
         <Route path={ROUTES.workflows} element={<WorkflowsPage />} />
-        <Route path="/workflows/:id" element={<WorkflowPage />} />
+        <Route path={DYNAMIC_PAGE_ROUTES.workflow} element={<WorkflowPage />} />
         <Route path={ROUTES.settings} element={<SettingsPage />} />
         <Route path={ROUTES.paymentTest} element={paymentTestPageEnabled ? <PaymentTestPage /> : <Navigate to={ROUTES.settings} replace />} />
-        <Route path="/orders/:id" element={<OrderPage />} />
+        <Route path={DYNAMIC_PAGE_ROUTES.order} element={<OrderPage />} />
         <Route path={ROUTES.orders} element={<OrdersPage />} />
         <Route path={ROUTES.profile} element={<ProfilePage />} />
       </Route>

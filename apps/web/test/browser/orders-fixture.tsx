@@ -49,10 +49,12 @@ window.fetch = async (input, init) => {
   }
   if (url.pathname.startsWith('/api/orders/')) {
     if (scenario === 'denied') return json({ error: '禁止存取' }, 403);
+    if (scenario === 'missing') return json({}, 404);
     const order = orders.find(item => item.id === url.pathname.split('/').at(-1));
     return order ? json(order) : json({ error: '找不到此訂單。' }, 404);
   }
   if (url.pathname === '/api/templates/entitlements') return json({ error: '測試頁不建立帳號授權。' }, 401);
+  if (url.pathname === '/api/account/session') return json({}, 401);
   return originalFetch(input, init);
 };
 createRoot(document.getElementById('root')!).render(<MemoryRouter initialEntries={[start]}>

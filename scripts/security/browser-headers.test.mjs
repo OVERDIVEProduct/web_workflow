@@ -47,7 +47,7 @@ test('generated Nginx file is current, uses 1.28-compatible inheritance and gate
   assert.match(output, /"8081:https" "max-age=300"/);
   assert.match(output, /"8081:http" "https:\/\/overdrive\.dpdns\.org"/);
   assert.doesNotMatch(output, /includeSubDomains|preload|add_header_inherit/);
-  for (const line of output.split('\n').filter(line => line.startsWith('add_header '))) assert.match(line, / always;$/);
+  for (const line of output.split(/\r?\n/).filter(line => line.startsWith('add_header '))) assert.match(line, / always;$/);
   const main = await readFile(new URL('../../infra/nginx/default.conf', import.meta.url), 'utf8');
   assert.doesNotMatch(main, /^\s*add_header\s/m, 'server/location must not shadow the HTTP-level headers');
   assert.match(main, /return 308 \$browser_security_https_redirect\$request_uri/);

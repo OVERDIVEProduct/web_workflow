@@ -13,6 +13,7 @@ import { paidTemplates } from '../../../../packages/shared/src/templateAccess.js
 import { boardTemplates, templatePreview } from '../features/workflow/templates/catalog';
 import { TemplateThumbnail } from '../features/workflow/templates/TemplateCards';
 import '../features/payments/payments.css';
+import { ResourcePageFailure } from '../features/errors/ResourceRouteGuard';
 
 export default function OrderPage() {
   const { language } = usePreferences();
@@ -21,6 +22,7 @@ export default function OrderPage() {
   const [error, setError] = useState<TranslationKey | null>(null);
   const [needsLogin, setNeedsLogin] = useState(false);
   const [missing, setMissing] = useState(false);
+  const [forbidden, setForbidden] = useState(false);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -46,7 +48,7 @@ export default function OrderPage() {
   useEffect(() => {
     let active = true;
     let timer: ReturnType<typeof setTimeout>;
-    setOrder(null); setError(null); setNeedsLogin(false); setMissing(false);
+    setOrder(null); setError(null); setNeedsLogin(false); setMissing(false); setForbidden(false);
     if (!online) { setLoading(false); return; }
     setLoading(true);
     async function refresh() {
@@ -59,8 +61,8 @@ export default function OrderPage() {
         if (!active) return;
         const status = reason instanceof PaymentApiError ? reason.status : 0;
         if ([401, 403, 404].includes(status)) setOrder(null);
-        setNeedsLogin(status === 401); setMissing(status === 403 || status === 404);
-        setError(status === 401 ? 'orderLoginHint' : status === 403 || status === 404 ? 'orderMissing'
+        setNeedsLogin(status === 401); setMissing(status === 404); setForbidden(status === 403);
+        setError(status === 401 ? 'orderLoginHint' : status === 404 ? 'orderMissing'
           : paymentErrorKey(reason, status, 'orderLoadError'));
         setLoading(false);
       }
@@ -75,8 +77,13 @@ export default function OrderPage() {
     catch (reason) {
       setError(paymentErrorKey(reason, reason instanceof PaymentApiError ? reason.status : 0, 'paymentOpenError'));
       if (reason instanceof PaymentApiError && reason.status === 401) { setOrder(null); setNeedsLogin(true); }
+      if (reason instanceof PaymentApiError && reason.status === 404) { setOrder(null); setMissing(true); }
+      if (reason instanceof PaymentApiError && reason.status === 403) { setOrder(null); setForbidden(true); }
     } finally { submitting.current = false; setBusy(false); }
   }
+  if (missing) return <ResourcePageFailure status={404} />;
+  if (forbidden) return <ResourcePageFailure status={403} />;
+  if (needsLogin) return <ResourcePageFailure status={401} />;
   return <div className="page-container payment-page">
     <PageTitle title={t(language, 'orderDetails')} back={<Link to={ROUTES.orders}>{t(language, 'orderBack')}</Link>} />
     <section className="payment-card order-detail-card" aria-busy={busy || loading}>

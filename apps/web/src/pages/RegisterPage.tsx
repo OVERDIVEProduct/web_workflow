@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { safeOrderReturn } from '../features/payments/orderPresentation';
+import { safePageReturn } from '../features/errors/loginReturn';
 import { Eye, EyeOff } from 'lucide-react';
 import { ROUTES } from '../app/routes';
 import BrandLogo from '../components/ui/BrandLogo';
@@ -49,7 +50,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
   }, [remaining]);
   useEffect(() => { setError(''); setAuthFailure(null); setClock(Date.now()); }, [signIn]);
   const [orderReturn] = useState(() => {
-    try { return safeOrderReturn(new URLSearchParams(location.search).get('returnTo')) ?? safeOrderReturn(sessionStorage.getItem('overdrive:orders-return')); }
+    try { return safePageReturn(new URLSearchParams(location.search).get('returnTo')) ?? safePageReturn(sessionStorage.getItem('overdrive:login-return')) ?? safeOrderReturn(sessionStorage.getItem('overdrive:orders-return')); }
     catch { return null; }
   });
   const [visible, setVisible] = useState(false);
@@ -61,12 +62,12 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
   const [rememberMe, setRememberMe] = useState(false);
   useEffect(() => {
     if (orderReturn) {
-      try { sessionStorage.setItem('overdrive:orders-return', orderReturn); } catch { /* return URL remains in this component */ }
+      try { sessionStorage.setItem('overdrive:login-return', orderReturn); } catch { /* return URL remains in this component */ }
     }
   }, [orderReturn]);
   useEffect(() => {
     if (success && orderReturn) {
-      try { sessionStorage.removeItem('overdrive:orders-return'); } catch { /* navigation is still available */ }
+      try { sessionStorage.removeItem('overdrive:orders-return'); sessionStorage.removeItem('overdrive:login-return'); } catch { /* navigation is still available */ }
       navigate(orderReturn, { replace: true });
     }
   }, [success, orderReturn, navigate]);

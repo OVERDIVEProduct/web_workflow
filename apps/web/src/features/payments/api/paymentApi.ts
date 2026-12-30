@@ -1,5 +1,6 @@
 import { apiBaseUrl } from '../../profile/api/apiBase';
 import { csrfAwareFetch as fetch } from '../../security/csrf';
+import { retryAt } from '../../errors/requestFailure';
 
 export type PaymentOrder = {
   id: string;
@@ -20,7 +21,10 @@ export type PaymentCatalog = { enabled: false } | {
 };
 export class PaymentApiError extends Error {
   status: number;
-  constructor(status: number, message: string) { super(message); this.status = status; }
+  retryAt?: number;
+  constructor(status: number, message: string, retryHeader: string | null = null) {
+    super(message); this.status = status; this.retryAt = retryAt(retryHeader);
+  }
 }
 async function request<T>(path: string, method = 'GET', body?: unknown, key?: string): Promise<T> {
   const response = await fetch(`${apiBaseUrl}${path}`, { method, credentials: 'include', cache: 'no-store',
@@ -28,7 +32,7 @@ async function request<T>(path: string, method = 'GET', body?: unknown, key?: st
     headers: { ...(body === undefined ? {} : { 'Content-Type': 'application/json' }), ...(key ? { 'Idempotency-Key': key } : {}) },
     body: body === undefined ? undefined : JSON.stringify(body) });
   const result = await response.json().catch(() => null);
-  if (!response.ok || !result) throw new PaymentApiError(response.status, result?.error ?? '付款服務暫時無法使用。');
+  if (!response.ok || !result) throw new PaymentApiError(response.status, result?.error ?? '付款服務暫時無法使用。', response.headers.get('Retry-After'));
   return result as T;
 }
 export const loadPaymentCatalog = () => request<PaymentCatalog>('/api/payments/catalog');

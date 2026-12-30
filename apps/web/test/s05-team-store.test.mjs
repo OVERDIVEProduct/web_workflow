@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { t } from '../src/features/preferences/translations.ts';
 import { readTeamData,writeTeamData,refreshTeamData,resetTeamData,mutateTeam,mutateProject,teamStatus,getTeamInvitations,invalidateTeamManagement } from '../src/features/teams/teamStore.ts';
 const accountKey='overdrive:registered-account-id';
 const legacyKey=id=>`overdrive:team-preview:account:${id}`;
@@ -14,7 +15,7 @@ test('S06 local teams, invites and projects cannot become formal authority; all 
  assert.throws(()=>writeTeamData({...readTeamData(),projects:[{...old.projects[0],name:'New'}]}),/未覆寫原始資料/);assert.equal(map.get(legacyKey('A')),JSON.stringify(old));
 });
 test('S05 server error does not fallback to local team; failed authorization clears cache',async()=>{
- const map=setup();map.set(legacyKey('A'),JSON.stringify({teams:[{id:'legacy',members:[]}],projects:[]}));server('A');await refreshTeamData();assert.equal(readTeamData().teams.length,1);globalThis.fetch=async()=>response({error:'失效'},401);await refreshTeamData();assert.equal(readTeamData().teams.length,0);assert.equal(teamStatus().error,'失效');
+ const map=setup();map.set(legacyKey('A'),JSON.stringify({teams:[{id:'legacy',members:[]}],projects:[]}));server('A');await refreshTeamData();assert.equal(readTeamData().teams.length,1);globalThis.fetch=async()=>response({error:'失效'},401);await refreshTeamData();assert.equal(readTeamData().teams.length,0);assert.equal(teamStatus().error,t('zh-TW','requestSignIn'));
 });
 test('S05 late old-account response is discarded; account mismatch does not expose teams',async()=>{
  const map=setup();let release;const gate=new Promise(r=>release=r);globalThis.fetch=async url=>{await gate;return response(url.endsWith('/api/teams')?{accountId:'A',teams:[team]}:url.endsWith('/api/projects')?{accountId:'A',projects:[]}:{accountId:'A',invitations:[]});};const old=refreshTeamData();map.set(accountKey,'B');resetTeamData();server('B',[]);await refreshTeamData();release();await old;assert.equal(readTeamData().teams.length,0);server('A');await refreshTeamData();assert.equal(readTeamData().teams.length,0);assert.match(teamStatus().error,/不一致/);
