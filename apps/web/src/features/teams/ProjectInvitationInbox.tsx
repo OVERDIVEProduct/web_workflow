@@ -5,6 +5,7 @@ import { t } from '../preferences/translations';
 import { getProjectInvitationInbox, mutateProject, type ProjectInvitation } from './teamStore';
 import { usePendingTeamInvitations } from './useTeamData';
 import { metadataChanged } from '../workflow/api/metadataEvents';
+import { requestFailureKey } from '../errors/requestFailure';
 
 export default function ProjectInvitationInbox() {
   const { language } = usePreferences();
@@ -22,10 +23,10 @@ export default function ProjectInvitationInbox() {
       if (current !== request.current) return;
       setInvitations(items);
       setError('');
-    } catch {
+    } catch (issue) {
       if (current !== request.current) return;
       setInvitations([]);
-      setError(t(language, 's26ProjectInvitationsLoadFailed'));
+      setError(t(language, requestFailureKey(issue)));
     }
   }, [language]);
   useEffect(() => {
@@ -50,11 +51,11 @@ export default function ProjectInvitationInbox() {
       setNotice(t(language, decision === 'accept' ? 's26ProjectInvitationAccepted' : 's26ProjectInvitationRejected'));
     } catch (issue) {
       const status = (issue as { status?: number }).status;
-      if (status === 404 || status === 409) {
-        setNotice(t(language, 's26NewerInvitation'));
+      if (status === 404 || status === 410 || status === 409) {
+        setNotice(t(language, status === 409 ? 's26NewerInvitation' : 'requestInvitationGone'));
         await load();
       } else {
-        setError(t(language, 'saveFailedRetry'));
+        setError(t(language, requestFailureKey(issue, true)));
       }
     } finally { setBusy(false); }
   }

@@ -5,6 +5,7 @@ import { DYNAMIC_PAGE_ROUTES, ROUTES } from "./routes";
 import { usePreferences } from '../features/preferences/preferences';
 import { t } from '../features/preferences/translations';
 const AppLayout = lazy(() => import('../components/layout/AppLayout'));
+const ResourceRouteGuard = lazy(() => import('../features/errors/ResourceRouteGuard'));
 const DashboardPage = lazy(() => import('../pages/DashboardPage'));
 const WorkflowsPage = lazy(() => import('../pages/WorkflowsPage'));
 const WorkflowPage = lazy(() => import('../pages/WorkflowPage'));
@@ -42,7 +43,7 @@ export default function App() {
       <Route path={ROUTES.login} element={<RegisterPage key="login" signIn />} />
       <Route path={ROUTES.forgotPassword} element={<ForgotPasswordPage />} />
       <Route path={ROUTES.resetPassword} element={<ResetPasswordPage />} />
-      <Route element={<AppLayout />}>
+      <Route element={<ResourceRouteGuard><AppLayout /></ResourceRouteGuard>}>
         <Route path={ROUTES.teams} element={<TeamsPage />} />
         <Route path={DYNAMIC_PAGE_ROUTES.teamProjects} element={<TeamProjectsPage />} />
         <Route path={DYNAMIC_PAGE_ROUTES.teamMembers} element={<TeamMembersPage />} />

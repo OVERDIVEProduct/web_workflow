@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { chromium } from 'playwright';
 import { createServer } from 'vite';
 import { fileURLToPath } from 'node:url';
+import { t } from '../../src/features/preferences/translations.ts';
 
 const server = await createServer({ root: fileURLToPath(new URL('../../', import.meta.url)), server: { host: '127.0.0.1', port: 0 } });
 let browser;
@@ -94,7 +95,11 @@ try {
   await switchTo('en');
   await open('denied');
   await page.locator('.order-detail-link').first().click();
-  await show('Order not found.');
+  await show(t('en', 'requestForbidden'));
+  assert.equal(await page.locator('.not-found-page').count(), 0);
+  await open('missing');
+  await page.locator('.order-detail-link').first().click();
+  await page.getByRole('heading', { name: t('en', 'notFoundTitle') }).waitFor();
   await open('test');
   await show('ECPay test product');
   await layout();

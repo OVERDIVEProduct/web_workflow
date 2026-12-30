@@ -153,8 +153,8 @@ export default function TeamsPage() {
       setInvitationNotice(sharingSuccess(operation, language));
     } catch (issue) {
       const { status, code } = issue as { status?: number; code?: string };
-      if (status === 404 || (status === 409 && code !== 'TEAM_SESSION_CHANGED')) {
-        setInvitationNotice(t(language, 's26NewerInvitation'));
+      if (status === 404 || status === 410 || (status === 409 && code !== 'TEAM_SESSION_CHANGED')) {
+        setInvitationNotice(t(language, status === 409 ? 's26NewerInvitation' : 'requestInvitationGone'));
         await refreshTeamData(true);
       } else {
         setInviteError(sharingFailure(operation, issue, language));

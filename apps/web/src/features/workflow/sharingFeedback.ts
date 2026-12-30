@@ -1,6 +1,7 @@
 import type { UserPreferences } from '../preferences/preferences';
 import { t, type TranslationKey } from '../preferences/translations.ts';
 import type { BoardSharing } from './api/boardSharing';
+import { requestFailureKey } from '../errors/requestFailure.ts';
 
 type Language = UserPreferences['language'];
 
@@ -64,7 +65,8 @@ export function boardInviteFailure(issue: unknown, language: Language) {
   if (status === 401 || (status && status >= 500)) return sharingFailure('invite', issue, language);
   const key = issue instanceof Error && boardInviteErrors.get(issue.message);
   if (key) return sharingFailure('invite', new Error(t(language, key)), language);
-  return sharingFailure('invite', undefined, language);
+  const knownStatus = status && ([403,404,409,410,429].includes(status) || status >= 500);
+  return sharingFailure('invite', knownStatus ? issue : undefined, language);
 }
 
 export function sharingFailure(action: SharingAction, issue: unknown, language: Language) {
@@ -72,10 +74,10 @@ export function sharingFailure(action: SharingAction, issue: unknown, language: 
   const prefix = messages[action][en ? 3 : 1];
   const status = (issue as { status?: number } | null)?.status;
   let detail: string;
-  if (status === 401) {
-    detail = en ? 'Please sign in again.' : '登入已過期，請重新登入。';
-  } else if (status && status >= 500) {
-    detail = en ? 'Refresh and check the result before trying again.' : '服務暫時異常，請先重新整理並確認結果再重試。';
+  if (status && ([401,403,404,409,410,429].includes(status) || status >= 500)) {
+    detail = t(language, requestFailureKey(issue, ['accept','decline','revoke'].includes(action)));
+    const deadline = (issue as {retryAt?:number}).retryAt;
+    if (deadline && deadline > Date.now()) detail += ' ' + t(language, 'requestRetryAfter', { seconds: Math.ceil((deadline - Date.now()) / 1000) });
   } else if (issue instanceof Error && !(issue instanceof TypeError) && issue.name === 'Error' && issue.message) {
     const restriction = [
       'boardSelfPermissionLocked', 'boardOwnerPermissionLocked', 'boardMemberSelectionRequired',

@@ -1,5 +1,9 @@
 # OVERDRIVE 給 Codex 的介面實作規格
 
+## 頁面與資源錯誤狀態（已確認）
+
+共用 ResourceRouteGuard 以唯讀 API 驗證主要資源，確認 404 才顯示既有錯誤頁；其他狀態分別提示。保留身分隔離、暫時性錯誤下的編輯內容與局部錯誤範圍。文案使用 preferences／translations／t；登入返回限已定義站內頁面。完整契約與驗收見[錯誤處理規格](./error-handling.md)。
+
 ## 首頁英文翻譯（已確認覆寫）
 
 首頁主視覺標題與說明、三組產品特色、三個功能分頁名稱／標題／說明／重點、範本名稱與用途／體驗入口、七組 FAQ 問答及草稿留言提醒使用既有 preferences／translations／t 提供繁中與英文。沿用既有導覽／按鈕／頁尾翻譯；翻譯 key 穩定，切換語言保留分頁選取及 FAQ 展開。主視覺中文原文保留，英文分為 Bring ideas together／Move forward as a team；覆寫舊版主標題固定中文的規則。英文主標題使用 clamp(30px, 3.2vw, 44px) 以容納文案，內容欄 min-width:0 避免手機溢出，Logo 仍依標題實際寬度量測。

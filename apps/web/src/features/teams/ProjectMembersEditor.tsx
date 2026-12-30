@@ -7,6 +7,7 @@ import { getRegisteredAccountId } from '../profile/api/registrationApi';
 import { usePreferences } from '../preferences/preferences';
 import { t } from '../preferences/translations';
 import { sharingSuccess } from '../workflow/sharingFeedback';
+import { requestFailureKey } from '../errors/requestFailure';
 import MemberActionMenu, { InvitationActions } from './MemberActionMenu';
 import MemberGroup, { RemovedMembersLink } from './MemberGroup';
 import { memberSnapshot, projectMemberEdit, projectRecipientIssue, removedProjectMembers, type ManagedMember, type ProjectMemberChange } from './projectMemberChanges';
@@ -81,7 +82,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       if (code === 'PROJECT_INVITATION_REQUIRED') setError(t(language, 's26ProjectInvitationRequired'));
       else if (status === 403 || status === 404) setError(t(language, 'noProjectMemberManagementPermission'));
       else if (code === 'PROJECT_MEMBER_LIMIT') setError(t(language, 'projectMemberLimit'));
-      else if (status !== 409) setError(t(language, 'saveFailedRetry'));
+      else if (status !== 409) setError(t(language, requestFailureKey(cause)));
       return false;
     } finally { writing.current = false; setBusy(false); }
   }
@@ -210,7 +211,7 @@ export default function ProjectMembersEditor({ project, team, onSubmit, onReload
       return true;
     } catch (error) {
       const status = (error as { status?: number }).status;
-      setError(t(language, status === 409 || status === 404 ? 's26NewerInvitation' : 'saveFailedRetry'));
+      setError(t(language, status === 409 ? 's26NewerInvitation' : requestFailureKey(error, true)));
       return false;
     } finally {
       await refreshInvitations();

@@ -9,6 +9,8 @@
     "packages/*"
   ],
   "scripts": {
+    "test:error-states": "node --test apps/web/test/request-failure.test.mjs",
+    "test:error-states:browser": "node apps/web/test/browser/resource-errors.browser.mjs",
     "routes:generate": "node scripts/generate-page-routes.mjs",
     "routes:check": "node scripts/generate-page-routes.mjs --check",
     "test:page-status": "node --test apps/web/test/page-status.test.mjs",

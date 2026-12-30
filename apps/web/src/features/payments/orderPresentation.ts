@@ -1,6 +1,7 @@
 import { t, type TranslationKey } from '../preferences/translations.ts';
 import type { UserPreferences } from '../preferences/preferences';
 import type { PaymentOrder } from './api/paymentApi';
+import { requestFailureKey } from '../errors/requestFailure.ts';
 
 type Language = UserPreferences['language'];
 
@@ -51,6 +52,8 @@ const errorKeys: TranslationKey[] = [
 export function paymentErrorKey(reason: unknown, status: number, fallback: TranslationKey): TranslationKey {
   if (status === 401) return 'paymentLogin';
   if (status === 404) return 'orderMissing';
+  if (status === 403 || status === 410 || status === 429 || status >= 500) return requestFailureKey({ status });
+  if ((reason as Error)?.name === 'TimeoutError') return 'requestTimeout';
   const key = reason instanceof Error && errorKeys.find(key => t('zh-TW', key) === reason.message);
   if (key) return key;
   if (status === 409) return 'paymentConflict';
