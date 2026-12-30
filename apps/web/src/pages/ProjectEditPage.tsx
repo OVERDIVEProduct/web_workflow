@@ -1,3 +1,4 @@
+import { usePageTitle } from '../app/PageTitles';
 import { useEffect, useState, type FormEvent } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
 import PageTitle from '../components/ui/PageTitle';
@@ -25,6 +26,7 @@ export default function ProjectEditPage() {
   const [privacyConfirmation, setPrivacyConfirmation] = useState<FormData | null>(null);
   const {data,loading,ready,error:teamError}=useTeamData();
   const project = data.projects.find(item => item.id === projectId);
+  usePageTitle('pageTitleProjectEdit', project?.name);
   const team = data.teams.find(item => item.id === project?.teamId);
   const canChangeOwnership = project?.canDelete === true;
   useEffect(() => {

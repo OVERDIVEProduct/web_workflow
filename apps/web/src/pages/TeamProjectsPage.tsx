@@ -1,3 +1,4 @@
+import { usePageTitle } from '../app/PageTitles';
 import { useEffect, useMemo, useState } from 'react';
 import { ArrowLeft } from 'lucide-react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router';
@@ -34,6 +35,7 @@ export default function TeamProjectsPage() {
   const [page, setPage] = useState(initial?.page ?? 1);
   const [deleteProjectId, setDeleteProjectId] = useState<string | null>(null);
   const team = data.teams.find(item => item.id === teamId);
+  usePageTitle('pageTitleProjects', team?.name);
 
   const allProjects = useMemo(() => data.projects.filter(project => project.teamId === teamId)
     .sort((a, b) => sortProjects(a, b, sort)), [data.projects, sort, teamId]);

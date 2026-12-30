@@ -1,5 +1,9 @@
 # OVERDRIVE 給 Codex 的介面實作規格
 
+## 瀏覽器分頁標題（已確認）
+
+共用 PageTitles 管理主站 document.title，路由載入時先提供一般頁名；頁面透過 usePageTitle 接入既有團隊／專案／白板資料，不為標題另發請求。沿用 preferences／translations／t 支援繁中與英文及即時切換，名稱變更同步更新。總覽／付款／多人協作房間分別使用 Overview／Payment／Shared Room，動態名稱與品牌格式、24 種頁面及驗收見切版規格「瀏覽器分頁標題」。換頁及資源 404 清除舊名稱，付款入口開關不變。驗收：`node apps/web/test/browser/page-titles.browser.mjs`。
+
 ## 頁面與資源錯誤狀態（已確認）
 
 共用 ResourceRouteGuard 以唯讀 API 驗證主要資源，確認 404 才顯示既有錯誤頁；其他狀態分別提示。保留身分隔離、暫時性錯誤下的編輯內容與局部錯誤範圍。文案使用 preferences／translations／t；登入返回限已定義站內頁面。完整契約與驗收見[錯誤處理規格](./error-handling.md)。

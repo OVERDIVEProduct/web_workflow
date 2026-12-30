@@ -1,3 +1,4 @@
+import { usePageTitle } from '../app/PageTitles';
 import { Link, useLocation, useParams } from 'react-router';
 import PageTitle from '../components/ui/PageTitle';
 import ProjectMembersEditor from '../features/teams/ProjectMembersEditor';
@@ -19,6 +20,7 @@ export default function ProjectMembersPage() {
     : { pathname: ROUTES.teams, search: returnState?.teamOverview?.search ?? '' };
   const {data,loading,ready,error:teamError}=useTeamData();
   const project = data.projects.find(item => item.id === projectId);
+  usePageTitle('pageTitleMembers', project?.name);
   const team = data.teams.find(item => item.id === project?.teamId);
   if (loading && !ready) return <div className="page-container"><p role="status">{t(language, 'loadingTeams')}</p></div>;
   if (teamError && !ready) return <div className="page-container"><p role="alert">{teamError}</p></div>;
