@@ -32,7 +32,8 @@ try {
   api.listen(0,'127.0.0.1');
   await once(api,'listening');
   process.env.OVERDRIVE_MAIN_API_PROXY_TARGET = 'http://127.0.0.1:'+api.address().port;
-  web=await vite({root:fileURLToPath(new URL('../../',import.meta.url)),envDir:false,server:{host:'127.0.0.1',port:0,watch:null,hmr:false}});
+  web=await vite({root:fileURLToPath(new URL('../../',import.meta.url)),envDir:false,
+    cacheDir:'node_modules/.vite-demo-management',server:{host:'127.0.0.1',port:0,watch:null,hmr:false}});
   await web.listen();
   const origin=web.resolvedUrls.local[0].replace(/\/$/,'');
   rooms=attachDemoRooms(api,{allowedOrigins:[origin]});
@@ -100,6 +101,43 @@ try {
     return room;
   }
   const first=await createRoom('房間 A');
+  // All three roles use the same browser storage. Removing one must preserve the others.
+  const hostUrl=page.url();
+  const roomUrl=origin+'/demo/'+first.id;
+  async function joinGuest(role,token){
+    await page.goto(roomUrl+'?token='+token);
+    await page.waitForURL(roomUrl+'?as='+role);
+    await page.locator('.demo-countdown').waitFor();
+    return page.url();
+  }
+  const editorUrl=await joinGuest('editor',first.editorToken);
+  const viewerUrl=await joinGuest('viewer',first.viewerToken);
+  await page.goto(hostUrl);
+  await waitForSave();
+  await button('分享').click();
+  await dialog.getByText(/^房間成員/).click();
+  const viewer=dialog.getByRole('listitem').filter({hasText:'檢視者'});
+  await button('移除',viewer).click();
+  await viewer.waitFor({state:'detached'});
+
+  const deniedMessage='你已無法存取此房間，請向房主取得新連結。';
+  const verifyDenied=async()=>{
+    assert.equal(await page.locator('.demo-recovery [role=alert]').textContent(),deniedMessage);
+    assert.equal(await button('從此瀏覽器的房間備份恢復').count(),0);
+  };
+  await page.goto(viewerUrl);
+  await verifyDenied();
+  await button('重試').click();
+  await verifyDenied();
+  await page.reload();
+  await verifyDenied();
+  await page.goto(editorUrl);
+  await page.locator('.demo-countdown').click();
+  await dialog.locator('.demo-room-line').getByText('編輯者',{exact:true}).waitFor();
+  await page.goto(hostUrl);
+  await waitForSave();
+  await button('分享').click();
+  await button('關閉房間').waitFor();
   await button('離開房間').click();
   await page.waitForURL(origin+'/demo');
   await waitForSave();
@@ -117,16 +155,33 @@ try {
   assert.equal(await dialog.getByLabel('編輯者可備份、匯出及另存白板').isChecked(),false);
   await close();
   await library();
+  await button('我加入的房間').click();
+  await button(/房間 A.*編輯者/,dialog).waitFor();
+  const revokedViewer=dialog.getByRole('listitem').filter({hasText:'檢視者'});
+  assert.equal(await revokedViewer.count(),1);
+  assert.ok((await revokedViewer.innerText()).includes(deniedMessage));
+  assert.equal(await revokedViewer.getByRole('button').count(),1);
+  await button('移除 · 房間 A',revokedViewer).waitFor();
+  await button('已到期').click();
+  assert.equal(await dialog.getByRole('listitem').count(),0);
   await button('我建立的房間').click();
   await button(/房間 A/,dialog).click();
   await page.waitForURL(url=>url.pathname==='/demo/'+first.id);
   await waitForSave();
   await button('分享').click();
   await button('關閉房間').click();
+  await button('從此瀏覽器的房間備份恢復').waitFor();
+  await page.reload();
   await button('從此瀏覽器的房間備份恢復').click();
   await page.waitForURL('**/demo/drafts/*');
   await waitForSave();
   assert.equal(await page.locator('.react-flow__node').count(),6);
+  await library();
+  await button('已到期').click();
+  const expiredHost=dialog.getByRole('listitem').filter({hasText:'房主'});
+  await button('復原為草稿',expiredHost).waitFor();
+  assert.ok((await expiredHost.innerText()).includes('房間已到期'));
+  await close();
   await button('另存至帳號').click();
   await dialog.getByLabel('白板名稱').fill('正式副本');
   const back=page.url();

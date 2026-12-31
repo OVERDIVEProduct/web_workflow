@@ -53,17 +53,16 @@ function DemoBoardContent({roomId, draftId, token, role}: {
   const workflowId = roomId ? 'demo-' + roomId : draftId ?? 'demo';
   usePageTitle('pageTitleLocalDraft',name,{enabled: Boolean(ready && draftId && namedDraft(draftId))});
 
-  const stop = useCallback((entry: RoomInfo | undefined, revoked = false) => {
+  const stop = useCallback((entry: RoomInfo | undefined, revoked = entry?.revoked ?? false) => {
     ++sequence.current;
     activeRoom.current = undefined;
     open(null);
     setRoom(undefined);
     setReady(false);
     setError(revoked ? 'demoDenied' : 'roomExpired');
-    if (entry) {
-      endRoom(entry.id, entry.role, revoked);
-      if (entry.copy && !revoked) setBackup(entry);
-    }
+    // Reopening a closed entry only displays its status. Never close other roles on a retry.
+    if (entry && !entry.closed) endRoom(entry.id, entry.role, revoked);
+    setBackup(entry?.copy && !revoked ? entry : undefined);
   }, []);
 
   useEffect(() => {

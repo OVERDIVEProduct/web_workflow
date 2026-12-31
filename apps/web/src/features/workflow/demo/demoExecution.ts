@@ -17,8 +17,11 @@ const reasons: Record<string, TranslationKey> = {
   DEMO_WEBHOOK: 'demoHookInvalid', DEMO_WEBHOOK_INVALID: 'demoHookInvalid', DEMO_PRIVATE_RESULT: 'demoPrivateResult',
   DEMO_PERMISSION: 'demoNoAccess', DEMO_BUSY: 'demoBusy', DEMO_RESULT_NOT_FOUND: 'demoGone', DEMO_ROOM_NOT_FOUND: 'demoGone',
 };
+function demoErrorKey(code?: string | null) {
+  return code && Object.hasOwn(reasons, code) ? reasons[code] : undefined;
+}
 function message(code?: string, status?: number) {
-  return t(getPreferences().language, (code && Object.hasOwn(reasons, code) && reasons[code]) ||
+  return t(getPreferences().language, demoErrorKey(code) ??
     (status === 403 ? 'demoNoAccess' : status === 429 ? 'demoBusy' : status === 404 ? 'demoGone'
       : status === 413 ? 'demoSize' : status === 400 ? 'demoInvalid' : 'demoService'));
 }
@@ -86,10 +89,14 @@ function options(nodes: WorkflowNode[], inputs: DemoInputs, room?: DemoRoom, sam
   };
 }
 
-function localize<T extends { errorCode?: string; error?: string | null }>(result: T): T {
-  if (result?.errorCode && Object.hasOwn(reasons, result.errorCode))
-    return { ...result, error: message(result.errorCode), errorCode: undefined };
-  return result;
+function localize<T extends { errorCode?: string; error?: string | null }>(result: T, language = getPreferences().language): T {
+  const key = demoErrorKey(result?.errorCode ?? result?.error);
+  return key ? { ...result, error: t(language, key), errorCode: undefined } : result;
+}
+
+// Preserve the original codes in shared results so each viewer can switch languages.
+export function localizeDemoRun(run: WorkflowRun, language = getPreferences().language): WorkflowRun {
+  return { ...localize(run, language), nodeRuns: run.nodeRuns?.map(node => localize(node, language)) };
 }
 
 export async function runDemoWorkflow(graph: Graph, triggerId: string, room: DemoRoom | undefined,
@@ -107,7 +114,7 @@ export async function runDemoWorkflow(graph: Graph, triggerId: string, room: Dem
     graph: { nodes: graph.nodes, edges: graph.edges, groups: [] }, triggerId, targetNodeId,
     ...options(scope, inputs, room, sample, shareResult),
   }, signal);
-  return { ...localize(run), nodeRuns: run.nodeRuns?.map(node => localize(node)) };
+  return localizeDemoRun(run);
 }
 
 export async function runDemoStep(node: WorkflowNode, inputItems: unknown[], room: DemoRoom | undefined,

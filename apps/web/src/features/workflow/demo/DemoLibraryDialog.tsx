@@ -30,8 +30,10 @@ export function DemoLibraryDialog({workflowId, ready, busy:running, canWrite, sn
   const {failure,busy,perform} = useDemoTask();
   const allowed = canSaveDemo(room);
   const date = (timestamp:number) => timestamp ? new Date(timestamp).toLocaleString(language,{dateStyle:'short',timeStyle:'short'}) : '—';
-  const filtered = rooms.filter(record=>section==='demoExpired' ? record.closed
-    : !record.closed && (section==='demoHosted' ? record.role==='owner' : record.role!=='owner'));
+  const filtered = rooms.filter(record=>{
+    if (record.closed && !record.revoked) return section==='demoExpired';
+    return section===(record.role==='owner' ? 'demoHosted' : 'demoJoined');
+  });
   const locked = running || !ready;
   useEffect(()=>{
     let active = true;
@@ -131,8 +133,10 @@ export function DemoLibraryDialog({workflowId, ready, busy:running, canWrite, sn
         <ul className="demo-list">
           {filtered.map(entry=>{
             const current = room?.id===entry.id && room.role===entry.role;
+            const status = entry.revoked ? t(language,'demoDenied') : entry.closed ? t(language,'roomExpired')
+              : t(language,'roomExpiresAt',{date:date(entry.expiresAt)});
             const name = <><strong>{current&&<Check size={15}/>}{entry.name}</strong>
-              <small>{t(language,roleKey(entry.role))} · {t(language,'roomExpiresAt',{date:date(entry.expiresAt)})}</small></>;
+              <small>{t(language,roleKey(entry.role))} · {status}</small></>;
             return <li key={entry.id+entry.role} data-current={current}>
               {entry.closed ? <>
                 <div className="demo-entry">{name}</div>

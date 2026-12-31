@@ -84,6 +84,17 @@ function currentWorkflow(room, triggerId) {
   return { method: trigger.data.config.method, graph };
 }
 
+export function webhookTriggerChanged(room, transaction) {
+  const hook = room.hook;
+  if (!hook) return false;
+  // Deletion and undo can arrive together after reconnect. Bind the activation
+  // to the original Y.Map so restoring the same id cannot restore the secret.
+  if (room.doc.getMap('nodes').get(hook.triggerId) !== hook.record) return true;
+  if (!transaction.changed.get(hook.record)?.has('base')) return false;
+  const trigger = projectYjsGraph(room.doc).nodes.find(node => node.id === hook.triggerId);
+  return trigger?.type !== 'webhookTrigger' || trigger.data.config?.method !== hook.method;
+}
+
 export function manageWebhook(room, member, body) {
   if (member.role !== 'owner') forbidden();
   let secret;
@@ -92,7 +103,8 @@ export function manageWebhook(room, member, body) {
     const triggerId = body.triggerId ?? room.hook?.triggerId;
     const { method } = currentWorkflow(room, triggerId);
     secret = newToken();
-    room.hook = { triggerId, method, path: room.id, tokenHash: digest(secret) };
+    const record = room.doc.getMap('nodes').get(triggerId);
+    room.hook = { triggerId, record, method, path: room.id, tokenHash: digest(secret) };
   } else if (body.action !== 'state') rejectDemo();
   return {
     enabled: Boolean(room.hook), expiresAt: room.expiresAt,

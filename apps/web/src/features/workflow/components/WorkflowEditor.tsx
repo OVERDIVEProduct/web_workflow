@@ -35,11 +35,12 @@ import {
 import { readLocalDocument, addLocalDocument } from "../localBoardStore";
 import { canSaveDemo, type DemoRoom } from "../api/demoRooms";
 import { DemoBoardActions } from "./DemoBoardActions";
+import { DemoContext, requireDemoCopyPermission } from "../demo/DemoContext";
 import { rememberDraft } from "../demo/demoLibrary";
 import { DemoInputContext } from "../demo/DemoPrivateFields";
 import { DemoRoomTools } from "../demo/DemoRoomTools";
 import { supportsSample } from "../demo/demoSample";
-import { runDemoWorkflow, runDemoStep, validateDemoConfig, type DemoInputs } from "../demo/demoExecution";
+import { localizeDemoRun, runDemoWorkflow, runDemoStep, validateDemoConfig, type DemoInputs } from "../demo/demoExecution";
 import { useLocalBoardPersistence } from "../useLocalBoardPersistence";
 import {
   legacyFilterEdges,
@@ -80,6 +81,7 @@ import { t } from "../../preferences/translations";
 import { BoardTransferError } from "../api/boardTransferFeedback";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -461,8 +463,10 @@ function WorkflowEditorContent({
   const navigate = useNavigate();
   const [memberSession, setMemberSession] = useState<BoardSession>();
   const [sharingBusy, setSharingBusy] = useState(false);
+  const manageDemo = useContext(DemoContext)?.manage;
   const [demoInputs] = useState<DemoInputs>(() => new Map());
   const [roomTools, setRoomTools] = useState(false);
+  const [webhookRevision, setWebhookRevision] = useState(0);
   const [roomResult, setRoomResult] = useState<WorkflowRun | null>(null);
   useEffect(() => {
     if (templateTest) return;
@@ -480,6 +484,9 @@ function WorkflowEditorContent({
   const [transferMode, setTransferMode] = useState<"import" | "export" | null>(
     null,
   );
+  useEffect(() => {
+    if (demoRoom && !canSaveDemo(demoRoom) && transferMode === "export") setTransferMode(null);
+  }, [demoRoom, transferMode]);
   const [catalogueMetadata, setCatalogueMetadata] = useState(() =>
     getBoards().find((board) => board.id === workflowId),
   );
@@ -938,6 +945,10 @@ function WorkflowEditorContent({
     viewerProjection,
     recoveryKey,
     checkRole ? recover : undefined,
+    demoRoom ? (change) => {
+      if (change === "permissions") void manageDemo?.({action: "state"});
+      else setWebhookRevision(value => value + 1);
+    } : undefined,
   );
   useLayoutEffect(() => {
     const role = authorizedMetadata?.accessRole;
@@ -5646,7 +5657,7 @@ function WorkflowEditorContent({
                       </ViewportPortal>
                     )}
                     {demoRoom && ready && collab.connected && (
-                      <DemoRoomTools room={demoRoom} nodes={nodes} open={roomTools}
+                      <DemoRoomTools room={demoRoom} nodes={nodes} open={roomTools} webhookRevision={webhookRevision}
                         onOpen={setRoomTools} canRun={canExecute && !executing}
                         onShareRun={() => { setRoomTools(false); void startWorkflow(undefined, false, true); }}
                         onView={(shared) => {
@@ -5730,7 +5741,7 @@ function WorkflowEditorContent({
                   )}
                   {demoRoom && !roomTools && roomResult && collab.connected && !executionOpen &&
                     (demoRoom.role !== "viewer" || demoRoom.permissions.allowViewerResults) &&
-                    <ExecutionPanel key={roomResult.id} demoBoard run={roomResult} followRunId={roomResult.id}
+                    <ExecutionPanel key={roomResult.id} demoBoard run={localizeDemoRun(roomResult, language)} followRunId={roomResult.id}
                       previousRuns={[]} error="" active={false} staleNodeIds={new Set()} onClose={() => setRoomResult(null)} />}
                   {sharedDetail && useBoardSnapshotExecution && !executionDenied && !executionOpen && (
                     <SharedExecutionPanel
@@ -5909,6 +5920,9 @@ function WorkflowEditorContent({
                       graph={{ nodes, edges, groups }}
                       serverExportAvailable={serverExportAvailable}
                       serverImportAvailable={serverImportAvailable}
+                      beforeDownload={demoRoom?.role === "editor"
+                        ? () => requireDemoCopyPermission(demoRoom, manageDemo)
+                        : undefined}
                       onExport={
                         serverExportAvailable
                           ? (includePinnedData) => {
@@ -6154,7 +6168,7 @@ function WorkflowEditorContent({
                       )}
                     </div>
                   )}
-                {demoRoom && boardAccess === "denied" && canSaveDemo(demoRoom) && (
+                {demoRoom?.role === "owner" && boardAccess === "denied" && (
                   <button type="button" onClick={downloadUnconfirmedBackup}>
                     {t(language, "editorJsonBackup")}
                   </button>

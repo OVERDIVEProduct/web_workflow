@@ -5,6 +5,7 @@ import { createCollaborationRetry } from './collaborationRetry';
 import { awaitExecutionVersion } from "../api/executionSnapshot";
 import { boardAvatarSource } from "../api/workflowApi";
 import {getDemoRoom} from '../api/demoRooms';
+import { DEMO_PERMISSIONS_CHANGED, DEMO_WEBHOOK_REVOKED } from '../../../../../../packages/shared/src/demoRoomProtocol.js';
 import { currentAnonymousIdentity, invalidateBoardSession } from "../api/anonymousSession";
 import { accountAvatarVersionKey, accountChanged, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
 import { defaultAvatar, isDefaultAvatar } from '../../profile/defaultAvatar';
@@ -253,6 +254,7 @@ export function useCollaborativeWorkflow(
   viewerProjection = false,
   recoveryKey = 0,
   onAccessLost?: () => void,
+  onDemoChange?: (change: 'permissions' | 'webhookRevoked') => void,
 ) {
   const { language } = usePreferences();
   const languageRef = useRef(language);
@@ -263,6 +265,8 @@ export function useCollaborativeWorkflow(
   const sessionRef = useRef<Session | null>(null);
   const accessLost = useRef(onAccessLost);
   accessLost.current = onAccessLost;
+  const demoChange = useRef(onDemoChange);
+  demoChange.current = onDemoChange;
   const initialRef = useRef(initial);
   const canInitializeRef = useRef(enabled);
   const callbackRef = useRef(onRemoteGraph);
@@ -386,6 +390,14 @@ export function useCollaborativeWorkflow(
       }, YJS_DURABILITY_TIMEOUT_MS);
     };
     session.requestConfirmation = requestConfirmation;
+    if (demoRoom) {
+      provider.messageHandlers[DEMO_PERMISSIONS_CHANGED] = (_encoder, _decoder, _provider, emitSynced) => {
+        if (emitSynced && !disposed) demoChange.current?.('permissions');
+      };
+      provider.messageHandlers[DEMO_WEBHOOK_REVOKED] = (_encoder, _decoder, _provider, emitSynced) => {
+        if (emitSynced && !disposed) demoChange.current?.('webhookRevoked');
+      };
+    }
     if (tracker) {
       refreshDurability();
       provider.messageHandlers[YJS_DURABILITY_MESSAGE] = (_encoder, decoder, _provider, emitSynced) => {

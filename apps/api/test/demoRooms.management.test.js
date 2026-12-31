@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import WebSocket from 'ws';
+import * as Y from 'yjs';
+import * as encoding from 'lib0/encoding';
+import * as sync from 'y-protocols/sync';
 import { attachDemoRooms, isExternalDemoDelivery } from '../src/demoRooms.js';
 import { createClientIpResolver } from '../src/security/clientIp.js';
 
@@ -261,4 +264,73 @@ for (const method of ['GET', 'POST']) test('room Webhook ' + method + ' requires
   assert.equal((await send(rotated.secret)).status, 404);
   await manage('close');
   assert.equal((await send(rotated.secret)).status, 404);
+});
+
+test('only accepted Yjs changes to a live Webhook trigger revoke it, including across undo', { timeout: 10_000 }, async t => {
+  const { base, room, service, owner, editor, viewer, call, socket } = await setup(t, 'GET');
+  const webhook = action => call('webhook', { token: owner.token, triggerId: 'start', action });
+  const { path, secret } = await webhook('create');
+  const deliver = async key => {
+    const response = await fetch(base + path, { headers: { authorization: 'Bearer ' + key } });
+    await response.json();
+    return response.status;
+  };
+  const serverDoc = service.rooms.get(room.id).doc;
+  const doc = new Y.Doc();
+  t.after(() => doc.destroy());
+  Y.applyUpdate(doc, Y.encodeStateAsUpdate(serverDoc));
+  const nodes = doc.getMap('nodes');
+  const undo = new Y.UndoManager(nodes, { captureTimeout: 0 });
+  const ws = await socket(editor.token);
+  function sendUpdate(client) {
+    const encoder = encoding.createEncoder();
+    encoding.writeVarUint(encoder, 0);
+    sync.writeUpdate(encoder, Y.encodeStateAsUpdate(doc, Y.encodeStateVector(serverDoc)));
+    client.send(encoding.toUint8Array(encoder));
+  }
+  async function apply(change) {
+    change?.();
+    const applied = new Promise(resolve => serverDoc.once('update', resolve));
+    sendUpdate(ws);
+    await applied;
+  }
+  await apply(() => doc.transact(() => {
+    const trigger = nodes.get('start');
+    trigger.set('label', 'New name');
+    trigger.set('x', 10);
+    trigger.set('base', JSON.stringify({ ...JSON.parse(trigger.get('base')), width: 220 }));
+    nodes.get('end').set('y', 20);
+  }));
+  assert.equal((await webhook('state')).enabled, true);
+  assert.equal(await deliver(secret), 200);
+
+  nodes.delete('start');
+  const readOnly = await socket(viewer.token);
+  const rejected = once(readOnly, 'close');
+  sendUpdate(readOnly);
+  assert.equal((await rejected)[0], 4403);
+  assert.equal((await webhook('state')).enabled, true);
+
+  await apply();
+  assert.equal(await deliver(secret), 404);
+  assert.equal((await webhook('state')).enabled, false);
+  await apply(() => undo.undo());
+  assert.equal(serverDoc.getMap('nodes').has('start'), true);
+  assert.equal((await webhook('state')).enabled, false);
+  assert.equal(await deliver(secret), 404);
+  const fresh = await webhook('create');
+  assert.equal(await deliver(secret), 401);
+  assert.equal(await deliver(fresh.secret), 200);
+
+  for (const replacement of [node('start', 'webhookTrigger', { method: 'POST' }), node('start', 'manualTrigger')]) {
+    await apply(() => nodes.get('start').set('base', JSON.stringify(replacement)));
+    assert.equal((await webhook('state')).enabled, false);
+    await apply(() => undo.undo());
+    assert.equal((await webhook('state')).enabled, false);
+    await webhook('create');
+  }
+  // A reconnect can merge deletion and undo into a single update with the same node id.
+  await apply(() => { nodes.delete('start'); undo.undo(); });
+  assert.equal(serverDoc.getMap('nodes').has('start'), true);
+  assert.equal((await webhook('state')).enabled, false);
 });

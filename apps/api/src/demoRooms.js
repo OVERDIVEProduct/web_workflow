@@ -11,8 +11,9 @@ import {readJsonBody} from './readJsonBody.js';
 import {executeDemo, testDemoDiscord} from './demoExecution.js';
 import {describeRoom, describeSession, forbidden, joinRoom, legacySocketMember, manageRoom, newRoomMembers,
   newToken, rejectDemo, roomAccess, roomComments} from './demoRoomMembers.js';
-import {admitWebhook, checkDemoGraph, checkSharing, createSharedResults, manageWebhook} from './demoRoomRuns.js';
+import {admitWebhook, checkDemoGraph, checkSharing, createSharedResults, manageWebhook, webhookTriggerChanged} from './demoRoomRuns.js';
 import {projectYjsGraph} from '../../../packages/shared/src/yjsDurability.js';
+import { DEMO_PERMISSIONS_CHANGED, DEMO_WEBHOOK_REVOKED } from '../../../packages/shared/src/demoRoomProtocol.js';
 
 const TTL = 2 * 60 * 60 * 1000;
 const MAX_ROOMS = 128;
@@ -32,6 +33,9 @@ export function isExternalDemoDelivery(req, pathname) {
 }
 const json = (res,status,body) => {res.writeHead(status,{'content-type':'application/json; charset=utf-8','cache-control':'no-store'});res.end(JSON.stringify(body));return true;};
 const send = sendCollaborationFrame;
+function abortUnauthorizedRuns(room) {
+  for(const [controller,stillAuthorized] of room.controllers)if(!stillAuthorized())controller.abort();
+}
 const syncMessage = (write,doc) => {
   const encoder=encoding.createEncoder();
   encoding.writeVarUint(encoder,0);
@@ -212,8 +216,12 @@ export function attachDemoRooms(server,{allowedOrigins=[],ttlMs=TTL,
     if(action==='comments')return json(res,200,roomComments(room,member,body));
     if(action==='results')return json(res,200,results.read(room,member,body.runId));
     const state=action==='manage'?manageRoom(room,member,body,closeRoom):manageWebhook(room,member,body);
+    if(action==='manage' && body.action==='permissions'){
+      const changed=Uint8Array.of(DEMO_PERMISSIONS_CHANGED);
+      for(const client of room.clients)send(client,changed);
+    }
     if(body.action!=='state'){
-      for(const [controller,stillAuthorized] of room.controllers)if(!stillAuthorized())controller.abort();
+      abortUnauthorizedRuns(room);
     }
     return json(res,200,state);
   }
@@ -264,7 +272,13 @@ export function attachDemoRooms(server,{allowedOrigins=[],ttlMs=TTL,
         clients:new Set(),controllers:new Map(),threads:[],results:new Map(),resultBytes:0};
       rooms.set(id,room);
       room.awareness.setLocalState(null);
-      doc.on('update',(update,origin)=>{
+      doc.on('update',(update,origin,_doc,transaction)=>{
+        if(webhookTriggerChanged(room,transaction)){
+          room.hook=undefined;
+          abortUnauthorizedRuns(room);
+          const revoked=Uint8Array.of(DEMO_WEBHOOK_REVOKED);
+          for(const client of room.clients)if(client.member.role==='owner')send(client,revoked);
+        }
         const bytes=syncMessage(encoder=>sync.writeUpdate(encoder,update),doc);
         for(const client of room.clients)if(client!==origin)send(client,bytes);
       });

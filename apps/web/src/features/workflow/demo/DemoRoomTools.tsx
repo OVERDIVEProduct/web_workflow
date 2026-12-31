@@ -17,7 +17,7 @@ type Hook = { enabled: boolean; path?: string; secret?: string; method?: string 
 type Tab = 'comments' | 'results' | 'webhook';
 type Draft = { point?: XYPosition; threadId?: string; messageId?: string; text: string };
 type Props = {
-  room: DemoRoom; nodes: WorkflowNode[]; open: boolean; canRun: boolean;
+  room: DemoRoom; nodes: WorkflowNode[]; open: boolean; canRun: boolean; webhookRevision: number;
   onOpen: (value: boolean) => void; onShareRun: () => void; onView: (run: WorkflowRun) => void;
 };
 
@@ -34,13 +34,14 @@ function Markers({threads, onSelect}: {threads: Thread[]; onSelect: (thread: Thr
   </ViewportPortal>;
 }
 
-export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, onView}: Props) {
+export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, onView, webhookRevision}: Props) {
   const {language} = usePreferences();
   const flow = useReactFlow();
   const [tab, setTab] = useState<Tab>('comments');
   const [threads, setThreads] = useState<Thread[]>([]);
   const [runs, setRuns] = useState<Summary[]>([]);
   const [hook, setHook] = useState<Hook>();
+  const hookVersion = useRef(0);
   const [draft, setDraft] = useState<Draft>();
   const [placing, setPlacing] = useState(false);
   const [error, setError] = useState('');
@@ -77,16 +78,16 @@ export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, on
   }, [busy, open, selected, canRead, request]);
 
   useEffect(() => {
-    if (!open || selected !== 'webhook' || role !== 'owner') {
-      setHook(undefined);
-      return;
-    }
+    // Invalidate any in-flight create/rotate response as well as the displayed secret.
+    ++hookVersion.current;
+    setHook(undefined);
+    if (!open || selected !== 'webhook' || role !== 'owner') return;
     const controller = new AbortController();
     request<Hook>('webhook', {action: 'state'}, controller.signal).then(value => {
       if (!controller.signal.aborted) setHook(value);
     }).catch(cause => { if (!controller.signal.aborted) setError(cause.message); });
     return () => controller.abort();
-  }, [open, selected, role, request]);
+  }, [open, selected, role, request, webhookRevision]);
 
   useEffect(() => {
     if (!open) { setPlacing(false); setError(''); return; }
@@ -118,7 +119,11 @@ export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, on
   }
   function manage(action: 'create' | 'disable' | 'rotate') {
     if (action === 'rotate' && !window.confirm(t(language, 'demoHookRotateConfirm'))) return;
-    void perform(async () => setHook(await request<Hook>('webhook', {action, triggerId: trigger?.id})));
+    const current = hookVersion.current;
+    void perform(async () => {
+      const next = await request<Hook>('webhook', {action, triggerId: trigger?.id});
+      if (current === hookVersion.current) setHook(next);
+    });
   }
   function showThread(thread: Thread) {
     setTab('comments');

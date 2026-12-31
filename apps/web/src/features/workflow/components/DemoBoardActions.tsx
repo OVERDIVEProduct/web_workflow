@@ -10,7 +10,7 @@ import {BoardTransferError} from '../api/boardTransferFeedback';
 import {importBoardJsonToServer} from '../api/workflowApi';
 import {saveBoard} from '../boards';
 import {draftPath, newDraft} from '../demo/demoLibrary';
-import {useDemoControls} from '../demo/DemoContext';
+import {requireDemoCopyPermission, useDemoControls} from '../demo/DemoContext';
 import {DemoDialog, useDemoTask} from '../demo/DemoDialog';
 import {DemoLibraryDialog} from '../demo/DemoLibraryDialog';
 import {DemoShareDialog} from '../demo/DemoShareDialog';
@@ -57,10 +57,7 @@ export function DemoBoardActions(props: DemoActions) {
   }, [ready, allowed, workflowId, open]);
   const snapshot = async () => {
     if (!ready || !allowed) throw new BoardTransferError('transferSavePending');
-    if (room?.role === 'editor') {
-      const current = await manage({action:'state'});
-      if (!current || !canSaveDemo(current)) throw new BoardTransferError('transferPermissionChanged');
-    }
+    if (room?.role === 'editor') await requireDemoCopyPermission(room, manage);
     const graph = await flush();
     if (!graph) throw new BoardTransferError('transferSavePending');
     return graph;

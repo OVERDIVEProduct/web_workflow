@@ -17,7 +17,7 @@ export const roleKey = (role: DemoRole) => role === 'owner' ? 'demoHost' : role 
 export interface DraftInfo { id: string; name: string; opened: number; saved: number }
 export interface RoomInfo {
   id: string; name: string; role: DemoRole; opened: number; expiresAt: number;
-  copy: boolean; source?: string; closed?: boolean;
+  copy: boolean; source?: string; closed?: boolean; revoked?: boolean;
 }
 type RoomAccess = RoomInfo & { participantToken?: string; ownerToken?: string };
 
@@ -88,7 +88,7 @@ export function endRoom(id: string, role: DemoRole, revoked = false) {
     if (!entry) continue;
     const next: RoomInfo = {
       id, role: current, opened: entry.opened, expiresAt: entry.expiresAt,
-      source: entry.source, name: entry.name, copy: !revoked && entry.copy, closed: true,
+      source: entry.source, name: entry.name, copy: !revoked && entry.copy, closed: true, revoked,
     };
     localStorage.setItem(key, JSON.stringify(next));
   }
@@ -99,7 +99,7 @@ export function roomAccess(id: string, role?: DemoRole) {
     const key = keyFor(id, current);
     const entry = read<RoomAccess>(key);
     if (!entry || entry.role !== current || entry.id !== id) continue;
-    if (entry.expiresAt <= Date.now() && !entry.closed) {
+    if (entry.expiresAt <= Date.now() && (!entry.closed || entry.revoked)) {
       endRoom(id, current);
       return read<RoomAccess>(key);
     }
@@ -115,8 +115,8 @@ export function allRooms(): RoomInfo[] {
     if (!validRoomId(id) || !['owner', 'editor', 'viewer'].includes(role)) continue;
     const entry = roomAccess(id, role as DemoRole);
     if (!entry) continue;
-    const {name, opened, expiresAt, closed, copy, source} = entry;
-    entries.push({id, name, role: entry.role, opened, expiresAt, closed, copy, source});
+    const {name, opened, expiresAt, closed, revoked, copy, source} = entry;
+    entries.push({id, name, role: entry.role, opened, expiresAt, closed, revoked, copy, source});
   }
   return entries.sort((a, b) => b.opened - a.opened);
 }

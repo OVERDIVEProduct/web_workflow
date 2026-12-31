@@ -36,11 +36,14 @@ try{
   const node = (id, type, x, config = {}) => ({id,type,data:{label:id,config},position:{x,y:120}});
   const graph = {nodes:[node('start','webhookTrigger',0,{method:'POST'}),node('end','output',240)],
     edges:[{id:'edge',source:'start',target:'end'}],groups:[]};
-  const response = await fetch(process.env.OVERDRIVE_MAIN_API_PROXY_TARGET+'/api/demo/rooms',{
-    method:'POST', headers:{'content-type':'application/json',origin}, body:JSON.stringify({graph,name:'Test',nickname:'Ada'}),
-  });
-  assert.equal(response.status,201);
-  const room = await response.json();
+  async function post(path, body, status = 200) {
+    const response = await fetch(process.env.OVERDRIVE_MAIN_API_PROXY_TARGET+'/api/demo/'+path,{
+      method:'POST', headers:{'content-type':'application/json',origin}, body:JSON.stringify(body),
+    });
+    assert.equal(response.status,status);
+    return response.json();
+  }
+  const room = await post('rooms', {graph,name:'Test',nickname:'Ada'}, 201);
   await a.addInitScript(({id,name,ownerToken,expiresAt}) => {
     localStorage.setItem('overdrive:demo-room:'+id+':owner', JSON.stringify({
       id,name,ownerToken,expiresAt,role:'owner',opened:Date.now(),copy:true,
@@ -70,6 +73,44 @@ try{
   await button(panel(b),'共享結果').click();
   await panel(b).getByRole('button',{name:/Ada · 執行成功/}).click();
   await b.locator('.execution-run-status').filter({hasText:'執行成功'}).waitFor();
+  // The rendered HTTP URL fails validation before any network I/O. Both the
+  // summary and the selected node must follow the viewer's language, live.
+  const owner = await post('rooms/'+room.id+'/join', {token:room.ownerToken});
+  const failed = await post('runs', {
+    roomId:room.id, token:owner.token, shareResult:true, triggerId:'start',
+    triggerData:{address:'http://public.example'},
+    graph:{...graph,nodes:[graph.nodes[0],node('end','httpRequest',240,{
+      method:'GET',urlMode:'expression',url:'{{$json.body.address}}',
+    })]},
+  });
+  assert.equal(failed.errorCode,'DEMO_HTTP_URL');
+  assert.equal(failed.nodeRuns.at(-1).errorCode,'DEMO_HTTP_URL');
+  await tools(b).click();
+  await panel(b).getByRole('button',{name:/Ada · 執行失敗/}).click();
+  async function checkSharedError(text) {
+    await b.locator('.execution-footer .execution-error').filter({hasText:text}).waitFor();
+    await b.locator('.execution-data').getByText(text).waitFor();
+    assert.doesNotMatch(await b.locator('.execution-panel').innerText(),/DEMO_HTTP_URL/);
+  }
+  await checkSharedError('請使用公開的 HTTPS 網址');
+  await b.evaluate(async () => {
+    const {updatePreferences} = await import('/src/features/preferences/preferences.ts');
+    updatePreferences({language:'en'});
+  });
+  await checkSharedError('Use a public HTTPS URL on port 443.');
+  // Exercise the network failure code without relying on an external API outage.
+  const networkErrors = await b.evaluate(async () => {
+    const {localizeDemoRun} = await import('/src/features/workflow/demo/demoExecution.ts');
+    const shared = {errorCode:'DEMO_HTTP_NETWORK', nodeRuns:[{error:'DEMO_HTTP_NETWORK'}]};
+    return ['zh-TW','en'].map(language => {
+      const view = localizeDemoRun(shared, language);
+      return [view.error,view.nodeRuns[0].error];
+    });
+  });
+  assert.deepEqual(networkErrors, [
+    Array(2).fill('無法取得外部資料。請檢查網址或稍後重試。'),
+    Array(2).fill('Could not retrieve external data. Check the URL or retry later.'),
+  ]);
   await tools(a).click();
   await button(panel(a),'Webhook').click();
   await button(panel(a),'啟用暫時 Webhook').click();
@@ -81,9 +122,28 @@ try{
   assert.equal(hook.status,200);
   assert.equal((await hook.json()).status,'success');
   await button(panel(a),'停用 Webhook').click();
-  await button(panel(a),'啟用暫時 Webhook').waitFor();
+  const enable = button(panel(a),'啟用暫時 Webhook');
+  await enable.click();
+  const credentials = panel(a).locator('code').filter({hasText:'Authorization'});
+  await credentials.waitFor();
+  const trigger = a.locator('.react-flow__node[data-id=start]');
+  a.once('dialog', dialog => dialog.accept());
+  await trigger.click();
+  await a.keyboard.press('Delete');
+  await trigger.waitFor({state:'detached'});
+  // The open owner panel must discard the secret even if the edit came over Yjs.
+  await credentials.waitFor({state:'detached',timeout:3000});
+  await enable.waitFor({timeout:3000});
+  assert.equal(await enable.isDisabled(),true);
+  const hookState = () => post('rooms/'+room.id+'/webhook', {token:owner.token,action:'state'});
+  assert.equal((await hookState()).enabled,false);
+  await a.locator('.react-flow__node[data-id=end]').click();
+  await a.keyboard.press('Control+z');
+  await trigger.waitFor();
+  assert.equal(await enable.isEnabled(),true);
+  assert.equal((await hookState()).enabled,false);
   assert.deepEqual(errors,[]);
-  console.log('Demo room across two browsers: marker, reply, resolve, viewer, result sharing and temporary webhook passed');
+  console.log('Demo room across two browsers: comments, viewer, shared results, localized run and node errors and temporary webhook passed');
 } finally {
   await browser?.close();
   rooms?.close();
