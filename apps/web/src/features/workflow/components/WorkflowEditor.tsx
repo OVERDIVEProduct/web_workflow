@@ -4844,6 +4844,7 @@ function WorkflowEditorContent({
                   }}
                 >
                   <ReactFlow<WorkflowNode, WorkflowEdge>
+                    proOptions={{ hideAttribution: true }}
                     nodes={canvasNodes}
                     edges={run || sharedRun ? canvasEdges.map((edge) => {
                         if (
