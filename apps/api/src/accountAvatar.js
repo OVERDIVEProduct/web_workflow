@@ -3,6 +3,10 @@ import { readJsonBody } from './readJsonBody.js';
 import { accountAvatarProcessor, avatarError } from './avatarProcessor.js';
 const imageTypes = new Set(["image/png", "image/jpeg", "image/webp"]);
 
+export async function removeAccountAvatar(pool, accountId) {
+  await pool.execute('UPDATE user_accounts SET avatar_data = NULL, avatar_mime_type = NULL WHERE id = ?', [accountId]);
+}
+
 export function parseAvatarDataUrl(dataUrl) {
   const match = typeof dataUrl === 'string' && /^data:([^;,]+);base64,/.exec(dataUrl);
   if (!match || !imageTypes.has(match[1])) throw avatarError('AVATAR_UNSUPPORTED_FORMAT');

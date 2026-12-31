@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { apiBaseUrl } from "../../profile/api/apiBase";
-import { accountAvatarVersionKey, getRegisteredAccountDetails } from "../../profile/api/registrationApi";
+import { accountAvatarVersionKey, accountChanged, getRegisteredAccountDetails } from "../../profile/api/registrationApi";
 import { readTeamData, type Role } from "../../teams/teamStore";
 import { getBoards } from "../boards";
 import { guestAvatarIdentity } from '../../profile/defaultAvatar';
@@ -82,11 +82,13 @@ export function useCommentIdentity(boardId: string, presenceName?: string) {
 
     refresh();
     window.addEventListener("focus", refresh);
+    window.addEventListener(accountChanged, refresh);
     window.addEventListener("storage", onStorage);
     return () => {
       controller?.abort();
       if (image) image.onload = image.onerror = null;
       window.removeEventListener("focus", refresh);
+      window.removeEventListener(accountChanged, refresh);
       window.removeEventListener("storage", onStorage);
     };
   }, [accountId]);

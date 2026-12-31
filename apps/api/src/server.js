@@ -49,7 +49,7 @@ import { createMysqlPoolOptions } from "./mysqlConfig.js";
 import { assertSchemaVersion, schemaVersion } from "./schemaContract.js";
 import { createBoardPersistenceService } from "./boardModules/index.js";
 import { handleBoardApiRequest } from "./boardModules/boardHttpApi.js";
-import { sendAccountAvatar, uploadAccountAvatar } from "./accountAvatar.js";
+import { removeAccountAvatar, sendAccountAvatar, uploadAccountAvatar } from "./accountAvatar.js";
 import { attachBoardCollaborationGateway } from "./boardModules/boardCollaboration.js";
 import {
   isEmailConfigured,
@@ -714,6 +714,11 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
 
       if (url.pathname === "/api/account/avatar" && req.method === "PUT") {
         return await uploadAccountAvatar({ req, res, pool, accountId: session.id });
+      }
+
+      if (url.pathname === "/api/account/avatar" && req.method === "DELETE") {
+        await removeAccountAvatar(pool, session.id);
+        return sendJson(res, 200, { ok: true });
       }
 
       return sendJson(res, 405, { error: "不支援的帳號操作。" });
