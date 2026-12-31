@@ -3,13 +3,25 @@ import assert from 'node:assert/strict';
 import { createServer } from 'node:http';
 import { once } from 'node:events';
 import sharp from 'sharp';
-import { uploadAccountAvatar, sendAccountAvatar, parseAvatarDataUrl } from '../src/accountAvatar.js';
+import { uploadAccountAvatar, sendAccountAvatar, parseAvatarDataUrl, removeAccountAvatar } from '../src/accountAvatar.js';
 import { runIsolatedAvatar, createAvatarProcessor, avatarWorkerCommand } from '../src/avatarProcessor.js';
 import { avatarLimits as limits } from '../../../packages/shared/src/avatarLimits.js';
 
 const dataUrl = (image, mime = 'image/png') => `data:${mime};base64,${image.toString('base64')}`;
 const image = (width = 32, height = 24, channels = 4) => sharp({ create: { width, height, channels, background: { r: 20, g: 100, b: 180, alpha: 0.5 } } });
 const invalid = code => error => error.code === code;
+
+test('avatar removal clears both fields for the session account and is safe to repeat', async () => {
+  const accounts = new Map([['one', { data: 'image', mime: 'image/webp' }], ['two', { data: 'other', mime: 'image/png' }]]);
+  const pool = { async execute(sql, [id]) {
+    assert.equal(sql, 'UPDATE user_accounts SET avatar_data = NULL, avatar_mime_type = NULL WHERE id = ?');
+    if (accounts.has(id)) accounts.set(id, { data: null, mime: null });
+  } };
+  await removeAccountAvatar(pool, 'one'); await removeAccountAvatar(pool, 'one');
+  assert.deepEqual(accounts.get('one'), { data: null, mime: null });
+  assert.deepEqual(accounts.get('two'), { data: 'other', mime: 'image/png' });
+  await assert.rejects(removeAccountAvatar({ execute: async () => { throw Error('database failed'); } }, 'one'), /database failed/);
+});
 
 test('PNG, JPEG and WebP decode fully and become correctly typed, bounded static WebP', async () => {
   for (const format of ['png', 'jpeg', 'webp']) {

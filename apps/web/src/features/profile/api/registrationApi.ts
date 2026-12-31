@@ -293,6 +293,18 @@ export async function uploadAccountAvatar(file: File) {
   return result;
 }
 
+export async function removeAccountAvatar() {
+  const revision = accountSessionRevision();
+  const response = await fetch(`${apiBaseUrl}/api/account/avatar`, { method: 'DELETE', credentials: 'include' });
+  const result = await response.json().catch(() => null) as { ok?: boolean } | null;
+  assertAccountSessionRevision(revision);
+  if (response.status === 401) throw new Error('AVATAR_REMOVE_UNAUTHORIZED');
+  if (response.status === 403) throw new Error('CSRF_ORIGIN_DENIED');
+  if (!response.ok || result?.ok !== true) throw new Error('AVATAR_REMOVE_FAILED');
+  localStorage.removeItem(accountAvatarVersionKey);
+  window.dispatchEvent(new Event(accountChanged));
+}
+
 // Invalidate even while the homepage is unmounted. Storage values never confirm identity.
 if (typeof window !== 'undefined') {
   let storageRefresh: ReturnType<typeof setTimeout> | undefined;
