@@ -311,7 +311,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
           </span>
           {demoMode ? <span className="demo-connection-status" role="status">
             {demoConnected && <span className="demo-connection-dot" aria-hidden="true" />}{demoLabel}
-          </span> : <small className="editor-connection-state">WebSocket: {connectionLabel}</small>}
+          </span> : <small className="editor-connection-state">{connectionLabel}</small>}
         </summary>
         <div className="editor-session-popover">
           <p role="status">
