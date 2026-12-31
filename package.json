@@ -9,6 +9,11 @@
     "packages/*"
   ],
   "scripts": {
+    "og:generate": "node scripts/generate-open-graph.mjs",
+    "og:demo:generate": "node scripts/render-demo-og.mjs",
+    "og:check": "node scripts/generate-open-graph.mjs --check",
+    "test:og": "node --test apps/web/test/open-graph.test.mjs",
+    "test:og:browser": "node apps/web/test/browser/open-graph.browser.mjs",
     "test:error-states": "node --test apps/web/test/request-failure.test.mjs",
     "test:error-states:browser": "node apps/web/test/browser/resource-errors.browser.mjs",
     "routes:generate": "node scripts/generate-page-routes.mjs",

@@ -1,5 +1,11 @@
 # OVERDRIVE 給 Codex 的介面實作規格
 
+## Open Graph 分享預覽（已確認）
+
+封面圖最新覆寫：og:image 與 image:type／width／height／alt 已加入共用 openGraphProperties，供原始 HTML 與 SPA 同步使用。中英文分別使用使用者提供的 openGraph-zh-TW.png／openGraph-en.png；公開體驗白板使用既有預覽 renderer 與預設 graph 產生 demo-board.png。依使用者確認，正式白板及本機草稿本次使用品牌備援，私人預覽另做主動分享功能。固定 1200 × 630 PNG；絕對網址沿用 browser-security.settings.json 的第一個正式網域，不反射 Host 或使用權杖。og:generate／og:check 驗證 PNG 與尺寸，完整文案及圖片對應見 open-graph.md。本段取代下方「不加入封面圖」。
+
+依切版規格與[分享預覽文案](./open-graph.md)，使用共用 openGraph 路由設定及既有 translations／t 產生 24 種頁面的中英文標題、說明、locale、type 與 site_name，不加入封面圖。分享語言由網址第一個 lang 決定，僅 en 使用英文，其餘預設繁體中文；與既有使用者偏好及動態分頁標題獨立。Vite 直接產生 HTML，Nginx 使用生成的 01-open-graph.conf 替換同一個 metadata 區塊；SPA 換頁同步更新，不額外讀取私人資源。文案／路由變動執行 og:generate／og:check；測試涵蓋原始 HTTP、Nginx、GET／HEAD、404、語言邊界、權杖不回顯及瀏覽器切頁。完整驗收指令見切版規格。
+
 ## 瀏覽器分頁標題（已確認）
 
 共用 PageTitles 管理主站 document.title，路由載入時先提供一般頁名；頁面透過 usePageTitle 接入既有團隊／專案／白板資料，不為標題另發請求。沿用 preferences／translations／t 支援繁中與英文及即時切換，名稱變更同步更新。總覽／付款／多人協作房間分別使用 Overview／Payment／Shared Room，動態名稱與品牌格式、24 種頁面及驗收見切版規格「瀏覽器分頁標題」。換頁及資源 404 清除舊名稱，付款入口開關不變。驗收：`node apps/web/test/browser/page-titles.browser.mjs`。

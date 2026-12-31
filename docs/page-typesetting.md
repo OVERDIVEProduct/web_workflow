@@ -1,5 +1,11 @@
 # SyncBoard 專案開發規格（更新版）
 
+## Open Graph 分享預覽（已確認）
+
+封面圖最新覆寫：已接上使用者提供的 `public/images/og/openGraph-zh-TW.png`／`openGraph-en.png`，公開 `/demo` 使用既有 BoardPreviewCanvas 與 createStarterGraph 產生的 `demo-board.png`，只含公開預設範例、不含訪客本機修改。依使用者再次確認，正式白板與本機草稿本次使用品牌封面備援，私人預覽另做主動分享功能。所有圖片 1200 × 630 PNG；og:image 採既有 browser-security.settings.json 第一個正式網域的絕對網址，附 type／width／height／中英文 alt。未指定或無效語言使用中文品牌圖。`npm run og:demo:generate` 重新產生公開範例圖，再執行 og:generate／og:check；不變更白板權限或上傳私人圖片。本段取代下方「暫不加入封面圖」。
+
+24 種頁面的中英文分享標題與說明依[完整文案清單](./open-graph.md)；沿用 translations／t，不新增翻譯系統。網址第一個 `lang=en` 使用英文，`lang=zh-TW`、未指定及無效值預設繁體中文；不依會員偏好或瀏覽器語言判斷分享語言。分享預覽使用一般頁名與功能說明，不含團隊／專案／白板真實名稱、帳號內容或重設密碼／房間權杖；原瀏覽器動態分頁標題保留。暫不加入封面圖。Vite 開發、preview、Docker／Nginx 的原始 HTML 均須可讀取文案，SPA 換頁同步更新。修改翻譯或路由後執行 `npm run og:generate`、`npm run og:check`；驗收 `npm run test:og`、`npm run test:og:browser` 及原分頁標題回歸。
+
 ## 瀏覽器分頁標題（已確認）
 
 主站依頁面顯示繁中／英文分頁標題，使用既有 preferences／translations／t；首頁保留品牌與產品說明，其餘採「頁名｜OVERDRIVE」。總覽使用 Overview、付款使用 Payment、多人協作房間使用 Shared Room。團隊專案／成員、專案白板／成員／編輯頁採「實際名稱 · 頁名｜OVERDRIVE」，正式白板採「白板名稱｜OVERDRIVE」，本機草稿採「草稿名稱 · 本機草稿｜OVERDRIVE」。名稱沿用頁面既有資料並隨變更更新，未取得名稱時使用一般頁名；換頁及 404 不沿用上一頁名稱。付款頁的既有開關與重新導向保留。驗收：`node apps/web/test/browser/page-titles.browser.mjs`，涵蓋 24 種頁面、中英文、名稱變更、語言切換、換頁、重新整理與資源 404。
