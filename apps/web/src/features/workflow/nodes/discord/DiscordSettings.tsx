@@ -8,6 +8,7 @@ import { t, type TranslationKey } from "../../../preferences/translations";
 import { ConditionFieldMapping, type InputFieldReference } from "../shared/conditionFieldMapping";
 import { mapParameter } from "../shared/parameterMapping";
 import DiscordConnection, { type DiscordSelection } from "./DiscordConnection";
+import { DemoPrivateFields, useDemoInputs } from "../../demo/DemoPrivateFields";
 import "./discord.css";
 
 const templateLabels = {
@@ -30,6 +31,7 @@ type Props = {
 
 export default function DiscordSettings({ apiBase, boardId, readOnly, config, onChange, onConnection }: Props) {
   const { language } = usePreferences();
+  const demo = useDemoInputs();
   const mapping = useContext(ConditionFieldMapping);
   const [error, setError] = useState<TranslationKey>();
   const [template, setTemplate] = useState("");
@@ -67,7 +69,7 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
 
   return (
     <div className="discord-settings">
-      {!readOnly && boardId
+      {demo && !readOnly ? <DemoPrivateFields kind="discord" /> : !readOnly && boardId
         ? <DiscordConnection key={boardId} apiBase={apiBase} boardId={boardId} selectedId={config.connectionId}
             memberIds={Array.isArray(config.memberIds) ? config.memberIds : []}
             mentionMode={mentionMode} onConnection={onConnection} onChange={onChange} />
@@ -122,7 +124,7 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
       {error && <p role="alert" className="discord-error">{t(language, error)}</p>}
       <div className="discord-field">
         <label className="discord-option">
-          <Checkbox checked={broadcast || config.combine} disabled={broadcast || readOnly}
+          <Checkbox checked={broadcast || config.combine} disabled={broadcast || readOnly || (!!demo && config.combine)}
             onChange={event => onChange({ combine: event.target.checked })} />
           {t(language, "discordCombine")}
         </label>

@@ -1,3 +1,5 @@
+import { CONDITION_VERSION } from "../../../../../../packages/shared/src/conditionConfig.js";
+import { demoStationsUrl as stationUrl } from "../../../../../../packages/shared/src/demoSample.js";
 import type { ExecutableNodeKind } from "./nodeDefinition";
 import { getNodeDefinition } from "./registry";
 import type { WorkflowEdge, WorkflowNode, WorkflowNodeKind } from "../types/workflow";
@@ -18,28 +20,35 @@ export function createWorkflowNode(kind: WorkflowNodeKind, id: string, position:
   };
 }
 
-const starterLayout: { kind: ExecutableNodeKind; id: string; position: { x: number; y: number } }[] = [
-  { kind: "manualTrigger", id: "trigger-1", position: { x: 80, y: 160 } },
-  { kind: "httpRequest", id: "http-1", position: { x: 390, y: 160 } },
-  { kind: "output", id: "output-1", position: { x: 700, y: 160 } },
+const bikes = "available_rent_bikes";
+const starterLayout: [ExecutableNodeKind, string, Record<string, unknown>][] = [
+  ["manualTrigger", "trigger-1", { initialItems: [{}] }],
+  ["httpRequest", "http-1", { method: "GET", url: stationUrl, urlMode: "fixed", query: [], headers: [], bodyEnabled: false, timeout: 10000 }],
+  ["filter", "filter-1", {
+    conditionVersion: CONDITION_VERSION, combine: "and", typeValidation: "strict", ignoreCase: false,
+    conditions: [{ type: "number", operator: "gt", left: { kind: "path", segments: [bikes] }, right: { kind: "literal", value: 5 } }],
+  }],
+  ["sort", "sort-1", { fields: [{ field: bikes, direction: "desc" }] }],
+  ["limit", "limit-1", { count: 10, position: "first" }],
+  ["output", "output-1", {}],
 ];
 
 export function createStarterGraph() {
-  const nodes: WorkflowNode[] = starterLayout.map(({ kind, id, position }) => {
+  const nodes: WorkflowNode[] = starterLayout.map(([kind, id, config], i) => {
     const definition = getNodeDefinition(kind)!;
     return {
       id,
       type: kind,
-      position,
+      position: { x: 80 + 210 * i, y: 160 },
       data: {
         label: definition.initialLabel ?? definition.displayName,
-        ...(definition.initialConfig ? { config: structuredClone(definition.initialConfig) } : {}),
+        config: structuredClone(config),
       },
     };
   });
-  const edges: WorkflowEdge[] = [
-    { id: "e1", source: "trigger-1", target: "http-1" },
-    { id: "e2", source: "http-1", target: "output-1" },
-  ];
+  const edges: WorkflowEdge[] = nodes.slice(1).map((node, i) => ({
+    id: "e" + (i + 1), source: nodes[i].id, target: node.id,
+    sourceHandle: "main",
+  }));
   return { nodes, edges };
 }

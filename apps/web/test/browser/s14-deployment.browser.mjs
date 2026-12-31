@@ -87,7 +87,10 @@ try {
   for (const page of [demoOwner, demoEditor, demoViewer]) page.on('websocket', socket => demoSockets.push(socket.url()));
   await demoOwner.goto(`${origin}/demo`);
   const createdRoom = demoOwner.waitForResponse(response => response.url().includes('/backend/api/demo/rooms') && response.request().method() === 'POST');
+  await demoOwner.getByRole('button', { name: '分享', exact: true }).click();
   await demoOwner.getByRole('button', { name: '建立多人協作房間' }).click();
+  await demoOwner.getByRole('button', { name: '複製檢視網址' }).waitFor();
+  await demoOwner.getByRole('dialog').getByRole('button', { name: '關閉', exact: true }).click();
   const roomResponse = await createdRoom;
   assert.equal(roomResponse.status(), 201);
   const { id, editorToken, viewerToken } = await roomResponse.json();

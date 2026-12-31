@@ -24,7 +24,10 @@ try {
   const context = await browser.newContext();
   const page = await context.newPage();
   await page.goto(`${origin}/demo`);
+  await page.getByRole('button', { name: '分享', exact: true }).click();
   await page.getByRole('button', { name: '建立多人協作房間' }).click();
+  await page.getByRole('button', { name: '複製檢視網址' }).waitFor();
+  await page.getByRole('dialog').getByRole('button', { name: '關閉', exact: true }).click();
   const status = page.locator('.demo-connection-status');
   await status.getByText('1 人在線 · 即時協作').waitFor();
   assert.equal(await status.locator('.demo-connection-dot').count(), 1);
@@ -36,6 +39,9 @@ try {
   await status.getByText('1 人在線 · 即時協作').waitFor();
   await status.getByText('房間已到期').waitFor({ timeout: 15000 });
   assert.equal(await status.locator('.demo-connection-dot').count(), 0);
+  await page.getByRole('button', { name: '從此瀏覽器的房間備份恢復' }).click();
+  await page.waitForURL('**/demo/drafts/demo-draft-*');
+  await page.locator('.react-flow__node').first().waitFor();
   console.log('demo status: live count, disconnect, reconnect and expiry passed');
 } finally {
   await browser?.close();

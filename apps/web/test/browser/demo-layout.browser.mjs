@@ -8,11 +8,25 @@ let browser;
 try {
   await server.listen();
   browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH || 'C:/Program Files/Google/Chrome/Application/chrome.exe' });
-  for (const viewport of [{ width: 1895, height: 875 }, { width: 1440, height: 900 }, { width: 900, height: 700 }]) {
+  for (const viewport of [{ width: 1895, height: 875 }, { width: 1440, height: 900 }, { width: 900, height: 700 }, { width: 390, height: 760 }]) {
     const page = await browser.newPage({ viewport });
+    await page.route('**/backend/**', route => route.fulfill({status:404, json:{}}));
     page.on('pageerror', error => console.error('browser page error:', error.message));
     await page.goto(`http://127.0.0.1:${server.httpServer.address().port}/demo`);
     await page.getByRole('region', { name: '範例白板' }).waitFor();
+    const toolsButton = page.getByRole('button', { name: '節點工具', exact: true });
+    if (viewport.width <= 740) {
+      await toolsButton.waitFor();
+      assert.equal(await toolsButton.getAttribute('aria-expanded'), 'false');
+      await page.locator('.editor-durability-status[data-saved=true]').waitFor();
+      assert.ok(await page.evaluate(()=>{
+        const status = document.querySelector('.editor-durability-status').getBoundingClientRect();
+        const dock = document.querySelector('.editor-dock').getBoundingClientRect();
+        const output = document.querySelector('.react-flow__node-output').getBoundingClientRect();
+        return status.right <= dock.left && output.right <= dock.left;
+      }));
+      await toolsButton.click();
+    }
     await page.getByRole('heading', { name: '節點工具' }).waitFor();
     await page.locator('.demo-board-header .editor-session-menu summary[aria-label="在線協作者"]').waitFor();
     assert.equal(await page.locator('.demo-board-navigation').count(), 1);
@@ -34,9 +48,27 @@ try {
     assert.ok(layout.headerWidth <= layout.headerClientWidth + 1, '操作列不得水平溢出');
     assert.ok(layout.editor.bottom <= viewport.height + 1, '畫布不得超出視窗底部');
     assert.ok(layout.pageHeight <= layout.viewportHeight + 1, '範例頁面不得產生整頁垂直捲動');
+    if (viewport.width <= 740) {
+      assert.ok(layout.tools.right <= (await toolsButton.boundingBox()).x);
+      await toolsButton.click();
+      await page.locator('.editor-tool-panel').waitFor({state:'hidden'});
+    }
+    for (const name of ['體驗白板說明', /管理白板與房間/, '分享']) {
+      await page.getByRole('button', {name, exact: true}).click();
+      const dialog = page.getByRole('dialog');
+      await dialog.waitFor();
+      assert.ok(await dialog.evaluate(element => {
+        const box = element.getBoundingClientRect();
+        const content = element.querySelector('fieldset');
+        return box.left >= 0 && box.right <= innerWidth && box.top >= 0 && box.bottom <= innerHeight &&
+          content.scrollWidth <= content.clientWidth + 1;
+      }), String(name));
+      await page.keyboard.press('Escape');
+      await dialog.waitFor({state:'hidden'});
+    }
     await page.close();
   }
-  console.log('demo layout: navigation, header, canvas and tools passed at desktop viewports');
+  console.log('demo layout: navigation, dialogs, header, canvas and tools passed on desktop and mobile');
 } finally {
   await browser?.close();
   await server.close();

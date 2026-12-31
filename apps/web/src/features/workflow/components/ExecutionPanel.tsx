@@ -11,7 +11,7 @@ import NodeDataViewer, { type ViewerItem } from "./NodeDataViewer";
 
 import type { WorkflowEdge, WorkflowNode } from "../types/workflow";
 
-type NodeRun = {
+export type NodeRun = {
   id: string;
   runId?: string;
   nodeId: string;
@@ -28,6 +28,7 @@ type NodeRun = {
   httpResponses?: { statusCode: number; statusText: string; durationMs: number; responseBytes: number; contentType: string }[];
 };
 export type WorkflowRun = {
+  sample?: boolean;
   id: string;
   status: string;
   executorName?: string;
@@ -76,6 +77,8 @@ export default function ExecutionPanel({
   requestedNodeId,
   pendingMessage,
   demo = false,
+  demoBoard = false,
+  onSample,
 }: {
   run: WorkflowRun | null;
   previousRuns: readonly WorkflowRun[];
@@ -90,6 +93,8 @@ export default function ExecutionPanel({
   requestedNodeId?: string;
   pendingMessage?: string;
   demo?: boolean;
+  demoBoard?: boolean;
+  onSample?: () => void;
 }) {
   const { language } = usePreferences();
   const [handledRunId, setHandledRunId] = useState<string>();
@@ -259,7 +264,7 @@ export default function ExecutionPanel({
               </>}
             </div>
           ) : (
-            <p>{displayedError ? null : pendingMessage ||
+            <p>{displayedError ? (demoBoard ? t(language, "demoFix") : null) : pendingMessage ||
               (browsingHistory && !historicalRun ? t(language, "runChooseOtherHistory")
                 : requestedNodeId && displayedRun && handledRunId !== displayedRun.id
                   ? t(language, isTerminalRun(displayedRun.status) ? "runNodeMissing" : "runNodePending")
@@ -270,6 +275,10 @@ export default function ExecutionPanel({
         </div>
       </div>
       <footer className="execution-footer">
+        {demoBoard && displayedRun?.sample && <p role="status">{t(language, "demoSampleUsed")}</p>}
+        {onSample && !active && !browsingHistory && !displayedRun?.sample &&
+          (displayedError || displayedRun?.status === "failed") &&
+          <button type="button" onClick={onSample}>{t(language, "demoSample")}</button>}
         {displayedRun?.cancelledByName && <p>{t(language, "cancelledBy", { name: displayedRun.cancelledByName })}</p>}
         {error && <p role="alert" className="execution-error">{browsingHistory ? t(language, "executionLatestError", { error }) : error}</p>}
         {runError && <p role="alert" className="execution-error">{runError}</p>}

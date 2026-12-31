@@ -3,7 +3,7 @@ import { withRequestDiagnostics, flushDiagnostics, diagnostic, observeServer, di
 import { loadNotificationInbox } from './sharingNotifications.js';
 import { inbox } from "./commentNotifications.js";
 import { createMetadataFeed } from './metadataFeed.js';
-import { attachDemoRooms } from './demoRooms.js';
+import { attachDemoRooms, isExternalDemoDelivery } from './demoRooms.js';
 import { attachMetadataGateway } from './metadataGateway.js';
 import { processWebSocketQuotas } from './webSocketQuotas.js';
 import { createMetadataJournal } from './metadataJournal.js';
@@ -246,7 +246,9 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
     return sendJson(res, 400, { error: "Invalid request URL" });
   }
 
-  if (protectMutationOrigin(req, res, url.pathname, boardOrigins)) return;
+  // External demo deliveries have no browser session. Only the exact receiver
+  // route accepts a bearer credential in place of a browser Origin.
+  if (!isExternalDemoDelivery(req, url.pathname) && protectMutationOrigin(req, res, url.pathname, boardOrigins)) return;
 
   try {
     if (url.pathname === "/diagnostics/client" && req.method === "POST") {
@@ -820,7 +822,7 @@ const server = http.createServer(withRequestDiagnostics(async (req, res) => {
   }
 }));
 
-const demoRooms = attachDemoRooms(server, {allowedOrigins:[...boardOrigins]});
+const demoRooms = attachDemoRooms(server, { allowedOrigins: [...boardOrigins], resolveIp: resolvePasswordResetIp });
 
 try {
   await assertSchemaVersion(pool, { anonymousDev: Boolean(anonymousDevAdapter) });

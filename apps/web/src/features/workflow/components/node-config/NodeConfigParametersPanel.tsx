@@ -2,6 +2,7 @@ import { useLayoutEffect, useRef } from "react";
 import { Braces, CircleHelp } from "lucide-react";
 import HttpRequestEditor, { type Config as HttpConfig } from "../../nodes/httpRequest/HttpRequestEditor";
 import ManualTriggerSettings from "../../nodes/manualTrigger/ManualTriggerSettings";
+import { DemoPrivateFields } from "../../demo/DemoPrivateFields";
 import DiscordSettings from "../../nodes/discord/DiscordSettings";
 import type { DiscordSelection } from "../../nodes/discord/DiscordConnection";
 import type { DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
@@ -109,6 +110,7 @@ export default function NodeConfigParametersPanel(props: Props) {
             onChange={(event) => props.onNodeLabelChange(event.target.value)}
           />
         </div>
+        {kind === "webhookTrigger" && !props.readOnly && <DemoPrivateFields kind="hook" />}
         {kind === "httpRequest" ? (
           <HttpRequestEditor
             workflowId={workflowId}

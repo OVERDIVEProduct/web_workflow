@@ -16,7 +16,7 @@ function waitUpdate(ws){return new Promise((resolve,reject)=>{const timer=setTim
 
 test('demo rooms isolate editor and viewer, then expire without MySQL',async()=>{
   const server=createServer((req,res)=>{void rooms.handleHttp(req,res,new URL(req.url,'http://localhost')).then(handled=>{if(!handled){res.writeHead(404);res.end();}});});
-  const rooms=attachDemoRooms(server,{allowedOrigins:[origin],ttlMs:450});
+  const rooms=attachDemoRooms(server,{allowedOrigins:[origin]});
   server.listen(0,'127.0.0.1');await once(server,'listening');
   const port=server.address().port;
   const base=`http://127.0.0.1:${port}`;
@@ -47,7 +47,9 @@ test('demo rooms isolate editor and viewer, then expire without MySQL',async()=>
     const closed=once(viewer,'close');viewer.send(updateMessage(Y.encodeStateAsUpdate(illegal)));
     const [code]=await closed;assert.equal(code,4403);
     assert.equal(rooms.rooms.get(id).doc.getMap('nodes').has('unauthorized'),false);
-    await new Promise(resolve=>setTimeout(resolve,500));
+    // Exercise expiry after completing the worker and WS checks, independently
+    // of process scheduling. The next test covers a real short TTL.
+    rooms.rooms.get(id).expiresAt=Date.now()-1;
     assert.equal((await fetch(`${base}/api/demo/rooms/${id}?token=${editorToken}`,{headers:{origin}})).status,404);
   }finally{for(const ws of sockets)ws.terminate();rooms.close();await new Promise(resolve=>server.close(resolve));}
 });
