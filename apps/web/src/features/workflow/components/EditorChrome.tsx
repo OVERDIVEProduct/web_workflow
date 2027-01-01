@@ -1,5 +1,5 @@
 import type { Collaborator } from "../collaboration/useCollaborativeWorkflow";
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { isAutomaticTrigger, type WorkflowNodeKind } from "../types/workflow";
 import { executableNodeKinds, nodeRegistry } from "../nodes/registry";
 import { Upload } from "lucide-react";
@@ -10,7 +10,8 @@ import { fetchBoardSharing } from "../api/boardSharing";
 import { getRegisteredAccountId } from "../../profile/api/registrationApi";
 import UserAvatar from '../../../components/ui/UserAvatar';
 import { useCurrentAvatar } from '../../profile/useCurrentAvatar';
-import { demoRoomUrl, type DemoRoom } from '../api/demoRooms';
+import type { DemoRoom } from '../api/demoRooms';
+import { DemoContext } from '../demo/DemoContext';
 
 const assets = "/images/editor";
 const nodeTextKeys: Record<Exclude<WorkflowNodeKind, 'stickyNote'>, { name: TranslationKey; summary: TranslationKey }> = {
@@ -44,18 +45,20 @@ const tools = executableNodeKinds.map((type) => {
 export function EditorToolPanel({
   ready,
   showAutomaticTriggers,
+  showDemoWebhook = false,
   showDiscord,
   onAdd,
 }: {
   ready: boolean;
   showAutomaticTriggers: boolean;
+  showDemoWebhook?: boolean;
   showDiscord: boolean;
   onAdd: (type: WorkflowNodeKind) => void;
 }) {
   const { language } = usePreferences();
   const [query, setQuery] = useState("");
   const matches = tools.filter((tool) =>
-    (showAutomaticTriggers || !isAutomaticTrigger(tool.type)) &&
+    (showAutomaticTriggers || !isAutomaticTrigger(tool.type) || (showDemoWebhook && tool.type === 'webhookTrigger')) &&
     (showDiscord || tool.type !== "discord") &&
     `${t(language, tool.nameKey)} ${t("zh-TW", tool.nameKey)} ${t("en", tool.nameKey)} ${tool.type} ${nodeRegistry[tool.type].name} ${t(language, tool.summaryKey)} ${tool.tag}`
       .toLowerCase()
@@ -236,6 +239,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
 }) {
   const { language } = usePreferences();
   const currentAvatar = useCurrentAvatar();
+  const demo = useContext(DemoContext);
   const online = connected && ready ? collaborators : [];
   const onlineCount = online.length;
   const [roomExpired, setRoomExpired] = useState(() => Boolean(demoRoom && demoRoom.expiresAt <= Date.now()));
@@ -323,13 +327,12 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
                 : t(language, 'websocketFailedDocumentNotLoaded')
               : connected ? t(language, 'waitingInitialSync') : t(language, 'websocketDisconnectedReconnecting')}
           </p>
-          {!localDraft && <p className="editor-room-id">Room：<code>{roomId}</code></p>}
+          {!localDraft && !demoMode && <p className="editor-room-id">Room：<code>{roomId}</code></p>}
           {demoRoom && <p>{t(language, 'roomExpiresAt', { date: new Date(demoRoom.expiresAt).toLocaleString(language === 'en' ? 'en-US' : 'zh-TW') })}</p>}
-          {demoRoom?.viewerToken && <button type="button" onClick={async () => {
-            const url = demoRoomUrl(demoRoom.id, demoRoom.viewerToken!);
-            try { await navigator.clipboard.writeText(url); }
-            catch { window.prompt(t(language, 'copyViewerUrl'), url); }
-          }}>{t(language, 'copyViewerUrl')}</button>}
+          {demoRoom && <button type="button" onClick={event => {
+            event.currentTarget.closest('details')?.removeAttribute('open');
+            demo?.open('share');
+          }}>{t(language, 'demoRoomSettings')}</button>}
           {connectionError && <p role="alert">{connectionError}</p>}
           {onlineCount > 0 && (
             <ul className="editor-collaborator-list" aria-label={t(language, 'onlineUsers')}>
@@ -337,7 +340,7 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
                 <li key={clientId}>
                   {color && <span className="editor-anonymous-color" style={{ backgroundColor: color }} aria-hidden="true" />}
                   {avatarImage(avatarUrl, defaultAvatarUrl, String(clientId), 20)}
-                  <span>{name}</span>
+                  <span>{demoRoom && isSelf ? demoRoom.nickname : name}</span>
                   {isSelf && <small>{t(language, 'you')}</small>}
                 </li>
               ))}
@@ -348,7 +351,10 @@ export function EditorHeaderActions({ connected, ready, collaborators, connectio
       {boardId && sharingVerified && !localDraft && <button type="button" className="editor-invite" onClick={() => setSharingOpen(true)} disabled={!ready}>
         {t(language, 'share')}
       </button>}
-      {!boardId && <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
+      {demoMode && <button type="button" className="editor-invite" aria-haspopup="dialog" onClick={() => demo?.open('share')} disabled={!ready || !demo}>
+        {t(language, !demoRoom || demoRoom.role === 'owner' || (demoRoom.role === 'editor' && demoRoom.permissions.allowEditorShare) ? 'share' : 'demoRoomSettings')}
+      </button>}
+      {!boardId && !demoMode && <button type="button" className="editor-invite" onClick={invite} disabled={localDraft || !connected || !ready}>
         {t(language, 'share')}
       </button>}
       {sharingOpen && boardId && sharingVerified && <BoardSharingDialog key={boardId} boardId={boardId} boardName={boardName} onClose={() => setSharingOpen(false)} />}

@@ -1,0 +1,20 @@
+.demo-private-field, .demo-private-field label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.demo-private-field { margin-block: 10px; }
+.demo-private-field small { font-size: 12px; line-height: 1.6; }
+.demo-private-field input, .demo-private-field select { width: 100%; min-width: 0; }
+.demo-private-field > div { display: flex; gap: 6px; flex-wrap: wrap; }
+.demo-private-field button {
+  border: 1px solid var(--surface-active);
+  border-radius: 4px;
+  padding: 6px 9px;
+  background: var(--surface);
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.demo-private-field button:hover:enabled { background: var(--surface-active); }
+.demo-private-field button:disabled { cursor: default; opacity: .6; }

@@ -1,0 +1,2 @@
+export const DEMO_PERMISSIONS_CHANGED: 5;
+export const DEMO_WEBHOOK_REVOKED: 6;

@@ -15,11 +15,12 @@ type Props = {
   graph: TransferGraph;
   onClose: () => void;
   onImport: (data: ParsedBoardImport) => void | Promise<void>;
+  beforeDownload?: () => Promise<void>;
   onExport?: (includePinnedData: boolean) => Promise<BoardExportDocument>;
   serverExportAvailable?: boolean;
   serverImportAvailable?: boolean;
 };
-export default function BoardTransferDialog({ mayImport, submitting, mode, boardName, settings, graph, onClose, onImport, onExport, serverExportAvailable, serverImportAvailable }: Props) {
+export default function BoardTransferDialog({ mayImport, submitting, mode, boardName, settings, graph, onClose, onImport, beforeDownload, onExport, serverExportAvailable, serverImportAvailable }: Props) {
   const { language } = usePreferences();
   const [includePins, setIncludePins] = useState(false);
   const [parsed, setParsed] = useState<ParsedBoardImport>();
@@ -80,6 +81,10 @@ export default function BoardTransferDialog({ mayImport, submitting, mode, board
     setBusy(true); setError(undefined); setMessage(false);
     let url: string | undefined;
     try {
+      if (beforeDownload) {
+        await beforeDownload();
+        if (!mounted.current) return;
+      }
       const payload = onExport ? await onExport(includePins) : exportBoardJson({ boardName, graph, settings, includePinnedData: includePins });
       if (!mounted.current) return;
       const text = serializeBoardDownload(payload);

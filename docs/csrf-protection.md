@@ -1,6 +1,6 @@
 # API 來源驗證與 CSRF 防護
 
-主 API 的所有非 GET／HEAD／OPTIONS 請求，均由 `security/requestOrigin.js` 在路由業務處理前驗證 Origin。不論是否已有 Cookie，登入、註冊與寫入 API 都適用。來源通過後仍須執行原有身分、權限、ACL、配額及資料驗證。本次沒有資料庫結構異動，也沒有新增 CSRF 金鑰。
+主 API 的瀏覽器寫入請求由 `security/requestOrigin.js` 在路由業務處理前驗證 Origin。不論是否已有 Cookie，登入、註冊與寫入 API 都適用。付款通知與體驗房間 Webhook 的伺服器對伺服器例外詳見下表。來源通過後仍須執行原有身分、權限、ACL、配額及資料驗證。
 
 ## 來源規則
 
@@ -40,10 +40,11 @@
 | `/api/teams`、`/api/team-invitations` 的寫入 | 團隊、成員、邀請及接受／拒絕 | 共用＋模組；保留 expectedAccountId 與角色驗證 |
 | `/api/projects` 的寫入 | 專案及成員異動 | 共用＋模組；保留 expectedAccountId 與角色驗證 |
 | POST `/api/orders`、`/api/orders/:id/payments` | Cookie 身分、建單或付款 | 共用＋付款模組較窄的 appOrigin 限制 |
-| POST `/api/payments/ecpay/notify` | 伺服器通知，不使用 Cookie 身分授權 | 唯一寫入來源豁免，繼續格式、CheckMacValue、訂單／金額等驗證 |
+| POST `/api/payments/ecpay/notify` | 伺服器通知，不使用 Cookie 身分授權 | 豁免瀏覽器來源檢查，繼續格式、CheckMacValue、訂單／金額等驗證 |
 | GET 付款目錄、訂單、明細及 entitlements | 查詢；訂單與授權需會員驗證 | 保留原本付款模組來源／身分規則 |
 | POST `/diagnostics/client` | Cookie 身分、寫入有限診斷事件 | 共用；保留啟用開關及限流 |
-| POST `/api/demo/rooms`、`/api/demo/runs`、`/api/demo/steps` | 公開記憶體房間／執行，不依賴帳號 Cookie | 共用＋原有房間 capability、限制與模組來源檢查 |
+| POST `/api/demo/rooms`、房間加入與管理、留言、結果、密鑰管理、`/api/demo/runs`、`/api/demo/steps`、`/api/demo/discord/test` | 體驗白板操作，不依賴帳號 Cookie | 共用來源檢查與模組限流，房間操作另驗證角色與個人憑證 |
+| GET／POST `/api/demo/hooks/:roomId` | 外部呼叫[體驗房間 Webhook](demo-whiteboard.md)，不採用 Cookie 身分 | 限完整的 43 字元房號路徑。無 Origin 的 POST 僅接受指定格式的 Bearer 授權。兩種方法都要驗證密鑰、方法和房間狀態，拒絕跨站請求，有 Origin 時須命中白名單 |
 | GET `/api/demo/rooms/:id` | 以 capability 查詢 | 允許原有無 Origin 的同源唯讀請求；有 Origin 時使用共用格式／白名單判斷 |
 | PUT `/api/members/:id` | 舊會員寫入入口 | 共用來源防護；其缺少 session／擁有者驗證是獨立既有權限問題，需另案處理 |
 | PUT `/api/workflows/:id` | 舊 Workflow 持久化入口已關閉 | 仍不開放；寫入先經來源檢查，再維持既有 503 |

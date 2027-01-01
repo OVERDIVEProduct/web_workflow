@@ -1,3 +1,4 @@
+import { DemoPrivateFields, useDemoInputs } from "../../demo/DemoPrivateFields";
 import MappingTarget from "../shared/MappingTarget";
 import { inferValueMode } from "../shared/parameterMapping";
 import Checkbox from "../../../../components/ui/Checkbox";
@@ -14,10 +15,12 @@ export default function HttpRequestParametersPanel({ config, update, embedded, o
   onExpressionPreview: () => void;
 }) {
   const { language } = usePreferences();
+  const demo = useDemoInputs();
   return <>
     <label>{t(language, "workflowHttpMethod")}</label>
     <select value={config.method} onChange={(event) => update({ method: event.target.value as HttpMethod, bodyEnabled: ["GET", "HEAD"].includes(event.target.value) ? false : config.bodyEnabled })}>
-      {(["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"] as HttpMethod[]).map((method) => <option key={method}>{method}</option>)}
+      {((demo ? ["GET"] : ["GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"]) as HttpMethod[]).map((method) => <option key={method}>{method}</option>)}
+      {demo && config.method !== "GET" && <option disabled>{config.method}</option>}
     </select>
     <label>{t(language, "workflowUrl")}</label>
     <MappingTarget<Pick<Config,"url"|"urlMode">> label={t(language, "workflowUrl")} kind="url" clearValue={()=>({url:"",urlMode:"fixed"})} value={{url:config.url,urlMode:config.urlMode}} fromMapping={m=>({url:String(m.value),urlMode:m.mode})} onChange={update}>
@@ -25,7 +28,8 @@ export default function HttpRequestParametersPanel({ config, update, embedded, o
       <div className="nce-condition-modes" role="group" aria-label={t(language, "workflowUrlMode")}><button type="button" aria-pressed={inferValueMode(config.url,config.urlMode)==="fixed"} onClick={()=>update({urlMode:"fixed"})}>{t(language, "workflowFixed")}</button><button type="button" aria-pressed={inferValueMode(config.url,config.urlMode)==="expression"} onClick={()=>update({urlMode:"expression"})}>{t(language, "workflowExpression")}</button></div>
     </MappingTarget>
     <label>{t(language, "workflowAuthentication")}</label>
-    <select value="None" disabled><option>{t(language, "workflowNone")}（{language === "zh-TW" ? "純前端測試版" : "browser test only"}）</option></select>
+    {demo ? <DemoPrivateFields kind="http" url={inferValueMode(config.url, config.urlMode) === "fixed" ? config.url : undefined} />
+      : <select value="None" disabled><option>{t(language, "workflowNone")}（{language === "zh-TW" ? "純前端測試版" : "browser test only"}）</option></select>}
     <HttpRequestFields title={t(language, "workflowQueryParameters")} values={config.query} onChange={(query) => update({ query })} />
     <HttpRequestFields title={t(language, "workflowHeaders")} values={config.headers} onChange={(headers) => update({ headers })} />
     <label className="toggle-line"><span>{t(language, "workflowSendBody")}</span><Checkbox checked={config.bodyEnabled} disabled={["GET", "HEAD"].includes(config.method)} onChange={(event) => update({ bodyEnabled: event.target.checked })} /></label>

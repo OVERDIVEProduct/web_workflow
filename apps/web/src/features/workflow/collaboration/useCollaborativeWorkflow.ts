@@ -5,6 +5,7 @@ import { createCollaborationRetry } from './collaborationRetry';
 import { awaitExecutionVersion } from "../api/executionSnapshot";
 import { boardAvatarSource } from "../api/workflowApi";
 import {getDemoRoom} from '../api/demoRooms';
+import { DEMO_PERMISSIONS_CHANGED, DEMO_WEBHOOK_REVOKED } from '../../../../../../packages/shared/src/demoRoomProtocol.js';
 import { currentAnonymousIdentity, invalidateBoardSession } from "../api/anonymousSession";
 import { accountAvatarVersionKey, accountChanged, accountNameKey, getRegisteredAccountId } from "../../profile/api/registrationApi";
 import { defaultAvatar, isDefaultAvatar } from '../../profile/defaultAvatar';
@@ -249,10 +250,11 @@ export function useCollaborativeWorkflow(
   localOnly = false,
   historyGuard?: RefObject<(before: Graph, after: Graph) => boolean>,
   mayWrite?: () => boolean,
-  demoRoom?: {id:string;token:string;role:'editor'|'viewer'},
+  demoRoom?: {id:string;token:string;role:'owner'|'editor'|'viewer';nickname:string},
   viewerProjection = false,
   recoveryKey = 0,
   onAccessLost?: () => void,
+  onDemoChange?: (change: 'permissions' | 'webhookRevoked') => void,
 ) {
   const { language } = usePreferences();
   const languageRef = useRef(language);
@@ -263,6 +265,8 @@ export function useCollaborativeWorkflow(
   const sessionRef = useRef<Session | null>(null);
   const accessLost = useRef(onAccessLost);
   accessLost.current = onAccessLost;
+  const demoChange = useRef(onDemoChange);
+  demoChange.current = onDemoChange;
   const initialRef = useRef(initial);
   const canInitializeRef = useRef(enabled);
   const callbackRef = useRef(onRemoteGraph);
@@ -386,6 +390,14 @@ export function useCollaborativeWorkflow(
       }, YJS_DURABILITY_TIMEOUT_MS);
     };
     session.requestConfirmation = requestConfirmation;
+    if (demoRoom) {
+      provider.messageHandlers[DEMO_PERMISSIONS_CHANGED] = (_encoder, _decoder, _provider, emitSynced) => {
+        if (emitSynced && !disposed) demoChange.current?.('permissions');
+      };
+      provider.messageHandlers[DEMO_WEBHOOK_REVOKED] = (_encoder, _decoder, _provider, emitSynced) => {
+        if (emitSynced && !disposed) demoChange.current?.('webhookRevoked');
+      };
+    }
     if (tracker) {
       refreshDurability();
       provider.messageHandlers[YJS_DURABILITY_MESSAGE] = (_encoder, decoder, _provider, emitSynced) => {
@@ -479,7 +491,7 @@ export function useCollaborativeWorkflow(
       const fallback = defaultAvatar(demoRoom || templateTest || anonymous ? 'guest' : user.kind, anonymous?.id || user.identity);
       const avatarVersion = !demoRoom && !templateTest && !anonymous ? Number(localStorage.getItem(accountAvatarVersionKey)) : 0;
       provider.awareness.setLocalStateField("user", {
-        name: anonymous?.displayName || (!demoRoom && !templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
+        name: demoRoom?.nickname || anonymous?.displayName || (!demoRoom && !templateTest && localStorage.getItem(accountNameKey)?.trim()) || guestName(doc.clientID),
         color: anonymous?.color,
         avatarVersion: Number.isSafeInteger(avatarVersion) && avatarVersion > 0 ? avatarVersion : undefined,
         defaultAvatarUrl: fallback,
@@ -746,6 +758,14 @@ export function useCollaborativeWorkflow(
       doc.destroy();
     };
   }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.token, viewerProjection]);
+
+  useEffect(() => {
+    if (!demoRoom?.nickname) return;
+    const awareness = sessionRef.current?.provider.awareness;
+    const user = awareness?.getLocalState()?.user;
+    if (user && user.name !== demoRoom.nickname)
+      awareness?.setLocalStateField("user", { ...user, name: demoRoom.nickname });
+  }, [demoRoom?.nickname]);
 
   useEffect(() => {
     // 44xx closes disable y-websocket's auto-reconnect. Reuse this document

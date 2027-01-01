@@ -77,3 +77,9 @@ export function removeLocalDocument(id: string): Promise<void> {
   assertLocalId(id);
   return enqueueLocalWrite(id, async () => { await transaction('readwrite', store => store.delete(id)); });
 }
+
+/** Include older copies that predate the demo library, without reading their graphs. */
+export async function listDemoDraftIds(): Promise<string[]> {
+  const keys = await transaction('readonly', store => store.getAllKeys());
+  return keys.filter((key): key is string => typeof key === 'string' && /^demo-draft-[0-9a-f-]{36}$/.test(key));
+}

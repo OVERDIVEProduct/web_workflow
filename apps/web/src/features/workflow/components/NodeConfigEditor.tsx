@@ -1,4 +1,5 @@
 import { supportsParameterMapping } from "../nodes/shared/parameterMapping";
+import { useDemoInputs } from "../demo/DemoPrivateFields";
 import DiscordPreview from "../nodes/discord/DiscordPreview";
 import type { DiscordSelection } from "../nodes/discord/DiscordConnection";
 import { validDiscordAudience, type DiscordConfig } from "../../../../../../packages/shared/src/discordMessage.js";
@@ -107,6 +108,7 @@ export default function NodeConfigEditor({
   onPinnedDataChange?: (pinnedData: PinnedData | null) => void;
 }) {
   const { language } = usePreferences();
+  const demo = useDemoInputs();
   const composing = useRef(false);
   const panels = useResizablePanels();
   const [tab, setTab] = useState<"Parameters" | "Settings">("Parameters");
@@ -481,7 +483,7 @@ const inputViewKey = JSON.stringify([
                   disabled={
                     !executionAllowed ||
                     readOnly ||
-                    (kind === "discord" &&
+                    (kind === "discord" && !demo &&
                       (!discordTarget ||
                         !validDiscordAudience(config) ||
                         mentions.length !== memberIds.length))

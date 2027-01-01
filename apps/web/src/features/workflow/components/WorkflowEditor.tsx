@@ -33,13 +33,14 @@ import {
   type BoardSession,
 } from "../api/anonymousSession";
 import { readLocalDocument, addLocalDocument } from "../localBoardStore";
-import {
-  createDemoRoom,
-  demoRoomUrl,
-  runDemoWorkflow,
-  runDemoStep,
-  type DemoRoom,
-} from "../api/demoRooms";
+import { canSaveDemo, type DemoRoom } from "../api/demoRooms";
+import { DemoBoardActions } from "./DemoBoardActions";
+import { DemoContext, requireDemoCopyPermission } from "../demo/DemoContext";
+import { rememberDraft } from "../demo/demoLibrary";
+import { DemoInputContext } from "../demo/DemoPrivateFields";
+import { DemoRoomTools } from "../demo/DemoRoomTools";
+import { supportsSample } from "../demo/demoSample";
+import { localizeDemoRun, runDemoWorkflow, runDemoStep, validateDemoConfig, type DemoInputs } from "../demo/demoExecution";
 import { useLocalBoardPersistence } from "../useLocalBoardPersistence";
 import {
   legacyFilterEdges,
@@ -80,6 +81,7 @@ import { t } from "../../preferences/translations";
 import { BoardTransferError } from "../api/boardTransferFeedback";
 import {
   useCallback,
+  useContext,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -442,7 +444,7 @@ function WorkflowEditorContent({
   demoHeader,
   deny,
 }: EditorProps & { deny: (issue: AccessFailure) => void }) {
-  const { language } = usePreferences();
+  const { language, toolbarPosition } = usePreferences();
   const localTemplates = true;
   const templateAccess = useTemplateAccess(!demoMode);
   const [unlockTemplateId, setUnlockTemplateId] = useState<string>();
@@ -461,6 +463,11 @@ function WorkflowEditorContent({
   const navigate = useNavigate();
   const [memberSession, setMemberSession] = useState<BoardSession>();
   const [sharingBusy, setSharingBusy] = useState(false);
+  const manageDemo = useContext(DemoContext)?.manage;
+  const [demoInputs] = useState<DemoInputs>(() => new Map());
+  const [roomTools, setRoomTools] = useState(false);
+  const [webhookRevision, setWebhookRevision] = useState(0);
+  const [roomResult, setRoomResult] = useState<WorkflowRun | null>(null);
   useEffect(() => {
     if (templateTest) return;
     let active = true;
@@ -477,6 +484,9 @@ function WorkflowEditorContent({
   const [transferMode, setTransferMode] = useState<"import" | "export" | null>(
     null,
   );
+  useEffect(() => {
+    if (demoRoom && !canSaveDemo(demoRoom) && transferMode === "export") setTransferMode(null);
+  }, [demoRoom, transferMode]);
   const [catalogueMetadata, setCatalogueMetadata] = useState(() =>
     getBoards().find((board) => board.id === workflowId),
   );
@@ -530,8 +540,8 @@ function WorkflowEditorContent({
     null,
   );
   const [toolPanelChoice, setToolPanel] = useState<
-    "nodes" | "templates" | null
-  >();
+    "nodes" | "templates" | null | undefined
+  >(() => demoMode && window.matchMedia("(max-width: 740px)").matches ? null : undefined);
   const [placementTemplate, setPlacementTemplate] = useState<BoardTemplate>();
   const [placementPoint, setPlacementPoint] = useState<{
     x: number;
@@ -764,6 +774,11 @@ function WorkflowEditorContent({
   const [edges, setEdges] = useEdgesState<WorkflowEdge>(
     saved?.edges ?? defaultGraph.edges,
   );
+  useEffect(() => {
+    if (!demoMode || !demoInputs.size) return;
+    const live = new Set(nodes.map(node => node.id));
+    for (const id of demoInputs.keys()) if (!live.has(id)) demoInputs.delete(id);
+  }, [demoMode, demoInputs, nodes]);
   const legacyEdges = useMemo(
     () => legacyFilterEdges(nodes, edges),
     [nodes, edges],
@@ -930,6 +945,10 @@ function WorkflowEditorContent({
     viewerProjection,
     recoveryKey,
     checkRole ? recover : undefined,
+    demoRoom ? (change) => {
+      if (change === "permissions") void manageDemo?.({action: "state"});
+      else setWebhookRevision(value => value + 1);
+    } : undefined,
   );
   useLayoutEffect(() => {
     const role = authorizedMetadata?.accessRole;
@@ -1164,6 +1183,8 @@ function WorkflowEditorContent({
   const executionSuspended = useBoardSnapshotExecution && (runsPaused || Boolean(pause) || (checkRole && syncPaused));
   const executionDenied = boardAccess === "denied" || boardDeleted || anonymousGuestEditor || (!pause && summaryStatus === "denied");
   const canExecute =
+    (!demoRoom || (collab.connected && demoRoom.expiresAt > Date.now() &&
+      (demoRoom.role === "owner" || (demoRoom.role === "editor" && demoRoom.permissions.allowEditorRun)))) &&
     mayExecute(boardAccess, ready, templateTest) &&
     !readOnlyBoard && !runsPaused &&
     !executionDenied;
@@ -1581,6 +1602,7 @@ function WorkflowEditorContent({
             configurable: true,
           });
       }
+      if (demoMode && target.type === "httpRequest") validateDemoConfig(config);
       if (JSON.stringify(existing) === JSON.stringify(config)) return config;
       const next = current.map((n) =>
         n.id === id ? { ...n, data: { ...n.data, config } } : n,
@@ -1591,7 +1613,7 @@ function WorkflowEditorContent({
       if (nodesRef.current !== next) throw Error("節點設定尚未套用。");
       return config;
     },
-    [mayWrite, ready, updateGraph, stopCapture],
+    [demoMode, mayWrite, ready, updateGraph, stopCapture],
   );
 
   const updateNodePinnedData = useCallback(
@@ -1629,7 +1651,7 @@ function WorkflowEditorContent({
   );
 
   const startWorkflow = useCallback(
-    async (targetNodeId?: string) => {
+    async (targetNodeId?: string, sample = false, shareResult = false) => {
       if (
         (targetNodeId && !mayWrite()) ||
         !canExecute ||
@@ -1645,6 +1667,13 @@ function WorkflowEditorContent({
       setStartingRun(true);
       setPreviewStep(undefined);
       setRunError("");
+      if (demoMode && !targetNodeId) {
+        setRoomTools(false);
+        setRoomResult(null);
+        setFollowRunId(undefined);
+        setRun(null);
+        setExecutionOpen(true);
+      }
       try {
         const triggers = nodesRef.current.filter((node) =>
           isTriggerNode(node.type),
@@ -1667,6 +1696,9 @@ function WorkflowEditorContent({
             demoRoom,
             targetNodeId,
             controller.signal,
+            demoInputs,
+            sample,
+            shareResult,
           );
           if (controller.signal.aborted) return false;
           if (!hasRunResult(result)) throw Error(t(language, "invalidRunData"));
@@ -1752,7 +1784,10 @@ function WorkflowEditorContent({
         setFollowRunId(targetNodeId ? undefined : result.data.runId);
         setExecutionOpen(!targetNodeId);
       } catch (error) {
-        if (demoMode && controller.signal.aborted) return false;
+        if (demoMode && controller.signal.aborted) {
+          setRunError(t(language, "runCancelled"));
+          return false;
+        }
         setRunError(
           error instanceof Error && error.name === "TimeoutError"
             ? t(language, "executionRequestTimedOut")
@@ -1784,6 +1819,7 @@ function WorkflowEditorContent({
       getExecutionVersion,
       demoMode,
       demoRoom,
+      demoInputs,
     ],
   );
   const executeNodeStep = useCallback(
@@ -1799,6 +1835,7 @@ function WorkflowEditorContent({
           captured.inputItems,
           demoRoom,
           signal,
+          demoInputs,
         );
       const expectedVersion = useBoardSnapshotExecution
         ? await getExecutionVersion(signal)
@@ -1841,6 +1878,7 @@ function WorkflowEditorContent({
       workflowId,
       demoMode,
       demoRoom,
+      demoInputs,
     ],
   );
   const cancelWorkflow = useCallback(async () => {
@@ -2912,7 +2950,7 @@ function WorkflowEditorContent({
   );
 
   const localPersistence = useLocalBoardPersistence(
-    !templateTest && persistenceReady && isLocalDraft && ready,
+    !templateTest && persistenceReady && isLocalDraft && ready && canSaveDemo(demoRoom),
     { id: workflowId, nodes, edges, groups },
   );
 
@@ -3032,6 +3070,7 @@ function WorkflowEditorContent({
       requestConfirmation();
       return;
     }
+    if (!canSaveDemo(demoRoom)) return;
     void localPersistence.flush({
       id: workflowId,
       nodes: nodesRef.current,
@@ -3048,6 +3087,7 @@ function WorkflowEditorContent({
     boardAccess,
     requestConfirmation,
     localPersistence.flush,
+    demoRoom,
   ]);
 
   // Server caches from older versions remain untouched, but are not merged.
@@ -4694,6 +4734,11 @@ function WorkflowEditorContent({
                   createPortal(
                     <>
                       {viewerProjection && checkRole && <button className="team-secondary" disabled={!!pause} onClick={()=>setApplication(true)}>唯讀 · 申請編輯權限</button>}
+                      {demoRoom ? <button type="button" className="icon-control board-comment-overview-toggle"
+                        aria-label={t(language, "demoRoomTools")} title={t(language, "demoRoomTools")}
+                        disabled={!ready || !collab.connected} aria-expanded={roomTools} onClick={() => setRoomTools(open => !open)}>
+                        <img src="/images/editor/comment.svg" width={24} height={24} alt="" />
+                      </button> : (
                       <button
                         ref={commentOverviewButton}
                         type="button"
@@ -4715,6 +4760,7 @@ function WorkflowEditorContent({
                           alt=""
                         />
                       </button>
+                      )}
                       <EditorHeaderActions
                         connected={collab.connected}
                         ready={ready}
@@ -4752,7 +4798,7 @@ function WorkflowEditorContent({
                         <button
                           type="button"
                           className="editor-run-history"
-                          onClick={() => { setSharedDetail(null); setFollowRunId(undefined); setExecutionOpen(true); }}
+                          onClick={() => { setRoomTools(false); setSharedDetail(null); setFollowRunId(undefined); setExecutionOpen(true); }}
                         >
                           {t(language, sharedRuns.length ? "personalRunHistory" : "viewExecution")}
                         </button>
@@ -5090,7 +5136,7 @@ function WorkflowEditorContent({
                         right:
                           typeof window !== "undefined" &&
                           window.matchMedia("(max-width: 1050px)").matches
-                            ? "24px"
+                            ? (demoMode && toolbarPosition === "side" ? "94px" : "24px")
                             : "172px",
                         bottom: "24px",
                         left: "24px",
@@ -5610,8 +5656,21 @@ function WorkflowEditorContent({
                         />
                       </ViewportPortal>
                     )}
+                    {demoRoom && ready && collab.connected && (
+                      <DemoRoomTools room={demoRoom} nodes={nodes} open={roomTools} webhookRevision={webhookRevision}
+                        onOpen={setRoomTools} canRun={canExecute && !executing}
+                        onShareRun={() => { setRoomTools(false); void startWorkflow(undefined, false, true); }}
+                        onView={(shared) => {
+                          setRoomTools(false);
+                          setExecutionOpen(false);
+                          setRoomResult(shared);
+                        }} />
+                    )}
                   </ReactFlow>
                   {!templateTest && editingNode && (
+                    <DemoInputContext.Provider value={demoMode
+                      ? { inputs: demoInputs, id: editingNode.id, canRun: canExecute && !executing, room: demoRoom }
+                      : null}>
                     <NodeConfigEditor
                       key={
                         isBoardLocked
@@ -5678,7 +5737,12 @@ function WorkflowEditorContent({
                         run?.targetNodeId === editingNode.id ? runError || runMessage(language, run.errorCode, run.error) || "" : ""
                       }
                     />
+                    </DemoInputContext.Provider>
                   )}
+                  {demoRoom && !roomTools && roomResult && collab.connected && !executionOpen &&
+                    (demoRoom.role !== "viewer" || demoRoom.permissions.allowViewerResults) &&
+                    <ExecutionPanel key={roomResult.id} demoBoard run={localizeDemoRun(roomResult, language)} followRunId={roomResult.id}
+                      previousRuns={[]} error="" active={false} staleNodeIds={new Set()} onClose={() => setRoomResult(null)} />}
                   {sharedDetail && useBoardSnapshotExecution && !executionDenied && !executionOpen && (
                     <SharedExecutionPanel
                       key={`${workflowId}:${sharedDetail.id}`}
@@ -5694,13 +5758,17 @@ function WorkflowEditorContent({
                       onClose={() => setSharedDetail(null)}
                     />
                   )}
-                  {executionOpen && (
+                  {executionOpen && !roomTools && (
                     <ExecutionPanel
+                      demoBoard={demoMode}
+                      onSample={demoMode && canExecute && supportsSample(nodes)
+                        ? () => void startWorkflow(undefined, true) : undefined}
                       followRunId={followRunId}
                       run={run}
                       previousRuns={previousRuns}
                       error={runError}
-                      pendingMessage={executionSuspended ? t(language, "runReconnecting")
+                      pendingMessage={demoMode && startingRun ? t(language, "runLoading")
+                        : executionSuspended ? t(language, "runReconnecting")
                         : !runError && (resumeId.current || (activeRunId && !run)) ? t(language, "runLoading") : undefined}
                       onClose={() => { setExecutionOpen(false); setFollowRunId(undefined); }}
                       onCancel={canExecute ? () => void cancelWorkflow() : undefined}
@@ -5795,7 +5863,7 @@ function WorkflowEditorContent({
                       commentPanel?.kind === "placing" ||
                       commentPanel?.kind === "draft"
                     }
-                    onStartComment={canUseComments ? startComment : undefined}
+                    onStartComment={demoRoom && collab.connected ? () => setRoomTools(true) : canUseComments ? startComment : undefined}
                     panelOpen={toolPanel === "nodes"}
                     onTogglePanel={() =>
                       changeCommentTool(() => toggleToolPanel("nodes"))
@@ -5820,7 +5888,7 @@ function WorkflowEditorContent({
                         : undefined
                     }
                     onExport={
-                      (boardAccess === "local" && ready && !viewerProjection) ||
+                      (boardAccess === "local" && ready && !viewerProjection && canSaveDemo(demoRoom)) ||
                       serverExportAvailable
                         ? () =>
                             changeCommentTool(() => setTransferMode("export"))
@@ -5830,7 +5898,7 @@ function WorkflowEditorContent({
                 </div>
                 {transferMode &&
                   (transferMode === "export"
-                    ? (boardAccess === "local" ? !viewerProjection : serverExportAvailable)
+                    ? (boardAccess === "local" ? !viewerProjection && canSaveDemo(demoRoom) : serverExportAvailable)
                     : canEditBoard) &&
                   !templateTest &&
                   (boardAccess === "local" || boardAccess === "authorized") && (
@@ -5852,6 +5920,9 @@ function WorkflowEditorContent({
                       graph={{ nodes, edges, groups }}
                       serverExportAvailable={serverExportAvailable}
                       serverImportAvailable={serverImportAvailable}
+                      beforeDownload={demoRoom?.role === "editor"
+                        ? () => requireDemoCopyPermission(demoRoom, manageDemo)
+                        : undefined}
                       onExport={
                         serverExportAvailable
                           ? (includePinnedData) => {
@@ -5915,7 +5986,7 @@ function WorkflowEditorContent({
                         )
                           throw new BoardTransferError('transferPermissionChanged');
                         if (
-                          isLocalDraft &&
+                          isLocalDraft && canSaveDemo(demoRoom) &&
                           !(await localPersistence.flush({
                             id: workflowId,
                             nodes: nodesRef.current,
@@ -5937,6 +6008,7 @@ function WorkflowEditorContent({
                         };
                         if (demoMode) {
                           await addLocalDocument(imported);
+                          rememberDraft(id, data.board.name);
                           setTransferMode(null);
                           navigate(`/demo/drafts/${id}`);
                           return;
@@ -6009,7 +6081,23 @@ function WorkflowEditorContent({
                     </button>
                   </div>
                 )}
-                {!templateTest && isLocalDraft && ready && (
+                {!templateTest && demoMode && isLocalDraft && (
+                  <DemoBoardActions workflowId={workflowId} ready={ready && !hasTextDraft && (!demoRoom || collab.connected)}
+                    canWrite={canEditBoard} busy={executing} textDraft={hasTextDraft} connected={collab.connected}
+                    member={memberSession?.kind === "member" && memberSession.personal}
+                    saved={localPersistence.status}
+                    flush={async () => {
+                      const source = {id: workflowId, nodes: nodesRef.current, edges: edgesRef.current, groups: groupsRef.current};
+                      return canSaveDemo(demoRoom) && await localPersistence.flush(source) ? source : null;
+                    }}
+                    restore={() => {
+                      if (!mayWrite()) return;
+                      demoInputs.clear();
+                      doAction(clone({ ...demoGraph, groups: [] }));
+                    }}
+                    onImport={() => setTransferMode("import")} onExport={() => setTransferMode("export")} />
+                )}
+                {!templateTest && isLocalDraft && ready && !demoMode && (
                   <div
                     className="editor-durability-status"
                     role="status"
@@ -6017,10 +6105,6 @@ function WorkflowEditorContent({
                   >
                     {hasTextDraft
                       ? t(language, canEditBoard ? "editorTextDraft" : "editorReadOnlyDraft")
-                      : demoRoom
-                      ? collab.connected
-                        ? t(language, "editorRoomConnected")
-                        : t(language, "editorRoomOffline")
                       : localPersistence.status === "saved"
                         ? t(language, "editorLocalSaved")
                         : localPersistence.status === "error"
@@ -6029,47 +6113,6 @@ function WorkflowEditorContent({
                     {!readOnlyBoard && (
                       <button type="button" onClick={save}>
                         {t(language, "editorSaveShortcut")}
-                      </button>
-                    )}
-                    {demoMode && !demoRoom && (
-                      <button
-                        type="button"
-                        disabled={sharingBusy}
-                        onClick={async () => {
-                          setSharingBusy(true);
-                          try {
-                            if (
-                              !(await localPersistence.flush({
-                                id: workflowId,
-                                nodes: nodesRef.current,
-                                edges: edgesRef.current,
-                                groups: groupsRef.current,
-                              }))
-                            )
-                              throw Error(t(language, "editorSaveFirst"));
-                            const room = await createDemoRoom({
-                              nodes: nodesRef.current,
-                              edges: edgesRef.current,
-                              groups: groupsRef.current,
-                            });
-                            navigate(
-                              demoRoomUrl(room.id, room.editorToken).replace(
-                                location.origin,
-                                "",
-                              ),
-                            );
-                          } catch (error) {
-                            setCanvasError(
-                              error instanceof Error
-                                ? error.message
-                                : t(language, "createDemoRoomFailed"),
-                            );
-                          } finally {
-                            setSharingBusy(false);
-                          }
-                        }}
-                      >
-                        {t(language, "editorCreateRoom")}
                       </button>
                     )}
                     {memberSession?.kind === "member" &&
@@ -6084,34 +6127,6 @@ function WorkflowEditorContent({
                           {t(language, "editorAccountCopy")}
                         </button>
                       )}
-                    {mode === "demo" && !demoRoom && (
-                      <>
-                        <button
-                          type="button"
-                          disabled={!canEditBoard || executing}
-                          onClick={() => {
-                            if (
-                              mayWrite() &&
-                              window.confirm(
-                                t(language, "restoreDemoDefaultsConfirm"),
-                              )
-                            )
-                              doAction(clone({ ...demoGraph, groups: [] }));
-                          }}
-                        >
-                          {t(language, "restoreDefaults")}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={sharingBusy}
-                          onClick={() => {
-                            if (mayWrite()) void saveCopy("local");
-                          }}
-                        >
-                          {t(language, "editorLocalCopy")}
-                        </button>
-                      </>
-                    )}
                   </div>
                 )}
                 {mode === "server" &&
@@ -6153,7 +6168,7 @@ function WorkflowEditorContent({
                       )}
                     </div>
                   )}
-                {demoRoom && boardAccess === "denied" && !viewerProjection && (
+                {demoRoom?.role === "owner" && boardAccess === "denied" && (
                   <button type="button" onClick={downloadUnconfirmedBackup}>
                     {t(language, "editorJsonBackup")}
                   </button>
@@ -6176,7 +6191,8 @@ function WorkflowEditorContent({
                 )}
                 {toolPanel === "nodes" && (
                   <EditorToolPanel
-                    showDiscord={canConfigureDiscord}
+                    showDiscord={canConfigureDiscord || demoMode}
+                    showDemoWebhook={demoMode}
                     showAutomaticTriggers={!demoMode && !templateTest &&
                       (mode === "local" || canManageBoardSharing(authorizedMetadata?.accessRole))}
                     ready={

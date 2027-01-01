@@ -25,7 +25,10 @@ try{
   const a=await editorA.newPage(),b=await editorB.newPage(),v=await viewer.newPage();
   await a.goto(origin+'/demo');
   const created=a.waitForResponse(response=>response.url().includes('/api/demo/rooms')&&response.request().method()==='POST');
+  await a.getByRole('button', { name: '分享', exact: true }).click();
   await a.getByRole('button',{name:'建立多人協作房間'}).click();
+  await a.getByRole('button', { name: '複製檢視網址' }).waitFor();
+  await a.getByRole('dialog').getByRole('button', { name: '關閉', exact: true }).click();
   const response=await created;assert.equal(response.status(),201);
   const {id,editorToken,viewerToken}=await response.json();
   await a.locator('.demo-connection-status').getByText(/人在線 · 即時協作/).waitFor();
@@ -36,8 +39,9 @@ try{
   await a.locator('.demo-connection-status').getByText('3 人在線 · 即時協作').waitFor();
   assert.equal(await a.locator('.demo-connection-status .demo-connection-dot').count(),1);
   await a.locator('.demo-board-header .editor-session-menu summary').click();
+  await a.locator('.editor-session-popover').getByRole('button',{name:'房間管理'}).click();
   await a.getByRole('button',{name:'複製檢視網址'}).waitFor();
-  await a.locator('.demo-board-header .editor-session-menu summary').click();
+  await a.getByRole('dialog').getByRole('button',{name:'關閉',exact:true}).click();
   assert.equal(await v.getByRole('button',{name:'建立多人協作房間'}).count(),0);
   assert.equal(await v.getByRole('button',{name:'儲存（Ctrl+S）'}).count(),0);
   const nodeA=a.locator('.react-flow__node').first();await nodeA.waitFor();
