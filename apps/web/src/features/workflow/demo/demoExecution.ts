@@ -14,6 +14,8 @@ const reasons: Record<string, TranslationKey> = {
   DEMO_HTTP_HEADERS: 'demoHeaders', DEMO_HTTP_KEY: 'demoKey', DEMO_HTTP_RESPONSE: 'demoResponse',
   DEMO_HTTP_NETWORK: 'demoNetwork', DEMO_SIZE: 'demoSize', DEMO_TOO_LARGE: 'demoSize',
   DEMO_CONFIRM: 'demoConfirm', DEMO_DISCORD_URL: 'demoDiscordUrl', DEMO_DISCORD_LIMIT: 'demoDiscordLimit',
+  DEMO_DISCORD_QUOTA: 'demoDiscordQuota', DEMO_DISCORD_RATE_LIMIT: 'discordRateLimit',
+  DEMO_DISCORD_PARTIAL: 'discordPartialSend',
   DEMO_WEBHOOK: 'demoHookInvalid', DEMO_WEBHOOK_INVALID: 'demoHookInvalid', DEMO_PRIVATE_RESULT: 'demoPrivateResult',
   DEMO_PERMISSION: 'demoNoAccess', DEMO_BUSY: 'demoBusy', DEMO_RESULT_NOT_FOUND: 'demoGone', DEMO_ROOM_NOT_FOUND: 'demoGone',
 };

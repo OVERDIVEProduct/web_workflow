@@ -203,7 +203,7 @@ export function createDiscordConnections({ pool, acl, origins, json, vault = cre
         reject('DISCORD_UNAVAILABLE', 503);
       }
     };
-    // Only saved connections can deliver a digest as multiple messages.
+    // Each message is authorized separately against the saved connection.
     return Object.assign(send, { supportsBatching: true });
   }
   return { handle, sender, verifyActivation };

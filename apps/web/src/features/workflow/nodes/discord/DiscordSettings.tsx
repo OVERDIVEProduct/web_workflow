@@ -126,7 +126,7 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
         <label className="discord-option">
           <Checkbox checked={broadcast || config.combine} disabled={broadcast || readOnly || (!!demo && config.combine)}
             onChange={event => onChange({ combine: event.target.checked })} />
-          {t(language, demo ? "discordCombine" : "discordCombineBatches")}
+          {t(language, "discordCombine")}
         </label>
         {broadcast ? <p>{t(language, "discordCombineRequired")}</p>
           : !config.combine && <p>{t(language, "discordSeparate")}</p>}

@@ -94,16 +94,16 @@ function prepare(body, { step = false, triggerData, workflowId = 'demo' }) {
 
 function createBroker({ inputs, compact, stationId, work, http, discord }, { request, signal, ip }) {
   const get = createDemoHttp({ request, sample: work.sample, compact, stationId });
-  let sent = false;
+  let batchStarted = false;
   return async (message, requestSignal) => {
     signal.throwIfAborted();
     const input = inputs.get(message.nodeId);
     if (message.kind === 'http' && http.some(node => node.id === message.nodeId)) {
       return get(message, input, requestSignal);
     }
-    if (message.kind === 'discord' && discord[0]?.id === message.nodeId && !sent) {
-      sent = true;
-      return sendDemoDiscord(input.url, { request, signal: requestSignal, ip }, message.payload);
+    if (message.kind === 'discord' && discord[0]?.id === message.nodeId && !batchStarted && Array.isArray(message.messages)) {
+      batchStarted = true;
+      return sendDemoDiscord(input.url, { request, signal: requestSignal, ip }, message.messages);
     }
     throw demoError('DEMO_LIMIT', 429);
   };

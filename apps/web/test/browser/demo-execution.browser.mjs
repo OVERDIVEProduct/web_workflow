@@ -197,6 +197,37 @@ try {
   await closeEditor();
   await verifyStorage(scopeDraft);
 
+  const batchDraft = await draft(start, node('send', 'discord', { format: 'embed', combine: true }));
+  await open('send');
+  await page.locator('.demo-private-field input[type=password]').fill(fakeHook);
+  const combine = page.getByRole('checkbox', { name: '合併訊息，超長時自動分批', exact: true });
+  assert.ok(await combine.isChecked() && await combine.isDisabled());
+  const names = Array.from({ length: 107 }, (_, i) => 'YouBike2.0_測試公園自行車站' + String(i + 1).padStart(3, '0'));
+  const rows = names.map(站點 => ({ json: { 站點, 可借車輛: 10, 可還車位: 15 } }));
+  await page.getByRole('checkbox', { name: /使用測試輸入/ }).check();
+  await page.getByLabel('測試輸入 JSON').fill(JSON.stringify(rows));
+  const notifications = page.locator('.discord-preview');
+  const stationNames = texts => texts.flatMap(text => text.match(/YouBike2\.0_測試公園自行車站\d{3}/g) ?? []);
+  for (const count of [2, 3]) {
+    if (count === 3) await page.getByRole('button', { name: '純文字', exact: true }).click();
+    await notifications.getByText('107 筆資料 · ' + count + ' 則訊息').waitFor();
+    const articles = notifications.locator('article');
+    assert.equal(await articles.count(), count);
+    assert.deepEqual(stationNames(await articles.allTextContents()), names);
+  }
+  const posts = () => calls.filter(call => call.method === 'POST');
+  assert.equal(posts().length, 1, 'Preview must not send');
+  let confirmation;
+  page.once('dialog', dialog => { confirmation = dialog.message(); return dialog.accept(); });
+  const batch = await testNode('steps');
+  assert.match(confirmation, /自動分批.*5 則/);
+  assert.equal(batch.confirmed, true);
+  assert.deepEqual(batch.result.outputItemsByPort.main[0].json, { sent: 3, items: 107 });
+  assert.equal(posts().length, 4);
+  assert.deepEqual(stationNames(posts().slice(1).map(call => JSON.parse(call.body).content)), names);
+  await closeEditor();
+  await verifyStorage(batchDraft);
+
   await draft(node('hook', 'webhookTrigger', { method: 'POST' }));
   await open('hook');
   await page.locator('.demo-private-field textarea').fill('{"example":42}');

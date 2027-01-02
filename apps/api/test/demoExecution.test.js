@@ -178,7 +178,7 @@ const id = '123456789012345678';
 const webhook = 'https://discord.com/api/webhooks/' + id + '/' + 'x'.repeat(50);
 const discord = node('send', 'discord', { connectionId: '', content: 'Hello', combine: true, format: 'text', title: '' });
 const approved = { privateInputs: { send: { url: webhook } }, confirmWrites: true };
-test('Discord verification is read-only and the anonymous send requires an isolated, confirmed one-message credential', async () => {
+test('Discord verification is read-only and an anonymous send requires one confirmed private destination', async () => {
   const verified = await testDemoDiscord(webhook, { request: async (target, init) => {
     assert.equal(target.href, webhook);
     assert.equal(init.method, 'GET');
@@ -208,6 +208,120 @@ test('Discord verification is read-only and the anonymous send requires an isola
   assert.ok(!JSON.stringify(failed).includes(webhook));
   const beforeSend = await run(graphOf(manual, discord), { targetNodeId: manual.id });
   assert.equal(beforeSend.status, 'success');
+});
+
+const demoHook = digit => 'https://discord.com/api/webhooks/' + digit.repeat(18) + '/' + 'z'.repeat(50);
+const consent = digit => ({ confirmWrites: true, privateInputs: { send: { url: demoHook(digit) } } });
+const textNode = node('send', 'discord', { format: 'text', combine: true, title: '', content: '{{$json.line}}',
+  showRank: false, showTime: false });
+const longRows = n => Array.from({ length: n }, (_, i) => ({ json: { line: String(i).repeat(1100) } }));
+
+test('107 demo stations arrive exactly once in rank order, via a full card run and a text step', async () => {
+  const inputItems = Array.from({ length: 107 }, (_, i) => ({ json: {
+    站點: 'YouBike2.0_測試公園自行車站' + String(i + 1).padStart(3, '0'), 行政區: '大安區', 可借車輛: 10, 可還車位: 15,
+  } }));
+  const expected = inputItems.map(({ json }, i) =>
+    (['🥇', '🥈', '🥉'][i] ?? (i + 1) + '.') + ' ' + json.站點 + '　可借 10 輛，空位 15 個');
+  for (const [format, sizes] of [['embed', [95, 12]], ['text', [45, 45, 17]]]) {
+    const posts = [];
+    const options = { ip: 'demo-107', request: async (target, init) => {
+      assert.equal(target.href, demoHook('2') + '?wait=true');
+      assert.equal(init.method, 'POST');
+      posts.push(JSON.parse(init.body));
+      return Response.json({ id: 'ok' });
+    } };
+    const send = node('send', 'discord', { format, combine: true });
+    const start = node('start', 'manualTrigger', { initialItems: inputItems.map(item => item.json) });
+    const result = format === 'embed' ? await run(graphOf(start, send), consent('2'), options)
+      : await step(send, { ...consent('2'), inputItems }, options);
+    assert.equal(result.status, 'success', result.error);
+    assert.ok(!JSON.stringify(result).includes(demoHook('2')));
+    const output = result.nodeRuns?.at(-1) ?? result;
+    assert.deepEqual(output.outputItemsByPort.main[0].json, { sent: sizes.length, items: 107 });
+    const batches = posts.map(payload => {
+      assert.deepEqual(payload.allowed_mentions, { parse: [] });
+      if (format === 'embed') {
+        assert.equal(payload.embeds[0].title, '大安區 YouBike 即時排行');
+        assert.ok(payload.embeds[0].description.length <= 4096);
+        return payload.embeds[0].description.split('\n');
+      }
+      assert.ok(payload.content.length <= 2000);
+      const lines = payload.content.split('\n');
+      assert.equal(lines.shift(), '大安區 YouBike 即時排行');
+      assert.match(lines.pop(), /^<t:\d+:t>$/);
+      return lines;
+    });
+    assert.deepEqual(batches.map(rows => rows.length), sizes);
+    assert.deepEqual(batches.flat(), expected);
+  }
+});
+
+test('demo rejects a bad final row or more than five messages before the first POST', async () => {
+  let calls = 0;
+  const send = inputItems => step(textNode, { ...consent('3'), inputItems },
+    { ip: 'demo-content', request: async () => { calls++; return Response.json({}); } });
+  assert.equal((await send(longRows(6))).error, 'DISCORD_ITEM_LIMIT');
+  assert.equal((await send([...longRows(2), { json: { line: 'x'.repeat(2001) } }])).error, 'DISCORD_MESSAGE_TOO_LONG');
+  assert.equal((await send([...longRows(2), { json: { line: '<@123>' } }])).errorCode, 'DEMO_DISCORD_LIMIT');
+  assert.equal(calls, 0);
+  assert.equal((await send(longRows(5))).status, 'success');
+  assert.equal(calls, 5);
+});
+
+test('demo reserves an entire batch against both minute limits, including concurrent checks', async () => {
+  const ip = 'demo-quota';
+  const hook = demoHook('4');
+  await testDemoDiscord(hook, { ip, request: async () => Response.json({ type: 1, id: '4'.repeat(18), channel_id: '1' }) });
+  let posts = 0;
+  const send = (count, digit, source) => step(textNode, { ...consent(digit), inputItems: longRows(count) },
+    { ip: source, request: async () => { posts++; return Response.json({}); } });
+  assert.equal((await send(5, '4', 'another-source')).errorCode, 'DEMO_DISCORD_QUOTA');
+  assert.equal((await send(5, '5', ip)).errorCode, 'DEMO_DISCORD_QUOTA');
+  assert.equal(posts, 0);
+  let competing;
+  const first = await step(textNode, { ...consent('4'), inputItems: longRows(3) }, { ip, request: async () => {
+    // Start another run while the very first POST is still awaiting a response.
+    if (++posts === 1) competing = await send(3, '4', ip);
+    return Response.json({});
+  } });
+  assert.equal(first.status, 'success');
+  assert.equal(competing.errorCode, 'DEMO_DISCORD_QUOTA');
+  assert.equal(posts, 3);
+  assert.equal((await send(1, '4', ip)).status, 'success');
+  assert.equal(posts, 4);
+});
+
+test('failed demo delivery stops the batch, preserves the partial-send warning and releases unused quota', async () => {
+  let posts = 0;
+  const send = count => step(textNode, { ...consent('6'), inputItems: longRows(count) },
+    { ip: 'demo-partial', request: async () => {
+      if (++posts === 2) throw Error(demoHook('6'));
+      return Response.json({});
+    } });
+  const failed = await send(5);
+  assert.equal(failed.errorCode, 'DEMO_DISCORD_PARTIAL');
+  assert.equal(posts, 2);
+  assert.ok(!JSON.stringify(failed).includes(demoHook('6')));
+  assert.equal((await send(3)).status, 'success');
+  assert.equal(posts, 5);
+});
+
+test('the demo stops immediately on a Discord 429 or cancellation without retrying', async () => {
+  const body = { ...consent('7'), inputItems: longRows(3) };
+  let posts = 0;
+  const throttled = await step(textNode, body, { ip: 'demo-abort', request: async () => {
+    posts++;
+    return new Response(null, { status: 429 });
+  } });
+  assert.equal(throttled.errorCode, 'DEMO_DISCORD_RATE_LIMIT');
+  assert.equal(posts, 1);
+  const controller = new AbortController();
+  await assert.rejects(step(textNode, body, { ip: 'demo-abort', signal: controller.signal, request: async () => {
+    posts++;
+    controller.abort();
+    return Response.json({});
+  } }), { code: 'DEMO_LIMIT' });
+  assert.equal(posts, 2);
 });
 
 test('manual Webhook previews use body/query while automatic events reject all external nodes and schedules', async () => {

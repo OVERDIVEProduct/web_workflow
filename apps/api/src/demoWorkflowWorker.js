@@ -48,7 +48,9 @@ const options = {
     const response = await request(signal, { kind: 'http', url: url.href, method, headers });
     return new Response(response.content || null, { status: response.status, headers: { 'content-type': response.type } });
   },
-  sendDiscord: (_reference, payload, signal) => request(signal, { kind: 'discord', payload }),
+  sendDiscord: {
+    sendBatch: (messages, signal) => request(signal, { kind: 'discord', messages }),
+  },
   immutableEventNodes: true,
   onEvent(run) {
     activeNodeId = run.nodeRuns.at(-1)?.nodeId;

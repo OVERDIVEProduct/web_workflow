@@ -4,7 +4,6 @@ import { buildDiscordMessages, getDiscordMentionMode, includeDiscordAudience, is
 import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
 import { validViewerItems } from "../../components/data-viewer/dataViewerUtils";
-import { useDemoInputs } from "../../demo/DemoPrivateFields";
 import { discordErrorKey } from "./discordErrors";
 
 type Props = {
@@ -15,7 +14,7 @@ type Props = {
   direct: boolean;
 };
 
-function renderPreview({ config, input, mockText, direct }: Omit<Props, "mentions">, allowSplit: boolean) {
+function renderPreview({ config, input, mockText, direct }: Omit<Props, "mentions">) {
   if (mockText !== undefined) {
     try { input = JSON.parse(mockText); }
     catch { return { hint: "invalidStepInput" } as const; }
@@ -23,7 +22,7 @@ function renderPreview({ config, input, mockText, direct }: Omit<Props, "mention
   if (!validViewerItems(input)) return { hint: mockText !== undefined ? "invalidStepInput" : "discordNoInput" } as const;
   if (!input.length) return { hint: "discordNoItems" } as const;
   try {
-    return { count: input.length, messages: buildDiscordMessages(config, input, { allowSplit }) };
+    return { count: input.length, messages: buildDiscordMessages(config, input) };
   } catch (error) {
     return { hint: (error instanceof Error && discordErrorKey(error.message)) || "discordInvalidConfig" } as const;
   }
@@ -31,9 +30,7 @@ function renderPreview({ config, input, mockText, direct }: Omit<Props, "mention
 
 export default function DiscordPreview({ config, input, mockText, direct, mentions }: Props) {
   const { language } = usePreferences();
-  const allowSplit = !useDemoInputs();
-  const preview = useMemo(() => renderPreview({ config, input, mockText, direct }, allowSplit),
-    [config, input, mockText, direct, allowSplit]);
+  const preview = useMemo(() => renderPreview({ config, input, mockText, direct }), [config, input, mockText, direct]);
   const mode = getDiscordMentionMode(config);
   // A saved contact called "here" or "everyone" still only mentions one person.
   const tags = isDiscordBroadcast(mode) ? [mode] : mode === "members"
