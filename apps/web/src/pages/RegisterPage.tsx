@@ -58,6 +58,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
   const [googleVerification, setGoogleVerification] = useState<{ email: string; expiresAt: string } | null>(null);
+  const successDestination = orderReturn ?? (signIn && !googleVerification ? ROUTES.dashboard : null);
   const [verificationCode, setVerificationCode] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   useEffect(() => {
@@ -66,11 +67,11 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
     }
   }, [orderReturn]);
   useEffect(() => {
-    if (success && orderReturn) {
+    if (success && successDestination) {
       try { sessionStorage.removeItem('overdrive:orders-return'); sessionStorage.removeItem('overdrive:login-return'); } catch { /* navigation is still available */ }
-      navigate(orderReturn, { replace: true });
+      navigate(successDestination, { replace: true });
     }
-  }, [success, orderReturn, navigate]);
+  }, [success, successDestination, navigate]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);

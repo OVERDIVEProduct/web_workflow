@@ -48,8 +48,8 @@ try {
   await page.locator('#registration-email').fill('member@example.test');
   await page.locator('#registration-password').fill('TestPassword1');
   await page.getByRole('button', { name: '登入', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: '重新進入白板' }).waitFor();
-  await page.getByRole('link', { name: 'OVERDRIVE 官網首頁' }).click();
+  await page.waitForURL(origin + '/dashboard');
+  await page.goto(origin);
   await page.getByRole('button', { name: '開啟使用者選單' }).waitFor();
   assert.equal(await hero.getByRole('link', { name: '前往工作區' }).getAttribute('href'), '/dashboard');
   assert.equal(await hero.getByRole('link', { name: '前往工作區' }).getAttribute('class'), 'button-link');

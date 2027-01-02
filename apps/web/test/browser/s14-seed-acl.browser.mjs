@@ -26,7 +26,7 @@ try {
     await page.locator('#registration-email').fill(`s14-seed-${users[index]}@example.test`);
     await page.locator('#registration-password').fill(password);
     await page.getByRole('button', { name: '登入', exact: true }).click();
-    await page.getByRole('status').filter({ hasText: '重新進入白板' }).waitFor({ timeout: 15000 });
+    await page.waitForURL(`${origin}/dashboard`, { timeout: 15000 });
   }
   const sockets = [];
   for (const page of pages) {
