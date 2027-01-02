@@ -1,3 +1,4 @@
+import {useDemoConfirmation} from './useDemoConfirmation';
 import {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router';
 import {Clipboard, LogOut, RefreshCw} from 'lucide-react';
@@ -70,6 +71,7 @@ function StartRoom({workflowId,snapshot,ready,busy:running}:DemoOperations) {
 }
 
 function RoomSettings({room,leave,ready,busy:running}:DemoOperations & {room:DemoRoom}){
+  const {confirm, confirmation} = useDemoConfirmation();
   const {language} = usePreferences();
   const {open,manage,shareRole} = useDemoControls();
   const navigate = useNavigate();
@@ -84,6 +86,7 @@ function RoomSettings({room,leave,ready,busy:running}:DemoOperations & {room:Dem
   const {sharingEnabled} = room.permissions;
   useEffect(()=>{void manage({action:'state'});},[manage]);
   return <DemoDialog busy={busy} failure={failure} title={room.name} close={()=>open(null)}>
+    {confirmation}
     <p className="demo-room-line">
       <b>{t(language,roleKey(room.role))}</b>
       {' · '}{t(language,'roomExpiresAt',{date:new Date(room.expiresAt).toLocaleString(language)})}
@@ -103,8 +106,8 @@ function RoomSettings({room,leave,ready,busy:running}:DemoOperations & {room:Dem
             setManual('');
           } catch { setManual(share); }
         })}><Clipboard size={16}/>{t(language,shareRole==='editor'?'demoCopyEditor':'copyViewerUrl')}</button>
-        {owner && <button type="button" className="demo-button" onClick={()=>{
-          if(window.confirm(t(language,'demoRotateConfirm')))
+        {owner && <button type="button" className="demo-button" onClick={async()=>{
+          if(await confirm(t(language,'demoRotateConfirm')))
             void perform(async()=>{await manage({action:'rotate',role:shareRole});});
         }}><RefreshCw size={15}/>{t(language,'demoRotate')}</button>}
       </div>
@@ -132,9 +135,9 @@ function RoomSettings({room,leave,ready,busy:running}:DemoOperations & {room:Dem
     {owner && <details className="demo-settings">
       <summary>{t(language,'demoPermissions')}</summary>
       {permissions.map(([key,label])=><label key={key} className="demo-check">
-        <input type="checkbox" checked={room.permissions[key]} onChange={event=>{
+        <input type="checkbox" checked={room.permissions[key]} onChange={async event=>{
           const flag = event.target.checked;
-          if (key==='sharingEnabled' && !flag && !window.confirm(t(language,'demoPauseConfirm'))) return;
+          if (key==='sharingEnabled' && !flag && !await confirm(t(language,'demoPauseConfirm'))) return;
           void perform(async()=>{await manage({action:'permissions',permissions:{[key]:flag}});});
         }}/>{t(language,label)}
       </label>)}
@@ -148,16 +151,16 @@ function RoomSettings({room,leave,ready,busy:running}:DemoOperations & {room:Dem
             <strong>{person.nickname} {person.id===room.participantId&&t(language,'you')}</strong>
             <small>{t(language,roleKey(person.role))} · {t(language,person.online?'demoOnline':'demoOffline')}</small>
           </div>
-          {owner && person.role!=='owner' && <button type="button" className="demo-button" onClick={()=>{
-            if(window.confirm(t(language,'demoRemoveConfirm',{name:person.nickname})))
+          {owner && person.role!=='owner' && <button type="button" className="demo-button" onClick={async()=>{
+            if(await confirm(t(language,'demoRemoveConfirm',{name:person.nickname})))
               void perform(async()=>{await manage({action:'remove',participantId:person.id});});
           }}>{t(language,'remove')}</button>}
         </li>)}
       </ul>
     </details>
     <div className="demo-footer">
-      {owner && <button type="button" className="demo-button demo-danger" disabled={!ready||running} onClick={()=>{
-        if(window.confirm(t(language,'demoCloseConfirm'))) void perform(async()=>{
+      {owner && <button type="button" className="demo-button demo-danger" disabled={!ready||running} onClick={async()=>{
+        if(await confirm(t(language,'demoCloseConfirm'))) void perform(async()=>{
           await leave();
           await manage({action:'close'});
         });

@@ -1,3 +1,4 @@
+import {useDemoConfirmation} from './useDemoConfirmation';
 import {useEffect, useState} from 'react';
 import {useNavigate} from 'react-router';
 import {Check, Copy, FilePlus2, Files, Pencil, RotateCcw, Trash2, Upload} from 'lucide-react';
@@ -20,6 +21,7 @@ type Section = typeof sections[number];
 type Edit = {key:'demoBlank'|'demoNewStarter'|'rename'|'uiCopy'; source?: DraftInfo; name:string};
 
 export function DemoLibraryDialog({workflowId, ready, busy:running, canWrite, snapshot, leave, restore, onImport, onExport}: DemoOperations) {
+  const {confirm, confirmation} = useDemoConfirmation();
   const {language} = usePreferences();
   const {room,open,rename} = useDemoControls();
   const navigate = useNavigate();
@@ -77,6 +79,7 @@ export function DemoLibraryDialog({workflowId, ready, busy:running, canWrite, sn
   }
   return <DemoDialog title={t(language,edit?.key ?? 'demoLibrary')} busy={busy} failure={failure}
     close={()=>open(null)}>
+    {confirmation}
     {edit ? <form onSubmit={event=>{event.preventDefault();submit(edit);}}>
       <label>{t(language,'boardName')}
         <input autoFocus value={edit.name} maxLength={120} required onChange={event=>setEdit({...edit,name:event.target.value})}/>
@@ -115,8 +118,8 @@ export function DemoLibraryDialog({workflowId, ready, busy:running, canWrite, sn
               </button>
               {icon('rename',d.name,()=>setEdit({key:'rename',name:d.name,source:d}),<Pencil size={16}/>)}
               {icon('uiCopy',d.name,()=>setEdit({key:'uiCopy',name:t(language,'demoCopyName',{name:d.name}).slice(0,120),source:d}),<Copy size={16}/>,locked)}
-              {d.id!=='demo' && icon('boardDelete',d.name,()=>{
-                if(!window.confirm(t(language,'demoDeleteDraft',{name:d.name})))return;
+              {d.id!=='demo' && icon('boardDelete',d.name,async()=>{
+                if(!await confirm(t(language,'demoDeleteDraft',{name:d.name})))return;
                 void perform(async()=>{
                   if(current) await leave();
                   await forgetDraft(d.id);
@@ -144,8 +147,8 @@ export function DemoLibraryDialog({workflowId, ready, busy:running, canWrite, sn
                   onClick={()=>void perform(async()=>{await leave();navigate(draftPath(await recoverRoom(entry)));})}>
                   <RotateCcw size={15}/>{t(language,'demoRecoverShort')}
                 </button>}
-                {icon('remove',entry.name,()=>{
-                  if(window.confirm(t(language,'demoForget',{name:entry.name}))) {
+                {icon('remove',entry.name,async()=>{
+                  if(await confirm(t(language,'demoForget',{name:entry.name}))) {
                     forgetRoom(entry);
                     setRooms(allRooms());
                   }
@@ -160,8 +163,8 @@ export function DemoLibraryDialog({workflowId, ready, busy:running, canWrite, sn
         {allowed && <button type="button" className="demo-button" disabled={locked} onClick={()=>open('copy')}>{t(language,'editorLocalCopy')}</button>}
         {allowed && <button type="button" className="demo-button" disabled={!ready} onClick={()=>{open(null);onExport();}}>{t(language,'export')}</button>}
         {workflowId==='demo' && <button type="button" className="demo-button" disabled={!canWrite||locked}
-          onClick={()=>{
-            if (!window.confirm(t(language,'demoResetBackup'))) return;
+          onClick={async()=>{
+            if (!await confirm(t(language,'demoResetBackup'))) return;
             void perform(async()=>{
               await newDraft(t(language,'demoBeforeReset'),await snapshot());
               restore();

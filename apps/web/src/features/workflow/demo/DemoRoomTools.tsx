@@ -1,3 +1,4 @@
+import {useDemoConfirmation} from './useDemoConfirmation';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useReactFlow, useViewport, ViewportPortal, type XYPosition } from '@xyflow/react';
@@ -35,6 +36,7 @@ function Markers({threads, onSelect}: {threads: Thread[]; onSelect: (thread: Thr
 }
 
 export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, onView, webhookRevision}: Props) {
+  const {confirm, confirmation} = useDemoConfirmation();
   const {language} = usePreferences();
   const flow = useReactFlow();
   const [tab, setTab] = useState<Tab>('comments');
@@ -92,7 +94,7 @@ export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, on
   useEffect(() => {
     if (!open) { setPlacing(false); setError(''); return; }
     function escape(event: KeyboardEvent) {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || document.querySelector('dialog[open]')) return;
       event.stopPropagation();
       if (placing) setPlacing(false);
       else onOpen(false);
@@ -117,8 +119,8 @@ export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, on
       setDraft(undefined);
     });
   }
-  function manage(action: 'create' | 'disable' | 'rotate') {
-    if (action === 'rotate' && !window.confirm(t(language, 'demoHookRotateConfirm'))) return;
+  async function manage(action: 'create' | 'disable' | 'rotate') {
+    if (action === 'rotate' && !await confirm(t(language, 'demoHookRotateConfirm'))) return;
     const current = hookVersion.current;
     void perform(async () => {
       const next = await request<Hook>('webhook', {action, triggerId: trigger?.id});
@@ -135,6 +137,7 @@ export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, on
   }
   const locale = language === 'zh-TW' ? 'zh-TW' : 'en-US';
   return <>
+    {confirmation}
     <Markers threads={threads} onSelect={showThread} />
     {open && placing && canComment && <button type="button" className="board-comment-placement nodrag nopan"
       aria-label={t(language, 'demoChooseSpot')} onClick={event => {
@@ -190,7 +193,7 @@ export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, on
                   {message.authorId === room.participantId && <button disabled={busy || !!draft}
                     onClick={() => compose(thread.id, message)}>{t(language, 'commentEdit')}</button>}
                   {(message.authorId === room.participantId || role === 'owner') && <button disabled={busy || !!draft}
-                    onClick={() => { if (window.confirm(t(language, 'demoDeleteMessage')))
+                    onClick={async () => { if (await confirm(t(language, 'demoDeleteMessage')))
                       comment({action:'delete', threadId:thread.id, messageId:message.id}); }}>{t(language, 'commentDelete')}</button>}
                 </div>}
               </div>)}
@@ -201,7 +204,7 @@ export function DemoRoomTools({room, nodes, open, onOpen, canRun, onShareRun, on
         </>}
         {selected === 'results' && canRead && <>
           <p>{t(language, 'demoRunsNote')}</p>
-          {canRun && <button onClick={() => {if (window.confirm(t(language, 'demoRunShareConfirm'))) onShareRun();}}>
+          {canRun && <button onClick={async () => {if (await confirm(t(language, 'demoRunShareConfirm'))) onShareRun();}}>
             {t(language, 'demoRunShare')}</button>}
           {!runs.length && <p>{t(language, 'demoRunsEmpty')}</p>}
           {runs.map(run => <button disabled={busy} key={run.id} onClick={() => void perform(async () => {

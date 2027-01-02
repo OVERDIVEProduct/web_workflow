@@ -1,3 +1,4 @@
+import type {DemoConfirmation} from './useDemoConfirmation';
 import { hasDiscordWebhook, sensitiveKey, sensitiveHeader } from '../../../../../../packages/shared/src/boardTransferUrl.js';
 import { csrfAwareFetch } from '../../security/csrf';
 import { getPreferences } from '../../preferences/preferences';
@@ -52,7 +53,7 @@ export function validateDemoConfig(config: Record<string, unknown>) {
 }
 
 // Secrets are attached to the request only. Never mutate, serialize or broadcast them with a node.
-function options(nodes: WorkflowNode[], inputs: DemoInputs, room?: DemoRoom, sample = false, shareResult = false) {
+async function options(confirm: DemoConfirmation, signal: AbortSignal, nodes: WorkflowNode[], inputs: DemoInputs, room?: DemoRoom, sample = false, shareResult = false) {
   const language = getPreferences().language;
   const entries: [string, object][] = [];
   let triggerData: unknown;
@@ -82,7 +83,7 @@ function options(nodes: WorkflowNode[], inputs: DemoInputs, room?: DemoRoom, sam
     }
   }
   if (shareResult && entries.length) throw Error(t(language, 'demoPrivateResult'));
-  if (confirmWrites && !window.confirm(t(language, 'demoConfirm'))) throw Error(t(language, 'runCancelled'));
+  if (confirmWrites && !await confirm(t(language, 'demoConfirm'), signal)) throw Error(t(language, 'runCancelled'));
   return {
     ...(room && { roomId: room.id, token: room.token }), sample, shareResult, confirmWrites, triggerData,
     ...(entries.length ? { privateInputs: Object.fromEntries(entries) } : {}),
@@ -100,7 +101,7 @@ export function localizeDemoRun(run: WorkflowRun, language = getPreferences().la
 }
 
 export async function runDemoWorkflow(graph: Graph, triggerId: string, room: DemoRoom | undefined,
-    targetNodeId: string | undefined, signal: AbortSignal, inputs: DemoInputs, sample: boolean, shareResult: boolean) {
+    targetNodeId: string | undefined, signal: AbortSignal, inputs: DemoInputs, sample: boolean, shareResult: boolean, confirm: DemoConfirmation) {
   const needed = new Set([targetNodeId]);
   if (targetNodeId) {
     let size = 0;
@@ -112,12 +113,12 @@ export async function runDemoWorkflow(graph: Graph, triggerId: string, room: Dem
   const scope = targetNodeId ? graph.nodes.filter(node => needed.has(node.id)) : graph.nodes;
   const run = await postDemo<WorkflowRun>('runs', {
     graph: { nodes: graph.nodes, edges: graph.edges, groups: [] }, triggerId, targetNodeId,
-    ...options(scope, inputs, room, sample, shareResult),
+    ...await options(confirm, signal, scope, inputs, room, sample, shareResult),
   }, signal);
   return localizeDemoRun(run);
 }
 
 export async function runDemoStep(node: WorkflowNode, inputItems: unknown[], room: DemoRoom | undefined,
-    signal: AbortSignal, inputs: DemoInputs) {
-  return localize(await postDemo<NodeRun>('steps', { node, inputItems, ...options([node], inputs, room) }, signal));
+    signal: AbortSignal, inputs: DemoInputs, confirm: DemoConfirmation) {
+  return localize(await postDemo<NodeRun>('steps', { node, inputItems, ...await options(confirm, signal, [node], inputs, room) }, signal));
 }
