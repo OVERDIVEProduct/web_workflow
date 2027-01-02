@@ -772,7 +772,7 @@ async function checkSharing({ browser, origin, legacy, expire, readGrants, pic =
     await d.locator('#registration-email').fill(D.email);
     await d.locator('#registration-password').fill(D.password);
     await btn(d, '登入').click();
-    await d.getByRole('status').filter({ hasText: '重新進入白板' }).waitFor();
+    await d.waitForURL(origin + '/dashboard');
   };
   await loginD();
   await d.goto(origin + '/workflows');

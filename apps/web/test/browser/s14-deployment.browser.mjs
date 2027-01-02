@@ -145,7 +145,7 @@ try {
   await owner.locator('#registration-email').fill(accounts[0].email);
   await owner.locator('#registration-password').fill(password);
   await owner.getByRole('button', { name: '登入', exact: true }).click();
-  await owner.getByRole('status').filter({ hasText: '重新進入白板' }).waitFor({ timeout: 15000 });
+  await owner.waitForURL(`${origin}/dashboard`, { timeout: 15000 });
   await owner.goto(`${origin}/teams`);
   await owner.locator('.team-overview-group strong').filter({ hasText: teamName }).waitFor();
   console.log('member logout and re-login passed');

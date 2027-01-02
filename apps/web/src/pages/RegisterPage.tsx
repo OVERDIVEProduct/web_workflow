@@ -58,6 +58,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
   const [success, setSuccess] = useState(false);
   const [error, setError] = useState('');
   const [googleVerification, setGoogleVerification] = useState<{ email: string; expiresAt: string } | null>(null);
+  const successDestination = orderReturn ?? (signIn && !googleVerification ? ROUTES.dashboard : null);
   const [verificationCode, setVerificationCode] = useState('');
   const [rememberMe, setRememberMe] = useState(false);
   useEffect(() => {
@@ -66,11 +67,11 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
     }
   }, [orderReturn]);
   useEffect(() => {
-    if (success && orderReturn) {
+    if (success && successDestination) {
       try { sessionStorage.removeItem('overdrive:orders-return'); sessionStorage.removeItem('overdrive:login-return'); } catch { /* navigation is still available */ }
-      navigate(orderReturn, { replace: true });
+      navigate(successDestination, { replace: true });
     }
-  }, [success, orderReturn, navigate]);
+  }, [success, successDestination, navigate]);
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
@@ -213,7 +214,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
               <Link to={ROUTES.forgotPassword}>忘記密碼？</Link>
             </div>}
             {error && <p className="registration-error" role="alert">{error}</p>}
-            <button className={`primary-button ${signIn ? 'registration-action-login' : 'registration-action-register'}`}
+            <button className="primary-button registration-action-register"
               type="submit" disabled={pending || remaining > 0}>{pending ? '處理中…' : signIn ? '登入' : '註冊'}</button>
             {(authFailure || remaining > 0) && <p className="registration-error" role="status" aria-live="polite">
               {remaining > 0 ? t(language, authFailure?.code === 'AUTH_BUSY' ? 'authBusyRetry' : signIn ? 'authLoginRetry' : 'authRegisterRetry', { seconds: remaining })
@@ -221,7 +222,7 @@ export default function RegisterPage({ signIn = false }: { signIn?: boolean }) {
             </p>}
           </form>
           <div className="registration-alternatives">
-            <Link className={`registration-switch ${signIn ? 'registration-action-register' : 'registration-action-login'}`}
+            <Link className="registration-switch registration-action-login"
               to={signIn ? ROUTES.register : ROUTES.login}>
               {signIn ? '註冊' : '登入'}
             </Link>
