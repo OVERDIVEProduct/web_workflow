@@ -43,7 +43,11 @@ try {
     !new URL(route.request().url()).pathname.startsWith('/api/') ? route.continue() : route.abort());
   const page=await context.newPage();
   page.setDefaultTimeout(25000);
-  page.on('dialog',dialog=>void dialog.accept());
+  page.on('dialog',dialog=>{
+    assert.notEqual(dialog.type(),'confirm','Unexpected browser confirmation: '+dialog.message());
+    void dialog.accept();
+  });
+  const acceptConfirmation=()=>page.getByRole('dialog',{name:'確認操作',exact:true}).getByRole('button',{name:'確定',exact:true}).click();
   const errors=[];
   page.on('pageerror',e=>errors.push(e.message));
   const button=(name,root=page)=>root.getByRole('button',{name,exact:true});
@@ -58,6 +62,32 @@ try {
   await waitForSave();
   assert.equal(await page.locator('.demo-intro').count(),0);
   await library();
+  const reset=button('恢復預設');
+  await reset.click();
+  const confirmation=page.getByRole('dialog',{name:'確認操作',exact:true});
+  assert.match(await confirmation.innerText(),/先另存本機副本/);
+  assert.equal(await confirmation.getByRole('button',{name:'取消',exact:true}).evaluate(el=>el===document.activeElement),true);
+  await page.keyboard.press('Escape');
+  await confirmation.waitFor({state:'hidden'});
+  assert.equal(await reset.evaluate(el=>el===document.activeElement),true);
+  await page.evaluate(async()=>{
+    const {updatePreferences}=await import('/src/features/preferences/preferences.ts');
+    updatePreferences({language:'en'});
+  });
+  await button('Restore defaults').click();
+  const englishConfirmation=page.getByRole('dialog',{name:'Confirm action',exact:true});
+  assert.match(await englishConfirmation.innerText(),/local copy of the current canvas/);
+  await englishConfirmation.getByRole('button',{name:'Cancel',exact:true}).click();
+  await englishConfirmation.waitFor({state:'hidden'});
+  await page.evaluate(async()=>{
+    const {updatePreferences}=await import('/src/features/preferences/preferences.ts');
+    updatePreferences({language:'zh-TW'});
+  });
+  await reset.click();
+  await acceptConfirmation();
+  await page.getByRole('dialog').waitFor({state:'hidden'});
+  await library();
+  await dialog.getByRole('button',{name:/^恢復預設前的白板/}).waitFor();
   await button('建立空白白板').click();
   await dialog.getByLabel('白板名稱').fill('草稿 A');
   await button('儲存',dialog).click();
@@ -77,6 +107,7 @@ try {
   await waitForSave();
   await library();
   await button('刪除白板 · 草稿 B').click();
+  await acceptConfirmation();
   await page.waitForURL(origin+'/demo');
   await waitForSave();
   await library();
@@ -118,6 +149,7 @@ try {
   await dialog.getByText(/^房間成員/).click();
   const viewer=dialog.getByRole('listitem').filter({hasText:'檢視者'});
   await button('移除',viewer).click();
+  await acceptConfirmation();
   await viewer.waitFor({state:'detached'});
 
   const deniedMessage='你已無法存取此房間，請向房主取得新連結。';
@@ -151,6 +183,7 @@ try {
   await dialog.getByLabel('編輯者可備份、匯出及另存白板').click();
   assert.equal((await (await disableCopy).json()).permissions.allowEditorCopy,false);
   await dialog.getByLabel('接受新成員加入').click();
+  await acceptConfirmation();
   await dialog.getByText('房主已暫停接受新成員。').waitFor();
   assert.equal(await dialog.getByLabel('編輯者可備份、匯出及另存白板').isChecked(),false);
   await close();
@@ -170,6 +203,7 @@ try {
   await waitForSave();
   await button('分享').click();
   await button('關閉房間').click();
+  await acceptConfirmation();
   await button('從此瀏覽器的房間備份恢復').waitFor();
   await page.reload();
   await button('從此瀏覽器的房間備份恢復').click();

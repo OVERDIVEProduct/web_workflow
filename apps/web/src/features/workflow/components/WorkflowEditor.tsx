@@ -1,3 +1,4 @@
+import {useDemoConfirmation} from '../demo/useDemoConfirmation';
 import { usePageTitle } from '../../../app/PageTitles';
 import { AccessApplication, AccessDialog, AccessWarning, BoardAccessPanel, accessFailure, type AccessFailure } from "./BoardAccessPanel";
 import { Onboarding } from "../../onboarding/Onboarding";
@@ -444,6 +445,7 @@ function WorkflowEditorContent({
   demoHeader,
   deny,
 }: EditorProps & { deny: (issue: AccessFailure) => void }) {
+  const {confirm: confirmDemoAction, confirmation: demoConfirmation} = useDemoConfirmation();
   const { language, toolbarPosition } = usePreferences();
   const localTemplates = true;
   const templateAccess = useTemplateAccess(!demoMode);
@@ -932,6 +934,7 @@ function WorkflowEditorContent({
   const collab = useCollaborativeWorkflow(
     workflowId,
     saved ?? defaultGraph,
+    confirmDemoAction,
     applyRemote,
     templateTest ||
       (persistenceReady &&
@@ -1699,6 +1702,7 @@ function WorkflowEditorContent({
             demoInputs,
             sample,
             shareResult,
+            confirmDemoAction,
           );
           if (controller.signal.aborted) return false;
           if (!hasRunResult(result)) throw Error(t(language, "invalidRunData"));
@@ -1836,6 +1840,7 @@ function WorkflowEditorContent({
           demoRoom,
           signal,
           demoInputs,
+          confirmDemoAction,
         );
       const expectedVersion = useBoardSnapshotExecution
         ? await getExecutionVersion(signal)
@@ -2952,6 +2957,7 @@ function WorkflowEditorContent({
   const localPersistence = useLocalBoardPersistence(
     !templateTest && persistenceReady && isLocalDraft && ready && canSaveDemo(demoRoom),
     { id: workflowId, nodes, edges, groups },
+    confirmDemoAction,
   );
 
   // Creating a separate document never grants write access to the current graph.
@@ -2983,9 +2989,10 @@ function WorkflowEditorContent({
       destination === "account" &&
       (!memberSession?.personal ||
         memberSession.kind !== "member" ||
-        !window.confirm(t(language, "saveCopyToAccountConfirm")))
+        !await confirmDemoAction(t(language, "saveCopyToAccountConfirm")))
     )
       return;
+    if (!valid() || copying.current) return;
     copying.current = true;
     setSharingBusy(true);
     try {
@@ -4658,6 +4665,7 @@ function WorkflowEditorContent({
         collaborators: collab.collaborators,
       }}
     >
+      {demoConfirmation}
       <CommentDrafts.Provider value={commentConfirm.drafts}>
         <NodeExecutionStates.Provider value={canvasStates}>
           <StickyNoteActionsProvider actions={stickyActions}>

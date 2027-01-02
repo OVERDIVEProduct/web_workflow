@@ -1,8 +1,12 @@
+import type {DemoConfirmation} from './demo/useDemoConfirmation';
+import {createConfirmedNavigation} from './confirmLinkNavigation';
+import {getPreferences} from '../preferences/preferences';
+import {t} from '../preferences/translations';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { cleanLocalDocument, writeLocalDocument } from './localBoardStore';
 import type { WorkflowDocument } from './types/workflow';
 
-export function useLocalBoardPersistence(enabled: boolean, document: WorkflowDocument) {
+export function useLocalBoardPersistence(enabled: boolean, document: WorkflowDocument, confirmNavigation: DemoConfirmation) {
   const [status, setStatus] = useState<'pending' | 'saved' | 'error'>('pending');
   const desired = useRef<WorkflowDocument | null>(null);
   const last = useRef('');
@@ -47,15 +51,17 @@ export function useLocalBoardPersistence(enabled: boolean, document: WorkflowDoc
     const warn = (event: BeforeUnloadEvent) => {
       if (inFlight.current || last.current !== committed.current) { event.preventDefault(); event.returnValue = ''; }
     };
+    const navigation = new AbortController();
+    const confirmLink = createConfirmedNavigation(signal => confirmNavigation(t(getPreferences().language, 'localBoardLeaveConfirm'), signal), navigation.signal);
     const guard = (event: MouseEvent) => {
       if ((!inFlight.current && last.current === committed.current) || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey) return;
       const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>('a[href]') : null;
       if (!anchor || anchor.hasAttribute('download') || (anchor.target && anchor.target !== '_self')) return;
-      if (!window.confirm('本機白板仍有未確認的儲存，確定離開？')) { event.preventDefault(); event.stopPropagation(); }
+      confirmLink(event, anchor);
     };
     if (enabled) { window.addEventListener('beforeunload', warn); window.document.addEventListener('click',guard,true); }
-    return () => { alive.current = false; window.removeEventListener('beforeunload', warn); window.document.removeEventListener('click',guard,true); void flush(); };
-  }, [enabled, flush]);
+    return () => { navigation.abort(); alive.current = false; window.removeEventListener('beforeunload', warn); window.document.removeEventListener('click',guard,true); void flush(); };
+  }, [enabled, flush, confirmNavigation]);
   useEffect(() => {
     if (!enabled) return;
     const clean = cleanLocalDocument(document);

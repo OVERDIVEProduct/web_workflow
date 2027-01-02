@@ -68,8 +68,8 @@ try{
   await button(panel(a),'標記為已解決').click();
   await panel(a).getByText('已解決',{exact:true}).waitFor();
   await button(panel(a),'共享結果').click();
-  a.once('dialog',d=>d.accept());
   await button(panel(a),'執行並分享結果').click();
+  await a.getByRole('dialog',{name:'確認操作',exact:true}).getByRole('button',{name:'確定',exact:true}).click();
   await button(panel(b),'共享結果').click();
   await panel(b).getByRole('button',{name:/Ada · 執行成功/}).click();
   await b.locator('.execution-run-status').filter({hasText:'執行成功'}).waitFor();

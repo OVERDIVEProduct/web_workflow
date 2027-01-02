@@ -163,12 +163,14 @@ try {
   assert.equal(calls.at(-1).method, 'GET');
   await closeEditor();
   const before = runs.length;
-  page.once('dialog', dialog => dialog.dismiss());
   await runButton.click();
+  const deliveryConfirmation=page.getByRole('dialog',{name:'確認操作',exact:true});
+  await deliveryConfirmation.getByRole('button',{name:'取消',exact:true}).click();
   assert.equal(runs.length, before);
   assert.equal(calls.filter(call => call.method === 'POST').length, 0);
-  page.once('dialog', dialog => dialog.accept());
-  const discord = await execute();
+  const delivery=execute();
+  await deliveryConfirmation.getByRole('button',{name:'確定',exact:true}).click();
+  const discord = await delivery;
   assert.equal(discord.confirmed, true);
   assert.equal(calls.filter(call => call.method === 'POST').length, 1);
   assert.deepEqual(JSON.parse(calls.at(-1).body).allowed_mentions, { parse: [] });

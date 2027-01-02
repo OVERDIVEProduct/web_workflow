@@ -1,3 +1,5 @@
+import type {DemoConfirmation} from '../demo/useDemoConfirmation';
+import {createConfirmedNavigation} from '../confirmLinkNavigation';
 import { metadataChanged } from "../api/metadataEvents";
 import { usePreferences } from '../../preferences/preferences';
 import { t } from '../../preferences/translations';
@@ -243,6 +245,7 @@ type CollaborationConnectionStatus = "connecting" | "connected" | "disconnected"
 export function useCollaborativeWorkflow(
   workflowId: string,
   initial: Graph,
+  confirmNavigation: DemoConfirmation,
   onRemoteGraph: (graph: Graph) => void,
   enabled = true,
   templateTest = false,
@@ -417,14 +420,14 @@ export function useCollaborativeWorkflow(
     const warnBeforeUnload = (event: BeforeUnloadEvent) => {
       if (tracker?.dirty) { event.preventDefault(); event.returnValue = ""; }
     };
+    const navigation = new AbortController();
+    const confirmLink = createConfirmedNavigation(signal => confirmNavigation(t(languageRef.current, 'collaborativeBoardLeaveConfirm'), signal), navigation.signal);
     const guardNavigation = (event: MouseEvent) => {
       if (!tracker?.dirty || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
       const anchor = event.target instanceof Element ? event.target.closest<HTMLAnchorElement>("a[href]") : null;
       if (!anchor || anchor.target && anchor.target !== "_self" || anchor.hasAttribute("download")) return;
       const target = new URL(anchor.href, window.location.href);
-      if (target.origin === window.location.origin && target.pathname !== window.location.pathname && !window.confirm("目前仍有未確認的修改。離開可能遺失資料，請先下載備份。確定離開？")) {
-        event.preventDefault(); event.stopPropagation();
-      }
+      if (target.origin === window.location.origin && target.pathname !== window.location.pathname) confirmLink(event, anchor);
     };
     if (tracker) {
       window.addEventListener("beforeunload", warnBeforeUnload);
@@ -739,6 +742,7 @@ export function useCollaborativeWorkflow(
       report("provider.destroyed");
       window.removeEventListener("online",network); window.removeEventListener("offline",network);
       document.removeEventListener("visibilitychange",visibility);
+      navigation.abort();
       disposed = true; clearConfirmationTimers(); retry.dispose();
       window.removeEventListener("beforeunload", warnBeforeUnload);
       document.removeEventListener("click", guardNavigation, true);
@@ -757,7 +761,7 @@ export function useCollaborativeWorkflow(
       templateSettings?.unobserve(updateTemplateOrigin);
       doc.destroy();
     };
-  }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.token, viewerProjection]);
+  }, [active, templateTest, templatesEnabled, workflowId, localOnly, serverBoard, demoRoom?.id, demoRoom?.token, viewerProjection, confirmNavigation]);
 
   useEffect(() => {
     if (!demoRoom?.nickname) return;
