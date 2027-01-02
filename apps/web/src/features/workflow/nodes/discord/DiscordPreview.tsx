@@ -1,9 +1,10 @@
 import { useMemo } from "react";
 import { Image } from "lucide-react";
-import { buildDiscordMessages, getDiscordMentionMode, isDiscordBroadcast, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
+import { buildDiscordMessages, getDiscordMentionMode, includeDiscordAudience, isDiscordBroadcast, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
 import { validViewerItems } from "../../components/data-viewer/dataViewerUtils";
+import { useDemoInputs } from "../../demo/DemoPrivateFields";
 import { discordErrorKey } from "./discordErrors";
 
 type Props = {
@@ -14,7 +15,7 @@ type Props = {
   direct: boolean;
 };
 
-function renderPreview({ config, input, mockText, direct }: Omit<Props, "mentions">) {
+function renderPreview({ config, input, mockText, direct }: Omit<Props, "mentions">, allowSplit: boolean) {
   if (mockText !== undefined) {
     try { input = JSON.parse(mockText); }
     catch { return { hint: "invalidStepInput" } as const; }
@@ -22,7 +23,7 @@ function renderPreview({ config, input, mockText, direct }: Omit<Props, "mention
   if (!validViewerItems(input)) return { hint: mockText !== undefined ? "invalidStepInput" : "discordNoInput" } as const;
   if (!input.length) return { hint: "discordNoItems" } as const;
   try {
-    return { count: input.length, messages: buildDiscordMessages(config, input) };
+    return { count: input.length, messages: buildDiscordMessages(config, input, { allowSplit }) };
   } catch (error) {
     return { hint: (error instanceof Error && discordErrorKey(error.message)) || "discordInvalidConfig" } as const;
   }
@@ -30,7 +31,9 @@ function renderPreview({ config, input, mockText, direct }: Omit<Props, "mention
 
 export default function DiscordPreview({ config, input, mockText, direct, mentions }: Props) {
   const { language } = usePreferences();
-  const preview = useMemo(() => renderPreview({ config, input, mockText, direct }), [config, input, mockText, direct]);
+  const allowSplit = !useDemoInputs();
+  const preview = useMemo(() => renderPreview({ config, input, mockText, direct }, allowSplit),
+    [config, input, mockText, direct, allowSplit]);
   const mode = getDiscordMentionMode(config);
   // A saved contact called "here" or "everyone" still only mentions one person.
   const tags = isDiscordBroadcast(mode) ? [mode] : mode === "members"
@@ -47,7 +50,7 @@ export default function DiscordPreview({ config, input, mockText, direct, mentio
               <img src="/images/brand/LOGO-OD.svg" width={32} height={32} alt="" />
               <div>
                 <strong>OVERDRIVE</strong><small>{t(language, "discordApp")}</small>
-                {!!tags.length && <div className="discord-mentions">
+                {!!tags.length && includeDiscordAudience(config, index) && <div className="discord-mentions">
                   {tags.map(name => <span key={name}>@{name}</span>)}
                 </div>}
                 {embed ? <div className="discord-card" style={{ borderLeftColor: config.color }}>

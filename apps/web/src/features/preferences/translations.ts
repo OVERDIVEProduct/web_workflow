@@ -1566,9 +1566,9 @@ export const translations = {
       "請使用 {{$json.欄位名稱}} 插入資料，僅支援目前輸入的欄位。",
     discordInvalidImage: "圖片須使用公開的 HTTPS 圖片網址。",
     discordInvalidColor: "請選擇有效的卡片顏色。",
-    discordMessageTooLong: "訊息過長。請縮短內容或先用 Limit 限制輸入筆數。",
+    discordMessageTooLong: "訊息過長。請縮短標題或單筆內容，必要時可用 Limit 減少輸入筆數。",
     discordMessageRequired: "請輸入訊息內容。",
-    discordItemLimit: "每次執行最多傳送 5 則訊息。請合併訊息或減少輸入筆數。",
+    discordItemLimit: "整個流程每次執行最多傳送 5 則 Discord 訊息。請合併訊息、縮短內容或減少輸入筆數。",
     discordMissingField: "找不到對應的輸入欄位。請核對欄位名稱及輸入資料。",
     discordWebhookNotAllowed:
       "請勿在訊息或圖片中放入機密資料。Webhook 網址只能貼在「新增連線」中。",
@@ -1610,8 +1610,8 @@ export const translations = {
       "每次傳送都會標記 @everyone，可能通知所有能查看這個頻道的成員。",
     discordHereWarning:
       "每次傳送都會標記 @here，可能通知所有能查看這個頻道的在線成員。",
-    discordConfirmAudience: "資料將合併為一則訊息。確定要選擇這個通知對象嗎？",
-    discordCombineRequired: "通知所有成員或在線成員時，資料會合併為一則訊息。",
+    discordConfirmAudience: "資料會合併傳送，超長時自動分批，只有第一則會標記成員。確定選擇這個通知對象嗎？",
+    discordCombineRequired: "通知所有成員或在線成員時，會強制合併訊息，只在第一則標記成員。",
     discordMembers: "已儲存的成員",
     discordSelectAll: "全選",
     discordMemberHelp:
@@ -1678,6 +1678,7 @@ export const translations = {
     discordDirectOnly: "請選擇實際輸入或直接連入的上游輸出。",
     discordInsertField: "插入所選欄位",
     discordCombine: "合併為一則訊息",
+    discordCombineBatches: "合併訊息，超長時自動分批",
     discordSeparate: "每筆資料會各自傳送，每次執行最多 5 則。",
     discordAdvanced: "進階設定",
     discordImage: "圖片網址",
@@ -3940,10 +3941,10 @@ export const translations = {
     discordInvalidImage: "Use a public HTTPS URL for the image.",
     discordInvalidColor: "Select a valid card color.",
     discordMessageTooLong:
-      "Message too long. Shorten the content or add a Limit node to reduce the number of items.",
+      "The message is too long. Shorten the title or individual items, or use a Limit node to reduce the item count.",
     discordMessageRequired: "Enter a message.",
     discordItemLimit:
-      "Each run can send up to 5 messages. Combine messages or reduce the number of items.",
+      "Each workflow run can send up to 5 Discord messages. Combine messages, shorten the content or reduce the item count.",
     discordMissingField:
       "Input field not found. Check the field name and input data.",
     discordWebhookNotAllowed:
@@ -3992,9 +3993,9 @@ export const translations = {
     discordHereWarning:
       "Each message will mention @here and may notify anyone online who can view this channel.",
     discordConfirmAudience:
-      "All items will be combined into one message. Use this audience?",
+      "Long messages will be split automatically. Only the first message will mention this audience. Continue?",
     discordCombineRequired:
-      "Messages to everyone or online members always combine all items into one message.",
+      "Messages to everyone or online members are always combined. Only the first message mentions them.",
     discordMembers: "Saved members",
     discordSelectAll: "Select all",
     discordMemberHelp:
@@ -4065,6 +4066,7 @@ export const translations = {
       "Select the actual input or the output of a directly connected node.",
     discordInsertField: "Insert selected field",
     discordCombine: "Combine into one message",
+    discordCombineBatches: "Combine items and split long messages automatically",
     discordSeparate: "Each item sends a separate message, up to 5 per run.",
     discordAdvanced: "Advanced settings",
     discordImage: "Image URL",
@@ -4075,7 +4077,7 @@ export const translations = {
     discordTime: "Show time",
     discordPreview: "Message preview",
     discordPreviewNote:
-      "Previewing sends nothing. A message goes to Discord when you confirm a test send or the workflow reaches this node.",
+      "Previewing sends nothing. Messages go to Discord when you confirm a test send or the workflow reaches this node.",
     discordNoInput:
       "Run the upstream node or enable test input to preview field values.",
     discordNoItems: "No items to send. No messages will be sent.",

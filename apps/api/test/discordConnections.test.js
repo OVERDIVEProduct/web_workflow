@@ -11,6 +11,7 @@ import { splitReactFlowBoardGraph } from '../src/boardModules/reactFlowBoardGrap
 import { exportBoardTransfer, parseBoardTransfer } from '../src/boardModules/boardTransfer.js';
 import { boardModuleRegistry } from '../src/boardModules/moduleRegistry.js';
 import { requiresWriteConfirmation, writeConfirmation } from '../src/boardModules/executionSnapshot.js';
+import { runNodeStep, runWorkflow } from '../../worker/src/engine.js';
 
 const board = 'board-' + randomUUID();
 const origin = 'http://localhost:5173';
@@ -207,6 +208,62 @@ test('only saved users of the executing account and selected connection may be m
   await assert.rejects(send(id, forged, undefined, memberIds), /DISCORD_MEMBER_NOT_FOUND/);
   await assert.rejects(service.verifyActivation(pool, alice.id, [saved]), /DISCORD_MEMBER_NOT_FOUND/);
   assert.equal(out.filter(r => r.method === 'POST').length, 2);
+});
+
+test('107 ranked YouBike stations arrive once and in order at the simulated Discord webhook', async t => {
+  const { call, service, out } = await fixture(t);
+  const id = (await call({ action: 'create', name: 'YouBike', url })).data.connection.id;
+  const input = Array.from({ length: 107 }, (_, i) => ({ json: {
+    站點: 'YouBike2.0_測試公園自行車站' + String(i + 1).padStart(3, '0'), 行政區: '大安區', 可借車輛: 10, 可還車位: 15,
+  } }));
+  const expected = input.map(({ json }, i) =>
+    (['🥇', '🥈', '🥉'][i] ?? (i + 1) + '.') + ' ' + json.站點 + '　可借 10 輛，空位 15 個');
+  for (const [format, sizes] of [['embed', [95, 12]], ['text', [45, 45, 17]]]) {
+    const before = out.length;
+    const step = node(id);
+    step.data.config = { connectionId: id, format };
+    const result = await runNodeStep(step, input, { sendDiscord: service.sender(alice, board, async () => true) });
+    assert.equal(result.status, 'success', result.error);
+    assert.deepEqual(result.outputItemsByPort.main, [{ json: { sent: sizes.length, items: 107 } }]);
+    const batches = out.slice(before).map(({ method, payload }) => {
+      assert.equal(method, 'POST');
+      assert.deepEqual(payload.allowed_mentions, { parse: [] });
+      if (format === 'embed') {
+        const [embed] = payload.embeds;
+        assert.ok(embed.description.length <= 4096);
+        assert.equal(embed.title, '大安區 YouBike 即時排行');
+        assert.ok(embed.timestamp);
+        return embed.description.split('\n');
+      }
+      assert.ok(payload.content.length <= 2000);
+      const lines = payload.content.split('\n');
+      assert.equal(lines.shift(), '大安區 YouBike 即時排行');
+      assert.match(lines.pop(), /^<t:\d+:t>$/);
+      return lines;
+    });
+    assert.deepEqual(batches.map(rows => rows.length), sizes);
+    assert.deepEqual(batches.flat(), expected);
+  }
+});
+
+test('a split workflow notification broadcasts only once through a saved connection', async t => {
+  const { call, service, out } = await fixture(t);
+  const id = (await call({ action: 'create', name: 'alerts', url })).data.connection.id;
+  const rows = ['a', 'b'].map(letter => ({ line: letter.repeat(1500) + ' @everyone' }));
+  const start = { id: 'trigger-1', type: 'manualTrigger', data: { config: { initialItems: rows } } };
+  const notify = node(id);
+  notify.data.config = { connectionId: id, format: 'text', mentionMode: 'here',
+    title: '', content: '{{$json.line}}', showRank: false, showTime: false };
+  const graph = { id: 'alerts', nodes: [start, notify],
+    edges: [{ id: 'to-discord', source: start.id, sourceHandle: 'main', target: notify.id }] };
+  const sendDiscord = service.sender(alice, board, async () => true, { confirmBroadcast: 'here' });
+  const run = await runWorkflow(graph, { sendDiscord });
+  assert.equal(run.status, 'success', run.error);
+  const posts = out.filter(r => r.method === 'POST').map(r => r.payload);
+  assert.deepEqual(posts, [
+    { content: '@here\n' + rows[0].line.replace('@', '＠'), allowed_mentions: { parse: ['everyone'] } },
+    { content: rows[1].line.replace('@', '＠'), allowed_mentions: { parse: [] } },
+  ]);
 });
 
 test('only the confirmed broadcast token is allowed and webhook aliases share a single delivery', async t => {
