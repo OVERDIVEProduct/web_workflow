@@ -169,6 +169,82 @@ test('recipient references come only from fixed node settings and never enter th
   assert.equal(invalid.error, 'DISCORD_MEMBER_NOT_FOUND');
 });
 
+test('combined messages use every available character without splitting an item or resetting its heading', () => {
+  const config = { title: '{{$json.站點}}', content: '{{$json.line}}', showRank: false, showTime: true };
+  for (const format of ['text', 'embed']) {
+    const time = '<t:1767229200:t>';
+    const size = format === 'text' ? 2000 - ('甲\n\n' + time).length : 4096;
+    const lines = ['x'.repeat(size - 3), '🚲', '多行\n內容'];
+    const rows = lines.map((line, i) => ({ json: { 站點: i ? '乙' : '甲', line } }));
+    const messages = buildDiscordMessages({ ...config, format }, rows, { now });
+    const bodies = [lines[0] + '\n🚲', lines[2]];
+    if (format === 'text') {
+      assert.deepEqual(messages.map(m => m.content), bodies.map(body => '甲\n' + body + '\n' + time));
+    } else {
+      assert.deepEqual(messages.map(m => m.embeds[0]), bodies.map(description =>
+        ({ title: '甲', description, color: 0xEDE186, timestamp: now.toISOString() })));
+    }
+  }
+});
+
+const batchSender = send => Object.assign(send, { supportsBatching: true });
+
+test('only the first combined message reserves and requests mentions, including legacy configurations', async () => {
+  for (const [audience, mode, prefix] of [
+    [{ memberIds: [connectionId] }, 'members', 24],
+    [{ mentionMode: 'here', combine: false }, 'here', 6],
+    [{ mentionMode: 'everyone' }, 'everyone', 10],
+  ]) {
+    const config = { ...audience, format: 'text', title: '', content: '{{$json.line}}', showRank: false, showTime: false };
+    const rows = [2000 - prefix, 2000].map(size => ({ json: { line: 'x'.repeat(size) } }));
+    const calls = [];
+    const step = await runNodeStep(discord(config), rows, { sendDiscord: batchSender(async (...args) => calls.push(args)) });
+    assert.equal(step.status, 'success', step.error);
+    assert.deepEqual(calls.map(([, message, , ids, mode]) => [message.content.length, ids, mode]),
+      [[2000 - prefix, audience.memberIds ?? [], mode], [2000, [], 'none']]);
+  }
+});
+
+test('validate all batches before sending and stop at the first ambiguous transport failure', async () => {
+  const node = discord({ format: 'text', title: '', content: '{{$json.line}}', showRank: false, showTime: false });
+  const rows = Array.from({ length: 5 }, () => ({ json: { line: 'x'.repeat(1100) } }));
+  let sent = 0;
+  const options = { sendDiscord: batchSender(async () => { sent++; }) };
+  for (const [last, code] of [
+    [{ line: 'x'.repeat(2001) }, 'DISCORD_MESSAGE_TOO_LONG'],
+    [{}, 'DISCORD_MISSING_FIELD'],
+    [{ line: 'https://example.com/api/webhooks/invalid' }, 'DISCORD_UNSAFE_CONTENT'],
+  ]) {
+    const result = await runNodeStep(node, [...rows.slice(0, 3), { json: last }], options);
+    assert.equal(result.error, code);
+  }
+  assert.equal((await runNodeStep(node, [...rows, rows[0]], options)).error, 'DISCORD_ITEM_LIMIT');
+  const restricted = await runNodeStep(node, rows, { sendDiscord: async () => { sent++; } });
+  assert.equal(restricted.error, 'DISCORD_MESSAGE_TOO_LONG');
+  assert.equal(sent, 0);
+  const partial = await runNodeStep(node, rows, { sendDiscord: batchSender(async () => {
+    if (++sent === 2) throw Error('private detail');
+  }) });
+  assert.equal(partial.error, 'DISCORD_PARTIAL_SEND');
+  assert.equal(sent, 2);
+  const success = await runNodeStep(node, rows, options);
+  assert.deepEqual(success.outputItemsByPort.main, [{ json: { sent: 5, items: 5 } }]);
+});
+
+test('a second split digest must fit entirely within the remaining workflow budget', async () => {
+  const input = Array.from({ length: 3 }, () => ({ json: { line: 'x'.repeat(1100) } }));
+  const config = { format: 'text', content: '{{$json.line}}' };
+  const graph = { id: 'split', nodes: [trigger(input), discord(config), discord(config, 'second')],
+    edges: [edge('trigger-1', 'notify'), edge('trigger-1', 'second')] };
+  let sent = 0;
+  const run = await runWorkflow(graph, { sendDiscord: batchSender(async () => { sent++; }) });
+  assert.equal(run.error, 'DISCORD_ITEM_LIMIT');
+  assert.equal(sent, 3);
+  const restricted = await runWorkflow(graph, { sendDiscord: async () => { sent++; } });
+  assert.equal(restricted.error, 'DISCORD_MESSAGE_TOO_LONG');
+  assert.equal(sent, 3);
+});
+
 test('batch validation includes mention prefix space before sending any rows', async () => {
   const node = discord({ memberIds: [connectionId], combine: false, format: 'text',
     title: '', content: '{{$json.line}}', showRank: false, showTime: false });

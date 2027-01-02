@@ -165,7 +165,7 @@ export function createDiscordConnections({ pool, acl, origins, json, vault = cre
     // across two destinations if the owner replaces the URL mid-run.
     const destinations = new Map();
     const broadcastHooks = new Set();
-    return async (id, payload, signal, memberIds = [], mentionMode) => {
+    const send = async (id, payload, signal, memberIds = [], mentionMode) => {
       if (!validDiscordAudience({ memberIds, mentionMode })) reject('DISCORD_MEMBER_NOT_FOUND');
       const broadcast = isDiscordBroadcast(mentionMode);
       if (broadcast && confirmBroadcast !== mentionMode && confirmBroadcast !== 'both') reject('DISCORD_FORBIDDEN', 403);
@@ -203,6 +203,8 @@ export function createDiscordConnections({ pool, acl, origins, json, vault = cre
         reject('DISCORD_UNAVAILABLE', 503);
       }
     };
+    // Each message is authorized separately against the saved connection.
+    return Object.assign(send, { supportsBatching: true });
   }
   return { handle, sender, verifyActivation };
 }

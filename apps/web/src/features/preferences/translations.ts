@@ -459,7 +459,7 @@ export const translations = {
     demoHowToSave: "點選左上角的白板名稱，可開新範例、建立空白白板、切換或複製草稿。草稿只存在這個瀏覽器。可匯出 JSON 備份，或登入後另存至帳號。",
     demoHowToShare: "按「分享」建立獨立的協作房間。選擇檢視或編輯權限後再複製連結。每間最多 12 人，兩小時後到期。房間內的修改不會同步回原草稿。",
     demoIntegrations: "串接外部服務",
-    demoHowToTest: "請將金鑰與 Discord Webhook 網址放在私人欄位。確認後才會實際送出一則 Discord 通知。可手動模擬 Webhook，房主也能開啟臨時接收網址。自動觸發不支援外送請求，排程需使用正式白板。",
+    demoHowToTest: "請將金鑰與 Discord Webhook 網址放在私人欄位。確認後才會送出 Discord 通知，內容過長會自動分批，每次執行最多 5 則。可手動模擬 Webhook，房主也能開啟臨時接收網址。自動觸發不支援外送請求，排程需使用正式白板。",
     demoHost: "房主",
     demoLocalBoards: "本機白板",
     demoHosted: "我建立的房間",
@@ -1566,9 +1566,9 @@ export const translations = {
       "請使用 {{$json.欄位名稱}} 插入資料，僅支援目前輸入的欄位。",
     discordInvalidImage: "圖片須使用公開的 HTTPS 圖片網址。",
     discordInvalidColor: "請選擇有效的卡片顏色。",
-    discordMessageTooLong: "訊息過長。請縮短內容或先用 Limit 限制輸入筆數。",
+    discordMessageTooLong: "訊息過長。請縮短標題或單筆內容，必要時可用 Limit 減少輸入筆數。",
     discordMessageRequired: "請輸入訊息內容。",
-    discordItemLimit: "每次執行最多傳送 5 則訊息。請合併訊息或減少輸入筆數。",
+    discordItemLimit: "整個流程每次執行最多傳送 5 則 Discord 訊息。請合併訊息、縮短內容或減少輸入筆數。",
     discordMissingField: "找不到對應的輸入欄位。請核對欄位名稱及輸入資料。",
     discordWebhookNotAllowed:
       "請勿在訊息或圖片中放入機密資料。Webhook 網址只能貼在「新增連線」中。",
@@ -1610,8 +1610,8 @@ export const translations = {
       "每次傳送都會標記 @everyone，可能通知所有能查看這個頻道的成員。",
     discordHereWarning:
       "每次傳送都會標記 @here，可能通知所有能查看這個頻道的在線成員。",
-    discordConfirmAudience: "資料將合併為一則訊息。確定要選擇這個通知對象嗎？",
-    discordCombineRequired: "通知所有成員或在線成員時，資料會合併為一則訊息。",
+    discordConfirmAudience: "資料會合併傳送，超長時自動分批，只有第一則會標記成員。確定選擇這個通知對象嗎？",
+    discordCombineRequired: "通知所有成員或在線成員時，會強制合併訊息，只在第一則標記成員。",
     discordMembers: "已儲存的成員",
     discordSelectAll: "全選",
     discordMemberHelp:
@@ -1677,7 +1677,7 @@ export const translations = {
     discordDragHint: "從左側拖曳欄位到標題或內容。每筆輸入會產生一行內容。",
     discordDirectOnly: "請選擇實際輸入或直接連入的上游輸出。",
     discordInsertField: "插入所選欄位",
-    discordCombine: "合併為一則訊息",
+    discordCombine: "合併訊息，超長時自動分批",
     discordSeparate: "每筆資料會各自傳送，每次執行最多 5 則。",
     discordAdvanced: "進階設定",
     discordImage: "圖片網址",
@@ -1839,9 +1839,10 @@ export const translations = {
     demoResponse: "此 API 回應無法使用。請確認它回傳 JSON 或純文字。",
     demoNetwork: "無法取得外部資料。請檢查網址或稍後重試。",
     demoSize: "資料量超過體驗版限制，請縮小輸入或回應。",
-    demoConfirm: "即將透過你的 Discord Webhook 實際傳送一則訊息，可能包含上游資料。請確認流程及頻道可信，確定傳送嗎？",
+    demoConfirm: "即將透過你的 Discord Webhook 傳送訊息，可能包含上游資料。內容過長會自動分批，最多傳送 5 則。請確認流程及頻道可信，確定傳送嗎？",
     demoDiscordUrl: "請在 Discord 節點的私人欄位輸入有效的 Webhook URL。",
-    demoDiscordLimit: "體驗版僅允許一個 Discord 節點。請合併為一則訊息並停用提及。",
+    demoDiscordLimit: "體驗版限用一個 Discord 節點，須合併訊息並停用提及。每次執行最多 5 則，測試連線和傳送合計每分鐘最多 5 次。",
+    demoDiscordQuota: "體驗版的 Discord 額度不足，本次未送出訊息。測試連線和傳送合計每分鐘最多 5 次，請稍後再試。",
     demoHookInvalid: "請選擇有效的 Webhook 觸發器。房間的自動執行不支援 HTTP Request、Discord 或排程。",
     demoPrivateResult: "此流程包含私人資料，無法分享結果。請改用一般執行。",
     demoNoAccess: "目前沒有操作權限，請向房主確認。",
@@ -2800,7 +2801,7 @@ export const translations = {
     demoHowToSave: "Select the board name to open a fresh example, create a blank board, or switch or copy drafts. Drafts stay in this browser. Export a JSON backup or sign in to save a copy to your account.",
     demoHowToShare: "Select Share to create an independent room. Choose viewer or editor access before copying a link. Each room holds up to 12 people and lasts two hours. Room edits stay separate from the original draft.",
     demoIntegrations: "Connect services",
-    demoHowToTest: "Use private fields for keys and Discord webhook URLs. Sending one real Discord message requires confirmation. Simulate a webhook manually or let the host enable a temporary endpoint. Automatic room runs cannot send outbound requests. Use a saved account board for schedules.",
+    demoHowToTest: "Use private fields for keys and Discord webhook URLs. After you confirm, long Discord notifications split automatically into up to 5 messages per run. Simulate a webhook manually or let the host enable a temporary endpoint. Automatic room runs cannot send outbound requests. Use a saved account board for schedules.",
     demoHost: "Host",
     demoLocalBoards: "Local boards",
     demoHosted: "Rooms I host",
@@ -3940,10 +3941,10 @@ export const translations = {
     discordInvalidImage: "Use a public HTTPS URL for the image.",
     discordInvalidColor: "Select a valid card color.",
     discordMessageTooLong:
-      "Message too long. Shorten the content or add a Limit node to reduce the number of items.",
+      "The message is too long. Shorten the title or individual items, or use a Limit node to reduce the item count.",
     discordMessageRequired: "Enter a message.",
     discordItemLimit:
-      "Each run can send up to 5 messages. Combine messages or reduce the number of items.",
+      "Each workflow run can send up to 5 Discord messages. Combine messages, shorten the content or reduce the item count.",
     discordMissingField:
       "Input field not found. Check the field name and input data.",
     discordWebhookNotAllowed:
@@ -3992,9 +3993,9 @@ export const translations = {
     discordHereWarning:
       "Each message will mention @here and may notify anyone online who can view this channel.",
     discordConfirmAudience:
-      "All items will be combined into one message. Use this audience?",
+      "Long messages will be split automatically. Only the first message will mention this audience. Continue?",
     discordCombineRequired:
-      "Messages to everyone or online members always combine all items into one message.",
+      "Messages to everyone or online members are always combined. Only the first message mentions them.",
     discordMembers: "Saved members",
     discordSelectAll: "Select all",
     discordMemberHelp:
@@ -4064,7 +4065,7 @@ export const translations = {
     discordDirectOnly:
       "Select the actual input or the output of a directly connected node.",
     discordInsertField: "Insert selected field",
-    discordCombine: "Combine into one message",
+    discordCombine: "Combine items and split long messages automatically",
     discordSeparate: "Each item sends a separate message, up to 5 per run.",
     discordAdvanced: "Advanced settings",
     discordImage: "Image URL",
@@ -4075,7 +4076,7 @@ export const translations = {
     discordTime: "Show time",
     discordPreview: "Message preview",
     discordPreviewNote:
-      "Previewing sends nothing. A message goes to Discord when you confirm a test send or the workflow reaches this node.",
+      "Previewing sends nothing. Messages go to Discord when you confirm a test send or the workflow reaches this node.",
     discordNoInput:
       "Run the upstream node or enable test input to preview field values.",
     discordNoItems: "No items to send. No messages will be sent.",
@@ -4248,9 +4249,10 @@ export const translations = {
     demoResponse: "Cannot use this response. Check that the API returns JSON or plain text.",
     demoNetwork: "Could not retrieve external data. Check the URL or retry later.",
     demoSize: "Reduce the input or response size to fit the demo limits.",
-    demoConfirm: "Send a real message using your Discord webhook? It may include upstream data. Confirm that you trust this workflow and channel.",
+    demoConfirm: "Send messages using your Discord webhook? They may include upstream data. Long notifications split automatically into up to 5 messages. Confirm that you trust this workflow and channel.",
     demoDiscordUrl: "Enter a valid webhook URL in the private field of the Discord node.",
-    demoDiscordLimit: "Use one Discord node, combine into one message and turn off mentions.",
+    demoDiscordLimit: "Use one Discord node with combined messages and no mentions. The demo allows up to 5 messages per run and 5 connection tests and messages combined per minute.",
+    demoDiscordQuota: "No messages sent. The demo allows 5 Discord connection tests and messages combined per minute. Please try again later.",
     demoHookInvalid: "Choose a valid webhook trigger. Automatic room runs cannot include HTTP Request, Discord or schedules.",
     demoPrivateResult: "This workflow contains private data. Run it without sharing results.",
     demoNoAccess: "You do not have permission. Check with the room owner.",

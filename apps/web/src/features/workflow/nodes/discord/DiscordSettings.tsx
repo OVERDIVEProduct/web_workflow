@@ -115,7 +115,7 @@ export default function DiscordSettings({ apiBase, boardId, readOnly, config, on
           {mapping?.selected && <button type="button" className="discord-add"
             onClick={() => insert("content", mapping.selected)}>{t(language, "discordInsertField")}</button>}
         </div>
-        <textarea className="nce-field-control" id="discord-content" ref={content} value={config.content}
+        <textarea className="nce-field-control" id="discord-content" ref={content} value={config.content} readOnly={readOnly}
           placeholder={t(language, "discordContentHint")} maxLength={4096} spellCheck={false}
           onChange={event => update("content", event.target.value)}
           onDragOver={mapping?.over} onDrop={event => insert("content", mapping?.drop(event))} />

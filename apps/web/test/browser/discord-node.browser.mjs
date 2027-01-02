@@ -114,7 +114,7 @@ try {
   const input = page.getByLabel("內容", { exact: true });
   const connection = page.getByLabel("傳送至", { exact: true });
   const mode = page.locator("#discord-mention-mode");
-  const combine = page.getByRole("checkbox", { name: "合併為一則訊息", exact: true });
+  const combine = page.getByRole("checkbox", { name: "合併訊息，超長時自動分批", exact: true });
   await page.goto(base);
   const templates = page.locator("#discord-template");
   await expect(templates.locator("option")).toHaveCount(7);
@@ -135,7 +135,7 @@ try {
   await expect(preview).toContainText("和平站");
   await expect(preview.locator("article")).toHaveCount(1);
   await expect(preview).toContainText("預覽不會傳送訊息");
-  await page.getByText("合併為一則訊息").click();
+  await combine.uncheck();
   await expect(preview.locator("article")).toHaveCount(2);
   await button("純文字").click();
   await expect(preview.locator(".discord-card")).toHaveCount(0);
@@ -151,7 +151,7 @@ try {
   await expect(input).not.toHaveValue(fakeUrl);
   await expect(page.getByRole("alert")).toContainText("Webhook");
   await input.fill("站名 ");
-  await page.locator(".nce-input").getByRole("button", { name: "Table", exact: true }).click();
+  await page.locator(".nce-input").getByRole("button", { name: "表格", exact: true }).click();
   await button("選取欄位 站點").first().dragTo(input);
   assert.match(await input.inputValue(), /\$json/);
   await expect(preview).toContainText("大安站");
@@ -305,7 +305,7 @@ try {
   assert.deepEqual(await page.evaluate(() => window.saved.memberIds), memberIds.slice(0, 2));
   const stored = await page.evaluate(() => JSON.stringify([window.saved, localStorage, sessionStorage]));
   for (const privateValue of [replacement, ...userIds, "小明", "小華"]) assert.ok(!stored.includes(privateValue));
-  await page.getByText("合併為一則訊息").click();
+  await combine.uncheck();
   await button("純文字").click();
   await expect(preview.locator("article").filter({ hasText: "@小華" })).toHaveCount(2);
   await button("編輯 小明").click();
@@ -358,8 +358,33 @@ try {
   await page.goto(base + "?connection=" + id + "&mentionMode=here");
   await expect(mode).toHaveValue("here");
   await expect(preview.locator(".discord-mentions")).toHaveText("@here");
+
+  // Preview every station in order, with one mention across all batches.
+  const stations = Array.from({ length: 107 }, (_, index) =>
+    "YouBike2.0_臺北市大安區和平東路測試站" + String(index + 1).padStart(3, "0"));
+  const rows = stations.map(站點 => ({ json: { 站點, 可借車輛: 12, 可還車位: 7 } }));
+  const beforePreview = actions.length;
+  await page.getByText("使用測試輸入", { exact: false }).click();
+  await page.getByLabel("測試輸入 JSON").fill(JSON.stringify(rows));
+  const checkBatches = async (count, mention) => {
+    const articles = preview.locator("article");
+    await expect(preview).toContainText(`107 筆資料 · ${count} 則訊息`);
+    await expect(articles).toHaveCount(count);
+    await expect(preview.locator(".discord-mentions")).toHaveCount(1);
+    await expect(articles.first().locator(".discord-mentions")).toHaveText(mention);
+    const texts = await articles.allTextContents();
+    assert.deepEqual(texts.flatMap(text => text.match(/YouBike2\.0_臺北市大安區和平東路測試站\d{3}/g) ?? []), stations);
+    assert.equal(await page.evaluate(() => window.received), undefined);
+    assert.equal(actions.length, beforePreview);
+  };
+  await checkBatches(2, "@here");
+  await button("純文字").click();
+  await checkBatches(3, "@here");
   await mode.selectOption("none");
   await expect(preview.locator(".discord-mentions")).toHaveCount(0);
+  await mode.selectOption("members");
+  await member("小敏").check();
+  await checkBatches(3, "@小敏");
 
   // Saved before mentionMode was added.
   await page.goto(base + "?connection=" + id + "&member=" + memberIds[2]);

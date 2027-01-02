@@ -43,6 +43,12 @@ export function isDiscordBroadcast(mode) {
   return mode === 'everyone' || mode === 'here';
 }
 
+// A split digest mentions its audience once. Explicit per-item sends keep
+// their audience on every message, except broadcasts which always combine.
+export function includeDiscordAudience(config, index) {
+  return index === 0 || (config.combine === false && !isDiscordBroadcast(getDiscordMentionMode(config)));
+}
+
 // Discord authorizes @here and @everyone together. Neutralize both tokens
 // after rendering so even a token assembled from multiple fields is inert.
 export function neutralizeDiscordBroadcast(text) {
@@ -126,31 +132,31 @@ export function validateDiscordConfig(config) {
 
 // Validate the entire batch before the first irreversible send. Limits:
 // https://docs.discord.com/developers/resources/message#embed-limits
-export function buildDiscordMessages(config, items, { now = new Date() } = {}) {
+export function buildDiscordMessages(config, items, { now = new Date(), allowSplit = true } = {}) {
   if (!items.length) return [];
   const { settings, title, content } = prepare(config);
   const broadcast = isDiscordBroadcast(settings.mentionMode);
   const render = broadcast ? neutralizeDiscordBroadcast : text => text;
   if (!settings.combine && items.length > MAX_DISCORD_MESSAGES) throw Error('DISCORD_ITEM_LIMIT');
   const messages = [];
+  const plain = settings.format === 'text';
+  const time = plain && settings.showTime ? '<t:' + Math.floor(now.getTime() / 1000) + ':t>' : '';
+  // The API resolves member IDs. Reserve each longest possible <@...> plus
+  // its separator, but only on messages which will actually notify people.
+  const prefixSize = broadcast ? settings.mentionMode.length + 2 : 24 * settings.memberIds.length;
+  let heading = settings.combine ? render(title(items[0].json)) : '';
   let body = '';
-  for (const [index, item] of items.entries()) {
-    const line = render(content(item.json));
-    if (!line) throw Error('DISCORD_EMPTY_MESSAGE');
-    const rank = settings.showRank ? (['🥇', '🥈', '🥉'][index] ?? (index + 1) + '.') + ' ' : '';
-    body += (body ? '\n' : '') + rank + line;
-    if (body.length > 4096) throw Error('DISCORD_MESSAGE_TOO_LONG');
-    if (settings.combine && index !== items.length - 1) continue;
 
-    const heading = render(title(settings.combine ? items[0].json : item.json));
+  function bodyLimit() {
+    if (!plain) return 4096;
+    return 2000 - (includeDiscordAudience(settings, messages.length) ? prefixSize : 0)
+      - (heading ? heading.length + 1 : 0) - (time ? time.length + 1 : 0);
+  }
+
+  function flush() {
     const payload = { allowed_mentions: { parse: [] } };
-    if (settings.format === 'text') {
-      const time = settings.showTime ? '<t:' + Math.floor(now.getTime() / 1000) + ':t>' : '';
+    if (plain) {
       payload.content = [heading, body, time].filter(Boolean).join('\n');
-      // Only the API may resolve the ID. Reserve space for each <@...> and
-      // separator at maximum ID length so an oversized batch fails before send.
-      const prefixSize = broadcast ? settings.mentionMode.length + 2 : 24 * settings.memberIds.length;
-      checkText(payload.content, 2000 - prefixSize);
     } else {
       const embed = { description: body, color: Number.parseInt(settings.color.slice(1), 16) };
       if (heading) embed.title = heading;
@@ -161,5 +167,23 @@ export function buildDiscordMessages(config, items, { now = new Date() } = {}) {
     messages.push(payload);
     body = '';
   }
+
+  for (const [index, item] of items.entries()) {
+    if (!settings.combine) heading = render(title(item.json));
+    const line = render(content(item.json));
+    if (!line) throw Error('DISCORD_EMPTY_MESSAGE');
+    const rank = settings.showRank ? (['🥇', '🥈', '🥉'][index] ?? (index + 1) + '.') + ' ' : '';
+    const row = rank + line;
+    // Keep each item intact, including any line breaks inside its template.
+    if (body && body.length + 1 + row.length > bodyLimit()) {
+      if (!allowSplit) throw Error('DISCORD_MESSAGE_TOO_LONG');
+      flush();
+    }
+    if (messages.length >= MAX_DISCORD_MESSAGES) throw Error('DISCORD_ITEM_LIMIT');
+    if (row.length > bodyLimit()) throw Error('DISCORD_MESSAGE_TOO_LONG');
+    body += (body ? '\n' : '') + row;
+    if (!settings.combine) flush();
+  }
+  if (body) flush();
   return messages;
 }

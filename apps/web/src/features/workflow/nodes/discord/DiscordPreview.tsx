@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { Image } from "lucide-react";
-import { buildDiscordMessages, getDiscordMentionMode, isDiscordBroadcast, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
+import { buildDiscordMessages, getDiscordMentionMode, includeDiscordAudience, isDiscordBroadcast, type DiscordConfig } from "../../../../../../../packages/shared/src/discordMessage.js";
 import { usePreferences } from "../../../preferences/preferences";
 import { t } from "../../../preferences/translations";
 import { validViewerItems } from "../../components/data-viewer/dataViewerUtils";
@@ -47,7 +47,7 @@ export default function DiscordPreview({ config, input, mockText, direct, mentio
               <img src="/images/brand/LOGO-OD.svg" width={32} height={32} alt="" />
               <div>
                 <strong>OVERDRIVE</strong><small>{t(language, "discordApp")}</small>
-                {!!tags.length && <div className="discord-mentions">
+                {!!tags.length && includeDiscordAudience(config, index) && <div className="discord-mentions">
                   {tags.map(name => <span key={name}>@{name}</span>)}
                 </div>}
                 {embed ? <div className="discord-card" style={{ borderLeftColor: config.color }}>

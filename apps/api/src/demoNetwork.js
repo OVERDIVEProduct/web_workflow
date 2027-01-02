@@ -1,7 +1,7 @@
 import { isIP } from 'node:net';
 import { publicHttpFetch, validatePublicUrl } from '../../worker/src/publicHttp.js';
 import { hasDiscordWebhook, sensitiveHeader, sensitiveKey } from '../../../packages/shared/src/boardTransferUrl.js';
-import { neutralizeDiscordBroadcast } from '../../../packages/shared/src/discordMessage.js';
+import { MAX_DISCORD_MESSAGES, neutralizeDiscordBroadcast } from '../../../packages/shared/src/discordMessage.js';
 import { demoStationsUrl } from '../../../packages/shared/src/demoSample.js';
 
 const webhook = /^https:\/\/discord\.com\/api\/(?:v10\/)?webhooks\/([0-9]{15,22})\/[A-Za-z0-9._-]{32,200}$/;
@@ -161,39 +161,66 @@ export function checkDiscordUrl(url) {
   return id;
 }
 
-export async function sendDemoDiscord(url, { request = publicHttpFetch, signal, ip }, payload) {
-  const id = checkDiscordUrl(url);
+// Reserve both limits synchronously. Another room may start while a POST is in flight.
+function reserveDiscordRequests(id, ip, count) {
   const now = Date.now();
   for (const [key, entry] of discordRequests) if (now >= entry.until) discordRequests.delete(key);
-  for (const key of ['id:' + id, 'ip:' + ip]) {
-    const entry = discordRequests.get(key) ?? { count: 0, until: now + 60_000 };
-    if (++entry.count > 5 || discordRequests.size >= 4096) throw demoError('DEMO_LIMIT', 429);
-    discordRequests.set(key, entry);
+  const keys = ['id:' + id, 'ip:' + ip];
+  const entries = keys.map(key => discordRequests.get(key) ?? { count: 0, until: now + 60_000 });
+  if (discordRequests.size + keys.filter(key => !discordRequests.has(key)).length > 4096 ||
+      entries.some(entry => entry.count + count > 5)) throw demoError('DEMO_DISCORD_QUOTA', 429);
+  entries.forEach((entry, i) => {
+    entry.count += count;
+    discordRequests.set(keys[i], entry);
+  });
+  return entries;
+}
+
+function discordBody(payload) {
+  const message = { allowed_mentions: { parse: [] }, content: payload.content, embeds: payload.embeds };
+  const body = JSON.stringify(message, (_, v) => typeof v === 'string' ? neutralizeDiscordBroadcast(v) : v);
+  if (/<@|@everyone|@here/i.test(body) || hasDiscordWebhook(body)) throw demoError('DEMO_DISCORD_LIMIT');
+  return body;
+}
+
+export async function sendDemoDiscord(url, { request = publicHttpFetch, signal, ip }, messages) {
+  const id = checkDiscordUrl(url);
+  const verify = messages === undefined;
+  if (!verify && (!Array.isArray(messages) || !messages.length || messages.length > MAX_DISCORD_MESSAGES)) {
+    throw demoError('DEMO_DISCORD_LIMIT');
   }
+  // Validate even the last message before spending quota or sending the first.
+  const bodies = verify ? [undefined] : messages.map(discordBody);
   const target = new URL(url);
-  let body;
-  if (payload) {
-    target.searchParams.set('wait', 'true');
-    const message = { allowed_mentions: { parse: [] }, content: payload.content, embeds: payload.embeds };
-    body = JSON.stringify(message, (_, v) => typeof v === 'string' ? neutralizeDiscordBroadcast(v) : v);
-    if (/<@|@everyone|@here/i.test(body) || hasDiscordWebhook(body)) throw demoError('DEMO_DISCORD_LIMIT');
-  }
+  if (!verify) target.searchParams.set('wait', 'true');
+  const reservations = reserveDiscordRequests(id, ip, bodies.length);
+  let attempted = 0;
+  let sent = 0;
   try {
-    const response = await request(target, {
-      method: payload ? 'POST' : 'GET', signal, redirect: 'manual',
-      headers: { 'content-type': 'application/json', 'user-agent': 'OVERDRIVE/1.0' }, body,
-    });
-    if (payload || response.status !== 200) {
-      await response.body?.cancel().catch(() => {});
-      if (response.status === 429) throw demoError('DEMO_LIMIT', 429);
-      if (response.status !== 200) throw demoError('DEMO_DISCORD_URL');
-    } else {
-      const data = JSON.parse((await readResponse(response, 65_536)).content);
-      if (data.type !== 1 || data.id !== id || !data.channel_id) throw demoError('DEMO_DISCORD_URL');
+    for (const body of bodies) {
+      signal?.throwIfAborted();
+      attempted++;
+      const response = await request(target, {
+        method: verify ? 'GET' : 'POST', signal, redirect: 'manual',
+        headers: { 'content-type': 'application/json', 'user-agent': 'OVERDRIVE/1.0' }, body,
+      });
+      if (verify && response.status === 200) {
+        const data = JSON.parse((await readResponse(response, 65_536)).content);
+        if (data.type !== 1 || data.id !== id || !data.channel_id) throw demoError('DEMO_DISCORD_URL');
+      } else {
+        await response.body?.cancel().catch(() => {});
+        if (response.status === 429) throw demoError('DEMO_DISCORD_RATE_LIMIT', 429);
+        if (response.status !== 200) throw demoError('DEMO_DISCORD_URL');
+        sent++;
+      }
     }
     return { ok: true };
   } catch (error) {
-    if (error instanceof DemoExecutionError && error.code === 'DEMO_LIMIT') throw error;
+    if (sent) throw demoError('DEMO_DISCORD_PARTIAL');
+    if (error instanceof DemoExecutionError && error.code === 'DEMO_DISCORD_RATE_LIMIT') throw error;
     throw demoError('DEMO_DISCORD_URL');
+  } finally {
+    // An ambiguous request still counts. Only release unattempted messages.
+    for (const entry of reservations) entry.count -= bodies.length - attempted;
   }
 }
